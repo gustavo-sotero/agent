@@ -79,6 +79,9 @@ object DeviceTools {
         name == "ask_user" || name == "request_approval" -> "approval"
         name == "notify_user" -> "phone"
         name == "phone_location" -> "location"
+        name.startsWith("habit_") -> "phone"
+        name == "place_add" || name == "place_list" || name.startsWith("geofence_") -> "location"
+        name.startsWith("inbox_") -> "notifications"
         name == "macrodroid_run" || name == "android_intent" || name == "android_apps" || name == "play_media" || name == "media_control" -> "automation"
         name.startsWith("screen_") || name.startsWith("app_") -> "screen"
         else -> null
