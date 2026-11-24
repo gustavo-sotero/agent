@@ -387,4 +387,22 @@
     </plurals>
     <string name="memory_exported_sub">एउटा जिप फाइल। सम्झनाहरू इम्पोर्ट गर्दा हरेक पृष्ठ फर्किन्छ।</string>
     <string name="memory_failed">त्यो काम गरेन</string>
+    <string name="focus_title">Focus</string>
+    <string name="focus_subtitle">एक पटकमा एक ब्लक</string>
+    <string name="focus_label">तपाईं के मा काम गर्दै हुनुहुन्छ?</string>
+    <string name="focus_start">Start</string>
+    <string name="focus_pause">Pause</string>
+    <string name="focus_resume">Resume</string>
+    <string name="focus_stop">Stop</string>
+    <string name="focus_extend">+5 min</string>
+    <string name="focus_of">%2$d मिनेटमध्ये %1$d</string>
+    <string name="focus_empty">आज अझै कुनै सत्र छैन।</string>
+    <string name="focus_outcome">कस्तो भयो?</string>
+    <string name="focus_advanced">Advanced</string>
+    <string name="focus_stuck">Stuck</string>
+    <string name="focus_partial">Partial</string>
+    <string name="focus_abandoned">Abandoned</string>
+    <string name="focus_paused">Paused</string>
+    <string name="focus_end_without">नतिजा बिना अन्त्य गर्नुहोस्</string>
+    <string name="focus_left">%1$d मिनेट बाँकी</string>
 </resources>

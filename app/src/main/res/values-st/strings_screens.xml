@@ -387,4 +387,22 @@
     </plurals>
     <string name="memory_exported_sub">Zip e le \'ngoe. Kenya mehopolo e khutlisa leqephe le leng le le leng.</string>
     <string name="memory_failed">Seo ha se a sebetsa</string>
+    <string name="focus_title">Focus</string>
+    <string name="focus_subtitle">Boloko e le nngwe ka nako</string>
+    <string name="focus_label">O na o sebetsa?</string>
+    <string name="focus_start">Start</string>
+    <string name="focus_pause">Pause</string>
+    <string name="focus_resume">Resume</string>
+    <string name="focus_stop">Stop</string>
+    <string name="focus_extend">+5 min</string>
+    <string name="focus_of">%1$d ho %2$d metsotso</string>
+    <string name="focus_empty">Ha ho na dikopano kajeno.</string>
+    <string name="focus_outcome">Ho e bile?</string>
+    <string name="focus_advanced">Advanced</string>
+    <string name="focus_stuck">Stuck</string>
+    <string name="focus_partial">Partial</string>
+    <string name="focus_abandoned">Abandoned</string>
+    <string name="focus_paused">Paused</string>
+    <string name="focus_end_without">Fedisa ntle le sephetho</string>
+    <string name="focus_left">%1$d metsotso e setseng</string>
 </resources>

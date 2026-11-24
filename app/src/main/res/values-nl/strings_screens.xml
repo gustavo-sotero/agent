@@ -387,4 +387,22 @@
     </plurals>
     <string name="memory_exported_sub">Eén zipbestand. Met Herinneringen importeren komt elke pagina terug.</string>
     <string name="memory_failed">Dat werkte niet</string>
+    <string name="focus_title">Focus</string>
+    <string name="focus_subtitle">Eén blok per keer</string>
+    <string name="focus_label">Waar werk je aan?</string>
+    <string name="focus_start">Starten</string>
+    <string name="focus_pause">Pauzeren</string>
+    <string name="focus_resume">Hervatten</string>
+    <string name="focus_stop">Stoppen</string>
+    <string name="focus_extend">+5 min</string>
+    <string name="focus_of">%1$d van %2$d min</string>
+    <string name="focus_empty">Nog geen sessies vandaag.</string>
+    <string name="focus_outcome">Hoe ging het?</string>
+    <string name="focus_advanced">Vooruitgang</string>
+    <string name="focus_stuck">Vastgelopen</string>
+    <string name="focus_partial">Gedeeltelijk</string>
+    <string name="focus_abandoned">Afgebroken</string>
+    <string name="focus_paused">Gepauzeerd</string>
+    <string name="focus_end_without">Beëindigen zonder resultaat</string>
+    <string name="focus_left">Nog %1$d min</string>
 </resources>

@@ -421,4 +421,22 @@
     </plurals>
     <string name="memory_exported_sub">Один zip-файл. «Импорт памяти» вернёт каждую страницу.</string>
     <string name="memory_failed">Не получилось</string>
+    <string name="focus_title">Фокус</string>
+    <string name="focus_subtitle">Один блок за раз</string>
+    <string name="focus_label">Над чем ты работаешь?</string>
+    <string name="focus_start">Начать</string>
+    <string name="focus_pause">Пауза</string>
+    <string name="focus_resume">Продолжить</string>
+    <string name="focus_stop">Остановить</string>
+    <string name="focus_extend">+5 min</string>
+    <string name="focus_of">%1$d из %2$d мин</string>
+    <string name="focus_empty">Сегодня ещё нет сеансов.</string>
+    <string name="focus_outcome">Как прошло?</string>
+    <string name="focus_advanced">Продвинулся</string>
+    <string name="focus_stuck">Застрял</string>
+    <string name="focus_partial">Частично</string>
+    <string name="focus_abandoned">Прервано</string>
+    <string name="focus_paused">Пауза</string>
+    <string name="focus_end_without">Завершить без результата</string>
+    <string name="focus_left">Осталось %1$d мин</string>
 </resources>

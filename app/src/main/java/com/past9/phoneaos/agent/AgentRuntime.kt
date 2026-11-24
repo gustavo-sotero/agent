@@ -369,6 +369,7 @@ class AgentRuntime(
         val own = listOf(
             NowTool(),
             com.past9.phoneaos.tools.TimeUntilTool(), com.past9.phoneaos.tools.CommitmentPlanTool(context),
+            com.past9.phoneaos.tools.FocusStartTool(context), com.past9.phoneaos.tools.FocusStatusTool(context), com.past9.phoneaos.tools.FocusStopTool(context),
             MemorySearchTool(db.memory()), MemorySaveTool(db.memory()), MemoryGetTool(db.memory()), MemoryUpdateTool(db.memory()),
             TaskListTool(db.tasks()), TaskAddTool(db.tasks()), TaskUpdateTool(db.tasks()), TaskDeleteTool(db.tasks()), TaskBreakdownTool(),
             com.past9.phoneaos.tools.ReminderSetTool(context),

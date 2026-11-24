@@ -111,6 +111,7 @@ data class HomeActions(
     val onNextCommitment: () -> Unit = {},
     /** "Plan my day", the commitment block's empty state (the planner fills it in). */
     val onPlanMyDay: () -> Unit = {},
+    val onFocus: () -> Unit = {},
 )
 
 /** What the agent is doing right now, in one human line. */
@@ -252,7 +253,10 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
     }
     val secondary: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
         item { SectionHeader(stringResource(R.string.home_todos), if (myTodos.isEmpty()) stringResource(R.string.home_todos_empty) else pluralStringResource(R.plurals.home_todos_open, myTodos.size, myTodos.size), Modifier.padding(start = 4.dp, top = 6.dp)) {
-            TextButton(onClick = actions.onTasks) { Text(stringResource(R.string.home_all)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = actions.onFocus) { Text(stringResource(R.string.focus_title)) }
+                TextButton(onClick = actions.onTasks) { Text(stringResource(R.string.home_all)) }
+            }
         } }
         item {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {

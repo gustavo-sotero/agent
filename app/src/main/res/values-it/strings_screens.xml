@@ -404,4 +404,22 @@
     </plurals>
     <string name="memory_exported_sub">Un unico file zip. Importa ricordi riporta ogni pagina.</string>
     <string name="memory_failed">Non ha funzionato</string>
+    <string name="focus_title">Focus</string>
+    <string name="focus_subtitle">Un blocco alla volta</string>
+    <string name="focus_label">Su cosa stai lavorando?</string>
+    <string name="focus_start">Inizia</string>
+    <string name="focus_pause">Pausa</string>
+    <string name="focus_resume">Riprendi</string>
+    <string name="focus_stop">Termina</string>
+    <string name="focus_extend">+5 min</string>
+    <string name="focus_of">%1$d di %2$d min</string>
+    <string name="focus_empty">Nessuna sessione ancora oggi.</string>
+    <string name="focus_outcome">Com\'è andata?</string>
+    <string name="focus_advanced">Avanzato</string>
+    <string name="focus_stuck">Bloccato</string>
+    <string name="focus_partial">Parziale</string>
+    <string name="focus_abandoned">Abbandonato</string>
+    <string name="focus_paused">In pausa</string>
+    <string name="focus_end_without">Termina senza esito</string>
+    <string name="focus_left">%1$d min rimasti</string>
 </resources>

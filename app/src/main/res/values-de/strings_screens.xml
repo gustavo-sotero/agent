@@ -387,4 +387,22 @@
     </plurals>
     <string name="memory_exported_sub">Eine ZIP-Datei. Mit Erinnerungen importieren kommt jede Seite zurück.</string>
     <string name="memory_failed">Das hat nicht geklappt</string>
+    <string name="focus_title">Fokus</string>
+    <string name="focus_subtitle">Ein Block nach dem anderen</string>
+    <string name="focus_label">Woran arbeitest du?</string>
+    <string name="focus_start">Starten</string>
+    <string name="focus_pause">Pausieren</string>
+    <string name="focus_resume">Fortsetzen</string>
+    <string name="focus_stop">Stoppen</string>
+    <string name="focus_extend">+5 min</string>
+    <string name="focus_of">%1$d von %2$d Min.</string>
+    <string name="focus_empty">Noch keine Sitzungen heute.</string>
+    <string name="focus_outcome">Wie ist es gelaufen?</string>
+    <string name="focus_advanced">Weitergekommen</string>
+    <string name="focus_stuck">Hängengeblieben</string>
+    <string name="focus_partial">Teilweise</string>
+    <string name="focus_abandoned">Abgebrochen</string>
+    <string name="focus_paused">Pausiert</string>
+    <string name="focus_end_without">Ohne Ergebnis beenden</string>
+    <string name="focus_left">Noch %1$d Min.</string>
 </resources>

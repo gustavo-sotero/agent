@@ -370,4 +370,22 @@
     </plurals>
     <string name="memory_exported_sub">zip ファイル 1 つ。「メモリをインポート」で全ページを復元できます。</string>
     <string name="memory_failed">うまくいきませんでした</string>
+    <string name="focus_title">集中</string>
+    <string name="focus_subtitle">一度に1ブロック</string>
+    <string name="focus_label">何に取り組んでいますか？</string>
+    <string name="focus_start">開始</string>
+    <string name="focus_pause">一時停止</string>
+    <string name="focus_resume">再開</string>
+    <string name="focus_stop">停止</string>
+    <string name="focus_extend">+5 min</string>
+    <string name="focus_of">%2$d分中%1$d分</string>
+    <string name="focus_empty">今日のセッションはまだありません。</string>
+    <string name="focus_outcome">どうでしたか？</string>
+    <string name="focus_advanced">進んだ</string>
+    <string name="focus_stuck">行き詰まった</string>
+    <string name="focus_partial">一部</string>
+    <string name="focus_abandoned">中断</string>
+    <string name="focus_paused">一時停止中</string>
+    <string name="focus_end_without">結果なしで終了</string>
+    <string name="focus_left">残り%1$d分</string>
 </resources>

@@ -170,6 +170,8 @@ class MainActivity : ComponentActivity() {
         i.getStringExtra("person")?.toLongOrNull()?.let { id -> com.past9.phoneaos.people.PeopleNav.open.value = id }
         // A link code (agent://pair?...) from the phone's own camera app, a shared QR, or adb.
         i.data?.takeIf { it.scheme == "agent" && it.host == "pair" }?.let { com.past9.phoneaos.remote.RemoteHub.pendingOffer.value = it.toString(); return }
+        // The focus notification opens the session screen.
+        if (i.getStringExtra("open") == "focus") com.past9.phoneaos.ui.screens.FocusNav.open.value = true
         // A mini-app card in the chat, or the computer opening one here (miniapp_open): agent://miniapp/<id>.
         com.past9.phoneaos.miniapps.MiniAppRules.idFromLink(i.data?.toString())?.let { com.past9.phoneaos.miniapps.MiniAppsHub.pendingOpen.value = it; return }
         // adb hook for checking how notifications look: am start -n <pkg>/.MainActivity --es open testnotify
@@ -284,6 +286,12 @@ class MainActivity : ComponentActivity() {
             val id = personToOpen ?: return@LaunchedEffect
             com.past9.phoneaos.people.PeopleNav.open.value = null
             nav.navigate("person/$id") { launchSingleTop = true }
+        }
+        val focusToOpen by com.past9.phoneaos.ui.screens.FocusNav.open.collectAsStateWithLifecycle()
+        LaunchedEffect(focusToOpen) {
+            if (!focusToOpen) return@LaunchedEffect
+            com.past9.phoneaos.ui.screens.FocusNav.open.value = false
+            nav.navigate("focus") { launchSingleTop = true }
         }
         LaunchedEffect(openFromCard) {
             val (chat, name) = openFromCard ?: return@LaunchedEffect
@@ -651,7 +659,31 @@ class MainActivity : ComponentActivity() {
                             onNextCommitment = { },
                             // The planner lands with Phase V; until then the day is planned on the task list.
                             onPlanMyDay = { go("tasks") },
+                            onFocus = { go("focus") },
                         ), bottomPadding = listPad + navInset)
+                    }
+                }
+                composable("focus") {
+                    var focusReload by remember { mutableStateOf(0) }
+                    val zone = java.time.ZoneId.systemDefault()
+                    val from = java.time.LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+                    val focusUi = com.past9.phoneaos.ui.rememberLoaded(focusReload) {
+                        val db = g.db
+                        com.past9.phoneaos.ui.screens.FocusUi(db.focus().running(), db.focus().day(from, from + 86_400_000L))
+                    }
+                    androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surface) {
+                        com.past9.phoneaos.ui.screens.FocusScreen(
+                            focusUi ?: com.past9.phoneaos.ui.screens.FocusUi(null, emptyList()),
+                            com.past9.phoneaos.ui.screens.FocusActionsUi(
+                                onBack = { nav.popBackStack() },
+                                onStart = { label, minutes -> scope.launch { com.past9.phoneaos.triggers.FocusAlarms.start(this@MainActivity, minutes, label, null); focusReload++ } },
+                                onPause = { scope.launch { com.past9.phoneaos.triggers.FocusActions(this@MainActivity).pause(); focusReload++ } },
+                                onResume = { scope.launch { com.past9.phoneaos.triggers.FocusActions(this@MainActivity).resume(); focusReload++ } },
+                                onExtend = { scope.launch { com.past9.phoneaos.triggers.FocusActions(this@MainActivity).extend(); focusReload++ } },
+                                onStop = { outcome, note -> scope.launch { com.past9.phoneaos.triggers.FocusActions(this@MainActivity).stop(outcome, note); focusReload++ } },
+                            ),
+                            bottomPadding = listPad + navInset,
+                        )
                     }
                 }
                 composable("profile") {
@@ -737,6 +769,7 @@ class MainActivity : ComponentActivity() {
                         onAsk = { prompt -> g.runtime.send(prompt); nav.navigate("chat") },
                         onReminder = { t, intensity, snooze -> ops.updateTask(t.copy(reminder = intensity,
                             dueAt = snooze?.let { System.currentTimeMillis() + it * 60_000 } ?: t.dueAt, updatedAt = System.currentTimeMillis())) },
+                        onFocus = { t -> scope.launch { com.past9.phoneaos.triggers.FocusAlarms.start(this@MainActivity, 25, t.title, t.id) }; go("focus") },
                     ))
                 }
                 // People: the personal CRM (GitHub issue #13). The permission for contacts is asked when Import is

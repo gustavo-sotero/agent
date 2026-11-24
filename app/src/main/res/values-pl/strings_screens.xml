@@ -421,4 +421,22 @@
     </plurals>
     <string name="memory_exported_sub">Jeden plik zip. „Importuj wspomnienia” przywraca każdą stronę.</string>
     <string name="memory_failed">To nie zadziałało</string>
+    <string name="focus_title">Skupienie</string>
+    <string name="focus_subtitle">Jeden blok naraz</string>
+    <string name="focus_label">Nad czym pracujesz?</string>
+    <string name="focus_start">Start</string>
+    <string name="focus_pause">Pauza</string>
+    <string name="focus_resume">Wznów</string>
+    <string name="focus_stop">Zatrzymaj</string>
+    <string name="focus_extend">+5 min</string>
+    <string name="focus_of">%1$d z %2$d min</string>
+    <string name="focus_empty">Dziś nie ma jeszcze sesji.</string>
+    <string name="focus_outcome">Jak poszło?</string>
+    <string name="focus_advanced">Postęp</string>
+    <string name="focus_stuck">Utknąłem</string>
+    <string name="focus_partial">Częściowo</string>
+    <string name="focus_abandoned">Porzucono</string>
+    <string name="focus_paused">Wstrzymano</string>
+    <string name="focus_end_without">Zakończ bez wyniku</string>
+    <string name="focus_left">Pozostało %1$d min</string>
 </resources>

@@ -59,6 +59,7 @@ data class TaskActions(
     val onAdd: (String, Long?, String) -> Unit = { _, _, _ -> },
     val onDelete: (TaskRow) -> Unit = {},
     val onAsk: (String) -> Unit = {},
+    val onFocus: (TaskRow) -> Unit = {},
     /** task, new intensity (or "none"), snooze minutes (null = just change the intensity) */
     val onReminder: (TaskRow, String, Long?) -> Unit = { _, _, _ -> },
 )
@@ -287,6 +288,10 @@ internal fun TaskSheet(t: TaskRow, actions: TaskActions, state: ReminderStateRow
         },
         shape = MaterialShapes.Cookie7Sided,
         secondary = {
+            // Focus starts the phone's own 25 minute block for this step (B12 sets the task to doing).
+            if (!done && t.owner == "user") TextButton(onClick = { actions.onFocus(t); onDismiss() }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Icon(Icons.Rounded.Timer, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.focus_title))
+            }
             if (!done && t.owner == "user") TextButton(onClick = { actions.onAsk("Help me with task #${t.id}: ${t.title}"); onDismiss() }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                 Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.tasks_ask_agent))
             }

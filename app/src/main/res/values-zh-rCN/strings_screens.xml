@@ -370,4 +370,22 @@
     </plurals>
     <string name="memory_exported_sub">一个 zip 文件。“导入记忆”可以恢复所有页面。</string>
     <string name="memory_failed">没有成功</string>
+    <string name="focus_title">专注</string>
+    <string name="focus_subtitle">一次一个区块</string>
+    <string name="focus_label">你在做什么？</string>
+    <string name="focus_start">开始</string>
+    <string name="focus_pause">暂停</string>
+    <string name="focus_resume">继续</string>
+    <string name="focus_stop">结束</string>
+    <string name="focus_extend">+5 min</string>
+    <string name="focus_of">第 %1$d / %2$d 分钟</string>
+    <string name="focus_empty">今天还没有专注记录。</string>
+    <string name="focus_outcome">进展如何？</string>
+    <string name="focus_advanced">有进展</string>
+    <string name="focus_stuck">卡住了</string>
+    <string name="focus_partial">部分完成</string>
+    <string name="focus_abandoned">已放弃</string>
+    <string name="focus_paused">已暂停</string>
+    <string name="focus_end_without">无结果结束</string>
+    <string name="focus_left">还剩 %1$d 分钟</string>
 </resources>
