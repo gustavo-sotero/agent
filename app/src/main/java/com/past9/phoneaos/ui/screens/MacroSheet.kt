@@ -50,22 +50,35 @@ object MacroRulesUi {
 internal fun MacroSheet(actions: MacroActions, onDismiss: () -> Unit) {
     val clip = LocalClipboardManager.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    var allow by remember { mutableStateOf(actions.allowlist()) }
-    var webhookOn by remember { mutableStateOf(actions.webhookOn()) }
-    var webhookId by remember { mutableStateOf(actions.webhookId()) }
+    // The saved allowlists come from preferences: load them once, and let the person's edits win from then on.
+    val loadedAllow = com.past9.phoneaos.ui.rememberLoaded(Unit) { actions.allowlist() }
+    val loadedWebhookOn = com.past9.phoneaos.ui.rememberLoaded(Unit) { actions.webhookOn() }
+    val loadedWebhookId = com.past9.phoneaos.ui.rememberLoaded(Unit) { actions.webhookId() }
+    val loadedIntents = com.past9.phoneaos.ui.rememberLoaded(Unit) { actions.intents() }
+    var allowNow by remember { mutableStateOf<String?>(null) }
+    var webhookOnNow by remember { mutableStateOf<Boolean?>(null) }
+    var webhookIdNow by remember { mutableStateOf<String?>(null) }
+    var intentsNow by remember { mutableStateOf<String?>(null) }
+    val allow = allowNow ?: loadedAllow ?: ""
+    val webhookOn = webhookOnNow ?: loadedWebhookOn ?: false
+    val webhookId = webhookIdNow ?: loadedWebhookId ?: ""
+    val intents = intentsNow ?: loadedIntents ?: ""
     var testResult by remember { mutableStateOf<String?>(null) }
-    var intents by remember { mutableStateOf(actions.intents()) }
     var mapsResult by remember { mutableStateOf<String?>(null) }
-    val recipe = remember { MacroRules.recipe(MacroRules.parseAllowlist(allow).firstOrNull() ?: "Wifi off") }
+    val recipe = remember(allow) { MacroRules.recipe(MacroRules.parseAllowlist(allow).firstOrNull() ?: "Wifi off") }
     // The test runs the user's own first macro when they have listed one, so they test the thing they made.
     val testMacro = MacroRules.parseAllowlist(allow).firstOrNull() ?: MacroRules.TEST_MACRO
-    fun save() { actions.setAllowlist(allow); actions.setWebhookId(webhookId) }
+    // Only write back what has been seen or edited: dismissing before the saved values land must not blank them.
+    fun save() {
+        if (loadedAllow != null || allowNow != null) actions.setAllowlist(allow)
+        if (loadedWebhookId != null || webhookIdNow != null) actions.setWebhookId(webhookId)
+    }
     com.past9.phoneaos.ui.AgentSheet({ save(); onDismiss() }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding()) {
             com.past9.phoneaos.ui.SheetHead(Icons.Rounded.SmartToy, stringResource(R.string.macro_eyebrow), stringResource(R.string.macro_title),
                 stringResource(R.string.macro_intro))
             Spacer(Modifier.height(20.dp))
-            com.past9.phoneaos.ui.SheetField(intents, { intents = it; actions.setIntents(it) }, stringResource(R.string.macro_intents), stringResource(R.string.macro_intents_hint),
+            com.past9.phoneaos.ui.SheetField(intents, { intentsNow = it; actions.setIntents(it) }, stringResource(R.string.macro_intents), stringResource(R.string.macro_intents_hint),
                 minLines = 2, mono = true, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None))
             Text(stringResource(R.string.macro_intents_body),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -85,7 +98,7 @@ internal fun MacroSheet(actions: MacroActions, onDismiss: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(20.dp))
-            com.past9.phoneaos.ui.SheetField(allow, { allow = it; actions.setAllowlist(it) }, stringResource(R.string.macro_allowed), stringResource(R.string.macro_allowed_hint),
+            com.past9.phoneaos.ui.SheetField(allow, { allowNow = it; actions.setAllowlist(it) }, stringResource(R.string.macro_allowed), stringResource(R.string.macro_allowed_hint),
                 minLines = 3, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
             Text(stringResource(R.string.macro_allowed_body),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -131,10 +144,10 @@ internal fun MacroSheet(actions: MacroActions, onDismiss: () -> Unit) {
                             else stringResource(R.string.macro_webhook_off),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(webhookOn, { on -> webhookOn = on; actions.setWebhookOn(on) })
+                    Switch(webhookOn, { on -> webhookOnNow = on; actions.setWebhookOn(on) })
                 }
                 if (webhookOn) Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
-                    com.past9.phoneaos.ui.SheetField(webhookId, { webhookId = it; actions.setWebhookId(it) }, stringResource(R.string.macro_webhook_id),
+                    com.past9.phoneaos.ui.SheetField(webhookId, { webhookIdNow = it; actions.setWebhookId(it) }, stringResource(R.string.macro_webhook_id),
                         stringResource(R.string.macro_webhook_hint), singleLine = true, mono = true,
                         keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None))
                 }

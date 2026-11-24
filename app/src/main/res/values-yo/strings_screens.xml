@@ -109,6 +109,14 @@
     <string name="tasks_weekend">Ìparí ọ̀sẹ̀ yìí</string>
     <string name="tasks_next_week">Ọ̀sẹ̀ tó ń bọ̀</string>
     <string name="tasks_when">Nígbà wo</string>
+    <string name="tasks_search">Wá àwọn iṣẹ́</string>
+    <string name="tasks_late">Ó pẹ́: %1$s</string>
+    <string name="tasks_edit">Ṣàtúnṣe</string>
+    <string name="tasks_filter_late">Ó pẹ́</string>
+    <string name="tasks_notes">Àwọn àkọsílẹ̀</string>
+    <string name="tasks_done_count">%1$d nínú %2$d ti parí</string>
+    <string name="tasks_delete_title">Pa \"%1$s\" rẹ́?</string>
+    <string name="tasks_delete_line">Èyí yóò yọ ọ́ kúrò ní ibi gbogbo, kò sì ṣe é dá padà.</string>
     <string name="routines_once_at">Lẹ́ẹ̀kan, %1$s</string>
     <string name="routines_once">Lẹ́ẹ̀kan</string>
     <string name="routines_daily_at">Ní ojoojúmọ́ ní %1$s</string>
@@ -161,6 +169,7 @@
     <string name="routines_save">Fi routine pamọ́</string>
     <string name="routines_run_now">Ṣe é báyìí</string>
     <string name="routines_delete">Parẹ́</string>
+    <string name="routines_need_fields">Pari orúkọ, ìtọ́ni àti ìtòlẹ́sẹẹsẹ, yóò sì fi pamọ́.</string>
     <string name="routines_start_from">BẸ̀RẸ̀ LÁTI</string>
     <string name="routines_name">Orúkọ</string>
     <string name="routines_name_hint">Àkópọ̀ òwúrọ̀</string>

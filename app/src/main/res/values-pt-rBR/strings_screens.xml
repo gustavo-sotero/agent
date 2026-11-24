@@ -123,6 +123,14 @@
     <string name="tasks_weekend">Neste fim de semana</string>
     <string name="tasks_next_week">Semana que vem</string>
     <string name="tasks_when">Quando</string>
+    <string name="tasks_search">Buscar tarefas</string>
+    <string name="tasks_late">Atrasada: %1$s</string>
+    <string name="tasks_edit">Editar</string>
+    <string name="tasks_filter_late">Atrasadas</string>
+    <string name="tasks_notes">Notas</string>
+    <string name="tasks_done_count">%1$d de %2$d concluídas</string>
+    <string name="tasks_delete_title">Excluir \"%1$s\"?</string>
+    <string name="tasks_delete_line">Isso remove em todos os lugares, e não dá para desfazer.</string>
     <string name="routines_once_at">Uma vez, %1$s</string>
     <string name="routines_once">Uma vez</string>
     <string name="routines_daily_at">Todo dia às %1$s</string>
@@ -179,6 +187,7 @@
     <string name="routines_save">Salvar rotina</string>
     <string name="routines_run_now">Executar agora</string>
     <string name="routines_delete">Excluir</string>
+    <string name="routines_need_fields">Complete o nome, o prompt e o horário, e isso será salvo.</string>
     <string name="routines_start_from">COMEÇAR EM</string>
     <string name="routines_name">Nome</string>
     <string name="routines_name_hint">Resumo da manhã</string>

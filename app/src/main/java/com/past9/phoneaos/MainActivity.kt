@@ -55,6 +55,7 @@ import com.past9.phoneaos.triggers.Routines
 import com.past9.phoneaos.ui.screens.*
 import com.past9.phoneaos.ui.CardSheet
 import com.past9.phoneaos.ui.CardSheetActions
+import com.past9.phoneaos.ui.goShell
 import com.past9.phoneaos.ui.theme.AppTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -63,6 +64,9 @@ import kotlinx.coroutines.flow.first
 class MainActivity : ComponentActivity() {
     /** Text shared in from another app, or a route asked for by a notification. */
     private val incoming = MutableStateFlow<Pair<String?, String?>>(null to null)
+
+    /** This launch is a reminder's full-screen intent: it brings the app up, but it is not the user answering. */
+    private var fsiLaunch = false
 
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(com.past9.phoneaos.system.AppLocale.wrap(newBase))
 
@@ -107,6 +111,9 @@ class MainActivity : ComponentActivity() {
         // Back on the chat with a reply waiting in the shade: it has been read.
         if (com.past9.phoneaos.system.ChatOnScreen.route == "chat") com.past9.phoneaos.system.AndroidPhone.clearReply(this)
         com.past9.phoneaos.triggers.Overnight.onAppOpen(this)
+        // Opening the app is the user seeing the reminder: the ring stops here, so it never outlasts
+        // being noticed. The task and its next attempt are untouched (triggers/Reminders.ringStopped).
+        settleReminderRing()
         // A memory pack pushed over adb (Android/data/<pkg>/files/memory-pack.json) is imported once, on open.
         val g = App.graph(this)
         if (com.past9.phoneaos.data.MemoryPack.pending(this).isNotEmpty()) g.scope.launch {
@@ -118,6 +125,8 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         com.past9.phoneaos.system.ChatOnScreen.resumed = false
+        // The next resume is an opening again, whatever this one was.
+        fsiLaunch = false
         // Leaving the screen: what is in the message boxes and the dictation's words are on disk now.
         com.past9.phoneaos.data.DraftStore.flush()
         com.past9.phoneaos.voice.Dictations.of(this).flush()
@@ -132,10 +141,27 @@ class MainActivity : ComponentActivity() {
         if (st.onboarded) runCatching { com.past9.phoneaos.system.Identity.applyLauncherIcon(this, st.mascot, st.accent) }
     }
 
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+        // A resumed activity gets no second onResume, so a tap on an ordinary notification is settled
+        // here; a paused one is settled by the onResume that follows this call.
+        if (com.past9.phoneaos.system.ChatOnScreen.resumed) settleReminderRing()
+    }
+
+    /**
+     * The app was opened: a ring still playing stops, because the user has seen the reminder. A
+     * full-screen launch is the exception — the reminder brings the app up by itself, often on a
+     * locked phone, so that launch alone leaves the sound running; the next real open stops it.
+     */
+    private fun settleReminderRing() {
+        if (!fsiLaunch) com.past9.phoneaos.triggers.ReminderRingService.stop(this)
+        fsiLaunch = false
+    }
 
     private fun handle(i: Intent?) {
         if (i == null) return
+        fsiLaunch = i.getBooleanExtra(EXTRA_FSI, false)
         // A home-screen shortcut to one mini-app.
         i.getStringExtra("miniapp")?.let { com.past9.phoneaos.miniapps.MiniAppsHub.pendingOpen.value = it }
         // An important date's reminder (People): open that person's page.
@@ -237,6 +263,7 @@ class MainActivity : ComponentActivity() {
         val liveUi = remote?.let { r -> liveCards?.let { list -> com.past9.phoneaos.remote.LiveCardsUi(list, r::cardView, r::stopCard, r::dismissCard) { chat, name -> openFromCard = chat to name } } }
         val goals by remember(dataDb) { dataDb.tasks().goals() }.collectAsStateWithLifecycle(emptyList())
         val tasks by remember(dataDb) { dataDb.tasks().tasks() }.collectAsStateWithLifecycle(emptyList())
+        val reminderStates by remember(dataDb) { dataDb.reminders().states() }.collectAsStateWithLifecycle(emptyList())
         val memories by remember(dataDb) { dataDb.memory().all() }.collectAsStateWithLifecycle(emptyList())
         // People (issue #13): Home counts who is going quiet. The rows come from the database, the names from the one
         // repository that opens them, so Home never holds a copy in plain text either.
@@ -266,12 +293,12 @@ class MainActivity : ComponentActivity() {
         }
         val notifRows by g.db.notifications().recent(200).collectAsStateWithLifecycle(emptyList())
         val backEntry by nav.currentBackStackEntryAsState()
-        val route = backEntry?.destination?.route ?: "home"
+        val route = backEntry?.destination?.route ?: "chat"
         // Is the chat itself on screen? A finished turn reads that before it notifies (issue #15), and a chat opened
         // under a reply notification takes it away: it has been read.
         LaunchedEffect(route) {
             com.past9.phoneaos.system.ChatOnScreen.route = route
-            if (route == "chat") com.past9.phoneaos.system.AndroidPhone.clearReply(this@MainActivity)
+            if (route == com.past9.phoneaos.ui.ChatRoute) com.past9.phoneaos.system.AndroidPhone.clearReply(this@MainActivity)
         }
         val scope = rememberCoroutineScope()
         val ops = remember(remote) { com.past9.phoneaos.remote.DataOps(applicationContext, remote, g.scope) }
@@ -514,23 +541,50 @@ class MainActivity : ComponentActivity() {
                 val t = g.runtime.composio.toolkits(); conn = conn.copy(toolkits = t, loading = false)
             } catch (e: Exception) { conn = conn.copy(loading = false, error = getString(R.string.main_composio_unreachable, e.message)) }
         }
-        fun go(r: String) { if (r == "home") nav.popBackStack("home", false) else nav.navigate(r) { popUpTo("home"); launchSingleTop = true } }
+        val drawer = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
+        // One navigation entry point for the sidebar: the chat stays underneath, every screen keeps its state, and a
+        // tap on the route you are already on only closes the drawer.
+        fun go(r: String) { nav.goShell(r, route) }
         val cards by g.cards.cards.collectAsStateWithLifecycle()
         val miniApps by com.past9.phoneaos.miniapps.MiniAppsHub.apps.collectAsStateWithLifecycle()
         LaunchedEffect(Unit) { com.past9.phoneaos.miniapps.MiniAppsHub.pendingOpen.collect { id -> if (id != null) { nav.navigate("miniapp/$id") { launchSingleTop = true }; com.past9.phoneaos.miniapps.MiniAppsHub.pendingOpen.value = null } } }
         var openCard by remember { mutableStateOf<String?>(null) }
-        val needStore = remember { NeedStore.of(applicationContext) }
+        val needStore = com.past9.phoneaos.ui.rememberLoaded(Unit) { NeedStore.of(applicationContext) }
         var refreshingCard by remember { mutableStateOf<String?>(null) }
         val home = HomeState(settings.agentName, settings.userName, status, items, goals, tasks, routines,
             notifRows.count { it.postedAt > System.currentTimeMillis() - 86_400_000L }, settings.notifApps.size, browserLive, cards = cards.filter { it.pinned }, miniApps = miniApps,
             people = everyPerson)
-        val barRoutes = setOf("home", "tasks", "memory", "routines", "connections")
-        // The floating bar sits above the system navigation inset. Pages built on SubScreen already get that inset from
-        // their scaffold; Home draws to the screen edge, so it adds the inset itself (3-button navigation is 48dp).
+        // Nothing floats over the content: the sidebar is the way around, so a list only needs a breath below its last
+        // row. Pages built on SubScreen already get the system inset from their scaffold; Home draws to the screen
+        // edge, and a screen with a FAB passes the inset down too, because the button's padding is what lifts it off a
+        // three-button bar (48dp).
         val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        var barHeightPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-        val barPad = com.past9.phoneaos.ui.barClearance(with(androidx.compose.ui.platform.LocalDensity.current) { barHeightPx.toDp() }, navInset)
+        val listPad = 24.dp
+        val counts = com.past9.phoneaos.ui.NavCounts(
+            tasks = tasks.count { it.owner == "user" && it.status != "done" },
+            memories = memories.size,
+            routines = routines.count { it.enabled },
+            apps = conn.connected.size,
+        )
+        // The one completion path: a write through DataOps (so a linked computer sees it too), and an undo that puts
+        // the exact previous row back.
+        fun setStatus(t: TaskRow, status: String) {
+            val before = t
+            runCatching { ops.updateTask(t.copy(status = status, updatedAt = System.currentTimeMillis())) }
+                .onFailure { com.past9.phoneaos.ui.AppNotice.say(getString(R.string.memory_failed)) }
+            if (status == "done") com.past9.phoneaos.ui.AppNotice.say(getString(R.string.tasks_done), getString(R.string.ui_undo)) {
+                // The undo puts the captured row back only while nothing else moved it: a task the agent changed in
+                // between keeps the newer state instead of being silently reverted.
+                scope.launch {
+                    val now = runCatching { dataDb.tasks().tasks().first().firstOrNull { it.id == before.id } }.getOrNull()
+                    com.past9.phoneaos.ui.undoCompletion(before, now)?.let { runCatching { ops.updateTask(it) } }
+                }
+            }
+        }
 
+        com.past9.phoneaos.ui.AppShell(
+            agentName = settings.agentName, counts = counts, current = route, onGo = ::go, drawer = drawer,
+        ) {
         androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
         // Linked: no bar at all while something answers (failover is silent); a bar only when nothing can.
         remote?.let { com.past9.phoneaos.remote.RemoteTroubleBar(it, onDevices = { nav.navigate("linked") { launchSingleTop = true } }) }
@@ -542,13 +596,13 @@ class MainActivity : ComponentActivity() {
             .then(if (linkState?.let { com.past9.phoneaos.remote.RemoteTrouble.shows(it) } == true) androidx.compose.ui.Modifier.consumeWindowInsets(WindowInsets.statusBars) else androidx.compose.ui.Modifier)) {
             androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.LocalComposerTools provides composerTools,
                 com.past9.phoneaos.ui.LocalNewProject provides (if (projectsApi != null) ({ newProject = true }) else null)) {
-            NavHost(nav, startDestination = "home") {
+            NavHost(nav, startDestination = com.past9.phoneaos.ui.ChatRoute) {
                 composable("home") {
                     androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surface) {
                         HomeScreen(home, HomeActions(
                             onProfile = { nav.navigate("profile") }, onChat = { nav.navigate("chat") },
                             onAnswer = { id, o -> g.runtime.answer(id, o) },
-                            onToggleTask = { t -> ops.updateTask(t.copy(status = if (t.status == "done") "todo" else "done", updatedAt = System.currentTimeMillis())) },
+                            onToggleTask = { t -> setStatus(t, if (t.status == "done") "todo" else "done") },
                             onTasks = { go("tasks") }, onGoal = { nav.navigate("profile") }, onRoutines = { go("routines") },
                             onSettings = { nav.navigate("settings") }, onCall = { startCall() }, onBrowser = { nav.navigate("browser") }, onNotifications = { nav.navigate("notifications") },
                             onCard = { openCard = it.id },
@@ -561,7 +615,7 @@ class MainActivity : ComponentActivity() {
                                 is NeedTarget.Gone -> Unit
                             } },
                             needs = needStore,
-                        ), bottomPadding = barPad + 24.dp + navInset)
+                        ), bottomPadding = listPad + navInset)
                     }
                 }
                 composable("profile") {
@@ -573,22 +627,16 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 composable("notifications") {
-                    val pm = packageManager
-                    val apps = remember {
-                        val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                        pm.queryIntentActivities(launch, 0).map { it.activityInfo.packageName }.distinct().filter { it != packageName }.mapNotNull { pkg ->
-                            runCatching {
-                                val ai = pm.getApplicationInfo(pkg, 0)
-                                PhoneApp(pkg, pm.getApplicationLabel(ai).toString(), runCatching { pm.getApplicationIcon(ai).toBitmap(96, 96).asImageBitmap() }.getOrNull())
-                            }.getOrNull()
-                        }
-                    }
-                    val access = remember(backEntry) { androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(this@MainActivity).contains(packageName) }
+                    val apps by com.past9.phoneaos.system.AppIndex.apps(this@MainActivity).collectAsStateWithLifecycle(emptyList())
+                    // A Binder read; once per entry, off the main thread. Re-entering the route reads it again.
+                    val access = com.past9.phoneaos.ui.rememberLoaded(Unit) {
+                        androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(this@MainActivity).contains(packageName)
+                    } ?: false
                     NotificationsScreen(access, apps, settings.notifApps, notifRows, NotificationsActions(
                         onBack = { nav.popBackStack() },
                         onToggle = { pkg, on -> g.settings.setNotifApp(pkg, on); if (!on) scope.launch { g.db.notifications().forget(pkg) } },
                         onGrantAccess = { runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } },
-                    ))
+                    ), loading = apps.isEmpty())
                 }
                 composable("recordings?box={box}") { e ->
                     com.past9.phoneaos.ui.screens.RecordingsScreen(e.arguments?.getString("box")?.ifBlank { null } ?: "main", onBack = { nav.popBackStack() })
@@ -625,7 +673,7 @@ class MainActivity : ComponentActivity() {
                             onAnswer = { id, o -> g.runtime.answer(id, o) },
                             onReport = { path -> nav.navigate("report?path=" + Uri.encode(path)) },
                             onOpenChat = { chat, name -> nav.navigate("pchat/" + Uri.encode(chat) + "?name=" + Uri.encode(name)) },
-                            onMenu = { nav.popBackStack() }, onBrowser = { nav.navigate("browser") }, onProfile = { nav.navigate("profile") },
+                            onMenu = { scope.launch { drawer.open() } }, onBrowser = { nav.navigate("browser") }, onProfile = { nav.navigate("profile") },
                             onMic = { toggleMic(mainBox) },
                         ), openCount = tasks.count { it.status != "done" }, attachments = attachments, modelLabel = modelLabel, docs = docs.keys.toList(),
                         morning = if (!morningNow) null else (brief?.takeIf { it.ideas.isNotEmpty() }?.let { b ->
@@ -645,12 +693,15 @@ class MainActivity : ComponentActivity() {
                 }
                 composable("tasks") {
                     LaunchedEffect(Unit) { com.past9.phoneaos.remote.RemoteHub.session.value?.need("task", "goal") }
-                    TasksScreen(goals, tasks, bottomPadding = barPad, actions = TaskActions(
+                    TasksScreen(goals, tasks, bottomPadding = listPad + navInset, states = reminderStates, actions = TaskActions(
                         onBack = { nav.popBackStack() },
-                        onToggle = { t -> ops.updateTask(t.copy(status = if (t.status == "done") "todo" else "done", updatedAt = System.currentTimeMillis())) },
-                        onAdd = { text, due -> ops.insertTask(TaskRow(title = text.trim(), owner = "user", dueAt = due)) },
+                        onToggle = { t -> setStatus(t, if (t.status == "done") "todo" else "done") },
+                        onSave = { t -> ops.updateTask(t) },
+                        onAdd = { text, due, intensity -> ops.insertTask(TaskRow(title = text.trim(), owner = "user", dueAt = due, reminder = intensity)) },
                         onDelete = { t -> ops.deleteTask(t.id) },
                         onAsk = { prompt -> g.runtime.send(prompt); nav.navigate("chat") },
+                        onReminder = { t, intensity, snooze -> ops.updateTask(t.copy(reminder = intensity,
+                            dueAt = snooze?.let { System.currentTimeMillis() + it * 60_000 } ?: t.dueAt, updatedAt = System.currentTimeMillis())) },
                     ))
                 }
                 // People: the personal CRM (GitHub issue #13). The permission for contacts is asked when Import is
@@ -668,7 +719,7 @@ class MainActivity : ComponentActivity() {
                     val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
                         if (ok) importContacts() else com.past9.phoneaos.ui.AppNotice.say("That's fine. Nobody is added without it, and you can still add people by hand.")
                     }
-                    PeopleScreen(peopleList, bottomPadding = barPad, actions = PeopleActions(
+                    PeopleScreen(peopleList, bottomPadding = listPad + navInset, actions = PeopleActions(
                         onBack = { nav.popBackStack() },
                         onOpen = { nav.navigate("person/${it.id}") },
                         onAdd = { name, note -> scope.launch { g.people.add(name, note) } },
@@ -689,7 +740,7 @@ class MainActivity : ComponentActivity() {
                             if (peopleRows.none { it.id == id }) nav.popBackStack()
                         }
                     } else {
-                        PersonScreen(p, logs, bottomPadding = barPad, actions = PersonActions(
+                        PersonScreen(p, logs, bottomPadding = listPad, actions = PersonActions(
                             onBack = { nav.popBackStack() },
                             onLog = { kind, text -> scope.launch { g.people.log(p.id, kind, text) } },
                             onAddDate = { label, yearly, date, days -> scope.launch {
@@ -725,8 +776,8 @@ class MainActivity : ComponentActivity() {
                                 .fold({ com.past9.phoneaos.ui.screens.TransferNote.imported(it, this@MainActivity) }, { com.past9.phoneaos.ui.screens.TransferNote.failed(getString(R.string.main_file_read_failed), it.message) })
                             done(note) } },
                     )
-                    if (!twoPane) MemoryScreen(memories, bottomPadding = barPad, actions = memoryActions)
-                    else MemoryTwoPane(memories, openId, { openId = it }, memoryActions, barPad,
+                    if (!twoPane) MemoryScreen(memories, bottomPadding = listPad + navInset, actions = memoryActions)
+                    else MemoryTwoPane(memories, openId, { openId = it }, memoryActions, listPad + navInset,
                         onOpenTitle = { t -> val target = memories.firstOrNull { it.title.equals(t, true) }
                             if (target != null) openId = target.id else { g.runtime.send("Start a memory page about $t with what you know."); nav.navigate("chat") } },
                         onAsk = { p -> g.runtime.send(p); nav.navigate("chat") })
@@ -742,7 +793,7 @@ class MainActivity : ComponentActivity() {
                 }
                 composable("routines") {
                     LaunchedEffect(Unit) { com.past9.phoneaos.remote.RemoteHub.session.value?.need("trigger") }
-                    RoutinesScreen(routines, bottomPadding = barPad, actions = RoutineActions(
+                    RoutinesScreen(routines, bottomPadding = listPad + navInset, actions = RoutineActions(
                         onBack = { nav.popBackStack() },
                         onToggle = { r -> ops.saveRoutine(r.copy(enabled = !r.enabled)) },
                         onRunNow = { r -> ops.runRoutine(r.id) },
@@ -766,8 +817,8 @@ class MainActivity : ComponentActivity() {
                     val learnedApps by g.runtime.learned.apps.collectAsStateWithLifecycle()
                     // Re-read on every return to this screen: the user may have just switched All files access on.
                     val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle().value
-                    val phoneFiles = remember(resumed) { com.past9.phoneaos.tools.phoneFilesAllowed() }
-                    ConnectionsScreen(conn.copy(machines = machines, phoneFiles = phoneFiles, profiles = profileList, rules = accountRules, browserProfiles = settings.browserProfiles, learned = if (conn.remote) conn.learned else learnedApps, miniApps = miniApps), bottomPadding = barPad + 24.dp, actions = ConnectionsActions(
+                    val phoneFiles = com.past9.phoneaos.ui.rememberLoaded(resumed) { com.past9.phoneaos.tools.phoneFilesAllowed() } ?: false
+                    ConnectionsScreen(conn.copy(machines = machines, phoneFiles = phoneFiles, profiles = profileList, rules = accountRules, browserProfiles = settings.browserProfiles, learned = if (conn.remote) conn.learned else learnedApps, miniApps = miniApps), bottomPadding = listPad, actions = ConnectionsActions(
                         onMiniApps = { nav.navigate("miniapps") { launchSingleTop = true } }, onLinkedDevices = { nav.navigate("linked") { launchSingleTop = true } },
                         profile = profileActions,
                         onTrustLearned = { id, on -> g.runtime.learned.setTrusted(id, on) },
@@ -853,31 +904,54 @@ class MainActivity : ComponentActivity() {
                     ))
                 }
                 composable("settings") {
-                    var info by remember { mutableStateOf(sub.info()) }
-                    SettingsScreen(settings, info, BuildConfig.VERSION_NAME, SettingsActions(
+                    var runtimeBump by remember { mutableIntStateOf(0) }
+                    var tokenBump by remember { mutableIntStateOf(0) }
+                    var problemsBump by remember { mutableIntStateOf(0) }
+                    val info = com.past9.phoneaos.ui.rememberLoaded(runtimeBump) { sub.info() }
+                    val automation = com.past9.phoneaos.ui.rememberLoaded(tokenBump) {
+                        com.past9.phoneaos.ui.screens.AutomationInfo(
+                            url = g.automation.url.ifBlank { "http://127.0.0.1:" + g.settings.automationPort() },
+                            token = g.settings.automationToken(),
+                            allowed = g.settings.automationAllowed(),
+                            running = g.automation.running,
+                        )
+                    }
+                    val language = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.system.AppLocale.current(this@MainActivity) } ?: ""
+                    // peek() is null when nothing is handed off; loading draws the row's own subtitle, so both are "no line".
+                    val handoff = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.handoff.HandoffStore.peek(this@MainActivity) ?: "" }?.takeIf { it.isNotBlank() }
+                    val problems = com.past9.phoneaos.ui.rememberLoaded(problemsBump) {
+                        com.past9.phoneaos.system.Background.problems(com.past9.phoneaos.system.Background.check(this@MainActivity), this@MainActivity)
+                    }
+                    val screensOn = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.screen.Screens.on(this@MainActivity) }
+                    val assistantHeld = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.assist.AssistRole.held(this@MainActivity) }
+                    val languageLines = com.past9.phoneaos.ui.rememberLoaded(Unit) {
+                        com.past9.phoneaos.system.AppLocale.choices.filter { it.machine }.associate { it.tag to com.past9.phoneaos.system.AppLocale.machineLine(this@MainActivity, it.tag) }
+                    }.orEmpty()
+                    val linkedLine = com.past9.phoneaos.remote.RemoteHub.link.collectAsStateWithLifecycle().value.let { l ->
+                        when { l == null -> getString(R.string.main_linked_none); l.on -> getString(R.string.main_linked_using, l.nodeName.ifBlank { getString(R.string.main_your_computer) }); else -> getString(R.string.main_linked_own, l.nodeName.ifBlank { getString(R.string.main_a_computer) }) } }
+                    val acts = remember(g, nav, language, linkedLine) { SettingsActions(
                         onBack = { nav.popBackStack() },
                         setUserName = g.settings::setUserName, setAgentName = g.settings::setAgentName,
                         setMode = g.settings::setMode, setProvider = g.settings::setProvider, setModel = g.settings::setModel, setHelperModel = g.settings::setHelperModel,
                         onChangeKey = { nav.navigate("key") }, setSpeak = g.settings::setSpeakReplies,
-                        onClaudeSetup = { nav.navigate("sub") }, onDeleteRuntime = { sub.delete(); info = sub.info() }, onStyle = { nav.navigate("style") },
+                        onClaudeSetup = { nav.navigate("sub") }, onDeleteRuntime = { sub.delete(); runtimeBump++ }, onStyle = { nav.navigate("style") },
                         onModel = { openModels() }, onHelperModel = { openModels(forHelpers = true) },
                         voice = VoiceActions(
                             setTts = { p, v -> g.settings.setTts(p, v) }, setKey = { p, k -> g.settings.setVoiceKey(p, k) },
                             hasKey = { p -> g.settings.voiceKey(p) != null }, setSpeak = g.settings::setSpeakReplies, setLive = g.settings::setLive, setAutoPlay = g.settings::setAutoPlayEarphones,
-                            preview = { g.speak(if (settings.userName.isBlank()) getString(R.string.main_voice_preview_anon) else getString(R.string.main_voice_preview, settings.userName)) }),
+                            preview = { g.speak(if (g.settings.state.value.userName.isBlank()) getString(R.string.main_voice_preview_anon) else getString(R.string.main_voice_preview, g.settings.state.value.userName)) }),
                         onChooseSub = { k ->
                             if (k == com.past9.phoneaos.data.SubKind.OPENCODE) { g.settings.setProvider(Provider.OPENCODE_GO); nav.navigate("key") }
                             else { g.settings.setSubKind(k); g.settings.setMode(PowerMode.SUBSCRIPTION); nav.navigate("sub") } },
-                        onPinHome = { com.past9.phoneaos.system.Identity.pinNamedShortcut(this@MainActivity, settings.agentName, settings.mascot, settings.accent) },
+                        onPinHome = { com.past9.phoneaos.system.Identity.pinNamedShortcut(this@MainActivity, g.settings.state.value.agentName, g.settings.state.value.mascot, g.settings.state.value.accent) },
                         onClearChat = { g.runtime.clearConversation() },
                         onResetAll = { scope.launch { g.automation.stop(); g.runtime.stop(); g.db.clearAllTables(); g.settings.resetAll() } },
                         onBattery = { runCatching { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) } },
-                        language = com.past9.phoneaos.system.AppLocale.current(this@MainActivity),
+                        language = language,
                         setLanguage = { com.past9.phoneaos.system.AppLocale.set(this@MainActivity, it) },
                         onLinked = { nav.navigate("linked") },
                         onRecordings = { nav.navigate("recordings?box=main") },
-                        linkedLine = com.past9.phoneaos.remote.RemoteHub.link.collectAsStateWithLifecycle().value.let { l ->
-                            when { l == null -> getString(R.string.main_linked_none); l.on -> getString(R.string.main_linked_using, l.nodeName.ifBlank { getString(R.string.main_your_computer) }); else -> getString(R.string.main_linked_own, l.nodeName.ifBlank { getString(R.string.main_a_computer) }) } },
+                        linkedLine = linkedLine,
                         setAutomationAllowed = { on -> g.settings.setAutomationAllowed(on) },
                         rotateAutomationToken = { g.settings.rotateAutomationToken() },
                         macro = com.past9.phoneaos.ui.screens.MacroActions(
@@ -915,13 +989,23 @@ class MainActivity : ComponentActivity() {
                             testNumbers = g.settings::callTestNumbers, addTestNumber = g.settings::addCallTestNumber, removeTestNumber = g.settings::removeCallTestNumber,
                             testCallingOn = g.settings::callTestOn, setTestCallingOn = { on -> g.settings.setCallTestOn(on) },
                         ),
-                    ),
-                        automation = com.past9.phoneaos.ui.screens.AutomationInfo(
-                            url = g.automation.url.ifBlank { "http://127.0.0.1:" + g.settings.automationPort() },
-                            token = g.settings.automationToken(),
-                            allowed = g.settings.automationAllowed(),
-                            running = g.automation.running,
+                    ) }
+                    val loaders = remember(acts) {
+                        com.past9.phoneaos.ui.screens.SettingsLoaders(
+                            macro = { com.past9.phoneaos.ui.screens.MacroRulesUi.allowedLine(g.settings.macroAllowlistText(), g.settings.intentAllowlistText(), this@MainActivity) },
+                            media = { com.past9.phoneaos.ui.screens.MediaAppsUi.line(acts.media.rows(), acts.media.music(), acts.media.video(), this@MainActivity) },
+                            browser = { com.past9.phoneaos.browser.IsolatedOrigins.line(g.settings.isolatedOrigins()) },
+                        )
+                    }
+                    SettingsScreen(
+                        settings, info, BuildConfig.VERSION_NAME, acts,
+                        automation = automation ?: com.past9.phoneaos.ui.screens.AutomationInfo(),
+                        lines = com.past9.phoneaos.ui.screens.SettingsLines(
+                            handoff = handoff, problems = problems, screensOn = screensOn,
+                            assistantHeld = assistantHeld, languageLines = languageLines,
                         ),
+                        loaders = loaders,
+                        onReload = { problemsBump++; tokenBump++ },
                     )
                 }
                 composable("linked") { com.past9.phoneaos.remote.LinkedDevicesScreen(onBack = { nav.popBackStack() }) }
@@ -937,7 +1021,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 composable("sub") {
-                    SubSetupFlow(g, settings.subKind, onBack = { nav.popBackStack() }, onDone = { nav.navigate("chat") { popUpTo("home") } },
+                    SubSetupFlow(g, settings.subKind, onBack = { nav.popBackStack() }, onDone = { nav.navigate("chat") { popUpTo("chat") } },
                         onUseKey = { g.settings.setMode(PowerMode.API_KEY); nav.navigate("key") }, modelLabel = modelLabel, onModel = { openModels() })
                 }
                 composable("call") {
@@ -1015,10 +1099,7 @@ class MainActivity : ComponentActivity() {
                     onUse = { path -> (boxFor ?: mainBox).addPhoto(path) },
                     onGallery = { cameraOrigin = null; composerTools.pickPhotos(boxFor ?: mainBox) })
             }
-            androidx.compose.animation.AnimatedVisibility(route in barRoutes, modifier = androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter),
-                enter = androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut()) {
-                HomeBar(route, ::go, onTalk = { nav.navigate("chat") }, modifier = androidx.compose.ui.Modifier.onSizeChanged { barHeightPx = it.height })
-            }
+        }
         }
         }
     }
@@ -1028,14 +1109,19 @@ class MainActivity : ComponentActivity() {
     private fun SubSetupFlow(g: Graph, kind: com.past9.phoneaos.data.SubKind, onBack: () -> Unit, onDone: () -> Unit, onUseKey: () -> Unit, modelLabel: String = "", onModel: () -> Unit = {}) {
         val scope = rememberCoroutineScope()
         val sub = remember(kind) { com.past9.phoneaos.runtime.SubscriptionRuntime(this, kind) }
-        var info by remember(kind) { mutableStateOf(sub.info()) }
+        var infoBump by remember(kind) { mutableIntStateOf(0) }
+        val info = com.past9.phoneaos.ui.rememberLoaded(kind, infoBump) { sub.info() to sub.installed }
         val log = remember(kind) { mutableStateListOf<String>() }
         var installing by remember { mutableStateOf(false) }
         var signingIn by remember { mutableStateOf(false) }
         var signErr by remember { mutableStateOf<String?>(null) }
         var needsCode by remember { mutableStateOf(false) }
         var verifying by remember { mutableStateOf(false) }
-        SubSetupScreen(sub.kind, (when (sub.kind) { com.past9.phoneaos.data.SubKind.CLAUDE -> R.string.main_signin_help_claude; com.past9.phoneaos.data.SubKind.CODEX -> R.string.main_signin_help_codex; com.past9.phoneaos.data.SubKind.OPENCODE -> R.string.main_signin_help_opencode; else -> null })?.let { androidx.compose.ui.res.stringResource(it) } ?: sub.spec.signInHelp, info, sub.installed, log, installing, onBack = onBack,
+        if (info == null) {
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { androidx.compose.material3.LoadingIndicator() }
+            return
+        }
+        SubSetupScreen(sub.kind, (when (sub.kind) { com.past9.phoneaos.data.SubKind.CLAUDE -> R.string.main_signin_help_claude; com.past9.phoneaos.data.SubKind.CODEX -> R.string.main_signin_help_codex; com.past9.phoneaos.data.SubKind.OPENCODE -> R.string.main_signin_help_opencode; else -> null })?.let { androidx.compose.ui.res.stringResource(it) } ?: sub.spec.signInHelp, info.first, info.second, log, installing, onBack = onBack,
             signingIn = signingIn, signInError = signErr, needsCode = needsCode, verifying = verifying,
             onCode = { c -> verifying = true; needsCode = false; sub.submitCode(c) },
             onDone = onDone, modelLabel = modelLabel, onModel = onModel,
@@ -1044,11 +1130,11 @@ class MainActivity : ComponentActivity() {
                 // background app's network. A foreground service keeps it online for the hand-back.
                 g.phone.workStarted()
                 val err = try { sub.login(onUrl = { url -> runOnUiThread { open(url) } }, progress = { l -> scope.launch { log += l } }, needsCode = { needsCode = true }) } finally { g.phone.workFinished() }
-                signingIn = false; needsCode = false; verifying = false; info = sub.info()
+                signingIn = false; needsCode = false; verifying = false; infoBump++
                 if (sub.signedIn) { g.settings.setSubKind(kind); g.settings.setMode(PowerMode.SUBSCRIPTION) } else signErr = err ?: getString(R.string.main_signin_not_finished) } },
-            onInstall = { scope.launch { installing = true; runCatching { sub.install { l -> scope.launch { log += l } } }.onFailure { log += getString(R.string.main_install_failed, it.message) }; installing = false; info = sub.info() } },
-            onSaveToken = { t -> runCatching { sub.setToken(t); g.settings.setSubKind(kind); g.settings.setMode(PowerMode.SUBSCRIPTION) }.onFailure { signErr = it.message }; info = sub.info() },
-            onSignOut = { sub.signOut(); signErr = null; info = sub.info() },
+            onInstall = { scope.launch { installing = true; runCatching { sub.install { l -> scope.launch { log += l } } }.onFailure { log += getString(R.string.main_install_failed, it.message) }; installing = false; infoBump++ } },
+            onSaveToken = { t -> runCatching { sub.setToken(t); g.settings.setSubKind(kind); g.settings.setMode(PowerMode.SUBSCRIPTION) }.onFailure { signErr = it.message }; infoBump++ },
+            onSignOut = { sub.signOut(); signErr = null; infoBump++ },
             onUseKey = onUseKey)
     }
 
@@ -1155,5 +1241,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun open(url: String) { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
+
+    companion object {
+        /** Put on a reminder's full-screen intent: this launch opens the app but is not the user answering. */
+        const val EXTRA_FSI = "reminder_fsi"
+    }
 }
 

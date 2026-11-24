@@ -223,6 +223,7 @@
     <string name="home_need_question">Vraag</string>
     <string name="home_need_swipe_cd">%1$s. Veeg om te wissen, houd vast voor meer</string>
     <string name="home_need_clear">Wissen</string>
+    <string name="home_need_got_it">Duidelijk</string>
     <string name="home_need_handled">Dit was al afgehandeld</string>
     <string name="home_need_missing">Dit is er niet meer</string>
     <string name="home_need_nothing">Op dit moment heeft niets je nodig.</string>

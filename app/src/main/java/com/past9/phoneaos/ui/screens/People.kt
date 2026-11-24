@@ -41,12 +41,26 @@ data class PeopleActions(
     val onAsk: (String) -> Unit = {},
 )
 
+/** The buckets the screen draws: per-person days, the quiet ones (most quiet first) and the rest (alphabetical). */
+fun peopleBuckets(people: List<Person>, now: Long): Triple<Map<Long, Long>, List<Person>, List<Person>> {
+    val days = people.associate { it.id to daysQuiet(it.lastLogAt, now) }
+    return Triple(
+        days,
+        people.filter { (days[it.id] ?: 0) >= QUIET_DAYS }.sortedByDescending { days[it.id] ?: 0 },
+        people.filter { (days[it.id] ?: 0) < QUIET_DAYS }.sortedBy { it.name.lowercase() },
+    )
+}
+
 /** Everyone on the list, the ones going quiet first. */
 @Composable
 fun PeopleScreen(people: List<Person>, actions: PeopleActions, bottomPadding: Dp = 120.dp, now: Long = System.currentTimeMillis()) {
     var adding by remember { mutableStateOf(false) }
-    val quiet = people.filter { daysQuiet(it.lastLogAt, now) >= QUIET_DAYS }.sortedByDescending { daysQuiet(it.lastLogAt, now) }
-    val rest = people.filter { it !in quiet }.sortedBy { it.name.lowercase() }
+    // The quiet threshold is in days, so a minute-bucketed key is enough; recomposition alone never re-derives the list.
+    val minute = now / 60_000
+    val derived = remember(people, minute) { peopleBuckets(people, now) }
+    val days = derived.first
+    val quiet = derived.second
+    val rest = derived.third
     val subtitle = when {
         people.isEmpty() -> stringResource(R.string.people_sub_empty)
         quiet.isEmpty() -> stringResource(R.string.people_sub_all, people.size)
@@ -58,7 +72,7 @@ fun PeopleScreen(people: List<Person>, actions: PeopleActions, bottomPadding: Dp
         },
         fab = {
             ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Rounded.PersonAdd, null) },
-                text = { Text(stringResource(R.string.people_add)) }, modifier = Modifier.padding(bottom = bottomPadding - 40.dp))
+                text = { Text(stringResource(R.string.people_add)) }, modifier = Modifier.padding(bottom = (bottomPadding - 40.dp).coerceAtLeast(0.dp)))
         }) { pad ->
         if (people.isEmpty()) {
             Column(Modifier.padding(pad).fillMaxWidth()) {

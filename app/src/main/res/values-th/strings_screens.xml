@@ -109,6 +109,14 @@
     <string name="tasks_weekend">สุดสัปดาห์นี้</string>
     <string name="tasks_next_week">สัปดาห์หน้า</string>
     <string name="tasks_when">เมื่อไร</string>
+    <string name="tasks_search">ค้นหางาน</string>
+    <string name="tasks_late">ล่าช้า: %1$s</string>
+    <string name="tasks_edit">แก้ไข</string>
+    <string name="tasks_filter_late">ล่าช้า</string>
+    <string name="tasks_notes">โน้ต</string>
+    <string name="tasks_done_count">เสร็จ %1$d จาก %2$d</string>
+    <string name="tasks_delete_title">ลบ “%1$s” ไหม</string>
+    <string name="tasks_delete_line">การทำเช่นนี้จะลบมันทุกที่และเลิกทำไม่ได้</string>
     <string name="routines_once_at">ครั้งเดียว %1$s</string>
     <string name="routines_once">ครั้งเดียว</string>
     <string name="routines_daily_at">ทุกวันเวลา %1$s</string>
@@ -161,6 +169,7 @@
     <string name="routines_save">บันทึกกิจวัตร</string>
     <string name="routines_run_now">รันเดี๋ยวนี้</string>
     <string name="routines_delete">ลบ</string>
+    <string name="routines_need_fields">กรอกชื่อ คำสั่ง และตารางเวลาให้ครบ แล้วจะบันทึกให้</string>
     <string name="routines_start_from">เริ่มจาก</string>
     <string name="routines_name">ชื่อ</string>
     <string name="routines_name_hint">สรุปตอนเช้า</string>

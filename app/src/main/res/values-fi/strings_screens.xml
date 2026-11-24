@@ -115,6 +115,14 @@
     <string name="tasks_weekend">Tänä viikonloppuna</string>
     <string name="tasks_next_week">Ensi viikolla</string>
     <string name="tasks_when">Milloin</string>
+    <string name="tasks_search">Hae tehtäviä</string>
+    <string name="tasks_late">Myöhässä: %1$s</string>
+    <string name="tasks_edit">Muokkaa</string>
+    <string name="tasks_filter_late">Myöhässä</string>
+    <string name="tasks_notes">Muistiinpanot</string>
+    <string name="tasks_done_count">%1$d / %2$d valmiina</string>
+    <string name="tasks_delete_title">Poistetaanko ”%1$s”?</string>
+    <string name="tasks_delete_line">Tämä poistaa sen kaikkialta, eikä sitä voi kumota.</string>
     <string name="routines_once_at">Kerran, %1$s</string>
     <string name="routines_once">Kerran</string>
     <string name="routines_daily_at">Joka päivä klo %1$s</string>
@@ -169,6 +177,7 @@
     <string name="routines_save">Tallenna rutiini</string>
     <string name="routines_run_now">Suorita nyt</string>
     <string name="routines_delete">Poista</string>
+    <string name="routines_need_fields">Täytä nimi, kehote ja aikataulu, niin tämä tallentuu.</string>
     <string name="routines_start_from">ALOITUS</string>
     <string name="routines_name">Nimi</string>
     <string name="routines_name_hint">Aamukatsaus</string>

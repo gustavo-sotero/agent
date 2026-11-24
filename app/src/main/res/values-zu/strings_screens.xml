@@ -116,6 +116,14 @@
     <string name="tasks_weekend">Impelasonto</string>
     <string name="tasks_next_week">Ngeviki elizayo</string>
     <string name="tasks_when">Nini</string>
+    <string name="tasks_search">Sesha imisebenzi</string>
+    <string name="tasks_late">Igejiwe: %1$s</string>
+    <string name="tasks_edit">Hlela</string>
+    <string name="tasks_filter_late">Igejiwe</string>
+    <string name="tasks_notes">Amanothi</string>
+    <string name="tasks_done_count">%1$d kwabangu-%2$d kuqediwe</string>
+    <string name="tasks_delete_title">Susa \"%1$s\"?</string>
+    <string name="tasks_delete_line">Lokhu kuyisusa kuyo yonke indawo, futhi ngeke kubuyiselwe.</string>
     <string name="routines_once_at">Kanye, %1$s</string>
     <string name="routines_once">Kanye</string>
     <string name="routines_daily_at">Njalo ngosuku ngo-%1$s</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">Londoloza i-routine</string>
     <string name="routines_run_now">Yisebenzise manje</string>
     <string name="routines_delete">Susa</string>
+    <string name="routines_need_fields">Qedela igama, umyalo kanye neshejuli, futhi lokhu kuzolondolozwa.</string>
     <string name="routines_start_from">QALA KUSUKA</string>
     <string name="routines_name">Igama</string>
     <string name="routines_name_hint">Isifinyezo sasekuseni</string>

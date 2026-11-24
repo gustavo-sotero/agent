@@ -227,6 +227,7 @@
     <string name="home_need_question">سؤال</string>
     <string name="home_need_swipe_cd">%1$s. اسحب لمسحه، واضغط مطولًا للمزيد</string>
     <string name="home_need_clear">مسح</string>
+    <string name="home_need_got_it">فهمت</string>
     <string name="home_need_handled">تمت معالجة هذا بالفعل</string>
     <string name="home_need_missing">لم يعد هذا موجودًا</string>
     <string name="home_need_nothing">لا شيء يحتاج إليك الآن.</string>

@@ -116,6 +116,14 @@
     <string name="tasks_weekend">આ સપ્તાહાંત</string>
     <string name="tasks_next_week">આવતા અઠવાડિયે</string>
     <string name="tasks_when">ક્યારે</string>
+    <string name="tasks_search">કાર્યો શોધો</string>
+    <string name="tasks_late">મોડું: %1$s</string>
+    <string name="tasks_edit">સંપાદિત કરો</string>
+    <string name="tasks_filter_late">મોડું</string>
+    <string name="tasks_notes">નોંધ</string>
+    <string name="tasks_done_count">%2$d માંથી %1$d પૂર્ણ</string>
+    <string name="tasks_delete_title">\"%1$s\" ડિલીટ કરવું?</string>
+    <string name="tasks_delete_line">આ તેને બધે દૂર કરશે, અને તેને પાછું લાવી શકાશે નહીં.</string>
     <string name="routines_once_at">એક વાર, %1$s</string>
     <string name="routines_once">એક વાર</string>
     <string name="routines_daily_at">દરરોજ %1$s વાગ્યે</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">રૂટિન સાચવો</string>
     <string name="routines_run_now">હમણાં ચલાવો</string>
     <string name="routines_delete">ડિલીટ કરો</string>
+    <string name="routines_need_fields">નામ, પ્રોમ્પ્ટ અને સમયપત્રક પૂરું કરો, પછી આ સાચવાશે.</string>
     <string name="routines_start_from">ક્યાંથી શરૂ કરવું</string>
     <string name="routines_name">નામ</string>
     <string name="routines_name_hint">સવારની માહિતી</string>

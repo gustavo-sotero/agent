@@ -96,6 +96,8 @@
     <string name="chat_send">送信（上にスワイプで音声返信）</string>
     <string name="ui_card_didnt_refresh">更新されませんでした</string>
     <string name="ui_open">開く</string>
+    <string name="ui_open_menu">メニューを開く</string>
+    <string name="ui_undo">元に戻す</string>
     <string name="ui_card_updated">%1$s に更新</string>
     <string name="ui_card_eyebrow">カード</string>
     <string name="ui_card_deleted">このカードは削除されました</string>

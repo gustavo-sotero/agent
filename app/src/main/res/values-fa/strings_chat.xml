@@ -101,6 +101,8 @@
     <string name="chat_send">ارسال (برای پاسخ صوتی به بالا بکشید)</string>
     <string name="ui_card_didnt_refresh">تازه‌سازی نشد</string>
     <string name="ui_open">باز کردن</string>
+    <string name="ui_open_menu">باز کردن منو</string>
+    <string name="ui_undo">واگردانی</string>
     <string name="ui_card_updated">%1$s به‌روز شد</string>
     <string name="ui_card_eyebrow">کارت</string>
     <string name="ui_card_deleted">این کارت حذف شد</string>

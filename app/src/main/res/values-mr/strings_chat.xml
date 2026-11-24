@@ -101,6 +101,8 @@
     <string name="chat_send">पाठवा (व्हॉइस उत्तरासाठी वर स्वाइप करा)</string>
     <string name="ui_card_didnt_refresh">रिफ्रेश झाले नाही</string>
     <string name="ui_open">उघडा</string>
+    <string name="ui_open_menu">मेनू उघडा</string>
+    <string name="ui_undo">पूर्वस्थितीत आणा</string>
     <string name="ui_card_updated">%1$s अपडेट केले</string>
     <string name="ui_card_eyebrow">कार्ड</string>
     <string name="ui_card_deleted">हे कार्ड हटवले गेले</string>

@@ -224,6 +224,7 @@
     <string name="home_need_question">Question</string>
     <string name="home_need_swipe_cd">%1$s. Balayez pour effacer, maintenez pour plus</string>
     <string name="home_need_clear">Effacer</string>
+    <string name="home_need_got_it">Compris</string>
     <string name="home_need_handled">C\'était déjà traité</string>
     <string name="home_need_missing">Ce n\'est plus là</string>
     <string name="home_need_nothing">Rien n\'a besoin de vous pour l\'instant.</string>

@@ -25,6 +25,15 @@ class ReminderPlanTest {
         assertTrue(ReminderPlan.plan(listOf(Due(1, "x", now + h)), armed, emptySet(), now).arm.isEmpty())
         assertEquals(armed, ReminderPlan.plan(listOf(Due(1, "x", now + h)), armed, emptySet(), now, force = true).arm)
     }
+    @Test fun handledTasksAreNotArmedOrCancelled() {
+        val tasks = listOf(Due(1, "Already escalating", now - h), Due(2, "Waiting", now + h))
+        val p = ReminderPlan.plan(tasks, mapOf(1L to now + h), emptySet(), now, handled = setOf(1L))
+        assertFalse("a handled task is armed by its state row", p.arm.containsKey(1L))
+        assertTrue("a handled task keeps its attempt", p.cancel.isEmpty())
+        assertTrue("a handled task is not said again", p.missed.isEmpty())
+        assertEquals(setOf(2L), p.arm.keys)
+    }
+
     @Test fun aMissedReminderIsSaidOnceAndOnlyIfRecent() {
         val tasks = listOf(Due(1, "Check in for flight", now - h), Due(2, "Old one", now - 30 * h))
         val p = ReminderPlan.plan(tasks, emptyMap(), emptySet(), now)

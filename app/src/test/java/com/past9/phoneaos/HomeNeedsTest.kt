@@ -97,15 +97,46 @@ class HomeNeedsTest {
         store.dismiss(need("q2")); store.dismiss(need("b10"))
         store.snooze(need("t11"), now + 3_600_000L)
         assertEquals(listOf("q1", "q3", "q4"), shown(store))
-        // A restart reads the same thing back, and a fresh sync of the same rows brings nothing back.
+        // Cards stay cleared across a restart; a task's hidden state was only in flight, so the to-do comes back.
         val again = NeedStore({ disk }, {})
         again.prune(items, tasks, now)
-        assertEquals(listOf("q1", "q3", "q4"), shown(again))
+        assertEquals(listOf("q1", "q3", "q4", "t11"), shown(again))
         // Rows not loaded yet (start-up) must not forget what he cleared.
         again.prune(emptyList(), emptyList(), now)
-        assertEquals(listOf("q1", "q3", "q4"), shown(again))
-        // The snooze runs out: the to-do is back, the cleared cards stay cleared.
-        assertEquals(listOf("q1", "q3", "q4", "t11"), shown(again, now + 3_600_001L))
+        assertEquals(listOf("q1", "q3", "q4", "t11"), shown(again))
+    }
+
+    @Test
+    fun aTaskSwipeIsNotPersisted() {
+        var disk: String? = null
+        val store = NeedStore({ disk }, { disk = it })
+        store.dismiss(need("t11"))
+        assertFalse((Needs.visible(Needs.todos(tasks), store.hidden.value, now)).any { it.key == "t11" })
+        assertFalse(disk.orEmpty().contains("t11"))
+        val restart = NeedStore({ disk }, {})
+        assertTrue(Needs.visible(Needs.todos(tasks), restart.hidden.value, now).any { it.key == "t11" })
+    }
+
+    @Test
+    fun aStoredTaskKeyFromTheOldShapeIsForgotten() {
+        // Before this change a to-do could be "cleared from Home" and stay open in Tasks; that saved key is exactly
+        // the state the swipe now replaces, so it must not keep the card hidden after the upgrade.
+        val disk = org.json.JSONObject()
+            .put("dismissed", org.json.JSONObject().put("t11", "open"))
+            .put("snoozed", org.json.JSONObject())
+            .toString()
+        val store = NeedStore({ disk }, {})
+        assertTrue(Needs.visible(Needs.todos(tasks), store.hidden.value, now).any { it.key == "t11" })
+    }
+
+    @Test
+    fun aCardDismissIsUndone() {
+        val store = NeedStore()
+        val card = need("q2")
+        store.dismiss(card)
+        assertFalse(Needs.visible(Needs.needs(items, tasks), store.hidden.value, now).any { it.key == "q2" })
+        store.restore(card.key)
+        assertTrue(Needs.visible(Needs.needs(items, tasks), store.hidden.value, now).any { it.key == "q2" })
     }
 
     @Test

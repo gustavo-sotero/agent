@@ -39,12 +39,29 @@ fun AssistantSheet(agentName: String, onDismiss: () -> Unit, held: Boolean? = nu
                    steps: AssistRole.Guide? = null, liveVoice: Boolean? = null, liveSees: Boolean? = null) {
     val context = LocalContext.current
     // The phone's picker lists the app under its own label, which is not always the agent's name.
-    val guide = steps ?: remember { AssistRole.guide(runCatching { context.applicationInfo.loadLabel(context.packageManager).toString() }.getOrDefault("").ifBlank { "this app" }) }
+    // Reading it and asking the role manager both cross into the system: off the main thread, with a fallback until each lands.
+    val label = com.past9.phoneaos.ui.rememberLoaded(Unit) { runCatching { context.applicationInfo.loadLabel(context.packageManager).toString() }.getOrDefault("").ifBlank { "this app" } }
+    val guide = steps ?: remember(label) { AssistRole.guide(label ?: "this app") }
     var tick by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose { } }
-    val isHeld = held ?: remember(tick) { AssistRole.held(context) }
-    var screenOn by remember(tick) { mutableStateOf(readScreen ?: AssistPrefs.readScreen(context)) }
-    var pictureOn by remember(tick) { mutableStateOf(readPicture ?: AssistPrefs.readScreenshot(context)) }
+    val loadedHeld = com.past9.phoneaos.ui.rememberLoaded(tick) { AssistRole.held(context) }
+    val isHeld = held ?: loadedHeld ?: false
+    // The switches below read preferences: loaded once per resume, off the main thread, and the person's taps win.
+    val loadedScreen = com.past9.phoneaos.ui.rememberLoaded(tick) { AssistPrefs.readScreen(context) }
+    val loadedPicture = com.past9.phoneaos.ui.rememberLoaded(tick) { AssistPrefs.readScreenshot(context) }
+    val loadedLock = com.past9.phoneaos.ui.rememberLoaded(tick) { AssistPrefs.overLockScreen(context) }
+    val loadedLive = com.past9.phoneaos.ui.rememberLoaded(tick) { AssistPrefs.liveVoice(context) }
+    val loadedSees = com.past9.phoneaos.ui.rememberLoaded(tick) { AssistPrefs.liveSees(context) }
+    var screenNow by remember { mutableStateOf<Boolean?>(null) }
+    var pictureNow by remember { mutableStateOf<Boolean?>(null) }
+    var lockNow by remember { mutableStateOf<Boolean?>(null) }
+    var liveNow by remember { mutableStateOf<Boolean?>(null) }
+    var seesNow by remember { mutableStateOf<Boolean?>(null) }
+    val screenOn = screenNow ?: readScreen ?: loadedScreen ?: false
+    val pictureOn = pictureNow ?: readPicture ?: loadedPicture ?: false
+    val lockOn = lockNow ?: loadedLock ?: false
+    val liveOn = liveNow ?: liveVoice ?: loadedLive ?: false
+    val seesOn = seesNow ?: liveSees ?: loadedSees ?: false
     val cs = MaterialTheme.colorScheme
     AppSheet(Icons.Rounded.Assistant, stringResource(R.string.settings_default_assistant), if (isHeld) stringResource(R.string.assist_is_assistant, agentName) else stringResource(R.string.assist_make_assistant, agentName),
         onDismiss = onDismiss, primary = if (isHeld) stringResource(R.string.assist_try_now) else stringResource(R.string.main_open_settings), primaryEnabled = true,
@@ -74,18 +91,15 @@ fun AssistantSheet(agentName: String, onDismiss: () -> Unit, held: Boolean? = nu
         Text(stringResource(R.string.assist_screen_knowledge), style = MaterialTheme.typography.titleSmall)
         SwitchRow(Icons.Rounded.Visibility, stringResource(R.string.assist_read_screen),
             stringResource(R.string.assist_read_screen_line, agentName),
-            screenOn) { on -> screenOn = on; if (!on) pictureOn = false; AssistPrefs.setReadScreen(context, on) }
+            screenOn) { on -> screenNow = on; if (!on) pictureNow = false; AssistPrefs.setReadScreen(context, on) }
         SwitchRow(Icons.Rounded.Image, stringResource(R.string.assist_send_picture), stringResource(R.string.assist_send_picture_line),
-            pictureOn, enabled = screenOn) { on -> pictureOn = on; AssistPrefs.setReadScreenshot(context, on) }
-        var lockOn by remember(tick) { mutableStateOf(AssistPrefs.overLockScreen(context)) }
+            pictureOn, enabled = screenOn) { on -> pictureNow = on; AssistPrefs.setReadScreenshot(context, on) }
         SwitchRow(Icons.Rounded.Lock, stringResource(R.string.assist_over_lock), stringResource(R.string.assist_over_lock_line),
-            lockOn) { on -> lockOn = on; AssistPrefs.setOverLockScreen(context, on) }
-        var liveOn by remember(tick) { mutableStateOf(liveVoice ?: AssistPrefs.liveVoice(context)) }
+            lockOn) { on -> lockNow = on; AssistPrefs.setOverLockScreen(context, on) }
         SwitchRow(Icons.Rounded.GraphicEq, stringResource(R.string.assist_live_voice), stringResource(R.string.assist_live_voice_line, agentName),
-            liveOn) { on -> liveOn = on; AssistPrefs.setLiveVoice(context, on) }
-        var seesOn by remember(tick) { mutableStateOf(liveSees ?: (screenOn && AssistPrefs.liveSees(context))) }
+            liveOn) { on -> liveNow = on; AssistPrefs.setLiveVoice(context, on) }
         SwitchRow(Icons.Rounded.Visibility, "Live sees your screen", "While live voice is on, $agentName looks at your screen about once a second, so \"what is this?\" is answered at once. Needs \"read the screen\" above. Never banking or money apps.",
-            seesOn, enabled = screenOn && liveOn) { on -> seesOn = on; AssistPrefs.setLiveSees(context, on) }
+            seesOn, enabled = screenOn && liveOn) { on -> seesNow = on; AssistPrefs.setLiveSees(context, on) }
         LiveTurnTaking(enabled = liveOn)
         Spacer(Modifier.height(8.dp))
         Text(stringResource(R.string.assist_never_reads_money),
@@ -129,9 +143,16 @@ private fun SwitchRow(icon: ImageVector, title: String, line: String, on: Boolea
 internal fun LiveTurnTaking(enabled: Boolean) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
-    var patience by remember { mutableStateOf(AssistPrefs.livePatience(context)) }
-    var waitOn by remember { mutableStateOf(AssistPrefs.liveWaitForMe(context)) }
-    var autoLang by remember { mutableStateOf(AssistPrefs.liveAutoLanguage(context)) }
+    // Preferences: loaded once off the main thread; the person's taps win from then on.
+    val loadedPatience = com.past9.phoneaos.ui.rememberLoaded(Unit) { AssistPrefs.livePatience(context) }
+    val loadedWait = com.past9.phoneaos.ui.rememberLoaded(Unit) { AssistPrefs.liveWaitForMe(context) }
+    val loadedAutoLang = com.past9.phoneaos.ui.rememberLoaded(Unit) { AssistPrefs.liveAutoLanguage(context) }
+    var patienceNow by remember { mutableStateOf<String?>(null) }
+    var waitNow by remember { mutableStateOf<Boolean?>(null) }
+    var langNow by remember { mutableStateOf<Boolean?>(null) }
+    val patience = patienceNow ?: loadedPatience ?: com.past9.phoneaos.voice.LiveTuning.Patience.PATIENT.key
+    val waitOn = waitNow ?: loadedWait ?: false
+    val autoLang = langNow ?: loadedAutoLang ?: false
     Spacer(Modifier.height(16.dp))
     Text("How Live takes turns", style = MaterialTheme.typography.titleSmall)
     Spacer(Modifier.height(2.dp))
@@ -139,11 +160,11 @@ internal fun LiveTurnTaking(enabled: Boolean) {
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(com.past9.phoneaos.voice.LiveTuning.Patience.QUICK to "Quick", com.past9.phoneaos.voice.LiveTuning.Patience.PATIENT to "Patient", com.past9.phoneaos.voice.LiveTuning.Patience.VERY to "Very patient").forEach { (p, label) ->
-            FilterChip(selected = patience == p.key && !waitOn, enabled = enabled && !waitOn, onClick = { patience = p.key; AssistPrefs.setLivePatience(context, p.key) }, label = { Text(label) })
+            FilterChip(selected = patience == p.key && !waitOn, enabled = enabled && !waitOn, onClick = { patienceNow = p.key; AssistPrefs.setLivePatience(context, p.key) }, label = { Text(label) })
         }
     }
     SwitchRow(Icons.Rounded.GraphicEq, "Wait for me", "Live only listens between Tap to talk and I'm done, so it never answers before you say so.",
-        waitOn, enabled = enabled) { on -> waitOn = on; AssistPrefs.setLiveWaitForMe(context, on) }
+        waitOn, enabled = enabled) { on -> waitNow = on; AssistPrefs.setLiveWaitForMe(context, on) }
     SwitchRow(Icons.Rounded.GraphicEq, "Follow my language", "Understands several languages in one sentence instead of pinning English. Off keeps English pinned.",
-        autoLang, enabled = enabled) { on -> autoLang = on; AssistPrefs.setLiveAutoLanguage(context, on) }
+        autoLang, enabled = enabled) { on -> langNow = on; AssistPrefs.setLiveAutoLanguage(context, on) }
 }

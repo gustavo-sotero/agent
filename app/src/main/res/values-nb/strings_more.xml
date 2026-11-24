@@ -222,6 +222,7 @@
     <string name="home_need_question">Spørsmål</string>
     <string name="home_need_swipe_cd">%1$s. Sveip for å fjerne, hold for mer</string>
     <string name="home_need_clear">Fjern</string>
+    <string name="home_need_got_it">Skjønner</string>
     <string name="home_need_handled">Dette er allerede håndtert</string>
     <string name="home_need_missing">Dette finnes ikke lenger</string>
     <string name="home_need_nothing">Ingenting trenger deg akkurat nå.</string>

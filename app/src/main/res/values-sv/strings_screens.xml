@@ -115,6 +115,14 @@
     <string name="tasks_weekend">Den här helgen</string>
     <string name="tasks_next_week">Nästa vecka</string>
     <string name="tasks_when">När</string>
+    <string name="tasks_search">Sök uppgifter</string>
+    <string name="tasks_late">Försenad: %1$s</string>
+    <string name="tasks_edit">Redigera</string>
+    <string name="tasks_filter_late">Försenade</string>
+    <string name="tasks_notes">Anteckningar</string>
+    <string name="tasks_done_count">%1$d av %2$d klara</string>
+    <string name="tasks_delete_title">Radera ”%1$s”?</string>
+    <string name="tasks_delete_line">Det tar bort den överallt, och det går inte att ångra.</string>
     <string name="routines_once_at">En gång, %1$s</string>
     <string name="routines_once">En gång</string>
     <string name="routines_daily_at">Varje dag kl. %1$s</string>
@@ -169,6 +177,7 @@
     <string name="routines_save">Spara rutin</string>
     <string name="routines_run_now">Kör nu</string>
     <string name="routines_delete">Radera</string>
+    <string name="routines_need_fields">Fyll i namnet, prompten och schemat, så sparas det.</string>
     <string name="routines_start_from">STARTA FRÅN</string>
     <string name="routines_name">Namn</string>
     <string name="routines_name_hint">Morgonrapport</string>

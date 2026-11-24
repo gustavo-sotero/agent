@@ -158,6 +158,14 @@ class App : Application(), coil.ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        // Debug builds only: the first warning that a disk read, a write or a slow call landed on the main thread.
+        // Logged, never crashed: a diagnostic for manual testing, and the seam tests are the gate (docs/screen-performance.md).
+        if (com.past9.phoneaos.BuildConfig.DEBUG) {
+            android.os.StrictMode.setThreadPolicy(
+                android.os.StrictMode.ThreadPolicy.Builder()
+                    .detectDiskReads().detectDiskWrites().detectCustomSlowCalls().penaltyLog().build()
+            )
+        }
         CrashGuard.install(this)
         // What is in the message boxes, and any dictation the last run was cut off in.
         com.past9.phoneaos.data.DraftStore.init(java.io.File(filesDir, "drafts"))

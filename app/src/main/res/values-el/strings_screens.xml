@@ -116,6 +116,14 @@
     <string name="tasks_weekend">Αυτό το Σαββατοκύριακο</string>
     <string name="tasks_next_week">Την επόμενη εβδομάδα</string>
     <string name="tasks_when">Πότε</string>
+    <string name="tasks_search">Αναζήτηση εργασιών</string>
+    <string name="tasks_late">Καθυστερημένη: %1$s</string>
+    <string name="tasks_edit">Επεξεργασία</string>
+    <string name="tasks_filter_late">Καθυστερημένες</string>
+    <string name="tasks_notes">Σημειώσεις</string>
+    <string name="tasks_done_count">%1$d από %2$d έτοιμες</string>
+    <string name="tasks_delete_title">Διαγραφή «%1$s»;</string>
+    <string name="tasks_delete_line">Αυτό την αφαιρεί από παντού και δεν μπορεί να αναιρεθεί.</string>
     <string name="routines_once_at">Μία φορά, %1$s</string>
     <string name="routines_once">Μία φορά</string>
     <string name="routines_daily_at">Κάθε μέρα στις %1$s</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">Αποθήκευση ρουτίνας</string>
     <string name="routines_run_now">Εκτέλεση τώρα</string>
     <string name="routines_delete">Διαγραφή</string>
+    <string name="routines_need_fields">Συμπλήρωσε το όνομα, το αίτημα και το πρόγραμμα, και θα αποθηκευτεί.</string>
     <string name="routines_start_from">ΕΝΑΡΞΗ ΑΠΟ</string>
     <string name="routines_name">Όνομα</string>
     <string name="routines_name_hint">Πρωινή ενημέρωση</string>

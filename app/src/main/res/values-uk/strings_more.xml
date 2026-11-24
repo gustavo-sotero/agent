@@ -225,6 +225,7 @@
     <string name="home_need_question">Запитання</string>
     <string name="home_need_swipe_cd">%1$s. Змахніть, щоб прибрати, утримуйте для інших дій</string>
     <string name="home_need_clear">Прибрати</string>
+    <string name="home_need_got_it">Зрозуміло</string>
     <string name="home_need_handled">Це вже оброблено</string>
     <string name="home_need_missing">Цього більше немає</string>
     <string name="home_need_nothing">Зараз від вас нічого не потрібно.</string>

@@ -116,6 +116,14 @@
     <string name="tasks_weekend">በዚህ ቅዳሜና እሁድ</string>
     <string name="tasks_next_week">በሚቀጥለው ሳምንት</string>
     <string name="tasks_when">መቼ</string>
+    <string name="tasks_search">ተግባሮችን ፈልግ</string>
+    <string name="tasks_late">ዘግይቷል፦ %1$s</string>
+    <string name="tasks_edit">አርትዕ</string>
+    <string name="tasks_filter_late">ዘግይቷል</string>
+    <string name="tasks_notes">ማስታወሻዎች</string>
+    <string name="tasks_done_count">ከ%2$d ውስጥ %1$d ተጠናቋል</string>
+    <string name="tasks_delete_title">\"%1$s\" ይሰረዝ?</string>
+    <string name="tasks_delete_line">ይህ በሁሉም ቦታ ያስወግደዋል፣ እና መመለስ አይቻልም።</string>
     <string name="routines_once_at">አንድ ጊዜ፣ %1$s</string>
     <string name="routines_once">አንድ ጊዜ</string>
     <string name="routines_daily_at">በየቀኑ በ%1$s ሰዓት</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">ሥርዓቱን አስቀምጥ</string>
     <string name="routines_run_now">አሁን አሂድ</string>
     <string name="routines_delete">ሰርዝ</string>
+    <string name="routines_need_fields">ስሙን፣ ጥያቄውን እና መርሐግብሩን ጨርስ፤ ከዚያ ይቀመጣል።</string>
     <string name="routines_start_from">የሚጀምረው ከ</string>
     <string name="routines_name">ስም</string>
     <string name="routines_name_hint">የማለዳ አጭር መግለጫ</string>

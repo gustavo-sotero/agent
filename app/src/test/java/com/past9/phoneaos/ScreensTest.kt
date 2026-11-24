@@ -205,7 +205,7 @@ open class ScreensTest(private val dark: Boolean) {
         listOf(TriggerRow(1, "Morning brief", "daily", "07:00", "Brief me"), TriggerRow(2, "Bank alerts", "notification", "MyBank|", "Flag anything over R 1,000")),
         notifications24h = 14, notifApps = 3, browserLive = true)
 
-    @Test fun home() { shot("15-home") { HomeScreen(demoHome, HomeActions()) ; androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { HomeBar("memory", {}, {}) } } }
+    @Test fun home() { shot("15-home") { HomeScreen(demoHome, HomeActions()) } }
     @Test fun profile() { shot("16-profile") { ProfileScreen(demoHome, demoMem, ProfileActions()) } }
     @Test fun wikiPage() { shot("31-memory-page") { WikiPageScreen(demoMem[1], demoMem, {}, {}, {}, {}, {}) } }
     @Test fun tasksAgent() { shot("22-tasks-agent") { TasksScreen(demoGoals, demoTasks, TaskActions(), startTab = 1) } }
@@ -265,7 +265,7 @@ open class ScreensTest(private val dark: Boolean) {
         item("question", "APPROVAL|Post your first tweet|\"Hello X\" from @sam_dlamini",
             JSONObject().put("options", JSONArray(listOf("Approve", "Decline"))).put("why", "It posts in your name.").put("whyBy", "Nova"))),
         AgentStatus(true, "Waiting for you"), "Nova", "Sam", true, "", {}, ChatActions()) } }
-    @Test fun sheetTask() { sheet("80-sheet-task") { AddTaskSheet({}, {}) { _, _ -> } } }
+    @Test fun sheetTask() { sheet("80-sheet-task") { AddTaskSheet({}, {}) { _, _, _ -> } } }
     @Test fun sheetMemory() { sheet("81-sheet-memory") { PageEditor(MemoryRow(id = 3, title = "Lerato", body = "Lerato is his business partner at Acme. Invoices go to her on the 25th.", kind = "person", topics = "work, acme"), {}, {}, {}) } }
     @Test fun sheetMemoryNew() { sheet("82-sheet-memory-new") { PageEditor(MemoryRow(id = 0, title = "", body = "", source = "user"), {}, {}) } }
     @Test fun sheetRoutineNew() { sheet("83-sheet-routine-new") { RoutineEditor(TriggerRow(name = "", kind = "daily", spec = "07:00", prompt = ""), {}, {}, null, null) } }
@@ -317,5 +317,20 @@ open class ScreensTest(private val dark: Boolean) {
             connected = listOf(gmailWork, gmailHome, slackWork, Connection("ig1", "instagram", "ACTIVE", "instagram"), Connection("ig2", "instagram", "ACTIVE", "instagram")),
             profiles = listOf(workProfile, homeProfile))
         shot("59c-connections-apps-open") { ConnectionsScreen(st, ConnectionsActions(), initialAppsOpen = true) }
+    }
+
+    /** The one transient surface over the shell: a tick announces itself, and the announcement can be taken back. */
+    @Test fun homeWithTheUndoNotice() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        com.past9.phoneaos.ui.AppNotice.say(ctx.getString(R.string.tasks_done), ctx.getString(R.string.ui_undo)) {}
+        shot("15b-home-notice") {
+            HomeScreen(demoHome, HomeActions())
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+                androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                    com.past9.phoneaos.ui.AppNoticeHost()
+                }
+            }
+        }
+        com.past9.phoneaos.ui.AppNotice.current.value?.let { com.past9.phoneaos.ui.AppNotice.dismiss(it.id) }
     }
 }

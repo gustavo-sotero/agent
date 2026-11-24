@@ -225,6 +225,7 @@
     <string name="home_need_question">שאלה</string>
     <string name="home_need_swipe_cd">%1$s. החלק לניקוי, החזק לעוד</string>
     <string name="home_need_clear">נקה</string>
+    <string name="home_need_got_it">הבנתי</string>
     <string name="home_need_handled">כבר טופל</string>
     <string name="home_need_missing">זה כבר לא שם</string>
     <string name="home_need_nothing">שום דבר לא צריך אותך כרגע.</string>

@@ -144,6 +144,14 @@
     <string name="tasks_weekend">نهاية هذا الأسبوع</string>
     <string name="tasks_next_week">الأسبوع القادم</string>
     <string name="tasks_when">متى</string>
+    <string name="tasks_search">البحث في المهام</string>
+    <string name="tasks_late">متأخرة: %1$s</string>
+    <string name="tasks_edit">تعديل</string>
+    <string name="tasks_filter_late">متأخرة</string>
+    <string name="tasks_notes">ملاحظات</string>
+    <string name="tasks_done_count">%1$d من %2$d منجزة</string>
+    <string name="tasks_delete_title">حذف \"%1$s\"؟</string>
+    <string name="tasks_delete_line">سيؤدي هذا إلى إزالته في كل مكان، ولا يمكن التراجع عنه.</string>
     <string name="routines_once_at">مرة واحدة، %1$s</string>
     <string name="routines_once">مرة واحدة</string>
     <string name="routines_daily_at">كل يوم الساعة %1$s</string>
@@ -206,6 +214,7 @@
     <string name="routines_save">حفظ الروتين</string>
     <string name="routines_run_now">شغّله الآن</string>
     <string name="routines_delete">حذف</string>
+    <string name="routines_need_fields">أكمل الاسم والطلب والجدول، وسيُحفظ هذا.</string>
     <string name="routines_start_from">يبدأ من</string>
     <string name="routines_name">الاسم</string>
     <string name="routines_name_hint">ملخص الصباح</string>

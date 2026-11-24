@@ -116,6 +116,14 @@
     <string name="tasks_weekend">This weekend</string>
     <string name="tasks_next_week">Next week</string>
     <string name="tasks_when">When</string>
+    <string name="tasks_search">Search tasks</string>
+    <string name="tasks_late">Late: %1$s</string>
+    <string name="tasks_edit">Edit</string>
+    <string name="tasks_filter_late">Late</string>
+    <string name="tasks_notes">Notes</string>
+    <string name="tasks_done_count">%1$d of %2$d done</string>
+    <string name="tasks_delete_title">Delete \"%1$s\"?</string>
+    <string name="tasks_delete_line">This removes it everywhere, and it can\'t be undone.</string>
     <string name="routines_once_at">Once, %1$s</string>
     <string name="routines_once">Once</string>
     <string name="routines_daily_at">Every day at %1$s</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">Save routine</string>
     <string name="routines_run_now">Run now</string>
     <string name="routines_delete">Delete</string>
+    <string name="routines_need_fields">Finish the name, the prompt and the schedule, and this will save.</string>
     <string name="routines_start_from">START FROM</string>
     <string name="routines_name">Name</string>
     <string name="routines_name_hint">Morning brief</string>

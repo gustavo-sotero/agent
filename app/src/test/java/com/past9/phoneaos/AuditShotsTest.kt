@@ -66,6 +66,8 @@ import com.past9.phoneaos.voice.Dictations
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -91,6 +93,10 @@ class AuditShotsTest(private val width: Int, private val height: Int, private va
         fun params() = listOf(arrayOf<Any>(390, 844, false), arrayOf<Any>(390, 844, true), arrayOf<Any>(360, 780, false), arrayOf<Any>(360, 780, true))
     }
     @get:Rule val rule = createComposeRule()
+
+    // The screens that load off-main render their loaded state synchronously for the shot.
+    @Before fun unconfinedLoads() { com.past9.phoneaos.ui.Loads.io = kotlinx.coroutines.Dispatchers.Unconfined }
+    @After fun resetLoads() { com.past9.phoneaos.ui.Loads.io = kotlinx.coroutines.Dispatchers.IO }
 
     private val ctx get() = ApplicationProvider.getApplicationContext<android.content.Context>()
 
@@ -375,7 +381,7 @@ class AuditShotsTest(private val width: Int, private val height: Int, private va
         SheetChoice("a", "Personal", "Your own accounts", selected = true), SheetChoice("b", "Strat Edge Works and every partner company we sell with", "Microsoft 365, Slack, the shared mailbox and the tender desk for the whole group of companies"),
         SheetChoice("c", "Guavas"), SheetChoice("d", "Supercalifragilisticexpialidocious-Supercalifragilisticexpialidocious", unbroken), SheetChoice("e", "Impetix", "Outreach"), SheetChoice("f", "Cosmiprint", "The agents' own business"),
         SheetChoice("g", "MemGallery"), SheetChoice("h", "StudyCanvas", "Learners")), {}, {}, line = "It decides which accounts this app's sign-in belongs to.") } }
-    @Test fun addTaskSheet360() { sheet("a91-sheet-task") { AddTaskSheet({}, {}) { _, _ -> } } }
+    @Test fun addTaskSheet360() { sheet("a91-sheet-task") { AddTaskSheet({}, {}) { _, _, _ -> } } }
 
     // ---------- stress states on the main screens ----------
     @Test fun chatStress() {
@@ -416,10 +422,10 @@ class AuditShotsTest(private val width: Int, private val height: Int, private va
             (1..23).map { TriggerRow(it.toLong(), "Routine $it", "daily", "07:00", "Do it") }, notifications24h = 1240, notifApps = 37, browserLive = true, miniApps = apps,
             cards = listOf(com.past9.phoneaos.cards.Card("m", "Monitor prices on every store in South Africa", "tag", "", headline = "R 1,203,299.00 cheapest of 1,482 listings", updatedAt = now - 2 * 3_600_000),
                 com.past9.phoneaos.cards.Card("o", "O", "mail", "", headline = "", updatedAt = 0L)))
-        start { HomeScreen(s, HomeActions()); Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { HomeBar("home", {}, {}) } }
+        start { HomeScreen(s, HomeActions()) }
         cap("a95-home-stress-1-top"); scrollDown(); cap("a95-home-stress-2-middle"); scrollDown(); cap("a95-home-stress-3-bottom")
     }
-    @Test fun homeEmpty() { shot("a96-home-empty") { HomeScreen(HomeState("Your agent", "", AgentStatus(), emptyList(), emptyList(), emptyList(), emptyList()), HomeActions()); Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { HomeBar("home", {}, {}) } } }
+    @Test fun homeEmpty() { shot("a96-home-empty") { HomeScreen(HomeState("Your agent", "", AgentStatus(), emptyList(), emptyList(), emptyList(), emptyList()), HomeActions()) } }
     @Test fun routinesEmpty() { shot("a97-routines-empty") { RoutinesScreen(emptyList(), RoutineActions()) } }
     @Test fun routinesStress() {
         val r = listOf(TriggerRow(1, longName, "daily", "07:00", "Brief me on $unbroken and everything else that matters today.", lastRunAt = now - 3_600_000 * 5, lastResult = "Failed: $unbroken"),

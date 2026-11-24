@@ -109,6 +109,14 @@
     <string name="tasks_weekend">ចុងសប្តាហ៍នេះ</string>
     <string name="tasks_next_week">សប្តាហ៍ក្រោយ</string>
     <string name="tasks_when">ពេលណា</string>
+    <string name="tasks_search">ស្វែងរកកិច្ចការ</string>
+    <string name="tasks_late">យឺត៖ %1$s</string>
+    <string name="tasks_edit">កែ</string>
+    <string name="tasks_filter_late">យឺត</string>
+    <string name="tasks_notes">កំណត់ចំណាំ</string>
+    <string name="tasks_done_count">%1$d ក្នុង %2$d រួចរាល់</string>
+    <string name="tasks_delete_title">លុប “%1$s”?</string>
+    <string name="tasks_delete_line">វានឹងដកវាចេញពីគ្រប់ទីកន្លែង ហើយមិនអាចត្រឡប់វិញបានទេ។</string>
     <string name="routines_once_at">មួយដង %1$s</string>
     <string name="routines_once">មួយដង</string>
     <string name="routines_daily_at">រៀងរាល់ថ្ងៃនៅម៉ោង %1$s</string>
@@ -161,6 +169,7 @@
     <string name="routines_save">រក្សាទុកកិច្ចការទៀងទាត់</string>
     <string name="routines_run_now">ដំណើរការឥឡូវ</string>
     <string name="routines_delete">លុប</string>
+    <string name="routines_need_fields">បំពេញឈ្មោះ សំណើ និងកាលវិភាគ ហើយវានឹងរក្សាទុក។</string>
     <string name="routines_start_from">ចាប់ផ្តើមពី</string>
     <string name="routines_name">ឈ្មោះ</string>
     <string name="routines_name_hint">សេចក្តីសង្ខេបពេលព្រឹក</string>

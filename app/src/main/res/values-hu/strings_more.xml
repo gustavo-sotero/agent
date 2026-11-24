@@ -223,6 +223,7 @@
     <string name="home_need_question">Kérdés</string>
     <string name="home_need_swipe_cd">%1$s. Húzd el az eltávolításhoz, tartsd lenyomva továbbiakért</string>
     <string name="home_need_clear">Eltávolítás</string>
+    <string name="home_need_got_it">Értem</string>
     <string name="home_need_handled">Ezt már elintézték</string>
     <string name="home_need_missing">Ez már nincs itt</string>
     <string name="home_need_nothing">Most semmi sem igényel téged.</string>

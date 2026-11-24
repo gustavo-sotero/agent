@@ -49,21 +49,27 @@ data class BrowserSettingsActions(
  */
 @Composable
 internal fun BrowserSheet(actions: BrowserSettingsActions, onDismiss: () -> Unit) {
-    var origins by remember { mutableStateOf(actions.origins()) }
+    // The saved list and switch come from preferences: load them once, off the main thread, and let the person's
+    // own edits win from then on.
+    val loadedOrigins = com.past9.phoneaos.ui.rememberLoaded(Unit) { actions.origins() }
+    val loadedCallVoice = com.past9.phoneaos.ui.rememberLoaded(Unit) { actions.callVoiceOn() }
+    var originsNow by remember { mutableStateOf<List<String>?>(null) }
+    var callVoiceNow by remember { mutableStateOf<Boolean?>(null) }
+    val origins = originsNow ?: loadedOrigins
+    val callVoice = callVoiceNow ?: loadedCallVoice ?: false
     var typed by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var callVoice by remember { mutableStateOf(actions.callVoiceOn()) }
     fun add() {
         if (typed.isBlank()) return
         error = actions.addOrigin(typed)
-        if (error == null) { typed = ""; origins = actions.origins() }
+        if (error == null) { typed = ""; originsNow = actions.origins() }
     }
     com.past9.phoneaos.ui.AgentSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding()) {
             com.past9.phoneaos.ui.SheetHead(Icons.Rounded.Public, stringResource(R.string.settings_browser), stringResource(R.string.settings_browser_sites),
                 stringResource(R.string.browser_sites_body))
             Spacer(Modifier.height(20.dp))
-            AppCard(padding = PaddingValues(vertical = 4.dp)) {
+            if (origins != null) AppCard(padding = PaddingValues(vertical = 4.dp)) {
                 if (origins.isEmpty()) Text(stringResource(R.string.browser_no_sites), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp))
                 origins.forEach { origin ->
@@ -73,7 +79,7 @@ internal fun BrowserSheet(actions: BrowserSettingsActions, onDismiss: () -> Unit
                         Text(origin.removePrefix("https://"), style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                             color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                         val removeDesc = stringResource(R.string.browser_remove_site, origin.removePrefix("https://"))
-                        IconButton(onClick = { actions.removeOrigin(origin); origins = actions.origins() },
+                        IconButton(onClick = { actions.removeOrigin(origin); originsNow = actions.origins() },
                             modifier = Modifier.semantics { contentDescription = removeDesc }) {
                             Icon(Icons.Rounded.Close, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -103,7 +109,7 @@ internal fun BrowserSheet(actions: BrowserSettingsActions, onDismiss: () -> Unit
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(8.dp))
-                    Switch(callVoice, { on -> callVoice = on; actions.setCallVoiceOn(on) }, modifier = Modifier.testTag("call-voice"))
+                    Switch(callVoice, { on -> callVoiceNow = on; actions.setCallVoiceOn(on) }, modifier = Modifier.testTag("call-voice"))
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -120,8 +126,14 @@ internal fun BrowserSheet(actions: BrowserSettingsActions, onDismiss: () -> Unit
 @Composable
 private fun TestCallingCard(actions: BrowserSettingsActions) {
     val cs = MaterialTheme.colorScheme
-    var numbers by remember { mutableStateOf(actions.testNumbers()) }
-    var on by remember { mutableStateOf(actions.testCallingOn()) }
+    // The saved numbers and the switch come from preferences: loaded once, off the main thread.
+    val loadedNumbers = com.past9.phoneaos.ui.rememberLoaded(Unit) { actions.testNumbers() }
+    val loadedOn = com.past9.phoneaos.ui.rememberLoaded(Unit) { actions.testCallingOn() }
+    var numbersNow by remember { mutableStateOf<List<String>?>(null) }
+    var onNow by remember { mutableStateOf<Boolean?>(null) }
+    val numbers = numbersNow ?: loadedNumbers
+    val listed = numbers.orEmpty()
+    val on = onNow ?: loadedOn ?: false
     var typed by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var confirming by remember { mutableStateOf(false) }
@@ -129,7 +141,7 @@ private fun TestCallingCard(actions: BrowserSettingsActions) {
     fun add() {
         if (typed.isBlank()) return
         error = actions.addTestNumber(typed)
-        if (error == null) { typed = ""; numbers = actions.testNumbers() }
+        if (error == null) { typed = ""; numbersNow = actions.testNumbers() }
     }
     AppCard(padding = PaddingValues(vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -144,8 +156,8 @@ private fun TestCallingCard(actions: BrowserSettingsActions) {
             Spacer(Modifier.width(8.dp))
             Switch(on, { want ->
                 error = null
-                if (!want) { actions.setTestCallingOn(false); on = false; confirming = false }
-                else if (numbers.isEmpty()) error = ctx.getString(R.string.browser_test_number_first)
+                if (!want) { actions.setTestCallingOn(false); onNow = false; confirming = false }
+                else if (listed.isEmpty()) error = ctx.getString(R.string.browser_test_number_first)
                 else confirming = true
             }, modifier = Modifier.testTag("test-calling"))
         }
@@ -157,22 +169,22 @@ private fun TestCallingCard(actions: BrowserSettingsActions) {
             }
         }
         if (confirming) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(pluralStringResource(R.plurals.browser_test_confirm, numbers.size, numbers.joinToString(", ") { com.past9.phoneaos.browser.CallTestAccounts.show(it) }),
+            Text(pluralStringResource(R.plurals.browser_test_confirm, listed.size, listed.joinToString(", ") { com.past9.phoneaos.browser.CallTestAccounts.show(it) }),
                 style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { actions.setTestCallingOn(true); on = actions.testCallingOn(); confirming = false }) { Text(stringResource(R.string.browser_yes_turn_on), style = MaterialTheme.typography.labelLarge) }
+                Button(onClick = { actions.setTestCallingOn(true); onNow = actions.testCallingOn(); confirming = false }) { Text(stringResource(R.string.browser_yes_turn_on), style = MaterialTheme.typography.labelLarge) }
                 TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.machines_cancel), style = MaterialTheme.typography.labelLarge) }
             }
         }
-        numbers.forEach { number ->
+        listed.forEach { number ->
             val shown = com.past9.phoneaos.browser.CallTestAccounts.show(number)
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Call, null, tint = cs.primary)
                 Spacer(Modifier.width(16.dp))
                 Text(shown, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), color = cs.onSurface, modifier = Modifier.weight(1f))
                 val removeDesc = stringResource(R.string.browser_remove_test_number, shown)
-                IconButton(onClick = { actions.removeTestNumber(number); numbers = actions.testNumbers(); on = actions.testCallingOn(); if (numbers.isEmpty()) confirming = false },
+                IconButton(onClick = { actions.removeTestNumber(number); numbersNow = actions.testNumbers(); onNow = actions.testCallingOn(); if (numbers.orEmpty().isEmpty()) confirming = false },
                     modifier = Modifier.semantics { contentDescription = removeDesc }) {
                     Icon(Icons.Rounded.Close, null, tint = cs.onSurfaceVariant)
                 }

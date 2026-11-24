@@ -101,6 +101,8 @@
     <string name="chat_send">അയക്കുക (വോയ്സ് മറുപടിക്ക് മുകളിലേക്ക് സ്വൈപ്പ് ചെയ്യുക)</string>
     <string name="ui_card_didnt_refresh">പുതുക്കിയില്ല</string>
     <string name="ui_open">തുറക്കുക</string>
+    <string name="ui_open_menu">മെനു തുറക്കുക</string>
+    <string name="ui_undo">പഴയപടിയാക്കുക</string>
     <string name="ui_card_updated">%1$s അപ്ഡേറ്റ് ചെയ്തു</string>
     <string name="ui_card_eyebrow">കാർഡ്</string>
     <string name="ui_card_deleted">ഈ കാർഡ് ഇല്ലാതാക്കി</string>

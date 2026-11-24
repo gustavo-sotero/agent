@@ -223,6 +223,7 @@
     <string name="home_need_question">Frage</string>
     <string name="home_need_swipe_cd">%1$s. Wischen zum Entfernen, halten für mehr</string>
     <string name="home_need_clear">Entfernen</string>
+    <string name="home_need_got_it">Verstanden</string>
     <string name="home_need_handled">Das ist schon erledigt</string>
     <string name="home_need_missing">Das gibt es nicht mehr</string>
     <string name="home_need_nothing">Gerade braucht dich nichts.</string>

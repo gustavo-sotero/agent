@@ -223,6 +223,7 @@
     <string name="home_need_question">ጥያቄ</string>
     <string name="home_need_swipe_cd">%1$s። ለማጽዳት ያንሸራትቱ፣ ለተጨማሪ ይያዙ</string>
     <string name="home_need_clear">አጽዳ</string>
+    <string name="home_need_got_it">ገባኝ</string>
     <string name="home_need_handled">ይህ አስቀድሞ ተስተናግዷል</string>
     <string name="home_need_missing">ይህ ከእንግዲህ እዚያ የለም</string>
     <string name="home_need_nothing">አሁን ምንም ነገር እርስዎን አይፈልግም።</string>

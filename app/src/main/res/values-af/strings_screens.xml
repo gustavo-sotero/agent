@@ -115,6 +115,14 @@
     <string name="tasks_weekend">Hierdie naweek</string>
     <string name="tasks_next_week">Volgende week</string>
     <string name="tasks_when">Wanneer</string>
+    <string name="tasks_search">Soek take</string>
+    <string name="tasks_late">Laat: %1$s</string>
+    <string name="tasks_edit">Wysig</string>
+    <string name="tasks_filter_late">Laat</string>
+    <string name="tasks_notes">Notas</string>
+    <string name="tasks_done_count">%1$d van %2$d klaar</string>
+    <string name="tasks_delete_title">Vee “%1$s” uit?</string>
+    <string name="tasks_delete_line">Dit verwyder dit oral, en dit kan nie ongedaan gemaak word nie.</string>
     <string name="routines_once_at">Een keer, %1$s</string>
     <string name="routines_once">Een keer</string>
     <string name="routines_daily_at">Elke dag om %1$s</string>
@@ -169,6 +177,7 @@
     <string name="routines_save">Stoor roetine</string>
     <string name="routines_run_now">Laat loop nou</string>
     <string name="routines_delete">Vee uit</string>
+    <string name="routines_need_fields">Voltooi die naam, die opdrag en die skedule, dan word dit gestoor.</string>
     <string name="routines_start_from">BEGIN VANAF</string>
     <string name="routines_name">Naam</string>
     <string name="routines_name_hint">Oggendinligting</string>

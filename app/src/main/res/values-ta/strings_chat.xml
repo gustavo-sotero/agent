@@ -101,6 +101,8 @@
     <string name="chat_send">அனுப்பு (குரல் பதிலுக்கு மேலே ஸ்வைப் செய்யவும்)</string>
     <string name="ui_card_didnt_refresh">புதுப்பிக்கப்படவில்லை</string>
     <string name="ui_open">திற</string>
+    <string name="ui_open_menu">மெனுவைத் திற</string>
+    <string name="ui_undo">செயல்நீக்கு</string>
     <string name="ui_card_updated">%1$s புதுப்பிக்கப்பட்டது</string>
     <string name="ui_card_eyebrow">கார்டு</string>
     <string name="ui_card_deleted">இந்தக் கார்டு நீக்கப்பட்டது</string>

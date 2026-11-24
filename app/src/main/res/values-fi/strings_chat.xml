@@ -100,6 +100,8 @@
     <string name="chat_send">Lähetä (pyyhkäise ylös äänivastausta varten)</string>
     <string name="ui_card_didnt_refresh">Ei päivittynyt</string>
     <string name="ui_open">Avaa</string>
+    <string name="ui_open_menu">Avaa valikko</string>
+    <string name="ui_undo">Kumoa</string>
     <string name="ui_card_updated">Päivitetty %1$s</string>
     <string name="ui_card_eyebrow">KORTTI</string>
     <string name="ui_card_deleted">Tämä kortti on poistettu</string>

@@ -222,6 +222,7 @@
     <string name="home_need_question">질문</string>
     <string name="home_need_swipe_cd">%1$s. 밀어서 지우고, 길게 눌러 더 보기</string>
     <string name="home_need_clear">지우기</string>
+    <string name="home_need_got_it">확인</string>
     <string name="home_need_handled">이미 처리되었습니다</string>
     <string name="home_need_missing">더 이상 없습니다</string>
     <string name="home_need_nothing">지금 확인할 것이 없습니다.</string>

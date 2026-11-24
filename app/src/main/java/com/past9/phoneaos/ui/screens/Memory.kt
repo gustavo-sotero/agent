@@ -94,17 +94,26 @@ fun MemoryScreen(memories: List<MemoryRow>, actions: MemoryActions, bottomPaddin
     var busy by remember { mutableStateOf<String?>(null) }
     val kinds = remember(memories) { memories.map { it.kind }.distinct().sorted() }
     val unsorted = remember(memories) { memories.count { isUnsorted(it) } }
-    val shown = remember(memories, query, kind, unsortedOnly) {
-        val k = memories.filter { (kind == null || it.kind == kind) && (!unsortedOnly || isUnsorted(it)) }
-        if (query.isBlank()) k else Recall.rank(query, k, 200)
+    val filtered = remember(memories, kind, unsortedOnly) {
+        memories.filter { (kind == null || it.kind == kind) && (!unsortedOnly || isUnsorted(it)) }
     }
+    // Scoring a page tokenises and weighs every row, so it runs off the main thread; the plain filter stays on screen
+    // until the scored order lands, which keeps typing smooth without flashing an empty list between keystrokes.
+    var ranked by remember { mutableStateOf<Pair<String, List<MemoryRow>>?>(null) }
+    LaunchedEffect(filtered, query) {
+        val q = query.trim()
+        ranked = if (q.isEmpty()) null else q to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Recall.rank(q, filtered, 200) }
+    }
+    val shown = if (query.isBlank()) filtered else ranked?.takeIf { it.first == query.trim() }?.second ?: filtered
+    // The pinned/rest split is derived once per shown list, outside the lazy scope.
+    val (pinned, rest) = remember(shown, query) { shown.partition { it.pinned } }
     // Back up or bring back memory as one zip: the system file picker chooses where it goes and what comes in.
     val savingLabel = stringResource(R.string.memory_busy_saving); val importingLabel = stringResource(R.string.memory_busy_importing)
     val exportTo = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")) { uri -> if (uri != null) { busy = savingLabel; note = null; actions.onExport(uri) { busy = null; note = it } } }
     val importFrom = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) { busy = importingLabel; note = null; actions.onImport(uri) { busy = null; note = it } } }
     val pickFile = { importFrom.launch(arrayOf("application/zip", "application/json", "text/*", "application/octet-stream", "application/x-zip-compressed")) }
     val saveFile = { exportTo.launch("agent-memories-${java.time.LocalDate.now()}.zip") }
-    SubScreen(stringResource(R.string.memory_title), pluralStringResource(R.plurals.memory_sub, memories.size, memories.size), actions.onBack,
+    SubScreen(stringResource(R.string.memory_title), pluralStringResource(R.plurals.memory_sub, memories.size, memories.size), actions.onBack, topLevel = true,
         fab = { ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Rounded.Add, null) }, text = { Text(stringResource(R.string.memory_new_page)) }, modifier = Modifier.padding(bottom = (bottomPadding - 40.dp).coerceAtLeast(0.dp))) }) { pad ->
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(16.dp), end = com.past9.phoneaos.ui.sidePad(16.dp), bottom = bottomPadding + 60.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
@@ -120,12 +129,11 @@ fun MemoryScreen(memories: List<MemoryRow>, actions: MemoryActions, bottomPaddin
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { FilterChip(kind == null && !unsortedOnly, { kind = null; unsortedOnly = false }, label = { Text(stringResource(R.string.memory_all)) }, shape = RoundedCornerShape(50)) }
                     if (unsorted > 0) item { FilterChip(unsortedOnly, { unsortedOnly = !unsortedOnly }, label = { Text(stringResource(R.string.memory_unsorted_chip, unsorted)) }, leadingIcon = { Icon(Icons.Rounded.Inbox, null, Modifier.size(16.dp)) }, shape = RoundedCornerShape(50)) }
-                    items(kinds) { k -> FilterChip(kind == k, { kind = if (kind == k) null else k }, label = { Text(kindLabel(k)) }, leadingIcon = { Icon(pageIcon(k), null, Modifier.size(16.dp)) }, shape = RoundedCornerShape(50)) }
+                    items(kinds, key = { "k$it" }) { k -> FilterChip(kind == k, { kind = if (kind == k) null else k }, label = { Text(kindLabel(k)) }, leadingIcon = { Icon(pageIcon(k), null, Modifier.size(16.dp)) }, shape = RoundedCornerShape(50)) }
                 }
             }
             if (memories.isEmpty()) item { EmptyState(stringResource(R.string.memory_empty), stringResource(R.string.memory_empty_body)) }
             else if (shown.isEmpty()) item { EmptyState(stringResource(R.string.memory_no_match), stringResource(R.string.memory_no_match_body, query)) }
-            val pinned = shown.filter { it.pinned }; val rest = shown.filter { !it.pinned }
             if (pinned.isNotEmpty() && query.isBlank()) {
                 item { SectionHeader(stringResource(R.string.memory_pinned), stringResource(R.string.memory_pinned_sub), Modifier.padding(start = 4.dp, top = 6.dp)) }
                 items(pinned, key = { "p${it.id}" }) { m -> PageRow(m, memories) { actions.onOpen(m) } }

@@ -109,6 +109,14 @@
     <string name="tasks_weekend">今週末</string>
     <string name="tasks_next_week">来週</string>
     <string name="tasks_when">いつ</string>
+    <string name="tasks_search">タスクを検索</string>
+    <string name="tasks_late">遅れ: %1$s</string>
+    <string name="tasks_edit">編集</string>
+    <string name="tasks_filter_late">遅れ</string>
+    <string name="tasks_notes">メモ</string>
+    <string name="tasks_done_count">%2$d 件中 %1$d 件完了</string>
+    <string name="tasks_delete_title">「%1$s」を削除しますか？</string>
+    <string name="tasks_delete_line">すべての場所から削除され、元に戻せません。</string>
     <string name="routines_once_at">1 回、%1$s</string>
     <string name="routines_once">1 回</string>
     <string name="routines_daily_at">毎日 %1$s</string>
@@ -161,6 +169,7 @@
     <string name="routines_save">ルーティンを保存</string>
     <string name="routines_run_now">今すぐ実行</string>
     <string name="routines_delete">削除</string>
+    <string name="routines_need_fields">名前、プロンプト、スケジュールを入力すると保存されます。</string>
     <string name="routines_start_from">開始条件</string>
     <string name="routines_name">名前</string>
     <string name="routines_name_hint">朝のブリーフィング</string>

@@ -111,6 +111,8 @@
     <string name="chat_send">Wyślij (przesuń w górę, aby dostać odpowiedź głosową)</string>
     <string name="ui_card_didnt_refresh">Nie odświeżono</string>
     <string name="ui_open">Otwórz</string>
+    <string name="ui_open_menu">Otwórz menu</string>
+    <string name="ui_undo">Cofnij</string>
     <string name="ui_card_updated">Zaktualizowano %1$s</string>
     <string name="ui_card_eyebrow">KARTA</string>
     <string name="ui_card_deleted">Ta karta została usunięta</string>

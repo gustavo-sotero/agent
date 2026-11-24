@@ -223,6 +223,7 @@
     <string name="home_need_question">प्रश्न</string>
     <string name="home_need_swipe_cd">%1$s. काढण्यासाठी स्वाइप करा, अधिकसाठी दाबून ठेवा</string>
     <string name="home_need_clear">काढा</string>
+    <string name="home_need_got_it">समजले</string>
     <string name="home_need_handled">हे आधीच हाताळले आहे</string>
     <string name="home_need_missing">हे आता इथे नाही</string>
     <string name="home_need_nothing">सध्या कोणालाही तुमची गरज नाही.</string>

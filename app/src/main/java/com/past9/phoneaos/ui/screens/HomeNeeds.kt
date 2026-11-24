@@ -12,6 +12,7 @@ import androidx.compose.ui.res.stringResource
 import com.past9.phoneaos.R
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.data.ChatItem
@@ -138,8 +139,16 @@ object Needs {
 class NeedStore(load: () -> String? = { null }, private val save: (String) -> Unit = {}) {
     val hidden = MutableStateFlow(parse(load()))
 
+    /**
+     * A card with no task behind it is hidden until its row closes, and that survives a restart. A task's hidden
+     * state is only in flight: the write that ticks it off lands in a moment, and after that the row is simply gone
+     * from the list. Keeping it on disk would leave "cleared but still open" - the state this replaced.
+     */
     fun dismiss(n: Need) = put(hidden.value.copy(dismissed = hidden.value.dismissed + (n.key to n.sig)))
     fun snooze(n: Need, until: Long) = put(hidden.value.copy(snoozed = hidden.value.snoozed + (n.key to until)))
+
+    /** Puts a dismissed card back, for the notice's undo. */
+    fun restore(key: String) = put(hidden.value.copy(dismissed = hidden.value.dismissed - key, snoozed = hidden.value.snoozed - key))
 
     /**
      * Forget what no longer applies: a snooze that ran out, and a cleared card whose row is closed (a task ticked off,
@@ -161,13 +170,21 @@ class NeedStore(load: () -> String? = { null }, private val save: (String) -> Un
         if (next != h) put(next)
     }
 
-    private fun put(h: NeedHidden) { hidden.value = h; save(JSONObject().put("dismissed", JSONObject(h.dismissed as Map<*, *>)).put("snoozed", JSONObject(h.snoozed as Map<*, *>)).toString()) }
+    private fun put(h: NeedHidden) {
+        hidden.value = h
+        // Task keys ride only in memory: what is written is every other key.
+        val dismissed = h.dismissed.filterKeys { !it.startsWith("t") }
+        val snoozed = h.snoozed.filterKeys { !it.startsWith("t") }
+        save(JSONObject().put("dismissed", JSONObject(dismissed as Map<*, *>)).put("snoozed", JSONObject(snoozed as Map<*, *>)).toString())
+    }
 
     companion object {
         fun parse(s: String?): NeedHidden = runCatching {
             val o = JSONObject(s ?: "{}")
             val d = o.optJSONObject("dismissed") ?: JSONObject(); val z = o.optJSONObject("snoozed") ?: JSONObject()
-            NeedHidden(d.keys().asSequence().associateWith { d.optString(it) }, z.keys().asSequence().associateWith { z.optLong(it) })
+            // A task key on disk is the "cleared but still open" state this replaced: only cards and blocks persist.
+            NeedHidden(d.keys().asSequence().filterNot { it.startsWith("t") }.associateWith { d.optString(it) },
+                z.keys().asSequence().filterNot { it.startsWith("t") }.associateWith { z.optLong(it) })
         }.getOrDefault(NeedHidden())
 
         fun of(context: android.content.Context): NeedStore {
@@ -186,24 +203,27 @@ object TaskFocus {
     fun take(): NeedTarget.Task? = target.also { target = null }
 }
 
-/** A Home card that swipes away either way, with what the swipe does behind it. */
+/** A Home card that swipes one way, with what the swipe will do named behind it. */
 @Composable
-fun NeedSwipe(label: String, onCleared: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val state = rememberSwipeToDismissBoxState()
-    val swipeCd = stringResource(R.string.home_need_swipe_cd, label)
+fun NeedSwipe(label: String, actionLabel: String, icon: ImageVector, onSwiped: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val state = rememberSwipeToDismissBoxState(positionalThreshold = { it * 0.4f })
+    // The row and what the swipe does, in the action's own words: the old prefix said "swipe to clear" on every card,
+    // which contradicted a to-do whose swipe completes it ("Done") instead of clearing it.
+    val swipeCd = label + ". " + actionLabel
     val cs = MaterialTheme.colorScheme
     SwipeToDismissBox(
         state = state,
         modifier = modifier.semantics { contentDescription = swipeCd },
-        onDismiss = { onCleared() },
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = true,
+        onDismiss = { onSwiped() },
         backgroundContent = {
-            val toStart = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
             // Only while it moves: a card with rounder corners must not show this behind its corners at rest.
             if (state.dismissDirection != SwipeToDismissBoxValue.Settled) Surface(shape = MaterialTheme.shapes.large, color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (toStart) Arrangement.End else Arrangement.Start) {
-                    Icon(Icons.Rounded.Close, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                    Text(actionLabel, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.home_need_clear), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                    Icon(icon, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
                 }
             }
         },

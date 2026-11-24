@@ -12,7 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.data.NotificationRow
@@ -24,7 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import com.past9.phoneaos.R
 
-data class PhoneApp(val pkg: String, val label: String, val icon: ImageBitmap?)
+data class PhoneApp(val pkg: String, val label: String, val icon: android.graphics.drawable.Drawable?)
 
 data class NotificationsActions(
     val onBack: () -> Unit = {},
@@ -34,8 +33,11 @@ data class NotificationsActions(
 
 /** Which apps the agent may read notifications from, and what it has seen. */
 @Composable
-fun NotificationsScreen(access: Boolean, apps: List<PhoneApp>, allowed: Set<String>, recent: List<NotificationRow>, actions: NotificationsActions) {
+fun NotificationsScreen(access: Boolean, apps: List<PhoneApp>, allowed: Set<String>, recent: List<NotificationRow>, actions: NotificationsActions,
+                        loading: Boolean = false) {
     var query by remember { mutableStateOf("") }
+    // Allowed apps first, then alphabetical: computed once per input change, not inside the row loop.
+    val shown = remember(apps, query, allowed) { apps.filter { query.isBlank() || it.label.contains(query, true) }.sortedWith(compareBy({ it.pkg !in allowed }, { it.label.lowercase() })) }
     SubScreen(stringResource(R.string.notif_title), pluralStringResource(R.plurals.notif_sub, allowed.size, allowed.size), actions.onBack) { pad ->
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(16.dp), end = com.past9.phoneaos.ui.sidePad(16.dp), bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
@@ -70,11 +72,14 @@ fun NotificationsScreen(access: Boolean, apps: List<PhoneApp>, allowed: Set<Stri
                 com.past9.phoneaos.ui.AppTextField(query, { query = it }, placeholder = { Text(stringResource(R.string.notif_search)) }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge)
             }
-            val shown = apps.filter { query.isBlank() || it.label.contains(query, true) }.sortedWith(compareBy({ it.pkg !in allowed }, { it.label.lowercase() }))
+            if (loading && apps.isEmpty()) item(key = "apps-loading") {
+                Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(28.dp)) }
+            }
             items(shown, key = { it.pkg }) { a ->
                 Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (a.icon != null) Image(a.icon, null, Modifier.size(36.dp).clip(MaterialTheme.shapes.small)) else Icon(Icons.Rounded.Apps, null, Modifier.size(36.dp))
+                        val icon = a.icon
+                        if (icon != null) Image(coil.compose.rememberAsyncImagePainter(icon), null, Modifier.size(36.dp).clip(MaterialTheme.shapes.small)) else Icon(Icons.Rounded.Apps, null, Modifier.size(36.dp))
                         Spacer(Modifier.width(14.dp))
                         Text(a.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                         Switch(a.pkg in allowed, { actions.onToggle(a.pkg, it) })

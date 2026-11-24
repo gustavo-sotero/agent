@@ -95,7 +95,9 @@ class AgentsFold(private val prefs: SharedPreferences?) {
 @Composable
 fun rememberAgentsFold(): AgentsFold {
     val ctx = LocalContext.current
-    return remember { AgentsFold(ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)) }
+    // Opening the preferences file is disk work: it lands off-main, and a fold with no storage draws until then.
+    val prefs = com.past9.phoneaos.ui.rememberLoaded(Unit) { ctx.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    return remember(prefs) { AgentsFold(prefs) }
 }
 
 /**

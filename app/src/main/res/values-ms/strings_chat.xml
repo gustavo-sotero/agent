@@ -96,6 +96,8 @@
     <string name="chat_send">Hantar (leret ke atas untuk balasan suara)</string>
     <string name="ui_card_didnt_refresh">Tidak dimuat semula</string>
     <string name="ui_open">Buka</string>
+    <string name="ui_open_menu">Buka menu</string>
+    <string name="ui_undo">Buat asal</string>
     <string name="ui_card_updated">Dikemas kini %1$s</string>
     <string name="ui_card_eyebrow">KAD</string>
     <string name="ui_card_deleted">Kad ini telah dipadam</string>

@@ -109,6 +109,14 @@
     <string name="tasks_weekend">Cuối tuần này</string>
     <string name="tasks_next_week">Tuần sau</string>
     <string name="tasks_when">Khi nào</string>
+    <string name="tasks_search">Tìm việc cần làm</string>
+    <string name="tasks_late">Trễ: %1$s</string>
+    <string name="tasks_edit">Sửa</string>
+    <string name="tasks_filter_late">Trễ</string>
+    <string name="tasks_notes">Ghi chú</string>
+    <string name="tasks_done_count">%1$d trên %2$d đã xong</string>
+    <string name="tasks_delete_title">Xóa “%1$s”?</string>
+    <string name="tasks_delete_line">Thao tác này sẽ xóa nó ở mọi nơi và không thể hoàn tác.</string>
     <string name="routines_once_at">Một lần, %1$s</string>
     <string name="routines_once">Một lần</string>
     <string name="routines_daily_at">Mỗi ngày lúc %1$s</string>
@@ -161,6 +169,7 @@
     <string name="routines_save">Lưu tác vụ định kỳ</string>
     <string name="routines_run_now">Chạy ngay</string>
     <string name="routines_delete">Xóa</string>
+    <string name="routines_need_fields">Hoàn tất tên, câu lệnh và lịch trình, rồi thao tác này sẽ được lưu.</string>
     <string name="routines_start_from">BẮT ĐẦU TỪ</string>
     <string name="routines_name">Tên</string>
     <string name="routines_name_hint">Bản tin buổi sáng</string>

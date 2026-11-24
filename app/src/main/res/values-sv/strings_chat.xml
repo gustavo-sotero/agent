@@ -100,6 +100,8 @@
     <string name="chat_send">Skicka (svep uppåt för röstsvar)</string>
     <string name="ui_card_didnt_refresh">Uppdaterades inte</string>
     <string name="ui_open">Öppna</string>
+    <string name="ui_open_menu">Öppna menyn</string>
+    <string name="ui_undo">Ångra</string>
     <string name="ui_card_updated">Uppdaterad %1$s</string>
     <string name="ui_card_eyebrow">KORT</string>
     <string name="ui_card_deleted">Det här kortet har raderats</string>

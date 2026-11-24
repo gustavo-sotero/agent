@@ -115,6 +115,14 @@
     <string name="tasks_weekend">Ƙarshen makon nan</string>
     <string name="tasks_next_week">Mako mai zuwa</string>
     <string name="tasks_when">Yaushe</string>
+    <string name="tasks_search">Nemo ayyuka</string>
+    <string name="tasks_late">Ya makara: %1$s</string>
+    <string name="tasks_edit">Gyara</string>
+    <string name="tasks_filter_late">Ya makara</string>
+    <string name="tasks_notes">Bayanan kula</string>
+    <string name="tasks_done_count">%1$d cikin %2$d an gama</string>
+    <string name="tasks_delete_title">Share “%1$s”?</string>
+    <string name="tasks_delete_line">Wannan yana cire shi a ko\'ina, kuma ba za a iya dawo da shi ba.</string>
     <string name="routines_once_at">Sau ɗaya, %1$s</string>
     <string name="routines_once">Sau ɗaya</string>
     <string name="routines_daily_at">Kowace rana da ƙarfe %1$s</string>
@@ -169,6 +177,7 @@
     <string name="routines_save">Ajiye tsari</string>
     <string name="routines_run_now">Gudanar yanzu</string>
     <string name="routines_delete">Share</string>
+    <string name="routines_need_fields">Kammala sunan, umarnin da jadawalin, sannan wannan zai adana.</string>
     <string name="routines_start_from">FARA DAGA</string>
     <string name="routines_name">Suna</string>
     <string name="routines_name_hint">Bayanin safiya</string>

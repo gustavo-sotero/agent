@@ -224,6 +224,7 @@
     <string name="home_need_question">Domanda</string>
     <string name="home_need_swipe_cd">%1$s. Scorri per eliminare, tieni premuto per altro</string>
     <string name="home_need_clear">Elimina</string>
+    <string name="home_need_got_it">Ho capito</string>
     <string name="home_need_handled">Era già stato gestito</string>
     <string name="home_need_missing">Non c\'è più</string>
     <string name="home_need_nothing">Al momento nulla ha bisogno di te.</string>

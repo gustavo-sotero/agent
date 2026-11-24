@@ -101,6 +101,8 @@
     <string name="chat_send">পাঠান (ভয়েস উত্তরের জন্য উপরে সোয়াইপ করুন)</string>
     <string name="ui_card_didnt_refresh">রিফ্রেশ হয়নি</string>
     <string name="ui_open">খুলুন</string>
+    <string name="ui_open_menu">মেনু খুলুন</string>
+    <string name="ui_undo">ফিরিয়ে নিন</string>
     <string name="ui_card_updated">%1$s আপডেট হয়েছে</string>
     <string name="ui_card_eyebrow">কার্ড</string>
     <string name="ui_card_deleted">এই কার্ডটি মুছে ফেলা হয়েছে</string>

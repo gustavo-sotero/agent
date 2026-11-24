@@ -222,6 +222,7 @@
     <string name="home_need_question">Spørgsmål</string>
     <string name="home_need_swipe_cd">%1$s. Stryg for at rydde, hold for mere</string>
     <string name="home_need_clear">Ryd</string>
+    <string name="home_need_got_it">Forstået</string>
     <string name="home_need_handled">Dette er allerede håndteret</string>
     <string name="home_need_missing">Dette findes ikke længere</string>
     <string name="home_need_nothing">Intet har brug for dig lige nu.</string>

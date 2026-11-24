@@ -49,6 +49,9 @@ class DraftScreensTest(private val dark: Boolean) {
         fun params() = listOf(arrayOf<Any>(false), arrayOf<Any>(true))
     }
     @get:Rule val rule = createComposeRule()
+    // The Recordings screen reads its folder off-main; a shot renders the loaded list synchronously.
+    @org.junit.Before fun unconfinedLoads() { com.past9.phoneaos.ui.Loads.io = Dispatchers.Unconfined }
+    @org.junit.After fun resetLoads() { com.past9.phoneaos.ui.Loads.io = Dispatchers.IO }
     private val scope = CoroutineScope(Dispatchers.Unconfined)
     private val send = "Send (swipe up for a voice reply)"
 

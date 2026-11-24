@@ -101,6 +101,8 @@
     <string name="chat_send">Senden (nach oben wischen für Sprachantwort)</string>
     <string name="ui_card_didnt_refresh">Nicht aktualisiert</string>
     <string name="ui_open">Öffnen</string>
+    <string name="ui_open_menu">Menü öffnen</string>
+    <string name="ui_undo">Rückgängig</string>
     <string name="ui_card_updated">Aktualisiert %1$s</string>
     <string name="ui_card_eyebrow">KARTE</string>
     <string name="ui_card_deleted">Diese Karte wurde gelöscht</string>

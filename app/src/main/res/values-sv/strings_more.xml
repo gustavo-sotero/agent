@@ -222,6 +222,7 @@
     <string name="home_need_question">Fråga</string>
     <string name="home_need_swipe_cd">%1$s. Svep för att rensa, håll för mer</string>
     <string name="home_need_clear">Rensa</string>
+    <string name="home_need_got_it">Uppfattat</string>
     <string name="home_need_handled">Det här har redan hanterats</string>
     <string name="home_need_missing">Det här finns inte längre</string>
     <string name="home_need_nothing">Inget behöver dig just nu.</string>

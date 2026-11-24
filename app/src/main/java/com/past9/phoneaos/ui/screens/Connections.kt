@@ -148,9 +148,18 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
         else -> MachineSheet(state.machines.firstOrNull { it.id == sh }, state.machines, actions.machine.copy(onDelete = { actions.machine.onDelete(it); sheet = "list" }),
             onDismiss = { sheet = "list" }, onDone = { sheet = "list" })
     } }
+    // Derived once per state, never inside an items() lambda: the account list, the copies and the add list.
+    val activeByToolkit = remember(state.connected) { state.connected.filter { it.status == "ACTIVE" }.groupBy { it.toolkit } }
+    val dupes = remember(state.connected) { duplicateGroups(state.connected) }
+    val copies = remember(dupes) { dupes.flatMap { it.drop(1) }.map { it.id }.toSet() }
+    val accountList = remember(state.connected) { accountRows(state.connected) }
+    val folded = remember(state.connected, copies) { state.connected.filter { it.id !in copies } }
+    val toolkitList = remember(state.toolkits, query, state.searched, state.hits, appsOpen) {
+        if (!appsOpen) emptyList() else state.toolkits.filter { query.isBlank() || it.name.contains(query, true) || it.slug.contains(query, true) || (state.searched == query.trim() && it.slug in state.hits) }
+    }
     // Each account once (the computer can list one account per profile it is in).
-    val activeCount = accountRows(state.connected).size
-    SubScreen(stringResource(R.string.conn_title), if (state.hasKey) pluralStringResource(R.plurals.conn_apps_connected, activeCount, activeCount) else stringResource(R.string.conn_connect_your_apps), actions.onBack,
+    val activeCount = accountList.size
+    SubScreen(stringResource(R.string.conn_title), if (state.hasKey) pluralStringResource(R.plurals.conn_apps_connected, activeCount, activeCount) else stringResource(R.string.conn_connect_your_apps), actions.onBack, topLevel = true,
         actions = { if (state.hasKey) IconButton(onClick = actions.onRefresh) { Icon(Icons.Rounded.Refresh, stringResource(R.string.conn_refresh)) } }) { pad ->
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(16.dp), end = com.past9.phoneaos.ui.sidePad(16.dp), bottom = bottomPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { SectionHeader(stringResource(R.string.conn_built_in), stringResource(R.string.conn_built_in_sub), Modifier.padding(start = 4.dp, top = 4.dp)) }
@@ -178,10 +187,10 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
             if (state.remote) {
                 if (state.error != null) item { Text(state.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(4.dp)) }
                 if (state.loading) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
-                item { AppsSummary(accountRows(state.connected).map { it.first }, logos, appsOpen) { appsOpen = !appsOpen; if (appsOpen) actions.onLoadCatalog() } }
+                item { AppsSummary(accountList.map { it.first }, logos, appsOpen) { appsOpen = !appsOpen; if (appsOpen) actions.onLoadCatalog() } }
                 if (appsOpen && state.connected.isNotEmpty()) item {
                     AppCard(padding = PaddingValues(vertical = 4.dp)) {
-                        accountRows(state.connected).forEach { (c, n) -> val tk = state.toolkits.firstOrNull { it.slug == c.toolkit }
+                        accountList.forEach { (c, n) -> val tk = state.toolkits.firstOrNull { it.slug == c.toolkit }
                             ConnectedLine(c, tk?.name ?: prettySlug(c.toolkit), actions, tk?.logo.orEmpty(), state.remoteProfiles.filter { it.has(c.id) }.map { it.name }, com.past9.phoneaos.data.AccountRules.DEFAULT, copies = n) { } }
                     }
                 }
@@ -189,9 +198,9 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
                     com.past9.phoneaos.ui.AppTextField(query, { query = it }, placeholder = { Text(stringResource(R.string.conn_search_to_add)) }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
                         singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), shape = MaterialTheme.shapes.extraLarge)
                 }
-                val rlist = if (!appsOpen) emptyList() else state.toolkits.filter { query.isBlank() || it.name.contains(query, true) || it.slug.contains(query, true) || (state.searched == query.trim() && it.slug in state.hits) }
+                val rlist = toolkitList
                 items(rlist.take(80), key = { "add-" + it.slug }) { t ->
-                    val mine = state.connected.filter { it.toolkit == t.slug && it.status == "ACTIVE" }
+                    val mine = activeByToolkit[t.slug].orEmpty()
                     ToolkitLine(t, mine.isNotEmpty(), canAddAnother = mine.isNotEmpty()) { actions.onConnect(t.slug) } }
                 if (appsOpen && query.isNotBlank() && state.searched != query.trim()) item {
                     TextButton(onClick = { actions.onSearchAll(query.trim()) }, enabled = !state.searching, modifier = Modifier.fillMaxWidth()) { Text(if (state.searching) stringResource(R.string.conn_searching_short) else stringResource(R.string.conn_search_all_short, query.trim())) }
@@ -200,9 +209,7 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
                 AppCard { ComposioKeyForm(actions.onSaveKey, actions.onOpenUrl) {} }
             } else {
                 if (state.error != null) item { Text(state.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(4.dp)) }
-                val active = state.connected
-                val dupes = duplicateGroups(active)
-                item { AppsSummary(active, logos, appsOpen) { appsOpen = !appsOpen } }
+                item { AppsSummary(state.connected, logos, appsOpen) { appsOpen = !appsOpen } }
                 if (appsOpen && dupes.isNotEmpty()) items(dupes, key = { "dupe-" + it.first().id }) { g ->
                     val name = state.toolkits.firstOrNull { it.slug == g.first().toolkit }?.name ?: prettySlug(g.first().toolkit)
                     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
@@ -217,11 +224,10 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
                         }
                     }
                 }
-                if (appsOpen && active.isNotEmpty()) item {
+                if (appsOpen && state.connected.isNotEmpty()) item {
                     AppCard(padding = PaddingValues(vertical = 4.dp)) {
                         // One row per account, copies folded into the first (the card above offers to remove them).
-                        val copies = dupes.flatMap { it.drop(1) }.map { it.id }.toSet()
-                        active.filter { it.id !in copies }.forEach { c -> val tk = state.toolkits.firstOrNull { it.slug == c.toolkit }
+                        folded.forEach { c -> val tk = state.toolkits.firstOrNull { it.slug == c.toolkit }
                             ConnectedLine(c, tk?.name ?: prettySlug(c.toolkit), actions, tk?.logo.orEmpty(), state.profiles.filter { it.has(c.id) }.map { it.name },
                                 state.rules[c.id] ?: com.past9.phoneaos.data.AccountRules.DEFAULT) { sheet = "account:" + c.id } }
                     }
@@ -231,9 +237,9 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
                         singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), shape = MaterialTheme.shapes.extraLarge)
                 }
                 if (state.loading && appsOpen) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
-                val list = if (!appsOpen) emptyList() else state.toolkits.filter { query.isBlank() || it.name.contains(query, true) || it.slug.contains(query, true) || (state.searched == query.trim() && it.slug in state.hits) }
+                val list = toolkitList
                 items(list.take(150), key = { it.slug }) { t ->
-                    val mine = state.connected.filter { it.toolkit == t.slug && it.status == "ACTIVE" }
+                    val mine = activeByToolkit[t.slug].orEmpty()
                     // Another account only makes sense where the app says who each one is (two Gmails); otherwise one is enough.
                     ToolkitLine(t, mine.isNotEmpty(), canAddAnother = mine.isNotEmpty() && mine.all { identityOf(it).isNotBlank() }) { actions.onConnect(t.slug) } }
                 // Composio Connect keys browse the popular apps; anything else is one search away.

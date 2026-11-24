@@ -223,6 +223,7 @@
     <string name="home_need_question">Tanong</string>
     <string name="home_need_swipe_cd">%1$s. I-swipe para alisin, pindutin nang matagal para sa iba pa</string>
     <string name="home_need_clear">Alisin</string>
+    <string name="home_need_got_it">Nakuha ko</string>
     <string name="home_need_handled">Naasikaso na ito</string>
     <string name="home_need_missing">Wala na ito rito</string>
     <string name="home_need_nothing">Walang nangangailangan sa iyo ngayon.</string>

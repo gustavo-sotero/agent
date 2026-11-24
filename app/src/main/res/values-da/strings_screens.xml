@@ -115,6 +115,14 @@
     <string name="tasks_weekend">I weekenden</string>
     <string name="tasks_next_week">Næste uge</string>
     <string name="tasks_when">Hvornår</string>
+    <string name="tasks_search">Søg opgaver</string>
+    <string name="tasks_late">Forsinket: %1$s</string>
+    <string name="tasks_edit">Redigér</string>
+    <string name="tasks_filter_late">Forsinket</string>
+    <string name="tasks_notes">Noter</string>
+    <string name="tasks_done_count">%1$d af %2$d færdige</string>
+    <string name="tasks_delete_title">Slet “%1$s”?</string>
+    <string name="tasks_delete_line">Det fjerner den overalt, og det kan ikke fortrydes.</string>
     <string name="routines_once_at">Én gang, %1$s</string>
     <string name="routines_once">Én gang</string>
     <string name="routines_daily_at">Hver dag kl. %1$s</string>
@@ -169,6 +177,7 @@
     <string name="routines_save">Gem rutine</string>
     <string name="routines_run_now">Kør nu</string>
     <string name="routines_delete">Slet</string>
+    <string name="routines_need_fields">Færdiggør navnet, opgaven og tidsplanen, så gemmes det.</string>
     <string name="routines_start_from">START FRA</string>
     <string name="routines_name">Navn</string>
     <string name="routines_name_hint">Morgenoverblik</string>

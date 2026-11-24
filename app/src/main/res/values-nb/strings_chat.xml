@@ -100,6 +100,8 @@
     <string name="chat_send">Send (sveip opp for talesvar)</string>
     <string name="ui_card_didnt_refresh">Ble ikke oppdatert</string>
     <string name="ui_open">Åpne</string>
+    <string name="ui_open_menu">Åpne meny</string>
+    <string name="ui_undo">Angre</string>
     <string name="ui_card_updated">Oppdatert %1$s</string>
     <string name="ui_card_eyebrow">KORT</string>
     <string name="ui_card_deleted">Dette kortet er slettet</string>

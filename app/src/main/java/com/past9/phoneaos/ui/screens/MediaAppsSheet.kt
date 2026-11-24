@@ -74,10 +74,16 @@ object MediaAppsUi {
  */
 @Composable
 internal fun MediaAppsSheet(actions: MediaAppsActions, onDismiss: () -> Unit) {
-    val rows = remember { actions.rows() }
-    var music by remember { mutableStateOf(actions.music()) }
-    var video by remember { mutableStateOf(actions.video()) }
-    val access = remember { actions.hasSessionAccess() }
+    // The installed-app scan and the session check are system work: off the main thread, and the sheet opens at once.
+    val rowsLoaded = com.past9.phoneaos.ui.rememberLoaded(Unit) { actions.rows() }
+    val rows = rowsLoaded.orEmpty()
+    val loadedMusic = com.past9.phoneaos.ui.rememberLoaded(Unit) { actions.music() }
+    val loadedVideo = com.past9.phoneaos.ui.rememberLoaded(Unit) { actions.video() }
+    var musicNow by remember { mutableStateOf<String?>(null) }
+    var videoNow by remember { mutableStateOf<String?>(null) }
+    val music = musicNow ?: loadedMusic ?: ""
+    val video = videoNow ?: loadedVideo ?: ""
+    val access = com.past9.phoneaos.ui.rememberLoaded(Unit) { actions.hasSessionAccess() } ?: false
     com.past9.phoneaos.ui.AgentSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             com.past9.phoneaos.ui.SheetHead(Icons.Rounded.LibraryMusic, stringResource(R.string.media_title), stringResource(R.string.media_play),
@@ -99,7 +105,10 @@ internal fun MediaAppsSheet(actions: MediaAppsActions, onDismiss: () -> Unit) {
                 }
                 Spacer(Modifier.height(16.dp))
             }
-            if (rows.isEmpty()) {
+            if (rowsLoaded == null) {
+                // The scan is still on its way: a spinner, not "no app can play anything".
+                Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(28.dp)) }
+            } else if (rows.isEmpty()) {
                 AppCard(padding = PaddingValues(vertical = 4.dp)) {
                     Text(stringResource(R.string.media_none),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
@@ -121,11 +130,11 @@ internal fun MediaAppsSheet(actions: MediaAppsActions, onDismiss: () -> Unit) {
                         Text(r.abilities(LocalContext.current).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = music == r.pkg, enabled = r.music, onClick = { music = if (music == r.pkg) "" else r.pkg; actions.setMusic(music) },
+                            FilterChip(selected = music == r.pkg, enabled = r.music, onClick = { musicNow = if (music == r.pkg) "" else r.pkg; actions.setMusic(musicNow!!) },
                                 label = { Text(stringResource(R.string.media_music_app), style = MaterialTheme.typography.labelLarge) }, shape = RoundedCornerShape(50),
                                 leadingIcon = { Icon(Icons.Rounded.MusicNote, null, Modifier.size(18.dp)) },
                                 modifier = Modifier.height(40.dp).testTag("music-${r.pkg}"))
-                            FilterChip(selected = video == r.pkg, enabled = r.video, onClick = { video = if (video == r.pkg) "" else r.pkg; actions.setVideo(video) },
+                            FilterChip(selected = video == r.pkg, enabled = r.video, onClick = { videoNow = if (video == r.pkg) "" else r.pkg; actions.setVideo(videoNow!!) },
                                 label = { Text(stringResource(R.string.media_video_app), style = MaterialTheme.typography.labelLarge) }, shape = RoundedCornerShape(50),
                                 leadingIcon = { Icon(Icons.Rounded.PlayCircle, null, Modifier.size(18.dp)) },
                                 modifier = Modifier.height(40.dp).testTag("video-${r.pkg}"))

@@ -109,6 +109,14 @@
     <string name="tasks_weekend">Akhir pekan ini</string>
     <string name="tasks_next_week">Minggu depan</string>
     <string name="tasks_when">Kapan</string>
+    <string name="tasks_search">Cari tugas</string>
+    <string name="tasks_late">Terlambat: %1$s</string>
+    <string name="tasks_edit">Edit</string>
+    <string name="tasks_filter_late">Terlambat</string>
+    <string name="tasks_notes">Catatan</string>
+    <string name="tasks_done_count">%1$d dari %2$d selesai</string>
+    <string name="tasks_delete_title">Hapus \"%1$s\"?</string>
+    <string name="tasks_delete_line">Ini akan menghapusnya di mana-mana, dan tidak bisa dibatalkan.</string>
     <string name="routines_once_at">Sekali, %1$s</string>
     <string name="routines_once">Sekali</string>
     <string name="routines_daily_at">Setiap hari pukul %1$s</string>
@@ -161,6 +169,7 @@
     <string name="routines_save">Simpan rutinitas</string>
     <string name="routines_run_now">Jalankan sekarang</string>
     <string name="routines_delete">Hapus</string>
+    <string name="routines_need_fields">Lengkapi nama, prompt, dan jadwalnya, lalu ini akan tersimpan.</string>
     <string name="routines_start_from">MULAI DARI</string>
     <string name="routines_name">Nama</string>
     <string name="routines_name_hint">Ringkasan pagi</string>

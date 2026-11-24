@@ -116,6 +116,14 @@
     <string name="tasks_weekend">ਇਹ ਹਫ਼ਤੇ ਦਾ ਅੰਤ</string>
     <string name="tasks_next_week">ਅਗਲੇ ਹਫ਼ਤੇ</string>
     <string name="tasks_when">ਕਦੋਂ</string>
+    <string name="tasks_search">ਕੰਮ ਖੋਜੋ</string>
+    <string name="tasks_late">ਦੇਰੀ: %1$s</string>
+    <string name="tasks_edit">ਸੋਧੋ</string>
+    <string name="tasks_filter_late">ਦੇਰੀ</string>
+    <string name="tasks_notes">ਨੋਟ</string>
+    <string name="tasks_done_count">%2$d ਵਿੱਚੋਂ %1$d ਪੂਰੇ</string>
+    <string name="tasks_delete_title">\"%1$s\" ਮਿਟਾਉਣਾ?</string>
+    <string name="tasks_delete_line">ਇਹ ਇਸਨੂੰ ਹਰ ਥਾਂ ਤੋਂ ਹਟਾ ਦੇਵੇਗਾ, ਅਤੇ ਇਹ ਵਾਪਸ ਨਹੀਂ ਆ ਸਕਦਾ।</string>
     <string name="routines_once_at">ਇੱਕ ਵਾਰ, %1$s</string>
     <string name="routines_once">ਇੱਕ ਵਾਰ</string>
     <string name="routines_daily_at">ਹਰ ਰੋਜ਼ %1$s ਵਜੇ</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">ਰੁਟੀਨ ਸੰਭਾਲੋ</string>
     <string name="routines_run_now">ਹੁਣੇ ਚਲਾਓ</string>
     <string name="routines_delete">ਮਿਟਾਓ</string>
+    <string name="routines_need_fields">ਨਾਂ, ਪ੍ਰੋਂਪਟ ਅਤੇ ਸਮਾਂ-ਸਾਰਣੀ ਪੂਰੀ ਕਰੋ, ਫਿਰ ਇਹ ਸੰਭਾਲਿਆ ਜਾਵੇਗਾ।</string>
     <string name="routines_start_from">ਕਿੱਥੋਂ ਸ਼ੁਰੂ ਕਰਨਾ ਹੈ</string>
     <string name="routines_name">ਨਾਂ</string>
     <string name="routines_name_hint">ਸਵੇਰ ਦੀ ਜਾਣਕਾਰੀ</string>

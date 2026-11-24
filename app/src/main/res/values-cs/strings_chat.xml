@@ -111,6 +111,8 @@
     <string name="chat_send">Odeslat (přejetím nahoru získáte hlasovou odpověď)</string>
     <string name="ui_card_didnt_refresh">Neobnoveno</string>
     <string name="ui_open">Otevřít</string>
+    <string name="ui_open_menu">Otevřít nabídku</string>
+    <string name="ui_undo">Zpět</string>
     <string name="ui_card_updated">Aktualizováno %1$s</string>
     <string name="ui_card_eyebrow">KARTA</string>
     <string name="ui_card_deleted">Tato karta byla smazána</string>

@@ -223,6 +223,7 @@
     <string name="home_need_question">প্রশ্ন</string>
     <string name="home_need_swipe_cd">%1$s। সরাতে সোয়াইপ করুন, আরও দেখতে ধরে রাখুন</string>
     <string name="home_need_clear">সরান</string>
+    <string name="home_need_got_it">বুঝেছি</string>
     <string name="home_need_handled">এটি আগেই সম্পন্ন হয়েছে</string>
     <string name="home_need_missing">এটি আর নেই</string>
     <string name="home_need_nothing">এই মুহূর্তে আপনার জন্য কিছু অপেক্ষা করছে না।</string>

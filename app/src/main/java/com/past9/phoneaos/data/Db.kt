@@ -74,6 +74,36 @@ data class TaskRow(
     val blocker: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
+    /** Rings through quiet hours and, when insistent, through Do Not Disturb. */
+    val urgent: Boolean = false,
+    /** gentle | normal | insistent | none */
+    val reminder: String = "normal",
+    /** default | soft | alarm; null keeps the intensity's own sound. */
+    val reminderSound: String? = null,
+    /** Minutes between attempts; null keeps the intensity's default. */
+    val reminderRepeatMin: Int? = null,
+    /** Attempts before it stops; null keeps the intensity's default. */
+    val reminderMaxTries: Int? = null,
+)
+
+/**
+ * One open reminder's escalation, so the attempt sequence survives reboot and app update. A task has at
+ * most one reminder, so the task id is the key; the row is deleted when the task closes or is snoozed.
+ */
+@Entity(tableName = "reminder_state")
+data class ReminderStateRow(
+    @PrimaryKey val taskId: Long,
+    /** The due time this escalation belongs to; a moved deadline starts a new occurrence. */
+    val dueAt: Long,
+    /** escalation | checkin */
+    val phase: String = "escalation",
+    val tries: Int = 0,
+    /** The one armed attempt; null = nothing armed. */
+    val nextAt: Long? = null,
+    /** pending | acked | started | done | exhausted */
+    val ack: String = "pending",
+    val lastFiredAt: Long = 0L,
+    val updatedAt: Long = System.currentTimeMillis(),
 )
 
 /** A workflow: WHEN (a time or an event) + WHAT (a prompt the agent runs). */
@@ -170,6 +200,16 @@ interface TaskDao {
 }
 
 @Dao
+interface ReminderStateDao {
+    @Query("SELECT * FROM reminder_state") fun states(): Flow<List<ReminderStateRow>>
+    @Query("SELECT * FROM reminder_state") suspend fun all(): List<ReminderStateRow>
+    @Query("SELECT * FROM reminder_state WHERE taskId = :taskId") suspend fun state(taskId: Long): ReminderStateRow?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(row: ReminderStateRow)
+    @Query("DELETE FROM reminder_state WHERE taskId = :taskId") suspend fun delete(taskId: Long)
+    @Query("DELETE FROM reminder_state WHERE updatedAt < :before") suspend fun prune(before: Long)
+}
+
+@Dao
 interface TriggerDao {
     @Query("SELECT * FROM triggers ORDER BY createdAt DESC") fun all(): Flow<List<TriggerRow>>
     @Query("SELECT * FROM triggers") suspend fun list(): List<TriggerRow>
@@ -179,14 +219,15 @@ interface TriggerDao {
 }
 
 @Database(
-    entities = [ChatItem::class, TurnRow::class, MemoryRow::class, GoalRow::class, TaskRow::class, TriggerRow::class, NotificationRow::class, PersonRow::class, PersonLogRow::class],
-    version = 3,
+    entities = [ChatItem::class, TurnRow::class, MemoryRow::class, GoalRow::class, TaskRow::class, TriggerRow::class, NotificationRow::class, PersonRow::class, PersonLogRow::class, ReminderStateRow::class],
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDb : RoomDatabase() {
     abstract fun chat(): ChatDao
     abstract fun memory(): MemoryDao
     abstract fun tasks(): TaskDao
+    abstract fun reminders(): ReminderStateDao
     abstract fun triggers(): TriggerDao
     abstract fun notifications(): NotificationDao
     abstract fun people(): PeopleDao

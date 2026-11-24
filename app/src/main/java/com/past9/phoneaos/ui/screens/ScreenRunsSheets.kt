@@ -40,6 +40,7 @@ import com.past9.phoneaos.ui.SheetField
 import com.past9.phoneaos.ui.SheetHead
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private fun size(bytes: Long) = if (bytes >= 1_000_000) "%.1f MB".format(bytes / 1_000_000.0) else "${(bytes / 1000).coerceAtLeast(1)} KB"
 private fun whenText(at: Long) = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(at))
@@ -50,7 +51,7 @@ private fun whenText(at: Long) = java.text.DateFormat.getDateTimeInstance(java.t
  */
 @Composable
 fun ScreenRunsSheet(runs: List<RunInfo>, learned: List<LearnedApp>, recordOn: Boolean, onOpen: (String) -> Unit, onDeleteAll: () -> Unit, onRecord: (Boolean) -> Unit,
-                    onShow: () -> Unit, onLearned: () -> Unit, onDismiss: () -> Unit) {
+                    onShow: () -> Unit, onLearned: () -> Unit, loading: Boolean = false, onDismiss: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     var confirm by remember { mutableStateOf(false) }
     AgentSheet(onDismiss) {
@@ -88,7 +89,10 @@ fun ScreenRunsSheet(runs: List<RunInfo>, learned: List<LearnedApp>, recordOn: Bo
             }
             Spacer(Modifier.height(20.dp))
             Text(stringResource(R.string.screen_recordings_eyebrow), style = com.past9.phoneaos.ui.theme.Eyebrow, color = cs.primary, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-            if (runs.isEmpty()) Text(stringResource(R.string.screen_recordings_empty), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+            if (loading) Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+                LoadingIndicator(Modifier.size(28.dp))
+            }
+            else if (runs.isEmpty()) Text(stringResource(R.string.screen_recordings_empty), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp))
             else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -119,7 +123,7 @@ fun ScreenRunsSheet(runs: List<RunInfo>, learned: List<LearnedApp>, recordOn: Bo
 
 /** Watch one run again: its pictures in order, with what was done written under each. */
 @Composable
-fun ScreenRunPlayerSheet(info: RunInfo, steps: List<RunStep>, picture: (Int) -> ImageBitmap?, onDelete: () -> Unit, onDismiss: () -> Unit) {
+fun ScreenRunPlayerSheet(info: RunInfo, steps: List<RunStep>, picture: @Composable (Int) -> ImageBitmap?, onDelete: () -> Unit, onDismiss: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val shown = remember(steps) { steps.filter { it.frame >= 0 } }
     var at by remember { mutableIntStateOf(0) }
@@ -128,7 +132,7 @@ fun ScreenRunPlayerSheet(info: RunInfo, steps: List<RunStep>, picture: (Int) -> 
         while (playing && shown.isNotEmpty()) { delay(1100); if (at < shown.size - 1) at++ else playing = false }
     }
     val step = shown.getOrNull(at)
-    val img = remember(step?.frame) { step?.let { picture(it.frame) } }
+    val img = step?.let { picture(it.frame) }
     AgentSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 20.dp).navigationBarsPadding()) {
             SheetHead(Icons.Rounded.PlayCircle, stringResource(R.string.screen_recording), info.app.ifBlank { info.pkg }, whenText(info.startedAt) + " · " + stringResource(R.string.screen_kept_on_phone))
@@ -259,20 +263,42 @@ internal fun RunsHost(onDismiss: () -> Unit) {
     val runs = remember { Screens.runs(context) }
     val session = remember { Screens.session(context) }
     val scope = rememberCoroutineScope()
-    var list by remember { mutableStateOf(runs.list()) }
+    // Nothing here runs on the composition thread: the list, the steps and each picture are loaded off-main.
+    var list by remember { mutableStateOf<List<RunInfo>?>(null) }
+    var bump by remember { mutableIntStateOf(0) }
+    LaunchedEffect(bump) { list = withContext(com.past9.phoneaos.ui.Loads.io) { runs.list() } }
     var open by remember { mutableStateOf<String?>(null) }
-    var record by remember { mutableStateOf(g.settings.extra(Screens.RECORD) != "0") }
+    val recordLoaded = com.past9.phoneaos.ui.rememberLoaded(Unit) { g.settings.extra(Screens.RECORD) != "0" }
+    var recordNow by remember { mutableStateOf<Boolean?>(null) }
+    val record = recordNow ?: recordLoaded ?: true
     var choose by remember { mutableStateOf(false) }
     val learned by g.runtime.learned.apps.collectAsState()
-    val playing = open?.let { id -> list.firstOrNull { it.id == id } }
+    val playing = open?.let { id -> list?.firstOrNull { it.id == id } }
     when {
-        playing != null -> ScreenRunPlayerSheet(playing, remember(playing.id) { runs.steps(playing.id) },
-            picture = { n -> runs.picture(playing.id, n)?.let { BitmapFactory.decodeFile(it.absolutePath)?.asImageBitmap() } },
-            onDelete = { runs.delete(playing.id); list = runs.list(); open = null }, onDismiss = { open = null })
+        playing != null -> {
+            val steps = com.past9.phoneaos.ui.rememberLoaded(playing.id) { runs.steps(playing.id) }
+            if (steps == null) AgentSheet(onDismiss = { open = null }) {
+                Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(28.dp)) }
+            } else ScreenRunPlayerSheet(playing, steps,
+                picture = { n ->
+                    // One decode per (run, frame), and never for two different frames at once.
+                    val frame = produceState<ImageBitmap?>(null, playing.id, n) {
+                        value = withContext(com.past9.phoneaos.ui.Loads.io) {
+                            runCatching { runs.picture(playing.id, n)?.let { BitmapFactory.decodeFile(it.absolutePath)?.asImageBitmap() } }.getOrNull()
+                        }
+                    }
+                    frame.value
+                },
+                onDelete = { runs.delete(playing.id); list = null; bump++; open = null }, onDismiss = { open = null })
+        }
         choose -> {
-            val block = remember { Screens.config(context).blocklist }
-            val apps = remember { InstalledApps(context).everything().filter { block.blocked(it.pkg, it.label) == null }.sortedBy { it.label.lowercase() } }
-            ChoiceSheet(Icons.Rounded.TouchApp, stringResource(R.string.screen_show_job), stringResource(R.string.screen_which_app), apps.map { SheetChoice(it.pkg, it.label, it.pkg) }, onPick = { c ->
+            val apps = com.past9.phoneaos.ui.rememberLoaded(Unit) {
+                val block = Screens.config(context).blocklist
+                runCatching { InstalledApps(context).everything().filter { block.blocked(it.pkg, it.label) == null }.sortedBy { it.label.lowercase() } }.getOrDefault(emptyList())
+            }
+            if (apps == null) AgentSheet(onDismiss = { choose = false }) {
+                Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(28.dp)) }
+            } else ChoiceSheet(Icons.Rounded.TouchApp, stringResource(R.string.screen_show_job), stringResource(R.string.screen_which_app), apps.map { SheetChoice(it.pkg, it.label, it.pkg) }, onPick = { c ->
                 choose = false
                 scope.launch {
                     val why = session.userShow(c.id)
@@ -280,9 +306,10 @@ internal fun RunsHost(onDismiss: () -> Unit) {
                 }
             }, onDismiss = { choose = false }, line = stringResource(R.string.screen_show_job_line))
         }
-        else -> ScreenRunsSheet(list, learned.filter { it.isScreen }, record, onOpen = { open = it }, onDeleteAll = { runs.deleteAll(); list = runs.list() },
-            onRecord = { on -> record = on; g.settings.setExtra(Screens.RECORD, if (on) "1" else "0") }, onShow = { choose = true },
-            onLearned = {}, onDismiss = onDismiss)
+        else -> ScreenRunsSheet(list.orEmpty(), learned.filter { it.isScreen }, record, onOpen = { open = it },
+            onDeleteAll = { runs.deleteAll(); list = null; bump++ },
+            onRecord = { on -> recordNow = on; g.settings.setExtra(Screens.RECORD, if (on) "1" else "0") }, onShow = { choose = true },
+            onLearned = {}, onDismiss = onDismiss, loading = list == null)
     }
 }
 
@@ -291,10 +318,13 @@ internal fun BlockedHost(onDismiss: () -> Unit) {
     val context = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
     var choose by remember { mutableStateOf(false) }
-    val installed = remember { InstalledApps(context).everything() }
-    val builtIn = remember { com.past9.phoneaos.screen.ScreenBlocklist(Screens.builtInBlocklist(context)) }
-    val added = remember(tick) { Screens.blockAdded(context).map { it.substringBefore('|').trim() to it.substringAfter('|', "").trim() } }
-    if (choose) ChoiceSheet(Icons.Rounded.Shield, stringResource(R.string.screen_blocked_apps), stringResource(R.string.screen_block_which),
+    // The installed-app scan, the built-in list and the person's additions all come from the system: load them off-main.
+    val installed = com.past9.phoneaos.ui.rememberLoaded(Unit) { runCatching { InstalledApps(context).everything() }.getOrDefault(emptyList()) }
+    val builtIn = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.screen.ScreenBlocklist(Screens.builtInBlocklist(context)) }
+    val added = com.past9.phoneaos.ui.rememberLoaded(tick) { Screens.blockAdded(context).map { it.substringBefore('|').trim() to it.substringAfter('|', "").trim() } }
+    if (installed == null || builtIn == null || added == null) {
+        AgentSheet(onDismiss) { Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(28.dp)) } }
+    } else if (choose) ChoiceSheet(Icons.Rounded.Shield, stringResource(R.string.screen_blocked_apps), stringResource(R.string.screen_block_which),
         installed.filter { a -> builtIn.blocked(a.pkg, a.label) == null && added.none { it.first == a.pkg } }.sortedBy { it.label.lowercase() }.map { SheetChoice(it.pkg, it.label, it.pkg) },
         onPick = { c -> Screens.blockAdd(context, c.id, c.title); tick++; choose = false }, onDismiss = { choose = false }, line = stringResource(R.string.screen_block_line))
     else ScreenBlockedSheet(installed.filter { builtIn.blocked(it.pkg, it.label) != null }.map { it.label }.distinct().sorted(), added, onAdd = { choose = true },

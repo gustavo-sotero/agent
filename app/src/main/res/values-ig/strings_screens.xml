@@ -109,6 +109,14 @@
     <string name="tasks_weekend">Ngwụcha izu a</string>
     <string name="tasks_next_week">Izu na-abịa</string>
     <string name="tasks_when">Mgbe</string>
+    <string name="tasks_search">Chọọ ọrụ</string>
+    <string name="tasks_late">Oge agafeela: %1$s</string>
+    <string name="tasks_edit">Dezie</string>
+    <string name="tasks_filter_late">Oge agafeela</string>
+    <string name="tasks_notes">Ndetu</string>
+    <string name="tasks_done_count">%1$d n\'ime %2$d emechaala</string>
+    <string name="tasks_delete_title">Hichapụ \"%1$s\"?</string>
+    <string name="tasks_delete_line">Nke a na-ewepụ ya ebe niile, enweghịkwa ike iweghachi ya.</string>
     <string name="routines_once_at">Otu ugboro, %1$s</string>
     <string name="routines_once">Otu ugboro</string>
     <string name="routines_daily_at">Kwa ụbọchị n\'elekere %1$s</string>
@@ -161,6 +169,7 @@
     <string name="routines_save">Chekwaa routine</string>
     <string name="routines_run_now">Rụọ ya ugbu a</string>
     <string name="routines_delete">Hichapụ</string>
+    <string name="routines_need_fields">Mezuo aha, arịrịọ na nhazi oge, mgbe ahụ nke a ga-echekwa.</string>
     <string name="routines_start_from">MALITE SITE NA</string>
     <string name="routines_name">Aha</string>
     <string name="routines_name_hint">Nchịkọta ụtụtụ</string>

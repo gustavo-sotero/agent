@@ -109,6 +109,14 @@
     <string name="tasks_weekend">本周末</string>
     <string name="tasks_next_week">下周</string>
     <string name="tasks_when">何时</string>
+    <string name="tasks_search">搜索任务</string>
+    <string name="tasks_late">逾期：%1$s</string>
+    <string name="tasks_edit">编辑</string>
+    <string name="tasks_filter_late">逾期</string>
+    <string name="tasks_notes">备注</string>
+    <string name="tasks_done_count">%2$d 个中已完成 %1$d 个</string>
+    <string name="tasks_delete_title">删除“%1$s”？</string>
+    <string name="tasks_delete_line">这会在所有地方移除它，且无法撤销。</string>
     <string name="routines_once_at">一次，%1$s</string>
     <string name="routines_once">一次</string>
     <string name="routines_daily_at">每天 %1$s</string>
@@ -161,6 +169,7 @@
     <string name="routines_save">保存例行任务</string>
     <string name="routines_run_now">立即运行</string>
     <string name="routines_delete">删除</string>
+    <string name="routines_need_fields">填写名称、提示词和时间表后即可保存。</string>
     <string name="routines_start_from">开始于</string>
     <string name="routines_name">名称</string>
     <string name="routines_name_hint">晨间简报</string>

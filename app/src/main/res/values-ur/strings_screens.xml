@@ -116,6 +116,14 @@
     <string name="tasks_weekend">اس ویک اینڈ</string>
     <string name="tasks_next_week">اگلے ہفتے</string>
     <string name="tasks_when">کب</string>
+    <string name="tasks_search">کام تلاش کریں</string>
+    <string name="tasks_late">دیر سے: %1$s</string>
+    <string name="tasks_edit">ترمیم کریں</string>
+    <string name="tasks_filter_late">دیر سے</string>
+    <string name="tasks_notes">نوٹس</string>
+    <string name="tasks_done_count">%2$d میں سے %1$d مکمل</string>
+    <string name="tasks_delete_title">\"%1$s\" حذف کریں؟</string>
+    <string name="tasks_delete_line">یہ اسے ہر جگہ سے ہٹا دے گا، اور اسے واپس نہیں لایا جا سکتا۔</string>
     <string name="routines_once_at">ایک بار، %1$s</string>
     <string name="routines_once">ایک بار</string>
     <string name="routines_daily_at">ہر روز %1$s بجے</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">روٹین محفوظ کریں</string>
     <string name="routines_run_now">ابھی چلائیں</string>
     <string name="routines_delete">حذف کریں</string>
+    <string name="routines_need_fields">نام، پرامپٹ اور شیڈول مکمل کریں، پھر یہ محفوظ ہو جائے گا۔</string>
     <string name="routines_start_from">یہاں سے شروع</string>
     <string name="routines_name">نام</string>
     <string name="routines_name_hint">صبح کا خلاصہ</string>

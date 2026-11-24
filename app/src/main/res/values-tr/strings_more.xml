@@ -223,6 +223,7 @@
     <string name="home_need_question">Soru</string>
     <string name="home_need_swipe_cd">%1$s. Kaldırmak için kaydır, daha fazlası için basılı tut</string>
     <string name="home_need_clear">Kaldır</string>
+    <string name="home_need_got_it">Anladım</string>
     <string name="home_need_handled">Bu zaten halledildi</string>
     <string name="home_need_missing">Bu artık yok</string>
     <string name="home_need_nothing">Şu an sana ihtiyaç duyan bir şey yok.</string>

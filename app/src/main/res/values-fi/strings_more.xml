@@ -222,6 +222,7 @@
     <string name="home_need_question">Kysymys</string>
     <string name="home_need_swipe_cd">%1$s. Tyhjennä pyyhkäisemällä, lisää painamalla pitkään</string>
     <string name="home_need_clear">Tyhjennä</string>
+    <string name="home_need_got_it">Selvä</string>
     <string name="home_need_handled">Tämä on jo hoidettu</string>
     <string name="home_need_missing">Tätä ei ole enää</string>
     <string name="home_need_nothing">Mikään ei tarvitse sinua juuri nyt.</string>

@@ -25,6 +25,7 @@ import com.past9.phoneaos.data.Provider
 import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.SectionHeader
 import com.past9.phoneaos.ui.SubScreen
+import com.past9.phoneaos.ui.rememberLoaded
 
 data class SettingsActions(
     val onBack: () -> Unit = {},
@@ -68,7 +69,7 @@ data class SettingsActions(
     val browser: BrowserSettingsActions = BrowserSettingsActions(),
     /** Settings > Model routing: which account and model chat, routines and watchers run on (issue #64). */
     val routing: RoutingActions = RoutingActions(),
-    val linkedLine: String = "Use the agent on your computer from this phone",
+    val linkedLine: String = "",
 )
 
 /** Settings > Automation from other apps: the address MacroDroid and Tasker reach, the token, and the switch. */
@@ -98,8 +99,44 @@ data class MacroActions(
 
 data class RuntimeInfo(val available: Boolean, val installedBytes: Long, val signedIn: Boolean, val note: String)
 
+/**
+ * Values the settings route loads once on entry, off the main thread. `null` means "still loading":
+ * the row then draws its own subtitle (or no second line), never an invented value.
+ */
+data class SettingsLines(
+    val handoff: String? = null,
+    /** null = loading (no second line), empty = all set, otherwise the first problem. */
+    val problems: List<String>? = null,
+    /** null = loading; the switch renders off and not interactive until it lands. */
+    val screensOn: Boolean? = null,
+    /** null = loading; the assistant row renders off. */
+    val assistantHeld: Boolean? = null,
+    /** Language tag -> its one-line machine-support note. */
+    val languageLines: Map<String, String> = emptyMap(),
+)
+
+/**
+ * Values the screen loads itself, because the sheet closing is what refreshes them.
+ * Every call runs inside [com.past9.phoneaos.ui.rememberLoaded], so off the main thread.
+ */
+class SettingsLoaders(
+    val macro: suspend () -> String = { "" },
+    val media: suspend () -> String = { "" },
+    val browser: suspend () -> String = { "" },
+)
+
 @Composable
-fun SettingsScreen(s: AgentSettings, runtime: RuntimeInfo, version: String, actions: SettingsActions, automation: AutomationInfo = AutomationInfo()) {
+fun SettingsScreen(
+    s: AgentSettings,
+    runtime: RuntimeInfo?,
+    version: String,
+    actions: SettingsActions,
+    automation: AutomationInfo = AutomationInfo(),
+    lines: SettingsLines = SettingsLines(),
+    loaders: SettingsLoaders = SettingsLoaders(),
+    onReload: () -> Unit = {},
+) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var edit by remember { mutableStateOf<Pair<String, (String) -> Unit>?>(null) }
     var editValue by remember { mutableStateOf("") }
     var confirmReset by remember { mutableStateOf(false) }
@@ -111,11 +148,24 @@ fun SettingsScreen(s: AgentSettings, runtime: RuntimeInfo, version: String, acti
     var mediaSheet by remember { mutableStateOf(false) }
     var browserSheet by remember { mutableStateOf(false) }
     var routeSheet by remember { mutableStateOf<com.past9.phoneaos.data.ModelRoute?>(null) }
-    // The sheet keeps what it shows, so a flip of the switch or a new token lands without re-reading Settings.
-    var automationAllowedNow by remember { mutableStateOf(automation.allowed) }
-    var automationTokenNow by remember { mutableStateOf(automation.token) }
+    // The sheet keeps what it shows; null = the route's value has not landed yet.
+    var automationAllowedNow by remember { mutableStateOf<Boolean?>(null) }
+    var automationTokenNow by remember { mutableStateOf<String?>(null) }
+    val automationAllowed = automationAllowedNow ?: automation.allowed
+    val automationToken = automationTokenNow ?: automation.token
+    // Each line whose sheet can change it reloads when that sheet closes, off the main thread.
+    var macroBump by remember { mutableIntStateOf(0) }
+    var mediaBump by remember { mutableIntStateOf(0) }
+    var browserBump by remember { mutableIntStateOf(0) }
+    val macroLine = rememberLoaded(macroBump) { loaders.macro() } ?: ""
+    val mediaLine = rememberLoaded(mediaBump) { loaders.media() } ?: ""
+    val browserLine = rememberLoaded(browserBump) { loaders.browser() } ?: ""
+    // The switch keeps what the person just did; until the route's read lands it is off and not interactive.
+    var screenNow by remember { mutableStateOf<Boolean?>(null) }
+    val screenOn = screenNow ?: lines.screensOn ?: false
+    val screenReady = screenNow != null || lines.screensOn != null
     if (voiceSheet) VoiceSheet(s, actions.voice) { voiceSheet = false }
-    SubScreen(stringResource(R.string.settings_title), null, actions.onBack) { pad ->
+    SubScreen(stringResource(R.string.settings_title), null, actions.onBack, topLevel = true) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = com.past9.phoneaos.ui.sidePad(16.dp)).padding(bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionHeader(stringResource(R.string.settings_you), stringResource(R.string.settings_you_sub), Modifier.padding(start = 4.dp, top = 4.dp))
             AppCard(padding = PaddingValues(vertical = 4.dp)) {
@@ -132,7 +182,8 @@ fun SettingsScreen(s: AgentSettings, runtime: RuntimeInfo, version: String, acti
             AppCard(padding = PaddingValues(vertical = 4.dp)) {
                 Line(Icons.Rounded.Key, stringResource(R.string.settings_api_key), if (s.mode == PowerMode.API_KEY) "${s.provider.label} · ${stringResource(if (s.hasKey) R.string.settings_key_saved else R.string.settings_no_key)}" else stringResource(R.string.settings_not_in_use),
                     trailing = { RadioButton(s.mode == PowerMode.API_KEY, { actions.setMode(PowerMode.API_KEY) }) }) { actions.setMode(PowerMode.API_KEY) }
-                Line(Icons.Rounded.AutoAwesome, stringResource(R.string.settings_subscription), if (s.mode == PowerMode.SUBSCRIPTION) "${s.subKind.label} ${stringResource(s.subKind.plan)} · ${runtime.note}" else stringResource(R.string.settings_subscription_sub),
+                Line(Icons.Rounded.AutoAwesome, stringResource(R.string.settings_subscription),
+                    if (s.mode == PowerMode.SUBSCRIPTION) runtime?.let { "${s.subKind.label} ${stringResource(s.subKind.plan)} · ${it.note}" } ?: stringResource(R.string.settings_subscription_sub) else stringResource(R.string.settings_subscription_sub),
                     trailing = { RadioButton(s.mode == PowerMode.SUBSCRIPTION, { pickSub = true }) }) { pickSub = true }
             }
             if (s.mode == PowerMode.API_KEY) AppCard(padding = PaddingValues(vertical = 4.dp)) {
@@ -150,23 +201,20 @@ fun SettingsScreen(s: AgentSettings, runtime: RuntimeInfo, version: String, acti
                     }
                 }
             }
-            if (s.mode == PowerMode.SUBSCRIPTION || runtime.installedBytes > 0) AppCard(padding = PaddingValues(vertical = 4.dp)) {
-                Line(Icons.Rounded.Terminal, stringResource(R.string.settings_runtime, s.subKind.label), runtime.note) { actions.onClaudeSetup() }
+            val installedBytes = runtime?.installedBytes ?: 0L
+            if (s.mode == PowerMode.SUBSCRIPTION || installedBytes > 0) AppCard(padding = PaddingValues(vertical = 4.dp)) {
+                Line(Icons.Rounded.Terminal, stringResource(R.string.settings_runtime, s.subKind.label), runtime?.note.orEmpty()) { actions.onClaudeSetup() }
                 if (s.mode == PowerMode.SUBSCRIPTION) Line(Icons.Rounded.Psychology, stringResource(R.string.settings_model), stringResource(R.string.settings_tap_to_switch, s.subModel.ifBlank { stringResource(R.string.settings_default) }.replaceFirstChar { it.uppercase() })) { actions.onModel() }
                 if (s.mode == PowerMode.SUBSCRIPTION) Line(Icons.Rounded.Groups, stringResource(R.string.settings_helpers), helpersLine(s.helperRoster, s.subHelperModel.ifBlank { stringResource(R.string.settings_same_as_agent) }.replaceFirstChar { it.uppercase() })) { actions.onHelperModel() }
-                if (runtime.installedBytes > 0) Line(Icons.Rounded.DeleteSweep, stringResource(R.string.settings_delete_runtime), stringResource(R.string.settings_delete_runtime_sub, runtime.installedBytes / 1_000_000)) { actions.onDeleteRuntime() }
+                if (installedBytes > 0) Line(Icons.Rounded.DeleteSweep, stringResource(R.string.settings_delete_runtime), stringResource(R.string.settings_delete_runtime_sub, installedBytes / 1_000_000)) { actions.onDeleteRuntime() }
             }
             SectionHeader(stringResource(R.string.settings_voice), stringResource(R.string.settings_voice_sub), Modifier.padding(start = 4.dp, top = 12.dp))
             AppCard(padding = PaddingValues(vertical = 4.dp)) {
                 Line(Icons.Rounded.RecordVoiceOver, stringResource(R.string.settings_voice),
                     stringResource(mapOf("system" to R.string.settings_voice_phone, "gemini" to R.string.settings_voice_google, "openai" to R.string.settings_voice_openai, "elevenlabs" to R.string.settings_voice_elevenlabs)[s.ttsProvider] ?: R.string.settings_voice_phone)) { voiceSheet = true }
                 // The phone's digital assistant: on or off, and a sheet that walks through the two taps in the phone's Settings.
-                val actx = androidx.compose.ui.platform.LocalContext.current
                 var assistant by remember { mutableStateOf(false) }
-                var assistTick by remember { mutableIntStateOf(0) }
-                androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { assistTick++; onPauseOrDispose { } }
-                val assistHeld = remember(assistant, assistTick) { com.past9.phoneaos.assist.AssistRole.held(actx) }
-                Line(Icons.Rounded.Assistant, stringResource(R.string.settings_default_assistant), com.past9.phoneaos.assist.AssistRole.line(assistHeld)) { assistant = true }
+                Line(Icons.Rounded.Assistant, stringResource(R.string.settings_default_assistant), com.past9.phoneaos.assist.AssistRole.line(lines.assistantHeld ?: false)) { assistant = true }
                 if (assistant) AssistantSheet(s.agentName, onDismiss = { assistant = false })
                 var watchPair by remember { mutableStateOf(false) }
                 Line(Icons.Rounded.Watch, stringResource(R.string.watch_pair_title), stringResource(R.string.watch_pair_row)) { watchPair = true }
@@ -174,19 +222,25 @@ fun SettingsScreen(s: AgentSettings, runtime: RuntimeInfo, version: String, acti
             }
             SectionHeader(stringResource(R.string.settings_background), stringResource(R.string.settings_background_sub), Modifier.padding(start = 4.dp, top = 12.dp))
             AppCard(padding = PaddingValues(vertical = 4.dp)) {
-                val ctx = androidx.compose.ui.platform.LocalContext.current
                 var reliability by remember { mutableStateOf(false) }
-                val problems = remember(reliability) { com.past9.phoneaos.system.Background.problems(com.past9.phoneaos.system.Background.check(ctx), ctx) }
-                Line(Icons.Rounded.NotificationsActive, stringResource(R.string.settings_reminders_on_time), if (problems.isEmpty()) stringResource(R.string.settings_reminders_all_set) else problems.first().replaceFirstChar { it.uppercase() }) { reliability = true }
-                if (reliability) ReliabilitySheet { reliability = false }
+                val problems = lines.problems
+                Line(Icons.Rounded.NotificationsActive, stringResource(R.string.settings_reminders_on_time),
+                    when {
+                        problems == null -> ""
+                        problems.isEmpty() -> stringResource(R.string.settings_reminders_all_set)
+                        else -> problems.first().replaceFirstChar { it.uppercase() }
+                    }) { reliability = true }
+                if (reliability) ReliabilitySheet { reliability = false; onReload() }
                 var handoffs by remember { mutableStateOf(false) }
-                Line(Icons.Rounded.Sync, stringResource(R.string.settings_handoffs), com.past9.phoneaos.handoff.HandoffStore.peek(ctx)?.let { stringResource(R.string.settings_handoffs_signed_in, it) } ?: stringResource(R.string.settings_handoffs_sub)) { handoffs = true }
+                val handoff = lines.handoff
+                Line(Icons.Rounded.Sync, stringResource(R.string.settings_handoffs), handoff?.let { stringResource(R.string.settings_handoffs_signed_in, it) } ?: stringResource(R.string.settings_handoffs_sub)) { handoffs = true }
                 if (handoffs) com.past9.phoneaos.handoff.HandoffSheet { handoffs = false }
                 var wakeups by remember { mutableStateOf(false) }
                 Line(Icons.Rounded.Alarm, stringResource(R.string.settings_wakeups), stringResource(R.string.settings_wakeups_sub)) { wakeups = true }
                 if (wakeups) WakeupsSheet { wakeups = false }
                 var wakeWord by remember { mutableStateOf(false) }
-                val wakeWordOn by com.past9.phoneaos.wakeword.WakeWord.store(androidx.compose.ui.platform.LocalContext.current).state.collectAsState()
+                val wakeWordStore = remember(ctx) { com.past9.phoneaos.wakeword.WakeWord.store(ctx) }
+                val wakeWordOn by wakeWordStore.state.collectAsState()
                 Line(Icons.Rounded.RecordVoiceOver, stringResource(R.string.settings_wake_word), if (wakeWordOn.enabled) stringResource(R.string.settings_wake_word_listening, wakeWordOn.customPhrase.ifBlank { com.past9.phoneaos.wakeword.WakePhrase.defaultFor(s.agentName) }) else stringResource(R.string.settings_wake_word_off)) { wakeWord = true }
                 if (wakeWord) WakeWordSheet { wakeWord = false }
                 Line(Icons.Rounded.BatteryChargingFull, stringResource(R.string.settings_battery), stringResource(R.string.settings_battery_sub)) { actions.onBattery() }
@@ -196,38 +250,30 @@ fun SettingsScreen(s: AgentSettings, runtime: RuntimeInfo, version: String, acti
                 Line(Icons.Rounded.Bolt, stringResource(R.string.settings_automation_title),
                     when {
                         !automation.running -> stringResource(R.string.settings_automation_not_listening)
-                        automationAllowedNow -> stringResource(R.string.settings_automation_on, automation.url)
+                        automationAllowed -> stringResource(R.string.settings_automation_on, automation.url)
                         else -> stringResource(R.string.settings_automation_off)
                     }) { automationSheet = true }
-                Line(Icons.Rounded.SmartToy, stringResource(R.string.settings_macro_title),
-                    MacroRulesUi.allowedLine(actions.macro.allowlist(), actions.macro.intents(), androidx.compose.ui.platform.LocalContext.current)) { macroSheet = true }
-                // Read again each time the sheet closes, so the line says what the sheet just changed.
-                val mctx = androidx.compose.ui.platform.LocalContext.current
-                val mediaLine = remember(mediaSheet) { MediaAppsUi.line(actions.media.rows(), actions.media.music(), actions.media.video(), mctx) }
+                Line(Icons.Rounded.SmartToy, stringResource(R.string.settings_macro_title), macroLine) { macroSheet = true }
                 Line(Icons.Rounded.LibraryMusic, stringResource(R.string.settings_media_apps), mediaLine) { mediaSheet = true }
             }
             SectionHeader(stringResource(R.string.settings_bg_screen), stringResource(R.string.settings_bg_screen_sub), Modifier.padding(start = 4.dp, top = 12.dp))
             AppCard(padding = PaddingValues(vertical = 4.dp)) {
-                val screenCtx = androidx.compose.ui.platform.LocalContext.current
-                var screenOn by remember { mutableStateOf(com.past9.phoneaos.screen.Screens.on(screenCtx)) }
                 // Off by default: it is new and still being proven on real phones. Switched off, nothing of it exists in the app.
-                val screenState = if (screenOn) com.past9.phoneaos.screen.Screens.session(screenCtx).state.value else null
+                val screenState = if (screenOn) com.past9.phoneaos.screen.Screens.session(ctx).state.value else null
                 Line(Icons.Rounded.Layers, stringResource(R.string.settings_bg_screen), if (screenState?.stopped == true) stringResource(R.string.settings_bg_screen_stopped) else if (screenOn) stringResource(R.string.settings_bg_screen_on) else stringResource(R.string.settings_bg_screen_off),
-                    trailing = { Switch(screenOn, { on -> screenOn = on; com.past9.phoneaos.screen.Screens.setOn(screenCtx, on) }) }) {
-                    if (screenState?.stopped == true) { com.past9.phoneaos.screen.Screens.session(screenCtx).userAllow(); com.past9.phoneaos.ui.AppNotice.say(screenCtx.getString(R.string.settings_bg_screen_allowed)) }
+                    trailing = { Switch(screenOn, { on -> screenNow = on; com.past9.phoneaos.screen.Screens.setOn(ctx, on) }, enabled = screenReady) }) {
+                    if (screenState?.stopped == true) { com.past9.phoneaos.screen.Screens.session(ctx).userAllow(); com.past9.phoneaos.ui.AppNotice.say(ctx.getString(R.string.settings_bg_screen_allowed)) }
                     else if (screenOn) com.past9.phoneaos.screen.ScreenUi.show.value = com.past9.phoneaos.screen.ScreenUi.SETUP
                 }
                 if (screenOn) Line(Icons.Rounded.Movie, stringResource(R.string.settings_bg_screen_runs), stringResource(R.string.settings_bg_screen_runs_sub)) { com.past9.phoneaos.screen.ScreenUi.show.value = com.past9.phoneaos.screen.ScreenUi.RUNS }
             }
             SectionHeader(stringResource(R.string.settings_browser), stringResource(R.string.settings_browser_sub), Modifier.padding(start = 4.dp, top = 12.dp))
             AppCard(padding = PaddingValues(vertical = 4.dp)) {
-                // Read again each time the sheet closes, so the line says what the sheet just changed.
-                val sites = remember(browserSheet) { actions.browser.origins() }
-                Line(Icons.Rounded.Public, stringResource(R.string.settings_browser_sites), com.past9.phoneaos.browser.IsolatedOrigins.line(sites)) { browserSheet = true }
+                Line(Icons.Rounded.Public, stringResource(R.string.settings_browser_sites), browserLine) { browserSheet = true }
             }
             SectionHeader(stringResource(R.string.settings_linked), stringResource(R.string.settings_linked_sub), Modifier.padding(start = 4.dp, top = 12.dp))
             AppCard(padding = PaddingValues(vertical = 4.dp)) {
-                Line(Icons.Rounded.Devices, stringResource(R.string.settings_linked), actions.linkedLine) { actions.onLinked() }
+                Line(Icons.Rounded.Devices, stringResource(R.string.settings_linked), actions.linkedLine.ifBlank { stringResource(R.string.settings_linked_sub) }) { actions.onLinked() }
             }
             SectionHeader(stringResource(R.string.settings_data), stringResource(R.string.settings_data_sub), Modifier.padding(start = 4.dp, top = 12.dp))
             AppCard(padding = PaddingValues(vertical = 4.dp)) {
@@ -248,7 +294,7 @@ fun SettingsScreen(s: AgentSettings, runtime: RuntimeInfo, version: String, acti
     if (pickLanguage) com.past9.phoneaos.ui.ChoiceSheet(Icons.Rounded.Language, stringResource(R.string.settings_you), stringResource(R.string.settings_language),
         com.past9.phoneaos.system.AppLocale.choices.map { lang ->
             com.past9.phoneaos.ui.SheetChoice(lang.tag, lang.name ?: stringResource(R.string.settings_language_phone),
-                line = if (lang.machine) com.past9.phoneaos.system.AppLocale.machineLine(androidx.compose.ui.platform.LocalContext.current, lang.tag) else "",
+                line = if (lang.machine) lines.languageLines[lang.tag].orEmpty() else "",
                 selected = lang.tag == actions.language) },
         onPick = { c -> pickLanguage = false; if (c.id != actions.language) actions.setLanguage(c.id) }, onDismiss = { pickLanguage = false })
     edit?.let { (label, save) ->
@@ -258,16 +304,16 @@ fun SettingsScreen(s: AgentSettings, runtime: RuntimeInfo, version: String, acti
     }
     if (automationSheet) AutomationSheet(
         info = automation,
-        token = automationTokenNow,
-        allowed = automationAllowedNow,
+        token = automationToken,
+        allowed = automationAllowed,
         onAllowed = { on -> automationAllowedNow = on; actions.setAutomationAllowed(on) },
         onToken = { t -> automationTokenNow = t },
-        onRotate = { automationTokenNow = actions.rotateAutomationToken() },
+        onRotate = { automationTokenNow = actions.rotateAutomationToken(); onReload() },
         onDismiss = { automationSheet = false },
     )
-    if (macroSheet) MacroSheet(actions.macro) { macroSheet = false }
-    if (mediaSheet) MediaAppsSheet(actions.media) { mediaSheet = false }
-    if (browserSheet) BrowserSheet(actions.browser) { browserSheet = false }
+    if (macroSheet) MacroSheet(actions.macro) { macroSheet = false; macroBump++ }
+    if (mediaSheet) MediaAppsSheet(actions.media) { mediaSheet = false; mediaBump++ }
+    if (browserSheet) BrowserSheet(actions.browser) { browserSheet = false; browserBump++ }
     routeSheet?.let { r -> ModelRoutingSheet(r, s.routes[r], actions.routing) { routeSheet = null } }
     if (confirmReset) com.past9.phoneaos.ui.ConfirmSheet(androidx.compose.material.icons.Icons.Rounded.DeleteForever, stringResource(R.string.settings_this_phone), stringResource(R.string.settings_reset_confirm),
         stringResource(R.string.settings_reset_confirm_body),

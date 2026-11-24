@@ -123,6 +123,14 @@
     <string name="tasks_weekend">Questo weekend</string>
     <string name="tasks_next_week">La prossima settimana</string>
     <string name="tasks_when">Quando</string>
+    <string name="tasks_search">Cerca attività</string>
+    <string name="tasks_late">In ritardo: %1$s</string>
+    <string name="tasks_edit">Modifica</string>
+    <string name="tasks_filter_late">In ritardo</string>
+    <string name="tasks_notes">Note</string>
+    <string name="tasks_done_count">%1$d di %2$d fatte</string>
+    <string name="tasks_delete_title">Eliminare \"%1$s\"?</string>
+    <string name="tasks_delete_line">Questo la rimuove ovunque e non si può annullare.</string>
     <string name="routines_once_at">Una volta, %1$s</string>
     <string name="routines_once">Una volta</string>
     <string name="routines_daily_at">Ogni giorno alle %1$s</string>
@@ -179,6 +187,7 @@
     <string name="routines_save">Salva routine</string>
     <string name="routines_run_now">Esegui ora</string>
     <string name="routines_delete">Elimina</string>
+    <string name="routines_need_fields">Completa il nome, il prompt e la pianificazione, e questo verrà salvato.</string>
     <string name="routines_start_from">INIZIA DA</string>
     <string name="routines_name">Nome</string>
     <string name="routines_name_hint">Riepilogo del mattino</string>

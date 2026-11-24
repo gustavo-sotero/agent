@@ -116,6 +116,14 @@
     <string name="tasks_weekend">Ezen a hétvégén</string>
     <string name="tasks_next_week">Jövő héten</string>
     <string name="tasks_when">Mikor</string>
+    <string name="tasks_search">Feladatok keresése</string>
+    <string name="tasks_late">Késik: %1$s</string>
+    <string name="tasks_edit">Szerkesztés</string>
+    <string name="tasks_filter_late">Késik</string>
+    <string name="tasks_notes">Jegyzetek</string>
+    <string name="tasks_done_count">%1$d / %2$d kész</string>
+    <string name="tasks_delete_title">Törlöd ezt: „%1$s”?</string>
+    <string name="tasks_delete_line">Ez mindenhonnan eltávolítja, és nem vonható vissza.</string>
     <string name="routines_once_at">Egyszer, %1$s</string>
     <string name="routines_once">Egyszer</string>
     <string name="routines_daily_at">Minden nap %1$s-kor</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">Rutin mentése</string>
     <string name="routines_run_now">Futtatás most</string>
     <string name="routines_delete">Törlés</string>
+    <string name="routines_need_fields">Add meg a nevet, a promptot és az ütemezést, és ez mentődni fog.</string>
     <string name="routines_start_from">KEZDÉS</string>
     <string name="routines_name">Név</string>
     <string name="routines_name_hint">Reggeli összefoglaló</string>

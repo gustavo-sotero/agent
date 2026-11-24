@@ -100,6 +100,8 @@
     <string name="chat_send">Stuur (swiep op vir \'n stemantwoord)</string>
     <string name="ui_card_didnt_refresh">Het nie verfris nie</string>
     <string name="ui_open">Maak oop</string>
+    <string name="ui_open_menu">Maak kieslys oop</string>
+    <string name="ui_undo">Ontdoen</string>
     <string name="ui_card_updated">Opgedateer %1$s</string>
     <string name="ui_card_eyebrow">KAART</string>
     <string name="ui_card_deleted">Hierdie kaart is uitgevee</string>

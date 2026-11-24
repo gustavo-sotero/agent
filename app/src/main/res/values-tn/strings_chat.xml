@@ -101,6 +101,8 @@
     <string name="chat_send">Romela (swayipa kwa godimo go araba ka lentswe)</string>
     <string name="ui_card_didnt_refresh">Ga e a nchafadiwa</string>
     <string name="ui_open">Bula</string>
+    <string name="ui_open_menu">Bula menyu</string>
+    <string name="ui_undo">Busetsa morago</string>
     <string name="ui_card_updated">E nchafaditswe %1$s</string>
     <string name="ui_card_eyebrow">KHAETE</string>
     <string name="ui_card_deleted">Khaete eno e phimotswe</string>

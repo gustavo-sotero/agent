@@ -130,6 +130,14 @@
     <string name="tasks_weekend">В эти выходные</string>
     <string name="tasks_next_week">На следующей неделе</string>
     <string name="tasks_when">Когда</string>
+    <string name="tasks_search">Поиск задач</string>
+    <string name="tasks_late">Просрочено: %1$s</string>
+    <string name="tasks_edit">Изменить</string>
+    <string name="tasks_filter_late">Просроченные</string>
+    <string name="tasks_notes">Заметки</string>
+    <string name="tasks_done_count">Готово %1$d из %2$d</string>
+    <string name="tasks_delete_title">Удалить «%1$s»?</string>
+    <string name="tasks_delete_line">Это удалит её везде, и отменить это нельзя.</string>
     <string name="routines_once_at">Один раз, %1$s</string>
     <string name="routines_once">Один раз</string>
     <string name="routines_daily_at">Каждый день в %1$s</string>
@@ -188,6 +196,7 @@
     <string name="routines_save">Сохранить рутину</string>
     <string name="routines_run_now">Запустить сейчас</string>
     <string name="routines_delete">Удалить</string>
+    <string name="routines_need_fields">Заполните имя, запрос и расписание — и это сохранится.</string>
     <string name="routines_start_from">ЗАПУСТИТЬ С</string>
     <string name="routines_name">Название</string>
     <string name="routines_name_hint">Утренняя сводка</string>

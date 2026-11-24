@@ -116,6 +116,14 @@
     <string name="tasks_weekend">ഈ വാരാന്ത്യം</string>
     <string name="tasks_next_week">അടുത്ത ആഴ്ച</string>
     <string name="tasks_when">എപ്പോൾ</string>
+    <string name="tasks_search">ടാസ്കുകൾ തിരയുക</string>
+    <string name="tasks_late">വൈകി: %1$s</string>
+    <string name="tasks_edit">തിരുത്തുക</string>
+    <string name="tasks_filter_late">വൈകി</string>
+    <string name="tasks_notes">കുറിപ്പുകൾ</string>
+    <string name="tasks_done_count">%2$d-ൽ %1$d പൂർത്തിയായി</string>
+    <string name="tasks_delete_title">\"%1$s\" ഇല്ലാതാക്കണോ?</string>
+    <string name="tasks_delete_line">ഇത് എല്ലായിടത്തുനിന്നും നീക്കും, പിന്നീട് പഴയപടിയാക്കാനാവില്ല.</string>
     <string name="routines_once_at">ഒരിക്കൽ, %1$s</string>
     <string name="routines_once">ഒരിക്കൽ</string>
     <string name="routines_daily_at">എല്ലാ ദിവസവും %1$s ന്</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">റൂട്ടീൻ സേവ് ചെയ്യുക</string>
     <string name="routines_run_now">ഇപ്പോൾ പ്രവർത്തിപ്പിക്കുക</string>
     <string name="routines_delete">ഇല്ലാതാക്കുക</string>
+    <string name="routines_need_fields">പേരും പ്രോംപ്റ്റും ഷെഡ്യൂളും പൂർത്തിയാക്കുക, എന്നാൽ ഇത് സേവ് ചെയ്യും.</string>
     <string name="routines_start_from">ഇവിടെ നിന്ന് ആരംഭിക്കുക</string>
     <string name="routines_name">പേര്</string>
     <string name="routines_name_hint">രാവിലത്തെ സംഗ്രഹം</string>

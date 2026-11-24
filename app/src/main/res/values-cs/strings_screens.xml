@@ -130,6 +130,14 @@
     <string name="tasks_weekend">Tento víkend</string>
     <string name="tasks_next_week">Příští týden</string>
     <string name="tasks_when">Kdy</string>
+    <string name="tasks_search">Hledat úkoly</string>
+    <string name="tasks_late">Po termínu: %1$s</string>
+    <string name="tasks_edit">Upravit</string>
+    <string name="tasks_filter_late">Po termínu</string>
+    <string name="tasks_notes">Poznámky</string>
+    <string name="tasks_done_count">Hotovo %1$d z %2$d</string>
+    <string name="tasks_delete_title">Smazat „%1$s“?</string>
+    <string name="tasks_delete_line">Tím se odstraní všude a nejde to vrátit.</string>
     <string name="routines_once_at">Jednou, %1$s</string>
     <string name="routines_once">Jednou</string>
     <string name="routines_daily_at">Každý den v %1$s</string>
@@ -188,6 +196,7 @@
     <string name="routines_save">Uložit rutinu</string>
     <string name="routines_run_now">Spustit teď</string>
     <string name="routines_delete">Smazat</string>
+    <string name="routines_need_fields">Dokonči název, zadání a rozvrh a pak se to uloží.</string>
     <string name="routines_start_from">ZAČÍT OD</string>
     <string name="routines_name">Název</string>
     <string name="routines_name_hint">Ranní přehled</string>

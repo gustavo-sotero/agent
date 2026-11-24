@@ -223,6 +223,7 @@
     <string name="home_need_question">Ερώτηση</string>
     <string name="home_need_swipe_cd">%1$s. Σύρε για αφαίρεση, κράτα πατημένο για περισσότερα</string>
     <string name="home_need_clear">Αφαίρεση</string>
+    <string name="home_need_got_it">Κατάλαβα</string>
     <string name="home_need_handled">Αυτό έχει ήδη τακτοποιηθεί</string>
     <string name="home_need_missing">Αυτό δεν υπάρχει πια</string>
     <string name="home_need_nothing">Τίποτα δεν σε χρειάζεται αυτή τη στιγμή.</string>

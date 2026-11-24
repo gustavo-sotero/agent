@@ -3,6 +3,7 @@ package com.past9.phoneaos.tools
 import com.past9.phoneaos.agent.Tool
 import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.agent.ToolSpec
+import com.past9.phoneaos.agent.bool
 import com.past9.phoneaos.agent.enumOf
 import com.past9.phoneaos.agent.int
 import com.past9.phoneaos.agent.schema
@@ -11,6 +12,7 @@ import com.past9.phoneaos.agent.strList
 import com.past9.phoneaos.data.GoalRow
 import com.past9.phoneaos.data.TaskDao
 import com.past9.phoneaos.data.TaskRow
+import com.past9.phoneaos.triggers.ReminderEscalation
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -45,7 +47,12 @@ class GoalCreateTool(private val dao: TaskDao) : Tool {
  */
 class TaskAddTool(private val dao: TaskDao, private val skipDuplicates: Boolean = false) : Tool {
     override val spec = ToolSpec("task_add", "Add a task. owner 'user' puts it on the user's own to-do list (things THEY must do, or reminders they asked for); owner 'agent' is a step you will do yourself. Optional goal and due date.",
-        schema(listOf("title", "owner"), "title" to str("The task"), "owner" to enumOf("Whose task", "user", "agent"), "notes" to str("Details"), "goal_id" to int("Goal it belongs to"), "due" to str("Due, ISO like 2026-10-06T14:00 or 2026-10-06")))
+        schema(listOf("title", "owner"), "title" to str("The task"), "owner" to enumOf("Whose task", "user", "agent"), "notes" to str("Details"), "goal_id" to int("Goal it belongs to"), "due" to str("Due, ISO like 2026-10-06T14:00 or 2026-10-06"),
+            "reminder" to enumOf("Reminder intensity: none, gentle, normal or insistent", ReminderEscalation.OFF, *ReminderEscalation.INTENSITIES.toTypedArray()),
+            "urgent" to bool("Ring through quiet hours and Do Not Disturb; only meaningful with an insistent reminder"),
+            "sound" to enumOf("Reminder tone: default and soft play the phone's notification sound, alarm plays its alarm tone", *ReminderEscalation.SOUNDS.toTypedArray()),
+            "repeat_min" to int("Minutes between attempts, 1-60; overrides the intensity default"),
+            "max_tries" to int("Total attempts, 1-10; overrides the intensity default")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val owner = if (input.optString("owner") == "agent") "agent" else "user"
         val dueAt = parseWhen(input.optString("due"))
@@ -53,8 +60,21 @@ class TaskAddTool(private val dao: TaskDao, private val skipDuplicates: Boolean 
         if (skipDuplicates) dao.openTasks().firstOrNull {
             it.title.trim().equals(input.optString("title").trim(), true) && it.owner == owner && it.dueAt == dueAt
         }?.let { return "Already on the list as task #${it.id} (${if (it.owner == "user") "the user's to-do" else "your own step"}, ${it.status}). Nothing added." }
+        val reminderIn = input.optString("reminder").ifBlank { ReminderEscalation.NORMAL }
+            .let { if (it == ReminderEscalation.OFF || it in ReminderEscalation.INTENSITIES) it else ReminderEscalation.NORMAL }
+        val rule = ReminderEscalation.rule(
+            intensity = reminderIn,
+            sound = input.optString("sound").takeIf { it in ReminderEscalation.SOUNDS },
+            repeatMin = if (input.has("repeat_min")) input.optInt("repeat_min") else null,
+            maxTries = if (input.has("max_tries")) input.optInt("max_tries") else null,
+            urgent = input.optBoolean("urgent"),
+        )
         val id = dao.insertTask(TaskRow(title = input.optString("title"), notes = input.optString("notes"),
-            goalId = if (input.has("goal_id")) input.optLong("goal_id") else null, dueAt = dueAt, owner = owner))
+            goalId = if (input.has("goal_id")) input.optLong("goal_id") else null, dueAt = dueAt, owner = owner,
+            urgent = rule.urgent, reminder = reminderIn,
+            reminderSound = input.optString("sound").takeIf { it in ReminderEscalation.SOUNDS },
+            reminderRepeatMin = if (input.has("repeat_min")) rule.repeatMin else null,
+            reminderMaxTries = if (input.has("max_tries")) rule.maxTries else null))
         ctx.activity((if (owner == "agent") "Planned: " else "Added to your to-dos: ") + input.optString("title"), JSONObject().put("tool", "tasks"))
         return "Task #$id added"
     }
@@ -63,7 +83,12 @@ class TaskAddTool(private val dao: TaskDao, private val skipDuplicates: Boolean 
 class TaskUpdateTool(private val dao: TaskDao) : Tool {
     override val spec = ToolSpec("task_update", "Change a task's status (todo, doing, done, blocked), title, notes or due date. Mark your steps doing/done as you go. When blocked, say exactly what would unblock it in 'blocker'. A task that no longer applies is removed with task_delete, not given another status.",
         schema(listOf("id"), "id" to int("Task id"), "status" to enumOf("New status", *STATUSES.toTypedArray()), "title" to str("New title"), "notes" to str("New notes"), "blocker" to str("What is needed to unblock, from whom"),
-            "due" to str("New due date, ISO like 2026-10-06T14:00 or 2026-10-06; 'none' clears it")))
+            "due" to str("New due date, ISO like 2026-10-06T14:00 or 2026-10-06; 'none' clears it"),
+            "reminder" to enumOf("Reminder intensity: none, gentle, normal or insistent; 'none' silences it but keeps the due date", ReminderEscalation.OFF, *ReminderEscalation.INTENSITIES.toTypedArray()),
+            "urgent" to bool("Ring through quiet hours and Do Not Disturb; only meaningful with an insistent reminder"),
+            "sound" to enumOf("Reminder tone: default and soft play the phone's notification sound, alarm plays its alarm tone", *ReminderEscalation.SOUNDS.toTypedArray()),
+            "repeat_min" to int("Minutes between attempts, 1-60; overrides the intensity default"),
+            "max_tries" to int("Total attempts, 1-10; overrides the intensity default")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val t = dao.task(input.getLong("id")) ?: return "No such task"
         val status = input.optString("status")
@@ -71,8 +96,21 @@ class TaskUpdateTool(private val dao: TaskDao) : Tool {
         if (status.isNotBlank() && status !in STATUSES) return "Not changed: status is one of ${STATUSES.joinToString()}. To remove the task, use task_delete."
         val due = input.optString("due").trim()
         val dueAt = when { due.isBlank() -> t.dueAt; due.equals("none", true) -> null; else -> parseWhen(due) ?: return "Not changed: due must be ISO like 2026-10-06T14:00 or 2026-10-06, or 'none'." }
+        val reminderIn = if (input.has("reminder")) input.optString("reminder") else t.reminder
+        if (reminderIn != ReminderEscalation.OFF && reminderIn !in ReminderEscalation.INTENSITIES) return "Not changed: reminder is none, gentle, normal or insistent."
+        val sound = if (input.has("sound")) {
+            input.optString("sound").takeIf { it in ReminderEscalation.SOUNDS }
+                ?: return "Not changed: sound is default, soft or alarm."
+        } else t.reminderSound
+        val rule = ReminderEscalation.rule(reminderIn, sound,
+            if (input.has("repeat_min")) input.optInt("repeat_min") else t.reminderRepeatMin,
+            if (input.has("max_tries")) input.optInt("max_tries") else t.reminderMaxTries,
+            if (input.has("urgent")) input.optBoolean("urgent") else t.urgent)
         val updated = t.copy(status = status.ifBlank { t.status }, title = input.optString("title").ifBlank { t.title },
             notes = input.optString("notes").ifBlank { t.notes }, dueAt = dueAt, updatedAt = System.currentTimeMillis(),
+            urgent = rule.urgent, reminder = reminderIn, reminderSound = sound,
+            reminderRepeatMin = if (input.has("repeat_min")) rule.repeatMin else t.reminderRepeatMin,
+            reminderMaxTries = if (input.has("max_tries")) rule.maxTries else t.reminderMaxTries,
             blocker = if (input.optString("status") == "blocked") input.optString("blocker").ifBlank { t.blocker } else if (input.has("status")) "" else t.blocker)
         dao.updateTask(updated)
         // A goal is achieved when every one of its tasks is done.

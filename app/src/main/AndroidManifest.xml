@@ -591,6 +591,7 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps a tiny link to the user's own computer open so an urgent wake-up they set up reaches the phone in seconds" />
         </service>
         <service android:name=".wakeup.WakeUpService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <service android:name=".triggers.ReminderRingService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <activity android:name=".wakeup.WakeUpActivity" android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true"
             android:launchMode="singleTask" android:taskAffinity="com.past9.phoneaos.wakeup" android:excludeFromRecents="true"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />

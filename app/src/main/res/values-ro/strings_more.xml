@@ -224,6 +224,7 @@
     <string name="home_need_question">Întrebare</string>
     <string name="home_need_swipe_cd">%1$s. Glisează pentru a elimina, ține apăsat pentru mai mult</string>
     <string name="home_need_clear">Elimină</string>
+    <string name="home_need_got_it">Am înțeles</string>
     <string name="home_need_handled">Acest lucru a fost deja rezolvat</string>
     <string name="home_need_missing">Acest lucru nu mai este aici</string>
     <string name="home_need_nothing">Nimic nu are nevoie de tine acum.</string>

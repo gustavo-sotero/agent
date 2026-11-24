@@ -116,6 +116,14 @@
     <string name="tasks_weekend">Ngayong weekend</string>
     <string name="tasks_next_week">Susunod na linggo</string>
     <string name="tasks_when">Kailan</string>
+    <string name="tasks_search">Maghanap ng mga gawain</string>
+    <string name="tasks_late">Huli na: %1$s</string>
+    <string name="tasks_edit">I-edit</string>
+    <string name="tasks_filter_late">Huli na</string>
+    <string name="tasks_notes">Mga tala</string>
+    <string name="tasks_done_count">%1$d sa %2$d ang tapos</string>
+    <string name="tasks_delete_title">Burahin ang \"%1$s\"?</string>
+    <string name="tasks_delete_line">Aalisin nito ito sa lahat ng lugar, at hindi na maibabalik.</string>
     <string name="routines_once_at">Isang beses, %1$s</string>
     <string name="routines_once">Isang beses</string>
     <string name="routines_daily_at">Araw-araw sa %1$s</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">I-save ang routine</string>
     <string name="routines_run_now">Patakbuhin ngayon</string>
     <string name="routines_delete">Burahin</string>
+    <string name="routines_need_fields">Kumpletuhin ang pangalan, ang prompt at ang iskedyul, at mase-save ito.</string>
     <string name="routines_start_from">MAGSIMULA MULA SA</string>
     <string name="routines_name">Pangalan</string>
     <string name="routines_name_hint">Morning brief</string>

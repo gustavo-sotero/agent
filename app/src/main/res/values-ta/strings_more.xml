@@ -223,6 +223,7 @@
     <string name="home_need_question">கேள்வி</string>
     <string name="home_need_swipe_cd">%1$s. நீக்க ஸ்வைப் செய்யவும், மேலும் விருப்பங்களுக்கு அழுத்திப் பிடிக்கவும்</string>
     <string name="home_need_clear">நீக்கு</string>
+    <string name="home_need_got_it">புரிந்தது</string>
     <string name="home_need_handled">இது ஏற்கனவே கையாளப்பட்டுவிட்டது</string>
     <string name="home_need_missing">இது இப்போது இல்லை</string>
     <string name="home_need_nothing">இப்போது உங்களுக்கு எதுவும் தேவையில்லை.</string>

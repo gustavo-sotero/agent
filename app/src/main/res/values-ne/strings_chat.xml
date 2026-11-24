@@ -101,6 +101,8 @@
     <string name="chat_send">पठाउनुहोस् (भ्वाइस जवाफका लागि माथि स्वाइप गर्नुहोस्)</string>
     <string name="ui_card_didnt_refresh">रिफ्रेस भएन</string>
     <string name="ui_open">खोल्नुहोस्</string>
+    <string name="ui_open_menu">मेनु खोल्नुहोस्</string>
+    <string name="ui_undo">पूर्ववत् गर्नुहोस्</string>
     <string name="ui_card_updated">%1$s अपडेट गरियो</string>
     <string name="ui_card_eyebrow">कार्ड</string>
     <string name="ui_card_deleted">यो कार्ड मेटियो</string>

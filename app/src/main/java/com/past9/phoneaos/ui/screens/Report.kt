@@ -22,7 +22,14 @@ import com.past9.phoneaos.R
 fun ReportScreen(path: String, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val file = remember(path) { File(path) }
-    val text = remember(path) { runCatching { file.readText() }.getOrDefault("") }
+    // Reading the report is disk work: it lands off-main, and a null means the first read is still on its way.
+    // `exists` rides along so the composition body never stats the disk either.
+    val loaded = com.past9.phoneaos.ui.rememberLoaded(path) {
+        val f = File(path)
+        f.exists() to runCatching { f.readText() }.getOrDefault("")
+    }
+    val present = loaded?.first == true
+    val text = loaded?.second ?: ""
     val title = text.lineSequence().firstOrNull { it.startsWith("# ") }?.removePrefix("# ")?.trim() ?: stringResource(R.string.report_title)
     val body = text.substringAfter("\n").trimStart()
     val words = remember(body) { body.split(Regex("\\s+")).count { it.isNotBlank() } }
@@ -36,7 +43,7 @@ fun ReportScreen(path: String, onBack: () -> Unit) {
                     .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 ctx.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }.onFailure { note = ctx.getString(R.string.report_share_failed, it.message) }
-        }, enabled = file.exists()) { Icon(Icons.Rounded.Share, stringResource(R.string.report_share)) }
+        }, enabled = present) { Icon(Icons.Rounded.Share, stringResource(R.string.report_share)) }
         IconButton(onClick = {
             note = runCatching {
                 val values = android.content.ContentValues().apply {
@@ -47,7 +54,7 @@ fun ReportScreen(path: String, onBack: () -> Unit) {
                 ctx.contentResolver.openOutputStream(uri)!!.use { it.write(text.toByteArray()) }
                 savedNote
             }.getOrElse { ctx.getString(R.string.report_save_failed, it.message) }
-        }, enabled = file.exists()) { Icon(if (note == savedNote) Icons.Rounded.DownloadDone else Icons.Rounded.Download, stringResource(R.string.report_save)) }
+        }, enabled = present) { Icon(if (note == savedNote) Icons.Rounded.DownloadDone else Icons.Rounded.Download, stringResource(R.string.report_save)) }
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = com.past9.phoneaos.ui.sidePad(20.dp)).padding(bottom = 48.dp)) {
             note?.let {
@@ -55,7 +62,8 @@ fun ReportScreen(path: String, onBack: () -> Unit) {
                     Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                 }
             }
-            if (text.isBlank()) Text(stringResource(R.string.report_gone), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (loaded == null) Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { LoadingIndicator(Modifier.size(28.dp)) }
+            else if (text.isBlank()) Text(stringResource(R.string.report_gone), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             else Markdown(body, style = MaterialTheme.typography.bodyLarge)
         }
     }

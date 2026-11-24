@@ -115,6 +115,14 @@
     <string name="tasks_weekend">Wikendi hii</string>
     <string name="tasks_next_week">Wiki ijayo</string>
     <string name="tasks_when">Lini</string>
+    <string name="tasks_search">Tafuta kazi</string>
+    <string name="tasks_late">Imechelewa: %1$s</string>
+    <string name="tasks_edit">Hariri</string>
+    <string name="tasks_filter_late">Imechelewa</string>
+    <string name="tasks_notes">Maelezo</string>
+    <string name="tasks_done_count">%1$d kati ya %2$d imekamilika</string>
+    <string name="tasks_delete_title">Futa “%1$s”?</string>
+    <string name="tasks_delete_line">Hii itaiondoa kila mahali, na haiwezi kutenduliwa.</string>
     <string name="routines_once_at">Mara moja, %1$s</string>
     <string name="routines_once">Mara moja</string>
     <string name="routines_daily_at">Kila siku saa %1$s</string>
@@ -169,6 +177,7 @@
     <string name="routines_save">Hifadhi ratiba</string>
     <string name="routines_run_now">Endesha sasa</string>
     <string name="routines_delete">Futa</string>
+    <string name="routines_need_fields">Kamilisha jina, ombi na ratiba, na hii itahifadhiwa.</string>
     <string name="routines_start_from">ANZA KUTOKA</string>
     <string name="routines_name">Jina</string>
     <string name="routines_name_hint">Muhtasari wa asubuhi</string>

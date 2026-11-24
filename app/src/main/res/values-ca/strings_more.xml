@@ -224,6 +224,7 @@
     <string name="home_need_question">Pregunta</string>
     <string name="home_need_swipe_cd">%1$s. Llisca per esborrar, mantén premut per a més</string>
     <string name="home_need_clear">Esborra</string>
+    <string name="home_need_got_it">Entesos</string>
     <string name="home_need_handled">Això ja estava resolt</string>
     <string name="home_need_missing">Això ja no hi és</string>
     <string name="home_need_nothing">Ara mateix res no et necessita.</string>

@@ -222,6 +222,7 @@
     <string name="home_need_question">คำถาม</string>
     <string name="home_need_swipe_cd">%1$s ปัดเพื่อล้าง กดค้างเพื่อดูเพิ่ม</string>
     <string name="home_need_clear">ล้าง</string>
+    <string name="home_need_got_it">เข้าใจแล้ว</string>
     <string name="home_need_handled">จัดการเรื่องนี้ไปแล้ว</string>
     <string name="home_need_missing">ไม่มีสิ่งนี้อีกแล้ว</string>
     <string name="home_need_nothing">ตอนนี้ไม่มีอะไรต้องการคุณ</string>

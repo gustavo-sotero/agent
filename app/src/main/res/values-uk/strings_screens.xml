@@ -130,6 +130,14 @@
     <string name="tasks_weekend">Цими вихідними</string>
     <string name="tasks_next_week">Наступного тижня</string>
     <string name="tasks_when">Коли</string>
+    <string name="tasks_search">Пошук завдань</string>
+    <string name="tasks_late">Прострочено: %1$s</string>
+    <string name="tasks_edit">Змінити</string>
+    <string name="tasks_filter_late">Прострочені</string>
+    <string name="tasks_notes">Нотатки</string>
+    <string name="tasks_done_count">Готово %1$d з %2$d</string>
+    <string name="tasks_delete_title">Видалити «%1$s»?</string>
+    <string name="tasks_delete_line">Це видалить її всюди, і це не можна скасувати.</string>
     <string name="routines_once_at">Один раз, %1$s</string>
     <string name="routines_once">Один раз</string>
     <string name="routines_daily_at">Щодня о %1$s</string>
@@ -188,6 +196,7 @@
     <string name="routines_save">Зберегти рутину</string>
     <string name="routines_run_now">Запустити зараз</string>
     <string name="routines_delete">Видалити</string>
+    <string name="routines_need_fields">Заповніть назву, запит і розклад, і це збережеться.</string>
     <string name="routines_start_from">ЗАПУСТИТИ З</string>
     <string name="routines_name">Назва</string>
     <string name="routines_name_hint">Ранкове зведення</string>

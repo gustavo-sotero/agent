@@ -116,6 +116,14 @@
     <string name="tasks_weekend">இந்த வார இறுதி</string>
     <string name="tasks_next_week">அடுத்த வாரம்</string>
     <string name="tasks_when">எப்போது</string>
+    <string name="tasks_search">பணிகளைத் தேடு</string>
+    <string name="tasks_late">தாமதம்: %1$s</string>
+    <string name="tasks_edit">திருத்து</string>
+    <string name="tasks_filter_late">தாமதம்</string>
+    <string name="tasks_notes">குறிப்புகள்</string>
+    <string name="tasks_done_count">%2$d இல் %1$d முடிந்தது</string>
+    <string name="tasks_delete_title">\"%1$s\" நீக்கவா?</string>
+    <string name="tasks_delete_line">இது எல்லா இடங்களிலிருந்தும் நீக்கும், மேலும் இதை மீட்டெடுக்க முடியாது.</string>
     <string name="routines_once_at">ஒருமுறை, %1$s</string>
     <string name="routines_once">ஒருமுறை</string>
     <string name="routines_daily_at">ஒவ்வொரு நாளும் %1$s மணிக்கு</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">வழக்கத்தைச் சேமி</string>
     <string name="routines_run_now">இப்போது இயக்கு</string>
     <string name="routines_delete">நீக்கு</string>
+    <string name="routines_need_fields">பெயர், கட்டளை மற்றும் அட்டவணையை முடிக்கவும், பிறகு இது சேமிக்கப்படும்.</string>
     <string name="routines_start_from">இதிலிருந்து தொடங்கு</string>
     <string name="routines_name">பெயர்</string>
     <string name="routines_name_hint">காலை சுருக்கம்</string>

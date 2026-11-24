@@ -116,6 +116,14 @@
     <string name="tasks_weekend">Dieses Wochenende</string>
     <string name="tasks_next_week">Nächste Woche</string>
     <string name="tasks_when">Wann</string>
+    <string name="tasks_search">Aufgaben suchen</string>
+    <string name="tasks_late">Überfällig: %1$s</string>
+    <string name="tasks_edit">Bearbeiten</string>
+    <string name="tasks_filter_late">Überfällig</string>
+    <string name="tasks_notes">Notizen</string>
+    <string name="tasks_done_count">%1$d von %2$d erledigt</string>
+    <string name="tasks_delete_title">„%1$s“ löschen?</string>
+    <string name="tasks_delete_line">Das entfernt sie überall, und es lässt sich nicht rückgängig machen.</string>
     <string name="routines_once_at">Einmal, %1$s</string>
     <string name="routines_once">Einmal</string>
     <string name="routines_daily_at">Jeden Tag um %1$s</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">Routine speichern</string>
     <string name="routines_run_now">Jetzt ausführen</string>
     <string name="routines_delete">Löschen</string>
+    <string name="routines_need_fields">Vervollständige den Namen, den Prompt und den Zeitplan, dann wird das gespeichert.</string>
     <string name="routines_start_from">START AB</string>
     <string name="routines_name">Name</string>
     <string name="routines_name_hint">Morgenüberblick</string>

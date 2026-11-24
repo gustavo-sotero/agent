@@ -116,6 +116,14 @@
     <string name="tasks_weekend">ఈ వారాంతం</string>
     <string name="tasks_next_week">వచ్చే వారం</string>
     <string name="tasks_when">ఎప్పుడు</string>
+    <string name="tasks_search">పనులను వెతకండి</string>
+    <string name="tasks_late">ఆలస్యం: %1$s</string>
+    <string name="tasks_edit">సవరించు</string>
+    <string name="tasks_filter_late">ఆలస్యం</string>
+    <string name="tasks_notes">గమనికలు</string>
+    <string name="tasks_done_count">%2$d లో %1$d పూర్తయ్యాయి</string>
+    <string name="tasks_delete_title">\"%1$s\" తొలగించాలా?</string>
+    <string name="tasks_delete_line">ఇది దాన్ని అన్ని చోట్ల నుంచి తొలగిస్తుంది, మరియు దీన్ని వెనక్కి తీసుకోలేరు.</string>
     <string name="routines_once_at">ఒకసారి, %1$s</string>
     <string name="routines_once">ఒకసారి</string>
     <string name="routines_daily_at">ప్రతిరోజూ %1$s కి</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">రొటీన్‌ను సేవ్ చేయి</string>
     <string name="routines_run_now">ఇప్పుడు రన్ చేయి</string>
     <string name="routines_delete">తొలగించు</string>
+    <string name="routines_need_fields">పేరు, ప్రాంప్ట్ మరియు షెడ్యూల్ పూర్తి చేయండి, అప్పుడు ఇది సేవ్ అవుతుంది.</string>
     <string name="routines_start_from">ప్రారంభ స్థానం</string>
     <string name="routines_name">పేరు</string>
     <string name="routines_name_hint">ఉదయపు సారాంశం</string>

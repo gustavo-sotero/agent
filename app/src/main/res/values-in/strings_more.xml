@@ -222,6 +222,7 @@
     <string name="home_need_question">Pertanyaan</string>
     <string name="home_need_swipe_cd">%1$s. Geser untuk menghapus, tahan untuk opsi lain</string>
     <string name="home_need_clear">Hapus</string>
+    <string name="home_need_got_it">Mengerti</string>
     <string name="home_need_handled">Ini sudah ditangani</string>
     <string name="home_need_missing">Ini sudah tidak ada</string>
     <string name="home_need_nothing">Tidak ada yang membutuhkan Anda saat ini.</string>

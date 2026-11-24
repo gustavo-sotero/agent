@@ -116,6 +116,14 @@
     <string name="tasks_weekend">آخر این هفته</string>
     <string name="tasks_next_week">هفته آینده</string>
     <string name="tasks_when">کی</string>
+    <string name="tasks_search">جستجوی کارها</string>
+    <string name="tasks_late">دیرکرد: %1$s</string>
+    <string name="tasks_edit">ویرایش</string>
+    <string name="tasks_filter_late">دیرکرد</string>
+    <string name="tasks_notes">یادداشت‌ها</string>
+    <string name="tasks_done_count">%1$d از %2$d انجام شد</string>
+    <string name="tasks_delete_title">«%1$s» حذف شود؟</string>
+    <string name="tasks_delete_line">این آن را همه‌جا حذف می‌کند و قابل بازگشت نیست.</string>
     <string name="routines_once_at">یک بار، %1$s</string>
     <string name="routines_once">یک بار</string>
     <string name="routines_daily_at">هر روز ساعت %1$s</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">ذخیره روال</string>
     <string name="routines_run_now">همین حالا اجرا کن</string>
     <string name="routines_delete">حذف</string>
+    <string name="routines_need_fields">نام، درخواست و برنامه زمانی را کامل کن تا ذخیره شود.</string>
     <string name="routines_start_from">شروع از</string>
     <string name="routines_name">نام</string>
     <string name="routines_name_hint">خلاصه صبح</string>

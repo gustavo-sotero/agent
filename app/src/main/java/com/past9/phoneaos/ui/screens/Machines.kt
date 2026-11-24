@@ -81,7 +81,8 @@ fun MachinesSheet(machines: List<Machine>, actions: MachineActions, onDismiss: (
     // id -> null while checking, "" reachable, otherwise why not.
     val status = remember { mutableStateMapOf<String, String?>().apply { putAll(initialStatus) } }
     val checked = remember { mutableStateMapOf<String, Boolean>() }
-    LaunchedEffect(machines.map { it.id }) {
+    val ids = remember(machines) { machines.map { it.id } }
+    LaunchedEffect(ids) {
         if (!checkOnOpen) return@LaunchedEffect
         machines.filter { checked[it.id] != true }.forEach { m -> checked[m.id] = true; status[m.id] = null; launch { status[m.id] = actions.onTest(m) ?: "" } }
     }

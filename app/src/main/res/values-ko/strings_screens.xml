@@ -109,6 +109,14 @@
     <string name="tasks_weekend">이번 주말</string>
     <string name="tasks_next_week">다음 주</string>
     <string name="tasks_when">언제</string>
+    <string name="tasks_search">할 일 검색</string>
+    <string name="tasks_late">지연: %1$s</string>
+    <string name="tasks_edit">편집</string>
+    <string name="tasks_filter_late">지연</string>
+    <string name="tasks_notes">메모</string>
+    <string name="tasks_done_count">%2$d개 중 %1$d개 완료</string>
+    <string name="tasks_delete_title">“%1$s”을(를) 삭제할까요?</string>
+    <string name="tasks_delete_line">모든 곳에서 사라지며 되돌릴 수 없습니다.</string>
     <string name="routines_once_at">한 번, %1$s</string>
     <string name="routines_once">한 번</string>
     <string name="routines_daily_at">매일 %1$s</string>
@@ -161,6 +169,7 @@
     <string name="routines_save">루틴 저장</string>
     <string name="routines_run_now">지금 실행</string>
     <string name="routines_delete">삭제</string>
+    <string name="routines_need_fields">이름, 프롬프트, 일정을 마치면 저장됩니다.</string>
     <string name="routines_start_from">시작 조건</string>
     <string name="routines_name">이름</string>
     <string name="routines_name_hint">아침 브리핑</string>

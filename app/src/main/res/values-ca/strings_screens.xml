@@ -123,6 +123,14 @@
     <string name="tasks_weekend">Aquest cap de setmana</string>
     <string name="tasks_next_week">La setmana que ve</string>
     <string name="tasks_when">Quan</string>
+    <string name="tasks_search">Cerca tasques</string>
+    <string name="tasks_late">Endarrerida: %1$s</string>
+    <string name="tasks_edit">Edita</string>
+    <string name="tasks_filter_late">Endarrerides</string>
+    <string name="tasks_notes">Notes</string>
+    <string name="tasks_done_count">%1$d de %2$d fetes</string>
+    <string name="tasks_delete_title">Vols suprimir \"%1$s\"?</string>
+    <string name="tasks_delete_line">Això ho treu de tot arreu i no es pot desfer.</string>
     <string name="routines_once_at">Una vegada, %1$s</string>
     <string name="routines_once">Una vegada</string>
     <string name="routines_daily_at">Cada dia a les %1$s</string>
@@ -179,6 +187,7 @@
     <string name="routines_save">Desa la rutina</string>
     <string name="routines_run_now">Executa ara</string>
     <string name="routines_delete">Suprimeix</string>
+    <string name="routines_need_fields">Completa el nom, el prompt i l\'horari, i això es desarà.</string>
     <string name="routines_start_from">COMENÇA DES DE</string>
     <string name="routines_name">Nom</string>
     <string name="routines_name_hint">Resum del matí</string>

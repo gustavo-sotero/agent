@@ -222,6 +222,7 @@
     <string name="home_need_question">質問</string>
     <string name="home_need_swipe_cd">%1$s。スワイプで消去、長押しでその他</string>
     <string name="home_need_clear">消去</string>
+    <string name="home_need_got_it">了解</string>
     <string name="home_need_handled">すでに処理済みです</string>
     <string name="home_need_missing">もう存在しません</string>
     <string name="home_need_nothing">今、対応が必要なことはありません。</string>

@@ -116,6 +116,14 @@
     <string name="tasks_weekend">Dit weekend</string>
     <string name="tasks_next_week">Volgende week</string>
     <string name="tasks_when">Wanneer</string>
+    <string name="tasks_search">Taken zoeken</string>
+    <string name="tasks_late">Te laat: %1$s</string>
+    <string name="tasks_edit">Bewerken</string>
+    <string name="tasks_filter_late">Te laat</string>
+    <string name="tasks_notes">Notities</string>
+    <string name="tasks_done_count">%1$d van %2$d klaar</string>
+    <string name="tasks_delete_title">\"%1$s\" verwijderen?</string>
+    <string name="tasks_delete_line">Dit haalt het overal weg en het kan niet ongedaan worden gemaakt.</string>
     <string name="routines_once_at">Eenmalig, %1$s</string>
     <string name="routines_once">Eenmalig</string>
     <string name="routines_daily_at">Elke dag om %1$s</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">Routine opslaan</string>
     <string name="routines_run_now">Nu uitvoeren</string>
     <string name="routines_delete">Verwijderen</string>
+    <string name="routines_need_fields">Vul de naam, de prompt en het schema aan, dan wordt dit opgeslagen.</string>
     <string name="routines_start_from">START VANAF</string>
     <string name="routines_name">Naam</string>
     <string name="routines_name_hint">Ochtendoverzicht</string>

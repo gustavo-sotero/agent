@@ -130,6 +130,14 @@
     <string name="tasks_weekend">בסוף השבוע</string>
     <string name="tasks_next_week">בשבוע הבא</string>
     <string name="tasks_when">מתי</string>
+    <string name="tasks_search">חיפוש משימות</string>
+    <string name="tasks_late">באיחור: %1$s</string>
+    <string name="tasks_edit">עריכה</string>
+    <string name="tasks_filter_late">באיחור</string>
+    <string name="tasks_notes">הערות</string>
+    <string name="tasks_done_count">%1$d מתוך %2$d הושלמו</string>
+    <string name="tasks_delete_title">למחוק את \"%1$s\"?</string>
+    <string name="tasks_delete_line">הפעולה תסיר אותו מכל מקום ולא ניתן לבטל אותה.</string>
     <string name="routines_once_at">פעם אחת, %1$s</string>
     <string name="routines_once">פעם אחת</string>
     <string name="routines_daily_at">כל יום ב-%1$s</string>
@@ -188,6 +196,7 @@
     <string name="routines_save">שמור שגרה</string>
     <string name="routines_run_now">הרץ עכשיו</string>
     <string name="routines_delete">מחק</string>
+    <string name="routines_need_fields">השלם את השם, את הפרומפט ואת לוח הזמנים, וזה יישמר.</string>
     <string name="routines_start_from">מתחילה מ</string>
     <string name="routines_name">שם</string>
     <string name="routines_name_hint">תדריך בוקר</string>

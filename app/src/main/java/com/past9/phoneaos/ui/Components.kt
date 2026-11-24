@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,6 +45,7 @@ import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +66,7 @@ import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import com.past9.phoneaos.R
 import com.past9.phoneaos.ui.theme.Eyebrow
+import kotlinx.coroutines.launch
 
 /** Draws a [Morph] at a given progress, scaled to the layout bounds. */
 class MorphShape(private val morph: Morph, private val progress: Float) : Shape {
@@ -173,17 +176,9 @@ fun MorphIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp
     ) { content() }
 }
 
-/**
- * Bottom padding a list needs so its last row clears the floating bar. [barHeight] is the bar as measured, with the
- * system navigation inset and its own bottom margin inside it; [navInset] is that inset. The result is counted from the
- * top of the inset, so a page that draws to the screen edge adds the inset on top. Never less than the old fixed 112dp.
- */
-fun barClearance(barHeight: androidx.compose.ui.unit.Dp, navInset: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp =
-    maxOf(112.dp, barHeight - navInset + 16.dp)
-
-/** Secondary screens: a large flexible top bar that collapses as you scroll, and a back arrow. */
+/** Secondary screens: a large flexible top bar that collapses as you scroll, and either a back arrow or, at the top level, the drawer's menu. */
 @Composable
-fun SubScreen(title: String, subtitle: String?, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, fab: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
+fun SubScreen(title: String, subtitle: String?, onBack: () -> Unit, topLevel: Boolean = false, actions: @Composable RowScope.() -> Unit = {}, fab: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
@@ -194,7 +189,16 @@ fun SubScreen(title: String, subtitle: String?, onBack: () -> Unit, actions: @Co
                 modifier = Modifier.padding(horizontal = com.past9.phoneaos.ui.sidePad(16.dp) - 16.dp),
                 title = { Text(title) },
                 subtitle = subtitle?.let { { Text(it) } },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.ui_back)) } },
+                navigationIcon = {
+                    if (topLevel) {
+                        val drawer = LocalDrawer.current
+                        // A permanent drawer has no hamburger; the pane itself is the way.
+                        if (drawer != null) {
+                            val scope = rememberCoroutineScope()
+                            IconButton(onClick = { scope.launch { drawer.open() } }) { Icon(Icons.Rounded.Menu, stringResource(R.string.ui_open_menu)) }
+                        }
+                    } else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.ui_back)) }
+                },
                 actions = actions,
                 scrollBehavior = scroll,
                 // On a wide screen the bar is inset to the content column, so it keeps one colour: a tinted band in the middle would read as a frame.

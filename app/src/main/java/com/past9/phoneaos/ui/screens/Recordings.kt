@@ -2,6 +2,7 @@ package com.past9.phoneaos.ui.screens
 
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -56,6 +59,7 @@ import com.past9.phoneaos.voice.SavedDictation
 import com.past9.phoneaos.voice.Words
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** A write-down from the saved audio that is running, by recording: it goes on when he leaves the screen. */
 private object Again { val running = mutableStateMapOf<String, String>() }
@@ -81,12 +85,18 @@ private fun stateLine(d: SavedDictation): String = when {
 fun RecordingsScreen(boxKey: String, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val folder = remember { Dictations.of(ctx) }
-    var rows by remember { mutableStateOf(folder.list()) }
+    // null = the first read has not landed yet; the screen shows a spinner instead of a false "nothing here".
+    var rows by remember { mutableStateOf<List<SavedDictation>?>(null) }
     var open by remember { mutableStateOf<String?>(null) }
     // A running one shows its words as they come.
     // Only while this screen is in front: the folder is not re-read every 1.5 s behind another app or a locked screen.
     val life = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    LaunchedEffect(life) { life.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { rows = folder.list(); while (true) { delay(1_500); rows = folder.list() } } }
+    LaunchedEffect(life) {
+        life.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            rows = withContext(com.past9.phoneaos.ui.Loads.io) { folder.list() }
+            while (true) { delay(1_500); rows = withContext(com.past9.phoneaos.ui.Loads.io) { folder.list() } }
+        }
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
@@ -100,17 +110,20 @@ fun RecordingsScreen(boxKey: String, onBack: () -> Unit) {
             }
         },
     ) { pad ->
-        if (rows.isEmpty()) Column(Modifier.fillMaxSize().padding(pad).padding(24.dp)) {
+        val shown = rows
+        if (shown == null) Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
+            LoadingIndicator(Modifier.size(28.dp))
+        } else if (shown.isEmpty()) Column(Modifier.fillMaxSize().padding(pad).padding(24.dp)) {
             Text(stringResource(R.string.rec_empty), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(stringResource(R.string.rec_empty_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else LazyColumn(Modifier.fillMaxSize().padding(pad), verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp)) {
-            items(rows, key = { it.id }) { d -> RecordingRow(d) { open = d.id } }
+            items(shown, key = { it.id }) { d -> RecordingRow(d) { open = d.id } }
         }
     }
     open?.let { id ->
-        rows.firstOrNull { it.id == id }?.let { d -> RecordingSheet(d, boxKey, onDone = { open = null; onBack() }, onDismiss = { open = null }) }
+        rows?.firstOrNull { it.id == id }?.let { d -> RecordingSheet(d, boxKey, onDone = { open = null; onBack() }, onDismiss = { open = null }) }
     }
 }
 

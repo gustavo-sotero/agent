@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.past9.phoneaos.browser.BrowserEngine
 import com.past9.phoneaos.browser.PageState
+import com.past9.phoneaos.ui.DrawerMenuButton
 import com.past9.phoneaos.ui.EmptyState
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.res.stringResource
@@ -50,6 +51,7 @@ fun BrowserScreen(engines: Map<String, BrowserEngine>, profiles: List<String>, a
             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.statusBarsPadding()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        DrawerMenuButton()
                         IconButton(onClick = actions.onClose) { Icon(Icons.Rounded.Close, stringResource(R.string.browser_close)) }
                         Column(Modifier.weight(1f)) {
                             Text(page.title.ifBlank { stringResource(R.string.browser_title_default) }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

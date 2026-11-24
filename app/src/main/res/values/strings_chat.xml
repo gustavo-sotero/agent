@@ -101,6 +101,8 @@
     <string name="chat_send">Send (swipe up for a voice reply)</string>
     <string name="ui_card_didnt_refresh">Didn\'t refresh</string>
     <string name="ui_open">Open</string>
+    <string name="ui_open_menu">Open menu</string>
+    <string name="ui_undo">Undo</string>
     <string name="ui_card_updated">Updated %1$s</string>
     <string name="ui_card_eyebrow">CARD</string>
     <string name="ui_card_deleted">This card was deleted</string>

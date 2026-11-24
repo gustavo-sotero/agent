@@ -223,6 +223,7 @@
     <string name="home_need_question">ਸਵਾਲ</string>
     <string name="home_need_swipe_cd">%1$s। ਹਟਾਉਣ ਲਈ ਸਵਾਈਪ ਕਰੋ, ਹੋਰ ਲਈ ਦਬਾਈ ਰੱਖੋ</string>
     <string name="home_need_clear">ਹਟਾਓ</string>
+    <string name="home_need_got_it">ਸਮਝ ਗਿਆ</string>
     <string name="home_need_handled">ਇਹ ਪਹਿਲਾਂ ਹੀ ਨਿਪਟ ਚੁੱਕਾ ਹੈ</string>
     <string name="home_need_missing">ਇਹ ਹੁਣ ਉਪਲਬਧ ਨਹੀਂ ਹੈ</string>
     <string name="home_need_nothing">ਹੁਣ ਤੁਹਾਡੀ ਕਿਸੇ ਨੂੰ ਲੋੜ ਨਹੀਂ।</string>

@@ -96,6 +96,8 @@
     <string name="chat_send">Gửi (vuốt lên để trả lời bằng giọng nói)</string>
     <string name="ui_card_didnt_refresh">Chưa làm mới được</string>
     <string name="ui_open">Mở</string>
+    <string name="ui_open_menu">Mở menu</string>
+    <string name="ui_undo">Hoàn tác</string>
     <string name="ui_card_updated">Cập nhật %1$s</string>
     <string name="ui_card_eyebrow">THẺ</string>
     <string name="ui_card_deleted">Thẻ này đã bị xóa</string>

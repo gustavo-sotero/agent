@@ -224,6 +224,7 @@
     <string name="home_need_question">Pregunta</string>
     <string name="home_need_swipe_cd">%1$s. Desliza para quitarla, mantén pulsado para más</string>
     <string name="home_need_clear">Quitar</string>
+    <string name="home_need_got_it">Entendido</string>
     <string name="home_need_handled">Esto ya se resolvió</string>
     <string name="home_need_missing">Esto ya no está</string>
     <string name="home_need_nothing">Nada te necesita ahora mismo.</string>

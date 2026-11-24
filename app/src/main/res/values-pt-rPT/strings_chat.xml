@@ -106,6 +106,8 @@
     <string name="chat_send">Enviar (deslize para cima para resposta em voz)</string>
     <string name="ui_card_didnt_refresh">Não atualizou</string>
     <string name="ui_open">Abrir</string>
+    <string name="ui_open_menu">Abrir menu</string>
+    <string name="ui_undo">Desfazer</string>
     <string name="ui_card_updated">Atualizado %1$s</string>
     <string name="ui_card_eyebrow">CARTÃO</string>
     <string name="ui_card_deleted">Este cartão foi eliminado</string>

@@ -71,7 +71,7 @@ class I18nShotsTest(private val qualifier: String, private val dark: Boolean) {
         listOf(TaskRow(1, 1L, "Book the flights", owner = "user", status = "todo"), TaskRow(2, 2L, "Check the copy", owner = "agent", status = "doing")),
         listOf(TriggerRow(1, "Morning brief", "daily", "07:00", "Do it")))
 
-    @Test fun home() { start { HomeScreen(homeState, HomeActions()); Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { HomeBar("home", {}, {}) } }; cap("1-home") }
+    @Test fun home() { start { HomeScreen(homeState, HomeActions()) }; cap("1-home") }
 
     @Test fun chat() {
         val items = listOf(item("user", "Hello"), item("agent", "Hi Sam. What should I do today?"),

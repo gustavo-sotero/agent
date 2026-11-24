@@ -111,6 +111,8 @@
     <string name="chat_send">שלח (החלק למעלה לתשובה קולית)</string>
     <string name="ui_card_didnt_refresh">לא התרענן</string>
     <string name="ui_open">פתח</string>
+    <string name="ui_open_menu">פתח תפריט</string>
+    <string name="ui_undo">ביטול</string>
     <string name="ui_card_updated">עודכן %1$s</string>
     <string name="ui_card_eyebrow">כרטיס</string>
     <string name="ui_card_deleted">הכרטיס הזה נמחק</string>

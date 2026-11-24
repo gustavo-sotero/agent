@@ -116,6 +116,14 @@
     <string name="tasks_weekend">Bu hafta sonu</string>
     <string name="tasks_next_week">Gelecek hafta</string>
     <string name="tasks_when">Ne zaman</string>
+    <string name="tasks_search">Görevlerde ara</string>
+    <string name="tasks_late">Gecikti: %1$s</string>
+    <string name="tasks_edit">Düzenle</string>
+    <string name="tasks_filter_late">Geciken</string>
+    <string name="tasks_notes">Notlar</string>
+    <string name="tasks_done_count">%2$d görevden %1$d tanesi tamam</string>
+    <string name="tasks_delete_title">«%1$s» silinsin mi?</string>
+    <string name="tasks_delete_line">Bu, onu her yerden kaldırır ve geri alınamaz.</string>
     <string name="routines_once_at">Bir kez, %1$s</string>
     <string name="routines_once">Bir kez</string>
     <string name="routines_daily_at">Her gün saat %1$s</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">Rutini kaydet</string>
     <string name="routines_run_now">Şimdi çalıştır</string>
     <string name="routines_delete">Sil</string>
+    <string name="routines_need_fields">Adı, istemi ve zamanlamayı tamamla, sonra bu kaydedilecek.</string>
     <string name="routines_start_from">BAŞLANGIÇ</string>
     <string name="routines_name">Ad</string>
     <string name="routines_name_hint">Sabah özeti</string>

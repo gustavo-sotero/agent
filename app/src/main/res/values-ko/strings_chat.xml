@@ -96,6 +96,8 @@
     <string name="chat_send">보내기(위로 밀면 음성으로 답장)</string>
     <string name="ui_card_didnt_refresh">새로고침되지 않음</string>
     <string name="ui_open">열기</string>
+    <string name="ui_open_menu">메뉴 열기</string>
+    <string name="ui_undo">실행 취소</string>
     <string name="ui_card_updated">%1$s에 업데이트됨</string>
     <string name="ui_card_eyebrow">카드</string>
     <string name="ui_card_deleted">이 카드는 삭제되었습니다</string>

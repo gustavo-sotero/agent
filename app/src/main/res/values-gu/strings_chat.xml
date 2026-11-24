@@ -101,6 +101,8 @@
     <string name="chat_send">મોકલો (વૉઇસ જવાબ માટે ઉપર સ્વાઇપ કરો)</string>
     <string name="ui_card_didnt_refresh">તાજું થયું નથી</string>
     <string name="ui_open">ખોલો</string>
+    <string name="ui_open_menu">મેનૂ ખોલો</string>
+    <string name="ui_undo">પૂર્વવત્ કરો</string>
     <string name="ui_card_updated">%1$s અપડેટ થયું</string>
     <string name="ui_card_eyebrow">કાર્ડ</string>
     <string name="ui_card_deleted">આ કાર્ડ કાઢી નાખવામાં આવ્યું છે</string>

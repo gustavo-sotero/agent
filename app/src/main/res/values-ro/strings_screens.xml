@@ -123,6 +123,14 @@
     <string name="tasks_weekend">Weekendul acesta</string>
     <string name="tasks_next_week">Săptămâna viitoare</string>
     <string name="tasks_when">Când</string>
+    <string name="tasks_search">Caută sarcini</string>
+    <string name="tasks_late">Întârziată: %1$s</string>
+    <string name="tasks_edit">Editează</string>
+    <string name="tasks_filter_late">Întârziate</string>
+    <string name="tasks_notes">Note</string>
+    <string name="tasks_done_count">%1$d din %2$d gata</string>
+    <string name="tasks_delete_title">Ștergi „%1$s”?</string>
+    <string name="tasks_delete_line">Asta o elimină peste tot și nu se poate anula.</string>
     <string name="routines_once_at">O dată, %1$s</string>
     <string name="routines_once">O dată</string>
     <string name="routines_daily_at">În fiecare zi la %1$s</string>
@@ -179,6 +187,7 @@
     <string name="routines_save">Salvează rutina</string>
     <string name="routines_run_now">Rulează acum</string>
     <string name="routines_delete">Șterge</string>
+    <string name="routines_need_fields">Completează numele, promptul și programul, și se va salva.</string>
     <string name="routines_start_from">ÎNCEPE DE LA</string>
     <string name="routines_name">Nume</string>
     <string name="routines_name_hint">Rezumat de dimineață</string>

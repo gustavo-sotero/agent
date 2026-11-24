@@ -116,6 +116,14 @@
     <string name="tasks_weekend">Bofelo jwa beke</string>
     <string name="tasks_next_week">Beke e e tlang</string>
     <string name="tasks_when">Leng</string>
+    <string name="tasks_search">Batla ditiro</string>
+    <string name="tasks_late">E diegile: %1$s</string>
+    <string name="tasks_edit">Baakanya</string>
+    <string name="tasks_filter_late">E diegile</string>
+    <string name="tasks_notes">Dintlha</string>
+    <string name="tasks_done_count">%1$d go %2$d go weditswe</string>
+    <string name="tasks_delete_title">Phimola \"%1$s\"?</string>
+    <string name="tasks_delete_line">Se se tla e ntsha go tsotlhe, mme ga se ka ke sa busediwa morago.</string>
     <string name="routines_once_at">Ka nako e le nngwe, %1$s</string>
     <string name="routines_once">Ka nako e le nngwe</string>
     <string name="routines_daily_at">Letsatsi le letsatsi ka %1$s</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">Boloka routine</string>
     <string name="routines_run_now">E dirise ka bonako</string>
     <string name="routines_delete">Phimola</string>
+    <string name="routines_need_fields">Fedisa leina, kopo le kemiso, mme se se tla bolokwa.</string>
     <string name="routines_start_from">SIMOLOLA GO TSWA</string>
     <string name="routines_name">Leina</string>
     <string name="routines_name_hint">Kakaretso ya mo mosong</string>

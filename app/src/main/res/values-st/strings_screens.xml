@@ -116,6 +116,14 @@
     <string name="tasks_weekend">Ho phomola ha beke</string>
     <string name="tasks_next_week">Beke e tlang</string>
     <string name="tasks_when">Neng</string>
+    <string name="tasks_search">Batla mesebetsi</string>
+    <string name="tasks_late">E liehile: %1$s</string>
+    <string name="tasks_edit">Hlophisa</string>
+    <string name="tasks_filter_late">E liehile</string>
+    <string name="tasks_notes">Lintlha</string>
+    <string name="tasks_done_count">%1$d ho %2$d ho phethiloe</string>
+    <string name="tasks_delete_title">Hlakola \"%1$s\"?</string>
+    <string name="tasks_delete_line">Sena se e tlosa hohle, \'me ha se khutle.</string>
     <string name="routines_once_at">Hang, %1$s</string>
     <string name="routines_once">Hang</string>
     <string name="routines_daily_at">Letsatsi le letsatsi ka %1$s</string>
@@ -170,6 +178,7 @@
     <string name="routines_save">Boloka routine</string>
     <string name="routines_run_now">E sebelise hanghang</string>
     <string name="routines_delete">Hlakola</string>
+    <string name="routines_need_fields">Qeta lebitso, kopo le kemiso, \'me sena se tla bolokoa.</string>
     <string name="routines_start_from">QALA HO TSOA</string>
     <string name="routines_name">Lebitso</string>
     <string name="routines_name_hint">Kakaretso ea hoseng</string>

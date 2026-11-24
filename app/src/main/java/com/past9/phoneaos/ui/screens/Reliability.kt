@@ -17,9 +17,18 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.past9.phoneaos.App
 import com.past9.phoneaos.R
+import com.past9.phoneaos.data.TaskRow
 import com.past9.phoneaos.system.Background
+import com.past9.phoneaos.triggers.ReminderEscalation
+import com.past9.phoneaos.triggers.ReminderRingService
+import com.past9.phoneaos.triggers.Reminders
 import com.past9.phoneaos.ui.AppSheet
+import com.past9.phoneaos.wakeup.WakePermissions
 import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * "Reminders on time": what on this phone holds the agent back, each with the one tap that fixes it.
@@ -32,7 +41,16 @@ fun ReliabilitySheet(onDismiss: () -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     // Coming back from a system settings page: look again.
     LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose { } }
-    val h = remember(tick) { Background.check(context) }
+    val h = com.past9.phoneaos.ui.rememberLoaded(tick) { Background.check(context) }
+    if (h == null) {
+        AppSheet(Icons.Rounded.NotificationsActive, stringResource(R.string.settings_reminders_on_time), "", onDismiss = onDismiss,
+            primary = stringResource(R.string.rel_close), primaryEnabled = true, onPrimary = onDismiss) {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                androidx.compose.material3.LoadingIndicator(Modifier.size(28.dp))
+            }
+        }
+        return
+    }
     val scope = rememberCoroutineScope()
     val askCalendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> tick++; if (ok) scope.launch { runCatching { com.past9.phoneaos.triggers.Wakes.rearm(context) } } }
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
@@ -59,6 +77,61 @@ fun ReliabilitySheet(onDismiss: () -> Unit) {
             if (h.restricted) Background.openAppDetails(context) else Background.requestBatteryExemption(context)
         }
         Row(Icons.Rounded.Alarm, stringResource(R.string.rel_exact_alarms), h.exactAlarms, if (h.exactAlarms) stringResource(R.string.rel_allowed) else stringResource(R.string.rel_exact_alarms_off)) { Background.openExactAlarms(context) }
+        // The permission probes are system calls: loaded off-main like the checks above, so the sheet never blocks.
+        val wakeChecks = com.past9.phoneaos.ui.rememberLoaded(tick) { runCatching { WakePermissions.checks(context) }.getOrDefault(emptyList()) }.orEmpty()
+        wakeChecks.firstOrNull { it.key == "fullscreen" }?.let { full ->
+            Row(Icons.Rounded.Fullscreen, stringResource(R.string.rel_fullscreen), full.ok, full.help) {
+                if (!full.ok) WakePermissions.fix(context, full)
+            }
+        }
+        wakeChecks.firstOrNull { it.key == "dnd" }?.let { dnd ->
+            Row(Icons.Rounded.NotificationsOff, stringResource(R.string.rel_dnd), dnd.ok, dnd.help) {
+                if (!dnd.ok) WakePermissions.fix(context, dnd)
+            }
+            val liftLoaded = com.past9.phoneaos.ui.rememberLoaded(Unit) { runCatching { App.graph(context).settings.extra("dnd_lift") }.getOrNull() ?: "on" }
+            var liftNow by remember { mutableStateOf<String?>(null) }
+            val lift = liftNow ?: liftLoaded ?: "on"
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("on" to stringResource(R.string.rel_dnd_lift_on), "off" to stringResource(R.string.rel_dnd_lift_off)).forEach { (v, label) ->
+                    FilterChip(selected = lift == v, onClick = {
+                        liftNow = v
+                        scope.launch { App.graph(context).settings.setExtra("dnd_lift", v) }
+                    }, label = { Text(label) })
+                }
+            }
+        }
+        TextButton(onClick = {
+            scope.launch {
+                val g = App.graph(context)
+                runCatching {
+                    // One test at a time, answered or not: a second tap must never leave an older test ringing.
+                    ReminderRingService.stop(context)
+                    val testTitle = context.getString(R.string.rel_test_task)
+                    g.db.tasks().allTasks()
+                        .filter { it.owner == "user" && it.title == testTitle }
+                        .forEach { g.db.tasks().deleteTask(it.id) }
+                    val testId = g.db.tasks().insertTask(TaskRow(title = testTitle, owner = "user",
+                        dueAt = System.currentTimeMillis() + 15_000, reminder = ReminderEscalation.INSISTENT, urgent = true))
+                    // This screen is on screen by definition while the test runs, so the ordinary
+                    // "already looking at it" skip would swallow the one ring the test exists to make.
+                    Reminders.requestRing(context, testId)
+                    Reminders.syncAll(context)
+                }
+                tick++
+            }
+        }) { Text(stringResource(R.string.rel_test_reminder)) }
+        // The last test's record is a file read; null (still loading, or no test yet) draws nothing.
+        androidx.compose.runtime.produceState<org.json.JSONObject?>(null, tick) {
+            value = kotlinx.coroutines.withContext(com.past9.phoneaos.ui.Loads.io) { runCatching { ReminderRingService.testRecord(context) }.getOrNull() }
+        }.value?.let { r ->
+            val fmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+            val after = r.optInt("filter_after", r.optInt("filter", -1))
+            val bypass = if (r.isNull("bypass")) stringResource(R.string.rel_off) else if (r.optBoolean("bypass")) stringResource(R.string.rel_on) else stringResource(R.string.rel_off)
+            Text(stringResource(R.string.svc_reminder_test_result,
+                fmt.format(Date(r.optLong("scheduled"))), fmt.format(Date(r.optLong("fired"))),
+                r.optInt("filter", -1), after, bypass),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Row(Icons.Rounded.CalendarMonth, stringResource(R.string.rel_calendar), h.calendar, if (h.calendar) stringResource(R.string.rel_calendar_on) else stringResource(R.string.rel_calendar_off)) {
             askCalendar.launch(Manifest.permission.READ_CALENDAR)
         }
@@ -66,11 +139,13 @@ fun ReliabilitySheet(onDismiss: () -> Unit) {
         Text(stringResource(R.string.rel_quiet_hours), style = MaterialTheme.typography.titleSmall)
         Text(stringResource(R.string.rel_quiet_body), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
-        var quiet by remember { mutableStateOf(runCatching { com.past9.phoneaos.triggers.Wakes.quiet(context).toString() }.getOrDefault("23:00-07:00")) }
+        val quietLoaded = com.past9.phoneaos.ui.rememberLoaded(Unit) { runCatching { com.past9.phoneaos.triggers.Wakes.quiet(context).toString() }.getOrDefault("23:00-07:00") }
+        var quietNow by remember { mutableStateOf<String?>(null) }
+        val quiet = quietNow ?: quietLoaded ?: "23:00-07:00"
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("off" to stringResource(R.string.rel_off), "22:00-06:00" to stringResource(R.string.rel_quiet_range, "22:00", "06:00"), "23:00-07:00" to stringResource(R.string.rel_quiet_range, "23:00", "07:00"), "00:00-08:00" to stringResource(R.string.rel_quiet_range, "00:00", "08:00")).forEach { (v, label) ->
                 FilterChip(selected = quiet == v, onClick = {
-                    quiet = v
+                    quietNow = v
                     scope.launch { App.graph(context).settings.setExtra("quiet_hours", v); runCatching { com.past9.phoneaos.triggers.Wakes.rearm(context) } }
                 }, label = { Text(label) })
             }

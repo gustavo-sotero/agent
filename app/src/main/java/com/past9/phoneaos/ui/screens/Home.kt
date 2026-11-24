@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -34,8 +35,14 @@ import com.past9.phoneaos.data.TaskRow
 import com.past9.phoneaos.data.TriggerRow
 import com.past9.phoneaos.triggers.Routines
 import com.past9.phoneaos.ui.AgentAvatar
+import com.past9.phoneaos.ui.AppNotice
+import com.past9.phoneaos.ui.DrawerMenuButton
+import com.past9.phoneaos.ui.Lateness
 import com.past9.phoneaos.ui.SectionHeader
 import com.past9.phoneaos.ui.StatusPill
+import com.past9.phoneaos.ui.SubField
+import com.past9.phoneaos.ui.lateness
+import com.past9.phoneaos.ui.subFields
 import com.past9.phoneaos.ui.theme.Eyebrow
 import com.past9.phoneaos.ui.theme.LocalExtra
 import org.json.JSONObject
@@ -126,6 +133,19 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
         when (val t = Needs.target(n, s.items, s.tasks)) { is NeedTarget.Gone -> gone = gone + (n.key to t.line); else -> actions.onNeed(t) }
     }
     fun clear(n: Need) { store.dismiss(n); gone = gone - n.key }
+    // What a swipe means, per kind: a to-do is done (with the bar's undo), a block is acknowledged, a card is dismissed.
+    val swipeUndo = stringResource(R.string.ui_undo)
+    val swipeGotIt = stringResource(R.string.home_need_got_it)
+    fun swipeAway(n: Need) {
+        when (n.key.firstOrNull()) {
+            't' -> s.tasks.firstOrNull { it.id == n.taskId }?.let(actions.onToggleTask)
+            'b' -> { store.dismiss(n); AppNotice.say(swipeGotIt) }
+            else -> {
+                store.dismiss(n)
+                AppNotice.say(n.title, swipeUndo) { store.restore(n.key) }
+            }
+        }
+    }
     val openGoals = s.goals.filter { it.status == "open" }
     val lastAgent = s.items.lastOrNull { it.kind == "agent" }
     val coming = comingUp(s)
@@ -138,6 +158,7 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
                     Text(ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM")).uppercase(), style = Eyebrow, color = cs.primary)
                     Text(greeting(s.userName), style = MaterialTheme.typography.headlineMedium)
                 }
+                DrawerMenuButton(tint = cs.onSurfaceVariant)
                 IconButton(onClick = actions.onSettings) { Icon(Icons.Rounded.Settings, stringResource(R.string.home_settings), tint = cs.onSurfaceVariant) }
             }
         }
@@ -190,7 +211,12 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
             items(needs, key = { it.key }) { n ->
                 val goneLine = gone[n.key]
                 if (goneLine != null) GoneNeedCard(n.title, goneLine) { clear(n) }
-                else NeedSwipe(n.title, onCleared = { clear(n) }) {
+                else NeedSwipe(
+                    n.title,
+                    actionLabel = if (n.key.startsWith("q")) stringResource(R.string.camera_dismiss) else stringResource(R.string.home_need_got_it),
+                    icon = if (n.key.startsWith("q")) Icons.Rounded.Close else Icons.Rounded.TaskAlt,
+                    onSwiped = { swipeAway(n) },
+                ) {
                     Box(Modifier.fillMaxWidth().combinedClickable(onClick = { open(n) }, onLongClick = { sheetFor = n.key }, onLongClickLabel = stringResource(R.string.home_more_label), onClickLabel = stringResource(R.string.ui_open))) {
                         val task = s.tasks.firstOrNull { it.id == n.taskId }
                         val q = s.items.firstOrNull { it.id == n.itemId }
@@ -220,7 +246,12 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
                         androidx.compose.runtime.key(n.key) {
                             val goneLine = gone[n.key]
                             if (goneLine != null) GoneNeedCard(n.title, goneLine) { clear(n) }
-                            else NeedSwipe(n.title, onCleared = { clear(n) }) {
+                            else NeedSwipe(
+                                n.title,
+                                actionLabel = stringResource(R.string.tasks_done),
+                                icon = Icons.Rounded.TaskAlt,
+                                onSwiped = { swipeAway(n) },
+                            ) {
                                 Surface(color = cs.surfaceContainerLow) { TodoLine(t, today, actions.onToggleTask, onOpen = { open(n) }, onMore = { sheetFor = n.key }) }
                             }
                         }
@@ -393,26 +424,36 @@ internal fun NeedsYouCard(q: ChatItem, actions: HomeActions) {
 
 @Composable
 fun TodoLine(t: TaskRow, today: LocalDate, onToggle: (TaskRow) -> Unit,
-             /** On Home: a tap opens the task and a hold (or the more button) opens its sheet; the box alone ticks it. */
-             onOpen: (() -> Unit)? = null, onMore: (() -> Unit)? = null) {
+             /** A tap opens the task and a hold (or the more button) opens its sheet; the box alone ticks it. */
+             onOpen: () -> Unit, onMore: () -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
-    val due = t.dueAt?.let { dayKey(it) }
-    val (label, color) = when {
-        due == null -> null to cs.onSurfaceVariant
-        due.isBefore(today) -> stringResource(R.string.home_overdue_on, dueLabel(t.dueAt)) to cs.error
-        due == today -> dueLabel(t.dueAt).substringAfter(",", "").let { if (it.isBlank()) stringResource(R.string.home_due_today) else stringResource(R.string.home_due_today_at, it.trim()) } to cs.tertiary
-        due == today.plusDays(1) -> stringResource(R.string.home_due_tomorrow) to cs.onSurfaceVariant
-        else -> dueLabel(t.dueAt) to cs.onSurfaceVariant
+    // The one source of a task's sub-line, everywhere it is drawn.
+    val zone = ZoneId.systemDefault()
+    val now = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+    val fields = subFields(t, now, zone)
+    val parts = mutableListOf<String>()
+    if (SubField.BLOCKED in fields) parts.add(stringResource(R.string.tasks_needs, t.blocker))
+    if (SubField.LATE in fields) { val due = t.dueAt; if (due != null) parts.add(stringResource(R.string.tasks_late, dueLabel(due))) }
+    else if (SubField.DUE in fields) { val due = t.dueAt; if (due != null) parts.add(dueLabel(due)) }
+    if (SubField.NOTES in fields) parts.add(t.notes)
+    if (SubField.YOURS in fields) parts.add(stringResource(R.string.tasks_you))
+    val label = parts.joinToString(" - ").takeIf { it.isNotBlank() }
+    val color = when (lateness(t.dueAt, now, zone)) {
+        Lateness.LATE -> cs.error
+        Lateness.TODAY -> cs.tertiary
+        else -> cs.onSurfaceVariant
     }
-    Row(Modifier.fillMaxWidth().then(if (onOpen == null) Modifier.clickable { onToggle(t) } else Modifier.combinedClickable(onClick = onOpen, onLongClick = onMore, onClickLabel = stringResource(R.string.ui_open), onLongClickLabel = stringResource(R.string.home_more_label)))
-        .heightIn(min = 56.dp).padding(start = 8.dp, end = if (onMore == null) 8.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = onMore, onClickLabel = stringResource(R.string.ui_open), onLongClickLabel = stringResource(R.string.home_more_label))
+        .heightIn(min = 56.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = t.status == "done", onCheckedChange = { onToggle(t) })
         Column(Modifier.weight(1f)) {
-            Text(t.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (label != null) Text(label, style = MaterialTheme.typography.labelMedium, color = color)
+            Text(t.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                textDecoration = if (t.status == "done") TextDecoration.LineThrough else null,
+                color = if (t.status == "done") cs.onSurfaceVariant else cs.onSurface)
+            if (label != null) Text(label, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (t.status == "blocked") StatusPill(stringResource(R.string.home_task_blocked), cs.tertiaryContainer, cs.onTertiaryContainer, Modifier.padding(end = 8.dp))
-        if (onMore != null) IconButton(onClick = onMore) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.home_more_label), tint = cs.onSurfaceVariant) }
+        IconButton(onClick = onMore) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.home_more_label), tint = cs.onSurfaceVariant) }
     }
 }
 
@@ -472,25 +513,5 @@ private fun ComingLine(icon: ImageVector, title: String, line: String, urgent: B
     }
 }
 
-/** The floating bar: where you are, and one big button to talk to your agent. */
-@Composable
-fun HomeBar(current: String, onGo: (String) -> Unit, onTalk: () -> Unit, modifier: Modifier = Modifier) {
-    val tabs = listOf(Triple("home", Icons.Rounded.Home, stringResource(R.string.home_tab_home)), Triple("tasks", Icons.Rounded.TaskAlt, stringResource(R.string.home_tab_tasks)), Triple("memory", Icons.Rounded.Hub, stringResource(R.string.home_tab_memory)),
-        Triple("routines", Icons.Rounded.Schedule, stringResource(R.string.home_tab_routines)), Triple("connections", Icons.Rounded.Apps, stringResource(R.string.home_tab_apps)))
-    HorizontalFloatingToolbar(
-        expanded = true,
-        floatingActionButton = { FloatingToolbarDefaults.VibrantFloatingActionButton(onClick = onTalk, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) { Icon(Icons.AutoMirrored.Rounded.Chat, stringResource(R.string.home_talk)) } },
-        colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
-        modifier = modifier.navigationBarsPadding().padding(bottom = 16.dp),
-    ) {
-        tabs.forEach { (route, icon, label) ->
-            val on = route == current
-            ToggleButton(checked = on, onCheckedChange = { onGo(route) }, colors = ToggleButtonDefaults.colors(
-                containerColor = androidx.compose.ui.graphics.Color.Transparent, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                checkedContainerColor = MaterialTheme.colorScheme.onPrimaryContainer, checkedContentColor = MaterialTheme.colorScheme.primaryContainer)) {
-                // Five places + the talk button: icons only, so the bar fits a phone without clipping.
-                Icon(icon, label)
-            }
-        }
-    }
-}
+/** The floating bar: the four places you live in, with the one you are on marked. */
+

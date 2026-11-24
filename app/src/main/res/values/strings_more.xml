@@ -223,6 +223,7 @@
     <string name="home_need_question">Question</string>
     <string name="home_need_swipe_cd">%1$s. Swipe to clear it, hold for more</string>
     <string name="home_need_clear">Clear</string>
+    <string name="home_need_got_it">Got it</string>
     <string name="home_need_handled">This was already handled</string>
     <string name="home_need_missing">This is no longer there</string>
     <string name="home_need_nothing">Nothing needs you right now.</string>
