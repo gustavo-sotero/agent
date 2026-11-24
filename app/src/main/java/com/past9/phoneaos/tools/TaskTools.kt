@@ -12,6 +12,7 @@ import com.past9.phoneaos.agent.strList
 import com.past9.phoneaos.data.GoalRow
 import com.past9.phoneaos.data.TaskDao
 import com.past9.phoneaos.data.TaskRow
+import com.past9.phoneaos.tools.breakdown.StepPlan
 import com.past9.phoneaos.triggers.ReminderEscalation
 import org.json.JSONObject
 import java.time.LocalDate
@@ -52,9 +53,15 @@ class TaskAddTool(private val dao: TaskDao, private val skipDuplicates: Boolean 
             "urgent" to bool("Ring through quiet hours and Do Not Disturb; only meaningful with an insistent reminder"),
             "sound" to enumOf("Reminder tone: default and soft play the phone's notification sound, alarm plays its alarm tone", *ReminderEscalation.SOUNDS.toTypedArray()),
             "repeat_min" to int("Minutes between attempts, 1-60; overrides the intensity default"),
-            "max_tries" to int("Total attempts, 1-10; overrides the intensity default")))
+            "max_tries" to int("Total attempts, 1-10; overrides the intensity default"),
+            "estimate_min" to int("Minutes the step takes"),
+            "difficulty" to enumOf("How hard it feels", *StepPlan.DIFFICULTIES.toTypedArray()),
+            "prereq" to str("What must exist first, in the user's words; empty when nothing"),
+            "order" to int("Position inside its goal, starting at 0")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val owner = if (input.optString("owner") == "agent") "agent" else "user"
+        val difficulty = input.optString("difficulty").trim().lowercase()
+        if (difficulty.isNotBlank() && difficulty !in StepPlan.DIFFICULTIES) return "Not added: difficulty is easy, medium or hard."
         val dueAt = parseWhen(input.optString("due"))
         // A routine comes round again: the same job still waiting on the list is not added twice.
         if (skipDuplicates) dao.openTasks().firstOrNull {
@@ -74,7 +81,11 @@ class TaskAddTool(private val dao: TaskDao, private val skipDuplicates: Boolean 
             urgent = rule.urgent, reminder = reminderIn,
             reminderSound = input.optString("sound").takeIf { it in ReminderEscalation.SOUNDS },
             reminderRepeatMin = if (input.has("repeat_min")) rule.repeatMin else null,
-            reminderMaxTries = if (input.has("max_tries")) rule.maxTries else null))
+            reminderMaxTries = if (input.has("max_tries")) rule.maxTries else null,
+            estimateMin = input.optInt("estimate_min").takeIf { it > 0 },
+            difficulty = difficulty.takeIf { it in StepPlan.DIFFICULTIES },
+            prereq = input.optString("prereq").trim(),
+            order = input.optInt("order").coerceAtLeast(0)))
         ctx.activity((if (owner == "agent") "Planned: " else "Added to your to-dos: ") + input.optString("title"), JSONObject().put("tool", "tasks"))
         return "Task #$id added"
     }
@@ -88,12 +99,24 @@ class TaskUpdateTool(private val dao: TaskDao) : Tool {
             "urgent" to bool("Ring through quiet hours and Do Not Disturb; only meaningful with an insistent reminder"),
             "sound" to enumOf("Reminder tone: default and soft play the phone's notification sound, alarm plays its alarm tone", *ReminderEscalation.SOUNDS.toTypedArray()),
             "repeat_min" to int("Minutes between attempts, 1-60; overrides the intensity default"),
-            "max_tries" to int("Total attempts, 1-10; overrides the intensity default")))
+            "max_tries" to int("Total attempts, 1-10; overrides the intensity default"),
+            "estimate_min" to int("Minutes the step takes; 0 clears it"),
+            "difficulty" to enumOf("How hard it feels; 'none' clears it", *(StepPlan.DIFFICULTIES + "none").toTypedArray()),
+            "prereq" to str("What must exist first, in the user's words; empty clears it"),
+            "order" to int("Position inside its goal, starting at 0")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val t = dao.task(input.getLong("id")) ?: return "No such task"
         val status = input.optString("status")
         // Anything else (cancelled, deleted...) would leave the task open on the user's list.
         if (status.isNotBlank() && status !in STATUSES) return "Not changed: status is one of ${STATUSES.joinToString()}. To remove the task, use task_delete."
+        val difficulty = if (input.has("difficulty")) {
+            val d = input.optString("difficulty").trim().lowercase()
+            when {
+                d.isEmpty() || d == "none" -> null
+                d in StepPlan.DIFFICULTIES -> d
+                else -> return "Not changed: difficulty is easy, medium or hard, or 'none'."
+            }
+        } else t.difficulty
         val due = input.optString("due").trim()
         val dueAt = when { due.isBlank() -> t.dueAt; due.equals("none", true) -> null; else -> parseWhen(due) ?: return "Not changed: due must be ISO like 2026-10-06T14:00 or 2026-10-06, or 'none'." }
         val reminderIn = if (input.has("reminder")) input.optString("reminder") else t.reminder
@@ -111,6 +134,10 @@ class TaskUpdateTool(private val dao: TaskDao) : Tool {
             urgent = rule.urgent, reminder = reminderIn, reminderSound = sound,
             reminderRepeatMin = if (input.has("repeat_min")) rule.repeatMin else t.reminderRepeatMin,
             reminderMaxTries = if (input.has("max_tries")) rule.maxTries else t.reminderMaxTries,
+            estimateMin = if (input.has("estimate_min")) input.optInt("estimate_min").takeIf { it > 0 } else t.estimateMin,
+            difficulty = difficulty,
+            prereq = if (input.has("prereq")) input.optString("prereq").trim() else t.prereq,
+            order = if (input.has("order")) input.optInt("order").coerceAtLeast(0) else t.order,
             blocker = if (input.optString("status") == "blocked") input.optString("blocker").ifBlank { t.blocker } else if (input.has("status")) "" else t.blocker)
         dao.updateTask(updated)
         // A goal is achieved when every one of its tasks is done.

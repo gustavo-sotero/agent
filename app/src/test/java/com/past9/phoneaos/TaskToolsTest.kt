@@ -56,6 +56,32 @@ class TaskToolsTest {
         assertEquals(true, t.urgent)
     }
 
+    @Test fun taskAddStoresTheStepFields() {
+        runBlocking {
+            TaskAddTool(db.tasks()).run(JSONObject().put("title", "Separar caixas").put("owner", "user")
+                .put("estimate_min", 10).put("difficulty", "easy").put("prereq", " carro ").put("order", 2), toolCtx)
+        }
+        val t = runBlocking { db.tasks().openTasks() }.single { it.title == "Separar caixas" }
+        assertEquals(10, t.estimateMin)
+        assertEquals("easy", t.difficulty)
+        assertEquals("carro", t.prereq)
+        assertEquals(2, t.order)
+    }
+
+    @Test fun taskUpdateCanClearAStepField() {
+        val id = runBlocking {
+            db.tasks().insertTask(TaskRow(title = "Caixas", owner = "user", estimateMin = 10, difficulty = "hard", prereq = "carro", order = 3))
+        }
+        runBlocking {
+            TaskUpdateTool(db.tasks()).run(JSONObject().put("id", id).put("estimate_min", 0).put("difficulty", "none").put("prereq", ""), toolCtx)
+        }
+        val t = runBlocking { db.tasks().task(id) }!!
+        assertNull(t.estimateMin)
+        assertNull(t.difficulty)
+        assertEquals("", t.prereq)
+        assertEquals(3, t.order)
+    }
+
     @Test fun taskUpdateNoneKeepsDueAt() {
         val due = System.currentTimeMillis() + 30 * minute
         val id = task(due = due)
