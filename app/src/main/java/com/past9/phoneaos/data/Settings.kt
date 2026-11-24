@@ -213,6 +213,10 @@ class SettingsStore(context: Context) {
     fun speakCountdown(): Boolean = extra("speak_countdown") == "true"
     fun setSpeakCountdown(on: Boolean) = setExtraNow("speak_countdown", if (on) "true" else "false")
 
+    /** One step at a time: lists show only the next step whose prerequisite is done. Off by default. */
+    fun focusNextOnly(): Boolean = extra("focus_next_only") == "true"
+    fun setFocusNextOnly(on: Boolean) = setExtraNow("focus_next_only", if (on) "true" else "false")
+
     fun apiKey(p: Provider = _state.value.provider): String? = secrets.getString("key_${p.name}", null)
     fun setApiKey(p: Provider, key: String) { secrets.edit().putString("key_${p.name}", key.trim()).apply(); _state.value = read() }
     fun clearApiKey(p: Provider) { secrets.edit().remove("key_${p.name}").apply(); _state.value = read() }

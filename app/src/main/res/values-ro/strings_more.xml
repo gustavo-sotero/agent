@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Cuvânt de activare</string>
     <string name="settings_wake_word_listening">Ascult „%1$s”</string>
     <string name="settings_wake_word_off">Dezactivat. Spune numele agentului tău ca să-l deschizi de oriunde</string>
+    <string name="settings_focus_next_only">Un pas pe rând</string>
+    <string name="settings_focus_next_only_sub">Arată doar următorul pas a cărui condiție este îndeplinită</string>
     <string name="settings_automation">Automatizare</string>
     <string name="settings_automation_sub">Alte aplicații, în ambele sensuri</string>
     <string name="settings_automation_title">Automatizare din alte aplicații</string>

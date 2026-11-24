@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Aktivační slovo</string>
     <string name="settings_wake_word_listening">Naslouchám „%1$s“</string>
     <string name="settings_wake_word_off">Vypnuto. Řekněte jméno svého agenta a otevřete ho odkudkoli</string>
+    <string name="settings_focus_next_only">Jeden krok za druhým</string>
+    <string name="settings_focus_next_only_sub">Zobrazit jen další krok, jehož předpoklad je splněn</string>
     <string name="settings_automation">Automatizace</string>
     <string name="settings_automation_sub">Jiné aplikace, oběma směry</string>
     <string name="settings_automation_title">Automatizace z jiných aplikací</string>

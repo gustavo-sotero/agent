@@ -109,6 +109,8 @@ data class SettingsLines(
     val problems: List<String>? = null,
     /** null = loading; the switch renders off and not interactive until it lands. */
     val screensOn: Boolean? = null,
+    /** null = loading; one step at a time. */
+    val nextOnly: Boolean? = null,
     /** null = loading; the assistant row renders off. */
     val assistantHeld: Boolean? = null,
     /** Language tag -> its one-line machine-support note. */
@@ -238,6 +240,12 @@ fun SettingsScreen(
                 var wakeups by remember { mutableStateOf(false) }
                 Line(Icons.Rounded.Alarm, stringResource(R.string.settings_wakeups), stringResource(R.string.settings_wakeups_sub)) { wakeups = true }
                 if (wakeups) WakeupsSheet { wakeups = false }
+                // One step at a time: the list keeps only the next step whose prerequisite is done.
+                var nextOnlyNow by remember { mutableStateOf<Boolean?>(null) }
+                val nextOnlyOn = nextOnlyNow ?: lines.nextOnly ?: false
+                val nextOnlyReady = nextOnlyNow != null || lines.nextOnly != null
+                Line(Icons.Rounded.Checklist, stringResource(R.string.settings_focus_next_only), stringResource(R.string.settings_focus_next_only_sub),
+                    trailing = { Switch(nextOnlyOn, { on -> nextOnlyNow = on; com.past9.phoneaos.App.graph(ctx).settings.setFocusNextOnly(on) }, enabled = nextOnlyReady) }) {}
                 var wakeWord by remember { mutableStateOf(false) }
                 val wakeWordStore = remember(ctx) { com.past9.phoneaos.wakeword.WakeWord.store(ctx) }
                 val wakeWordOn by wakeWordStore.state.collectAsState()

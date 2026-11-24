@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Слово активации</string>
     <string name="settings_wake_word_listening">Слушаю «%1$s»</string>
     <string name="settings_wake_word_off">Выкл. Назовите имя агента, чтобы открыть его откуда угодно</string>
+    <string name="settings_focus_next_only">По одному шагу</string>
+    <string name="settings_focus_next_only_sub">Показывать только следующий шаг, условие которого выполнено</string>
     <string name="settings_automation">Автоматизация</string>
     <string name="settings_automation_sub">Другие приложения, в обе стороны</string>
     <string name="settings_automation_title">Автоматизация из других приложений</string>

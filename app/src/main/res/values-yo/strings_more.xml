@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Ọ̀rọ̀ jíjí</string>
     <string name="settings_wake_word_listening">Ń gbọ́ fún \"%1$s\"</string>
     <string name="settings_wake_word_off">Ó wà ní pípa. Sọ orúkọ agent rẹ láti ṣí i láti ibikíbi</string>
+    <string name="settings_focus_next_only">Ìgbésẹ̀ kan ní àkókò</string>
+    <string name="settings_focus_next_only_sub">Fi ìgbésẹ̀ tókàn tí ohun àkọ́kọ́ rẹ̀ ti parí hàn nìkan</string>
     <string name="settings_automation">Àìfọwọ́ṣe</string>
     <string name="settings_automation_sub">Àwọn app mìíràn, ní ọ̀nà méjèèjì</string>
     <string name="settings_automation_title">Àìfọwọ́ṣe láti àwọn app mìíràn</string>

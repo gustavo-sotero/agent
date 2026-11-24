@@ -15,9 +15,12 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasSetTextAction
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.past9.phoneaos.data.ReminderStateRow
+import com.past9.phoneaos.data.GoalRow
 import com.past9.phoneaos.data.TaskRow
+import com.past9.phoneaos.tools.breakdown.ProposedStep
 import com.past9.phoneaos.triggers.ReminderEscalation
 import com.past9.phoneaos.ui.LocalSheetPreview
+import com.past9.phoneaos.ui.cards.StepProposalCard
 import com.past9.phoneaos.ui.screens.AddTaskSheet
 import com.past9.phoneaos.ui.screens.TaskActions
 import com.past9.phoneaos.ui.screens.TaskSheet
@@ -64,6 +67,21 @@ class TaskShotsTest(private val dark: Boolean) {
     }
 
     private fun str(id: Int, vararg args: Any) = RuntimeEnvironment.getApplication().getString(id, *args)
+
+    /** A design shot the plan names exactly: build/design/<name>-<theme>.png. */
+    private fun designShot(name: String, content: @Composable () -> Unit) {
+        RuntimeEnvironment.setQualifiers("w390dp-h844dp-xxhdpi")
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            AppTheme(dark = dark) {
+                CompositionLocalProvider(LocalSheetPreview provides true) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { content() }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(1200)
+        rule.onRoot().captureRoboImage(File("build/design/$name-${if (dark) "dark" else "light"}.png").path)
+    }
 
     private val task = TaskRow(id = 12, title = "Take the pills", owner = "user",
         dueAt = System.currentTimeMillis() + 3_600_000, reminder = ReminderEscalation.INSISTENT, urgent = true)
@@ -114,5 +132,25 @@ class TaskShotsTest(private val dark: Boolean) {
     }) {
         val done = (1L..35L).map { TaskRow(id = it, title = "Finished $it", owner = "user", status = "done", updatedAt = it) }
         TasksScreen(goals = emptyList(), tasks = done, actions = TaskActions())
+    }
+
+    /** The step proposal: every step with its estimate and difficulty, and the three answers. */
+    @Test fun breakdownCardProposal() = designShot("breakdown-card") {
+        StepProposalCard("Move house", listOf(
+            ProposedStep("Book the van", 10, "easy", ""),
+            ProposedStep("Pack the kitchen", 45, "medium", "Book the van"),
+            ProposedStep("Move the boxes", 30, "hard", "Pack the kitchen"),
+        ), {})
+    }
+
+    /** One step at a time: only the next eligible step, with the way to see the rest. */
+    @Test fun tasksNextOnlyMode() = designShot("tasks-next-only") {
+        val goal = GoalRow(id = 7, title = "Move house", why = "New place by December")
+        val steps = listOf(
+            TaskRow(id = 71, goalId = 7, title = "Book the van", owner = "user", order = 0, estimateMin = 10, difficulty = "easy"),
+            TaskRow(id = 72, goalId = 7, title = "Pack the kitchen", owner = "user", order = 1, estimateMin = 45, difficulty = "medium", prereq = "Book the van"),
+            TaskRow(id = 73, goalId = 7, title = "Move the boxes", owner = "user", order = 2, estimateMin = 30, difficulty = "hard", prereq = "Pack the kitchen"),
+        )
+        TasksScreen(goals = listOf(goal), tasks = steps, actions = TaskActions(), nextOnly = true)
     }
 }

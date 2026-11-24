@@ -12,6 +12,8 @@
     <string name="settings_wake_word">ওয়েক ওয়ার্ড</string>
     <string name="settings_wake_word_listening">\"%1$s\" শোনা হচ্ছে</string>
     <string name="settings_wake_word_off">বন্ধ। যেকোনো জায়গা থেকে খুলতে আপনার এজেন্টের নাম বলুন</string>
+    <string name="settings_focus_next_only">একবারে একটি ধাপ</string>
+    <string name="settings_focus_next_only_sub">শুধু পরের ধাপটি দেখান যার পূর্বশর্ত পূরণ হয়েছে</string>
     <string name="settings_automation">অটোমেশন</string>
     <string name="settings_automation_sub">অন্য অ্যাপের সাথে, দুই দিকেই</string>
     <string name="settings_automation_title">অন্য অ্যাপ থেকে অটোমেশন</string>

@@ -728,7 +728,7 @@ class MainActivity : ComponentActivity() {
                 }
                 composable("tasks") {
                     LaunchedEffect(Unit) { com.past9.phoneaos.remote.RemoteHub.session.value?.need("task", "goal") }
-                    TasksScreen(goals, tasks, bottomPadding = listPad + navInset, states = reminderStates, actions = TaskActions(
+                    TasksScreen(goals, tasks, bottomPadding = listPad + navInset, states = reminderStates, nextOnly = g.settings.focusNextOnly(), actions = TaskActions(
                         onBack = { nav.popBackStack() },
                         onToggle = { t -> setStatus(t, if (t.status == "done") "todo" else "done") },
                         onSave = { t -> ops.updateTask(t) },
@@ -958,6 +958,7 @@ class MainActivity : ComponentActivity() {
                         com.past9.phoneaos.system.Background.problems(com.past9.phoneaos.system.Background.check(this@MainActivity), this@MainActivity)
                     }
                     val screensOn = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.screen.Screens.on(this@MainActivity) }
+                    val nextOnlyOn = com.past9.phoneaos.ui.rememberLoaded(Unit) { g.settings.focusNextOnly() }
                     val assistantHeld = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.assist.AssistRole.held(this@MainActivity) }
                     val languageLines = com.past9.phoneaos.ui.rememberLoaded(Unit) {
                         com.past9.phoneaos.system.AppLocale.choices.filter { it.machine }.associate { it.tag to com.past9.phoneaos.system.AppLocale.machineLine(this@MainActivity, it.tag) }
@@ -1038,6 +1039,7 @@ class MainActivity : ComponentActivity() {
                         lines = com.past9.phoneaos.ui.screens.SettingsLines(
                             handoff = handoff, problems = problems, screensOn = screensOn,
                             assistantHeld = assistantHeld, languageLines = languageLines,
+                            nextOnly = nextOnlyOn,
                         ),
                         loaders = loaders,
                         onReload = { problemsBump++; tokenBump++ },

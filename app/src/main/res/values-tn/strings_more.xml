@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Lentswe la go tsosa</string>
     <string name="settings_wake_word_listening">E reeditse \"%1$s\"</string>
     <string name="settings_wake_word_off">E tima. Re leina la moemedi wa gago go e bula gongwe le gongwe</string>
+    <string name="settings_focus_next_only">Kgato e le nngwe ka nako</string>
+    <string name="settings_focus_next_only_sub">Bontsha kgato e latelang fela e e re boleng jwa yone bo weditsweng</string>
     <string name="settings_automation">Othomatiki</string>
     <string name="settings_automation_sub">Diapp tse dingwe, ka ditsela tse pedi</string>
     <string name="settings_automation_title">Othomatiki go tswa mo diappeng tse dingwe</string>

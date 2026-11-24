@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -14,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.data.GoalRow
 import com.past9.phoneaos.data.ReminderStateRow
@@ -27,6 +29,7 @@ import com.past9.phoneaos.ui.ChoiceChips
 import com.past9.phoneaos.ui.ConfirmSheet
 import com.past9.phoneaos.ui.EmptyState
 import com.past9.phoneaos.ui.Lateness
+import com.past9.phoneaos.ui.NextStep
 import com.past9.phoneaos.ui.SectionHeader
 import com.past9.phoneaos.ui.SheetField
 import com.past9.phoneaos.ui.StatusPill
@@ -63,8 +66,11 @@ data class TaskActions(
 fun dueLabel(ms: Long): String = presentationDueLabel(ms)
 
 @Composable
-fun TasksScreen(goals: List<GoalRow>, tasks: List<TaskRow>, actions: TaskActions, startTab: Int = 0, bottomPadding: androidx.compose.ui.unit.Dp = 120.dp, states: List<ReminderStateRow> = emptyList()) {
+fun TasksScreen(goals: List<GoalRow>, tasks: List<TaskRow>, actions: TaskActions, startTab: Int = 0, bottomPadding: androidx.compose.ui.unit.Dp = 120.dp, states: List<ReminderStateRow> = emptyList(), nextOnly: Boolean = false) {
     var adding by rememberSaveable { mutableStateOf(false) }
+    // One step at a time: the next eligible step only, until "Show all steps" is tapped.
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    val focused = nextOnly && !showAll
     // Opened from a Home card: land on that task's tab with the task itself open.
     val focus = remember { TaskFocus.take() }
     var tab by rememberSaveable { mutableIntStateOf(focus?.let { if (it.agentTab) 1 else 0 } ?: startTab) }
@@ -116,8 +122,15 @@ fun TasksScreen(goals: List<GoalRow>, tasks: List<TaskRow>, actions: TaskActions
                             }
                         },
                     )
+                    if (focused) TextButton(onClick = { showAll = true }, modifier = Modifier.padding(top = 4.dp)) {
+                        Icon(Icons.Rounded.UnfoldMore, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.tasks_show_all_steps))
+                    }
                 }
-                val matching = remember(tasks, query, filter) { filterTasks(mine, filter, query, now, zone) }
+                val matching = remember(tasks, query, filter, focused) {
+                    val list = filterTasks(mine, filter, query, now, zone)
+                    if (focused) listOfNotNull(NextStep.pick(list)) else list
+                }
                 // The done section keeps its own query pass, so a search reads the same in both sections and the
                 // history is always reachable from the list itself (windowed, with its total).
                 val done = remember(tasks, query, filter) {
@@ -145,13 +158,13 @@ fun TasksScreen(goals: List<GoalRow>, tasks: List<TaskRow>, actions: TaskActions
                         }
                     } else if (filter != TaskFilter.DONE) {
                         items(matching, key = { "t${it.id}" }, contentType = { "task" }) { t ->
-                            TaskRowCard(t, today, actions) { openTask = t.id }
+                            TaskRowCard(t, today, mine, actions) { openTask = t.id }
                         }
                     }
                     if (done.isNotEmpty()) {
                         item(key = "done-head") { SectionHeader(stringResource(R.string.tasks_done), stringResource(R.string.tasks_done_sub), Modifier.padding(top = 8.dp, start = 4.dp)) }
                         items(done.take(window), key = { "t${it.id}" }, contentType = { "task" }) { t ->
-                            TaskRowCard(t, today, actions) { openTask = t.id }
+                            TaskRowCard(t, today, mine, actions) { openTask = t.id }
                         }
                         item(key = "done-more") {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -167,12 +180,12 @@ fun TasksScreen(goals: List<GoalRow>, tasks: List<TaskRow>, actions: TaskActions
                 val today = LocalDate.now()
                 LazyColumn(contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(16.dp), end = com.past9.phoneaos.ui.sidePad(16.dp), top = 8.dp, bottom = bottomPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(openGoals.sortedByDescending { g -> tasks.any { it.goalId == g.id && it.status == "blocked" } }, key = { "g${it.id}" }) { g ->
-                        GoalCard(g, tasks.filter { it.goalId == g.id }, actions, today) { openTask = it.id }
+                        GoalCard(g, tasks.filter { it.goalId == g.id }, actions, today, onlyNext = focused) { openTask = it.id }
                     }
                     val loose = agents.filter { t -> t.goalId == null || openGoals.none { it.id == t.goalId } }.filter { it.status != "done" }
                     if (loose.isNotEmpty()) {
                         item { SectionHeader(stringResource(R.string.tasks_other), stringResource(R.string.tasks_other_sub), Modifier.padding(top = 8.dp, start = 4.dp)) }
-                        items(loose, key = { "t${it.id}" }, contentType = { "task" }) { t -> TaskRowCard(t, today, actions) { openTask = t.id } }
+                        items(loose, key = { "t${it.id}" }, contentType = { "task" }) { t -> TaskRowCard(t, today, tasks, actions) { openTask = t.id } }
                     }
                     val achieved = goals.filter { it.status == "achieved" }
                     if (achieved.isNotEmpty()) {
@@ -203,16 +216,17 @@ fun TasksScreen(goals: List<GoalRow>, tasks: List<TaskRow>, actions: TaskActions
 
 /** One row of the list: the same [TodoLine] Home draws, on the list's own card. */
 @Composable
-private fun TaskRowCard(t: TaskRow, today: LocalDate, actions: TaskActions, onOpen: () -> Unit) {
+private fun TaskRowCard(t: TaskRow, today: LocalDate, all: List<TaskRow>, actions: TaskActions, onOpen: () -> Unit) {
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        TodoLine(t, today, actions.onToggle, onOpen = onOpen, onMore = onOpen)
+        TodoLine(NextStep.shown(t, all), today, actions.onToggle, onOpen = onOpen, onMore = onOpen)
     }
 }
 
 @Composable
-private fun GoalCard(g: GoalRow, tasks: List<TaskRow>, actions: TaskActions, today: LocalDate, onOpen: (TaskRow) -> Unit) {
+private fun GoalCard(g: GoalRow, tasks: List<TaskRow>, actions: TaskActions, today: LocalDate, onlyNext: Boolean = false, onOpen: (TaskRow) -> Unit) {
     val done = tasks.count { it.status == "done" }
     val progress = if (tasks.isEmpty()) 0f else done / tasks.size.toFloat()
+    val next = NextStep.pick(tasks)
     AppCard(padding = PaddingValues(top = 18.dp, bottom = 8.dp)) {
         Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -220,6 +234,11 @@ private fun GoalCard(g: GoalRow, tasks: List<TaskRow>, actions: TaskActions, tod
                 Spacer(Modifier.height(4.dp))
                 Text(g.title, style = MaterialTheme.typography.titleLarge)
                 if (g.why.isNotBlank()) Text(g.why, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // What comes next, with the time it asks for, so a big goal reads as one small step.
+                if (next != null) Text(
+                    next.estimateMin?.let { stringResource(R.string.tasks_next_step_min, next.title, it) } ?: stringResource(R.string.tasks_next_step, next.title),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp),
+                )
             }
             Spacer(Modifier.width(12.dp))
             Box(contentAlignment = Alignment.Center) {
@@ -228,7 +247,10 @@ private fun GoalCard(g: GoalRow, tasks: List<TaskRow>, actions: TaskActions, tod
             }
         }
         Spacer(Modifier.height(8.dp))
-        tasks.sortedBy { it.status == "done" }.forEach { t -> TodoLine(t, today, actions.onToggle, onOpen = { onOpen(t) }, onMore = { onOpen(t) }) }
+        val visible = if (onlyNext) listOfNotNull(next) else tasks
+        visible.sortedBy { it.status == "done" }.forEach { t ->
+            TodoLine(NextStep.shown(t, tasks), today, actions.onToggle, onOpen = { onOpen(t) }, onMore = { onOpen(t) })
+        }
     }
 }
 
@@ -243,6 +265,9 @@ internal fun TaskSheet(t: TaskRow, actions: TaskActions, state: ReminderStateRow
     var title by rememberSaveable(t.id) { mutableStateOf(t.title) }
     var notes by rememberSaveable(t.id) { mutableStateOf(t.notes) }
     var due by rememberSaveable(t.id) { mutableStateOf(dueId(t.dueAt)) }
+    var estimate by rememberSaveable(t.id) { mutableStateOf(t.estimateMin?.toString().orEmpty()) }
+    var difficulty by rememberSaveable(t.id) { mutableStateOf(t.difficulty ?: "none") }
+    var prereq by rememberSaveable(t.id) { mutableStateOf(t.prereq) }
     AppSheet(Icons.Rounded.TaskAlt, if (t.owner == "user") stringResource(R.string.tasks_your_list) else stringResource(R.string.tasks_agent_step), t.title, onDismiss,
         primary = when {
             editing -> stringResource(R.string.chat_save)
@@ -250,7 +275,10 @@ internal fun TaskSheet(t: TaskRow, actions: TaskActions, state: ReminderStateRow
             else -> stringResource(R.string.tasks_mark_done)
         }, primaryEnabled = !editing || title.isNotBlank(), onPrimary = {
             if (editing) {
-                actions.onSave(t.copy(title = title.trim(), notes = notes.trim(), dueAt = dueChoice(due), updatedAt = System.currentTimeMillis()))
+                actions.onSave(t.copy(title = title.trim(), notes = notes.trim(), dueAt = dueChoice(due),
+                    estimateMin = estimate.trim().toIntOrNull()?.takeIf { it > 0 },
+                    difficulty = difficulty.takeIf { it != "none" }, prereq = prereq.trim(),
+                    updatedAt = System.currentTimeMillis()))
                 onDismiss()
             } else {
                 actions.onToggle(t)
@@ -261,6 +289,10 @@ internal fun TaskSheet(t: TaskRow, actions: TaskActions, state: ReminderStateRow
         secondary = {
             if (!done && t.owner == "user") TextButton(onClick = { actions.onAsk("Help me with task #${t.id}: ${t.title}"); onDismiss() }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                 Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.tasks_ask_agent))
+            }
+            // The proposal card's entry point: the agent replies with steps, and adding them still goes through task_add.
+            if (!done && t.owner == "user") TextButton(onClick = { actions.onAsk("Break task #${t.id} into steps: ${t.title}"); onDismiss() }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Icon(Icons.Rounded.AccountTree, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.tasks_break_down))
             }
             Row(Modifier.fillMaxWidth()) {
                 TextButton(onClick = { editing = !editing }, modifier = Modifier.weight(1f)) { Text(if (editing) stringResource(R.string.onb_not_now) else stringResource(R.string.tasks_edit)) }
@@ -278,6 +310,17 @@ internal fun TaskSheet(t: TaskRow, actions: TaskActions, state: ReminderStateRow
                 Triple("tomorrow", stringResource(R.string.tasks_tomorrow), Icons.Rounded.WbSunny), Triple("weekend", stringResource(R.string.tasks_weekend), Icons.Rounded.Weekend),
                 Triple("nextweek", stringResource(R.string.tasks_next_week), Icons.Rounded.DateRange),
             ), due, { due = it }, label = stringResource(R.string.tasks_when))
+            Spacer(Modifier.height(16.dp))
+            SheetField(estimate, { estimate = it.filter(Char::isDigit) }, stringResource(R.string.tasks_estimate), "15", singleLine = true,
+                keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
+            Spacer(Modifier.height(16.dp))
+            ChoiceChips(listOf(
+                Triple("easy", stringResource(R.string.tasks_easy), null), Triple("medium", stringResource(R.string.tasks_medium), null),
+                Triple("hard", stringResource(R.string.tasks_hard), null), Triple("none", stringResource(R.string.chat_field_none), Icons.Rounded.AllInclusive),
+            ), difficulty, { difficulty = it }, label = stringResource(R.string.tasks_difficulty))
+            Spacer(Modifier.height(16.dp))
+            // The title of an earlier step that must be done first; empty = no prerequisite.
+            SheetField(prereq, { prereq = it }, stringResource(R.string.tasks_prereq), "", singleLine = true)
         } else {
             // The same sub-line Home and the list draw, from the same source, so one task never reads two ways.
             val zone = ZoneId.systemDefault()

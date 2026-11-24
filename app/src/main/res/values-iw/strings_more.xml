@@ -12,6 +12,8 @@
     <string name="settings_wake_word">מילת השכמה</string>
     <string name="settings_wake_word_listening">מאזין ל-\"%1$s\"</string>
     <string name="settings_wake_word_off">כבוי. אמור את שם הסוכן שלך כדי לפתוח אותו מכל מקום</string>
+    <string name="settings_focus_next_only">שלב אחד בכל פעם</string>
+    <string name="settings_focus_next_only_sub">הצג רק את השלב הבא שתנאי הקדם שלו הושלם</string>
     <string name="settings_automation">אוטומציה</string>
     <string name="settings_automation_sub">אפליקציות אחרות, בשני הכיוונים</string>
     <string name="settings_automation_title">אוטומציה מאפליקציות אחרות</string>

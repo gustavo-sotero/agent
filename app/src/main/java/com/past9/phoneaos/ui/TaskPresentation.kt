@@ -91,3 +91,29 @@ fun undoCompletion(before: TaskRow, current: TaskRow?): TaskRow? = if (current?.
 /** The calendar day a timestamp falls on, in the reader's zone. */
 fun dayKey(ms: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate =
     Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+
+/**
+ * Which step comes next in a goal: the first one not done, not blocked, and whose prerequisite (the title of an
+ * earlier step) is already done, by `order` then id. Order need not be contiguous - deleting a step never renumbers
+ * the rest - and a step with no prerequisite is always eligible.
+ */
+object NextStep {
+    fun pick(tasks: List<TaskRow>): TaskRow? = tasks
+        .filter { it.status != "done" && it.status != "blocked" && prereqDone(it, tasks) }
+        .sortedWith(compareBy({ it.order }, { it.id }))
+        .firstOrNull()
+
+    fun prereqDone(t: TaskRow, tasks: List<TaskRow>): Boolean {
+        val needs = t.prereq.trim()
+        return needs.isEmpty() || tasks.any { it.status == "done" && it.title.trim().equals(needs, ignoreCase = true) }
+    }
+
+    /**
+     * What a row draws: a step whose prerequisite is unmet reads blocked, with that prerequisite as what it needs.
+     * Derived on the way out, never written - the stored row keeps its own status.
+     */
+    fun shown(t: TaskRow, tasks: List<TaskRow>): TaskRow =
+        if (t.status != "done" && t.status != "blocked" && !prereqDone(t, tasks)) {
+            t.copy(status = "blocked", blocker = t.prereq.trim())
+        } else t
+}

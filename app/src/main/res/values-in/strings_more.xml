@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Kata pemicu</string>
     <string name="settings_wake_word_listening">Mendengarkan \"%1$s\"</string>
     <string name="settings_wake_word_off">Mati. Sebutkan nama agen Anda untuk membukanya dari mana saja</string>
+    <string name="settings_focus_next_only">Satu langkah setiap kali</string>
+    <string name="settings_focus_next_only_sub">Hanya tampilkan langkah berikutnya yang prasyaratnya selesai</string>
     <string name="settings_automation">Otomatisasi</string>
     <string name="settings_automation_sub">Aplikasi lain, dua arah</string>
     <string name="settings_automation_title">Otomatisasi dari aplikasi lain</string>

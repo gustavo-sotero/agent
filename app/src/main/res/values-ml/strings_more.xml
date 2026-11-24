@@ -12,6 +12,8 @@
     <string name="settings_wake_word">വേക്ക് വേഡ്</string>
     <string name="settings_wake_word_listening">\"%1$s\" എന്നതിനായി കേൾക്കുന്നു</string>
     <string name="settings_wake_word_off">ഓഫ്. എവിടെ നിന്നും തുറക്കാൻ നിങ്ങളുടെ ഏജന്റിന്റെ പേര് പറയുക</string>
+    <string name="settings_focus_next_only">ഒരു സമയത്ത് ഒരു ഘട്ടം</string>
+    <string name="settings_focus_next_only_sub">മുൻവ്യവസ്ഥ പൂർത്തിയായ അടുത്ത ഘട്ടം മാത്രം കാണിക്കുക</string>
     <string name="settings_automation">ഓട്ടോമേഷൻ</string>
     <string name="settings_automation_sub">മറ്റ് ആപ്പുകൾ, രണ്ട് വഴിക്കും</string>
     <string name="settings_automation_title">മറ്റ് ആപ്പുകളിൽ നിന്നുള്ള ഓട്ടോമേഷൻ</string>

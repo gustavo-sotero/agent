@@ -12,6 +12,8 @@
     <string name="settings_wake_word">ウェイクワード</string>
     <string name="settings_wake_word_listening">「%1$s」を待機中</string>
     <string name="settings_wake_word_off">オフ。エージェントの名前を呼べばどこからでも開けます</string>
+    <string name="settings_focus_next_only">一度に1ステップ</string>
+    <string name="settings_focus_next_only_sub">前提条件が終わった次のステップだけを表示</string>
     <string name="settings_automation">自動化</string>
     <string name="settings_automation_sub">他のアプリと双方向で連携</string>
     <string name="settings_automation_title">他のアプリからの自動化</string>

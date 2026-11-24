@@ -12,6 +12,8 @@
     <string name="settings_wake_word">호출어</string>
     <string name="settings_wake_word_listening">“%1$s” 듣는 중</string>
     <string name="settings_wake_word_off">꺼짐. 에이전트 이름을 부르면 어디서나 열 수 있습니다</string>
+    <string name="settings_focus_next_only">한 번에 한 단계</string>
+    <string name="settings_focus_next_only_sub">선행 조건이 끝난 다음 단계만 표시</string>
     <string name="settings_automation">자동화</string>
     <string name="settings_automation_sub">다른 앱과 양방향으로</string>
     <string name="settings_automation_title">다른 앱에서 오는 자동화</string>

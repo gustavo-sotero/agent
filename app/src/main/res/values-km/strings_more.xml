@@ -12,6 +12,8 @@
     <string name="settings_wake_word">ពាក្យដាស់</string>
     <string name="settings_wake_word_listening">កំពុងស្តាប់ “%1$s”</string>
     <string name="settings_wake_word_off">បិទ។ និយាយឈ្មោះភ្នាក់ងាររបស់អ្នកដើម្បីបើកវាពីគ្រប់ទីកន្លែង</string>
+    <string name="settings_focus_next_only">មួយជំហានម្តង</string>
+    <string name="settings_focus_next_only_sub">បង្ហាញតែជំហានបន្ទាប់ដែលលក្ខខណ្ឌមុនបានបញ្ចប់</string>
     <string name="settings_automation">ស្វ័យប្រវត្តិកម្ម</string>
     <string name="settings_automation_sub">កម្មវិធីផ្សេង ទាំងពីរទិស</string>
     <string name="settings_automation_title">ស្វ័យប្រវត្តិកម្មពីកម្មវិធីផ្សេង</string>

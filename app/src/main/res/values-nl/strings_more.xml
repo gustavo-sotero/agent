@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Activeringswoord</string>
     <string name="settings_wake_word_listening">Luistert naar \"%1$s\"</string>
     <string name="settings_wake_word_off">Uit. Zeg de naam van je agent om hem overal te openen</string>
+    <string name="settings_focus_next_only">Eén stap tegelijk</string>
+    <string name="settings_focus_next_only_sub">Toon alleen de volgende stap waarvan de voorwaarde klaar is</string>
     <string name="settings_automation">Automatisering</string>
     <string name="settings_automation_sub">Andere apps, in beide richtingen</string>
     <string name="settings_automation_title">Automatisering vanuit andere apps</string>

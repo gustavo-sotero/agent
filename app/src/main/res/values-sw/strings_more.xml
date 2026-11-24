@@ -11,6 +11,8 @@
     <string name="settings_wake_word">Neno la kuamsha</string>
     <string name="settings_wake_word_listening">Inasikiliza “%1$s”</string>
     <string name="settings_wake_word_off">Imezimwa. Sema jina la wakala wako ili kumfungua kutoka popote</string>
+    <string name="settings_focus_next_only">Hatua moja kwa wakati</string>
+    <string name="settings_focus_next_only_sub">Onyesha tu hatua inayofuata ambayo sharti lake limekamilika</string>
     <string name="settings_automation">Otomatiki</string>
     <string name="settings_automation_sub">Programu nyingine, pande zote mbili</string>
     <string name="settings_automation_title">Otomatiki kutoka programu nyingine</string>

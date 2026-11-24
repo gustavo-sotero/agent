@@ -12,6 +12,8 @@
     <string name="settings_wake_word">वेक वर्ड</string>
     <string name="settings_wake_word_listening">\"%1$s\" सुन्दैछ</string>
     <string name="settings_wake_word_off">बन्द। जहाँबाट पनि खोल्न आफ्नो एजेन्टको नाम भन्नुहोस्</string>
+    <string name="settings_focus_next_only">एक पटकमा एक चरण</string>
+    <string name="settings_focus_next_only_sub">पूर्वशर्त पूरा भएको अर्को चरण मात्र देखाउनुहोस्</string>
     <string name="settings_automation">अटोमेसन</string>
     <string name="settings_automation_sub">अन्य एपहरू, दुवै दिशामा</string>
     <string name="settings_automation_title">अन्य एपबाट अटोमेसन</string>

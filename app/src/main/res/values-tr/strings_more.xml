@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Uyandırma sözcüğü</string>
     <string name="settings_wake_word_listening">«%1$s» için dinleniyor</string>
     <string name="settings_wake_word_off">Kapalı. Ajanının adını söyleyerek onu her yerden aç</string>
+    <string name="settings_focus_next_only">Her seferinde bir adım</string>
+    <string name="settings_focus_next_only_sub">Yalnızca önkoşulu tamamlanmış sonraki adımı göster</string>
     <string name="settings_automation">Otomasyon</string>
     <string name="settings_automation_sub">Diğer uygulamalar, iki yönlü</string>
     <string name="settings_automation_title">Diğer uygulamalardan otomasyon</string>

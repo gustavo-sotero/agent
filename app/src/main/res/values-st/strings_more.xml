@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Lentsoe la ho tsosa</string>
     <string name="settings_wake_word_listening">E mametse \"%1$s\"</string>
     <string name="settings_wake_word_off">E tima. Re lebitso la moemeli oa hao ho o bula kae kapa kae</string>
+    <string name="settings_focus_next_only">Mohato o le mong ka nako</string>
+    <string name="settings_focus_next_only_sub">Bontša mohato o latelang feela oo pehelo ea ona e felileng</string>
     <string name="settings_automation">Ho itirisa</string>
     <string name="settings_automation_sub">Liapp tse ling, ka mekhoa e \'meli</string>
     <string name="settings_automation_title">Ho itirisa ho tsoa liapp tse ling</string>

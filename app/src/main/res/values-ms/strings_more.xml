@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Kata bangun</string>
     <string name="settings_wake_word_listening">Mendengar \"%1$s\"</string>
     <string name="settings_wake_word_off">Mati. Sebut nama ejen anda untuk membukanya dari mana-mana</string>
+    <string name="settings_focus_next_only">Satu langkah pada satu masa</string>
+    <string name="settings_focus_next_only_sub">Tunjukkan hanya langkah seterusnya yang prasyaratnya selesai</string>
     <string name="settings_automation">Automasi</string>
     <string name="settings_automation_sub">Aplikasi lain, dua hala</string>
     <string name="settings_automation_title">Automasi daripada aplikasi lain</string>

@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Wake word</string>
     <string name="settings_wake_word_listening">Listening for \"%1$s\"</string>
     <string name="settings_wake_word_off">Off. Say your agent\'s name to open it from anywhere</string>
+    <string name="settings_focus_next_only">One step at a time</string>
+    <string name="settings_focus_next_only_sub">Show only the next step whose prerequisite is done</string>
     <string name="settings_automation">Automation</string>
     <string name="settings_automation_sub">Other apps, both ways</string>
     <string name="settings_automation_title">Automation from other apps</string>

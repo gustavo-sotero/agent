@@ -11,6 +11,8 @@
     <string name="settings_wake_word">Vekkeord</string>
     <string name="settings_wake_word_listening">Lytter etter «%1$s»</string>
     <string name="settings_wake_word_off">Av. Si navnet på agenten din for å åpne den fra hvor som helst</string>
+    <string name="settings_focus_next_only">Ett trinn om gangen</string>
+    <string name="settings_focus_next_only_sub">Vis bare neste trinn der forutsetningen er gjort</string>
     <string name="settings_automation">Automatisering</string>
     <string name="settings_automation_sub">Andre apper, begge veier</string>
     <string name="settings_automation_title">Automatisering fra andre apper</string>

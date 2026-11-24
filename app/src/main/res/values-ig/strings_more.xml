@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Okwu mkpọte</string>
     <string name="settings_wake_word_listening">Na-ege ntị maka \"%1$s\"</string>
     <string name="settings_wake_word_off">Emechiri. Kwuo aha agent gị ka ịmeghe ya n\'ebe ọ bụla</string>
+    <string name="settings_focus_next_only">Otu nzọụkwụ n\'otu oge</string>
+    <string name="settings_focus_next_only_sub">Gosi naanị nzọụkwụ na-esote nke ihe achọrọ ya mezuru</string>
     <string name="settings_automation">Nke n\'onwe ya</string>
     <string name="settings_automation_sub">App ndị ọzọ, n\'ụzọ abụọ</string>
     <string name="settings_automation_title">Nke n\'onwe ya site na app ndị ọzọ</string>

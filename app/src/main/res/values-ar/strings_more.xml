@@ -12,6 +12,8 @@
     <string name="settings_wake_word">كلمة التنشيط</string>
     <string name="settings_wake_word_listening">يستمع إلى \"%1$s\"</string>
     <string name="settings_wake_word_off">متوقف. قل اسم وكيلك لفتحه من أي مكان</string>
+    <string name="settings_focus_next_only">خطوة واحدة في كل مرة</string>
+    <string name="settings_focus_next_only_sub">إظهار الخطوة التالية فقط التي تم إنجاز شرطها</string>
     <string name="settings_automation">الأتمتة</string>
     <string name="settings_automation_sub">تطبيقات أخرى، في الاتجاهين</string>
     <string name="settings_automation_title">الأتمتة من تطبيقات أخرى</string>

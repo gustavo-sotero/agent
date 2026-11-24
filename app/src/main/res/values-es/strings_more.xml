@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Palabra de activación</string>
     <string name="settings_wake_word_listening">Escuchando \"%1$s\"</string>
     <string name="settings_wake_word_off">Desactivada. Di el nombre de tu agente para abrirlo desde cualquier sitio</string>
+    <string name="settings_focus_next_only">Un paso a la vez</string>
+    <string name="settings_focus_next_only_sub">Mostrar solo el siguiente paso cuyo requisito esté hecho</string>
     <string name="settings_automation">Automatización</string>
     <string name="settings_automation_sub">Otras apps, en ambos sentidos</string>
     <string name="settings_automation_title">Automatización desde otras apps</string>

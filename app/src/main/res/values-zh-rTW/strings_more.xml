@@ -12,6 +12,8 @@
     <string name="settings_wake_word">喚醒詞</string>
     <string name="settings_wake_word_listening">正在聆聽「%1$s」</string>
     <string name="settings_wake_word_off">已關閉。說出你的代理的名字，即可在任何地方開啟它</string>
+    <string name="settings_focus_next_only">一次一步</string>
+    <string name="settings_focus_next_only_sub">只顯示前置條件已完成的下一步</string>
     <string name="settings_automation">自動化</string>
     <string name="settings_automation_sub">與其他應用程式雙向聯動</string>
     <string name="settings_automation_title">來自其他應用程式的自動化</string>

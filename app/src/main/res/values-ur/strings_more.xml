@@ -12,6 +12,8 @@
     <string name="settings_wake_word">ویک ورڈ</string>
     <string name="settings_wake_word_listening">\"%1$s\" سن رہا ہے</string>
     <string name="settings_wake_word_off">بند۔ کہیں سے بھی کھولنے کے لیے اپنے ایجنٹ کا نام کہیں</string>
+    <string name="settings_focus_next_only">ایک وقت میں ایک مرحلہ</string>
+    <string name="settings_focus_next_only_sub">صرف اگلا مرحلہ دکھائیں جس کی پیشگی شرط پوری ہو چکی ہے</string>
     <string name="settings_automation">آٹومیشن</string>
     <string name="settings_automation_sub">دوسری ایپس، دونوں طرف</string>
     <string name="settings_automation_title">دوسری ایپس سے آٹومیشن</string>

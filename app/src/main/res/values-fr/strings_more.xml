@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Mot d\'activation</string>
     <string name="settings_wake_word_listening">À l\'écoute de « %1$s »</string>
     <string name="settings_wake_word_off">Désactivé. Dites le nom de votre agent pour l\'ouvrir de n\'importe où</string>
+    <string name="settings_focus_next_only">Une étape à la fois</string>
+    <string name="settings_focus_next_only_sub">N\'afficher que la prochaine étape dont le prérequis est fait</string>
     <string name="settings_automation">Automatisation</string>
     <string name="settings_automation_sub">Autres applis, dans les deux sens</string>
     <string name="settings_automation_title">Automatisation depuis d\'autres applis</string>

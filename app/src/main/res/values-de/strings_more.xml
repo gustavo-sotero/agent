@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Aktivierungswort</string>
     <string name="settings_wake_word_listening">Hört auf „%1$s“</string>
     <string name="settings_wake_word_off">Aus. Sag den Namen deines Agents, um ihn von überall zu öffnen</string>
+    <string name="settings_focus_next_only">Ein Schritt nach dem anderen</string>
+    <string name="settings_focus_next_only_sub">Nur den nächsten Schritt zeigen, dessen Voraussetzung erledigt ist</string>
     <string name="settings_automation">Automatisierung</string>
     <string name="settings_automation_sub">Andere Apps, in beide Richtungen</string>
     <string name="settings_automation_title">Automatisierung durch andere Apps</string>

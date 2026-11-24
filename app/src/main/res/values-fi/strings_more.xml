@@ -11,6 +11,8 @@
     <string name="settings_wake_word">Herätyssana</string>
     <string name="settings_wake_word_listening">Kuuntelee sanaa ”%1$s”</string>
     <string name="settings_wake_word_off">Pois. Sano agenttisi nimi avataksesi sen mistä tahansa</string>
+    <string name="settings_focus_next_only">Yksi vaihe kerrallaan</string>
+    <string name="settings_focus_next_only_sub">Näytä vain seuraava vaihe, jonka edellytys on tehty</string>
     <string name="settings_automation">Automaatio</string>
     <string name="settings_automation_sub">Muut sovellukset, kumpaankin suuntaan</string>
     <string name="settings_automation_title">Automaatio muista sovelluksista</string>

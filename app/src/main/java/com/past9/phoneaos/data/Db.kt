@@ -322,6 +322,12 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE status != 'done' ORDER BY createdAt") suspend fun openTasks(): List<TaskRow>
     @Query("SELECT * FROM tasks ORDER BY createdAt") suspend fun allTasks(): List<TaskRow>
     @Query("SELECT * FROM tasks WHERE goalId = :goalId") suspend fun tasksFor(goalId: Long): List<TaskRow>
+    /**
+     * The goal's next step, in SQL for callers that have many goals: not done, not blocked, and with its
+     * prerequisite (the title of an earlier step of the same goal) already done. `order` is a SQLite keyword.
+     */
+    @Query("SELECT * FROM tasks t WHERE t.goalId = :goalId AND t.status NOT IN ('done', 'blocked') AND (trim(t.prereq) = '' OR EXISTS (SELECT 1 FROM tasks p WHERE p.goalId = t.goalId AND p.status = 'done' AND lower(trim(p.title)) = lower(trim(t.prereq)))) ORDER BY t.`order`, t.id LIMIT 1")
+    suspend fun nextStep(goalId: Long): TaskRow?
     @Query("SELECT * FROM tasks WHERE id = :id") suspend fun task(id: Long): TaskRow?
     @Query("SELECT * FROM goals WHERE id = :id") suspend fun goal(id: Long): GoalRow?
     @Insert suspend fun insertGoal(g: GoalRow): Long

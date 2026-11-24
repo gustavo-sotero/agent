@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Wake word</string>
     <string name="settings_wake_word_listening">Nakikinig sa \"%1$s\"</string>
     <string name="settings_wake_word_off">Naka-off. Sabihin ang pangalan ng iyong agent para buksan ito kahit saan</string>
+    <string name="settings_focus_next_only">Isang hakbang sa isang pagkakataon</string>
+    <string name="settings_focus_next_only_sub">Ipakita lang ang susunod na hakbang na tapos na ang paunang kundisyon</string>
     <string name="settings_automation">Automation</string>
     <string name="settings_automation_sub">Ibang mga app, dalawang direksyon</string>
     <string name="settings_automation_title">Automation mula sa ibang mga app</string>

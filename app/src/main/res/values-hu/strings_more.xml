@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Aktiváló szó</string>
     <string name="settings_wake_word_listening">Figyelem: „%1$s”</string>
     <string name="settings_wake_word_off">Ki. Mondd az ügynököd nevét, hogy bárhonnan megnyisd</string>
+    <string name="settings_focus_next_only">Egyszerre egy lépés</string>
+    <string name="settings_focus_next_only_sub">Csak a következő lépés mutatása, amelynek előfeltétele kész</string>
     <string name="settings_automation">Automatizálás</string>
     <string name="settings_automation_sub">Más alkalmazások, mindkét irányban</string>
     <string name="settings_automation_title">Automatizálás más alkalmazásokból</string>

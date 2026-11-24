@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Igama lokuvusa</string>
     <string name="settings_wake_word_listening">Ilalele \"%1$s\"</string>
     <string name="settings_wake_word_off">Kuvaliwe. Yithi igama le-agent yakho ukuyivula naphina</string>
+    <string name="settings_focus_next_only">Inyathelo elinye ngexesha</string>
+    <string name="settings_focus_next_only_sub">Bonisa kuphela inyathelo elilandelayo elimfuno yalo egqityiweyo</string>
     <string name="settings_automation">Ukuzenzekela</string>
     <string name="settings_automation_sub">Ezinye ii-app, ngeendlela zozibini</string>
     <string name="settings_automation_title">Ukuzenzekela kwezinye ii-app</string>

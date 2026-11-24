@@ -11,6 +11,8 @@
     <string name="settings_wake_word">Wekwoord</string>
     <string name="settings_wake_word_listening">Luister vir “%1$s”</string>
     <string name="settings_wake_word_off">Af. Sê jou agent se naam om dit van enige plek af oop te maak</string>
+    <string name="settings_focus_next_only">Een stap tegelyk</string>
+    <string name="settings_focus_next_only_sub">Wys net die volgende stap wie se voorvereiste klaar is</string>
     <string name="settings_automation">Outomatisering</string>
     <string name="settings_automation_sub">Ander programme, in albei rigtings</string>
     <string name="settings_automation_title">Outomatisering van ander programme</string>

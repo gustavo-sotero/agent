@@ -12,6 +12,8 @@
     <string name="settings_wake_word">የመቀስቀሻ ቃል</string>
     <string name="settings_wake_word_listening">\"%1$s\"ን እያዳመጠ ነው</string>
     <string name="settings_wake_word_off">ጠፍቷል። ከየትኛውም ቦታ ለመክፈት የወኪልዎን ስም ይናገሩ</string>
+    <string name="settings_focus_next_only">በአንድ ጊዜ አንድ ደረጃ</string>
+    <string name="settings_focus_next_only_sub">ቅድመ ሁኔታው የተጠናቀቀውን ቀጣይ ደረጃ ብቻ አሳይ</string>
     <string name="settings_automation">አውቶሜሽን</string>
     <string name="settings_automation_sub">ሌሎች መተግበሪያዎች፣ በሁለቱም አቅጣጫ</string>
     <string name="settings_automation_title">ከሌሎች መተግበሪያዎች አውቶሜሽን</string>

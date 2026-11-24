@@ -11,6 +11,8 @@
     <string name="settings_wake_word">Kalmar tashi</string>
     <string name="settings_wake_word_listening">Yana sauraron “%1$s”</string>
     <string name="settings_wake_word_off">A kashe. Ka faɗi sunan wakilinka don buɗe shi daga ko\'ina</string>
+    <string name="settings_focus_next_only">Mataki ɗaya a lokaci</string>
+    <string name="settings_focus_next_only_sub">Nuna mataki na gaba kawai wanda sharadinsa ya cika</string>
     <string name="settings_automation">Sarrafa kai</string>
     <string name="settings_automation_sub">Wasu manhajoji, ta bangarorin biyu</string>
     <string name="settings_automation_title">Sarrafa kai daga wasu manhajoji</string>

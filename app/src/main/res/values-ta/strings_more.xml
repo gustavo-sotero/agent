@@ -12,6 +12,8 @@
     <string name="settings_wake_word">விழிப்பு வார்த்தை</string>
     <string name="settings_wake_word_listening">\"%1$s\" என்பதற்காகக் கேட்கிறது</string>
     <string name="settings_wake_word_off">முடக்கத்தில். எங்கிருந்தும் திறக்க உங்கள் ஏஜென்ட்-இன் பெயரைச் சொல்லுங்கள்</string>
+    <string name="settings_focus_next_only">ஒரு நேரத்தில் ஒரு படி</string>
+    <string name="settings_focus_next_only_sub">முன்நிபந்தனை முடிந்த அடுத்த படியை மட்டும் காட்டு</string>
     <string name="settings_automation">ஆட்டோமேஷன்</string>
     <string name="settings_automation_sub">பிற ஆப்களுடன், இருவழியிலும்</string>
     <string name="settings_automation_title">பிற ஆப்களிலிருந்து ஆட்டோமேஷன்</string>

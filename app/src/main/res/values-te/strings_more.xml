@@ -12,6 +12,8 @@
     <string name="settings_wake_word">వేకప్ పదం</string>
     <string name="settings_wake_word_listening">\"%1$s\" కోసం వింటోంది</string>
     <string name="settings_wake_word_off">ఆఫ్. ఎక్కడి నుండైనా తెరవడానికి మీ ఏజెంట్ పేరు చెప్పండి</string>
+    <string name="settings_focus_next_only">ఒకసారి ఒక దశ</string>
+    <string name="settings_focus_next_only_sub">ముందస్తు షరతు పూర్తయిన తదుపరి దశను మాత్రమే చూపించు</string>
     <string name="settings_automation">ఆటోమేషన్</string>
     <string name="settings_automation_sub">ఇతర యాప్‌లు, రెండు వైపులా</string>
     <string name="settings_automation_title">ఇతర యాప్‌ల నుండి ఆటోమేషన్</string>

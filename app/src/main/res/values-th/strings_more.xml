@@ -12,6 +12,8 @@
     <string name="settings_wake_word">คำปลุก</string>
     <string name="settings_wake_word_listening">กำลังฟัง “%1$s”</string>
     <string name="settings_wake_word_off">ปิด พูดชื่อเอเจนต์ของคุณเพื่อเปิดจากที่ไหนก็ได้</string>
+    <string name="settings_focus_next_only">ทีละขั้นตอน</string>
+    <string name="settings_focus_next_only_sub">แสดงเฉพาะขั้นตอนถัดไปที่เงื่อนไขก่อนหน้าเสร็จแล้ว</string>
     <string name="settings_automation">ระบบอัตโนมัติ</string>
     <string name="settings_automation_sub">แอปอื่น ทั้งสองทาง</string>
     <string name="settings_automation_title">ระบบอัตโนมัติจากแอปอื่น</string>

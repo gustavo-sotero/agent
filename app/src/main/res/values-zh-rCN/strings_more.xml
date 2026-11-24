@@ -12,6 +12,8 @@
     <string name="settings_wake_word">唤醒词</string>
     <string name="settings_wake_word_listening">正在聆听“%1$s”</string>
     <string name="settings_wake_word_off">已关闭。说出你的智能体的名字，即可在任何地方打开它</string>
+    <string name="settings_focus_next_only">一次一步</string>
+    <string name="settings_focus_next_only_sub">只显示前提条件已完成的下一步</string>
     <string name="settings_automation">自动化</string>
     <string name="settings_automation_sub">与其他应用双向联动</string>
     <string name="settings_automation_title">来自其他应用的自动化</string>

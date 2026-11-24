@@ -12,6 +12,8 @@
     <string name="settings_wake_word">کلمه بیدارسازی</string>
     <string name="settings_wake_word_listening">در حال گوش دادن به «%1$s»</string>
     <string name="settings_wake_word_off">خاموش. نام عامل خود را بگویید تا از هر جایی باز شود</string>
+    <string name="settings_focus_next_only">هر بار یک مرحله</string>
+    <string name="settings_focus_next_only_sub">فقط مرحله بعدی را نشان بده که پیش‌نیازش انجام شده است</string>
     <string name="settings_automation">خودکارسازی</string>
     <string name="settings_automation_sub">برنامه‌های دیگر، در هر دو جهت</string>
     <string name="settings_automation_title">خودکارسازی از برنامه‌های دیگر</string>

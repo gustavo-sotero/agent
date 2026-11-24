@@ -12,6 +12,8 @@
     <string name="settings_wake_word">ವೇಕ್ ವರ್ಡ್</string>
     <string name="settings_wake_word_listening">\"%1$s\" ಗಾಗಿ ಆಲಿಸಲಾಗುತ್ತಿದೆ</string>
     <string name="settings_wake_word_off">ಆಫ್. ಎಲ್ಲಿಂದಲಾದರೂ ತೆರೆಯಲು ನಿಮ್ಮ ಏಜೆಂಟ್‌ನ ಹೆಸರನ್ನು ಹೇಳಿ</string>
+    <string name="settings_focus_next_only">ಒಂದೊಂದೇ ಹಂತ</string>
+    <string name="settings_focus_next_only_sub">ಪೂರ್ವಶರತ್ತು ಪೂರ್ಣಗೊಂಡ ಮುಂದಿನ ಹಂತವನ್ನು ಮಾತ್ರ ತೋರಿಸಿ</string>
     <string name="settings_automation">ಆಟೊಮೇಷನ್</string>
     <string name="settings_automation_sub">ಇತರ ಆ್ಯಪ್‌ಗಳೊಂದಿಗೆ, ಎರಡೂ ದಿಕ್ಕಿನಲ್ಲಿ</string>
     <string name="settings_automation_title">ಇತರ ಆ್ಯಪ್‌ಗಳಿಂದ ಆಟೊಮೇಷನ್</string>

@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Λέξη αφύπνισης</string>
     <string name="settings_wake_word_listening">Ακούω για «%1$s»</string>
     <string name="settings_wake_word_off">Ανενεργή. Πες το όνομα του πράκτορά σου για να τον ανοίξεις από οπουδήποτε</string>
+    <string name="settings_focus_next_only">Ένα βήμα τη φορά</string>
+    <string name="settings_focus_next_only_sub">Εμφάνιση μόνο του επόμενου βήματος του οποίου η προϋπόθεση έχει γίνει</string>
     <string name="settings_automation">Αυτοματισμός</string>
     <string name="settings_automation_sub">Άλλες εφαρμογές, προς τις δύο κατευθύνσεις</string>
     <string name="settings_automation_title">Αυτοματισμός από άλλες εφαρμογές</string>

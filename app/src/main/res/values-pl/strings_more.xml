@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Słowo wywołania</string>
     <string name="settings_wake_word_listening">Nasłuchuję „%1$s”</string>
     <string name="settings_wake_word_off">Wyłączone. Powiedz imię swojego agenta, aby otworzyć go z dowolnego miejsca</string>
+    <string name="settings_focus_next_only">Jeden krok naraz</string>
+    <string name="settings_focus_next_only_sub">Pokaż tylko następny krok, którego warunek jest spełniony</string>
     <string name="settings_automation">Automatyzacja</string>
     <string name="settings_automation_sub">Inne aplikacje, w obie strony</string>
     <string name="settings_automation_title">Automatyzacja z innych aplikacji</string>

@@ -12,6 +12,8 @@
     <string name="settings_wake_word">Từ đánh thức</string>
     <string name="settings_wake_word_listening">Đang nghe “%1$s”</string>
     <string name="settings_wake_word_off">Tắt. Gọi tên trợ lý của bạn để mở nó từ bất cứ đâu</string>
+    <string name="settings_focus_next_only">Từng bước một</string>
+    <string name="settings_focus_next_only_sub">Chỉ hiện bước tiếp theo có điều kiện tiên quyết đã xong</string>
     <string name="settings_automation">Tự động hóa</string>
     <string name="settings_automation_sub">Ứng dụng khác, hai chiều</string>
     <string name="settings_automation_title">Tự động hóa từ ứng dụng khác</string>

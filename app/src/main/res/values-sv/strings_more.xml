@@ -11,6 +11,8 @@
     <string name="settings_wake_word">Väckningsord</string>
     <string name="settings_wake_word_listening">Lyssnar efter ”%1$s”</string>
     <string name="settings_wake_word_off">Av. Säg din agents namn för att öppna den varifrån som helst</string>
+    <string name="settings_focus_next_only">Ett steg i taget</string>
+    <string name="settings_focus_next_only_sub">Visa bara nästa steg vars förutsättning är klar</string>
     <string name="settings_automation">Automation</string>
     <string name="settings_automation_sub">Andra appar, åt båda hållen</string>
     <string name="settings_automation_title">Automation från andra appar</string>

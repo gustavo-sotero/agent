@@ -12,6 +12,8 @@
     <string name="settings_wake_word">ਵੇਕ ਵਰਡ</string>
     <string name="settings_wake_word_listening">\"%1$s\" ਸੁਣ ਰਿਹਾ ਹੈ</string>
     <string name="settings_wake_word_off">ਬੰਦ। ਕਿਤੇ ਵੀ ਖੋਲ੍ਹਣ ਲਈ ਆਪਣੇ ਏਜੰਟ ਦਾ ਨਾਂ ਬੋਲੋ</string>
+    <string name="settings_focus_next_only">ਇੱਕ ਸਮੇਂ ਇੱਕ ਕਦਮ</string>
+    <string name="settings_focus_next_only_sub">ਸਿਰਫ਼ ਅਗਲਾ ਕਦਮ ਦਿਖਾਓ ਜਿਸ ਦੀ ਪੂਰਵ-ਸ਼ਰਤ ਪੂਰੀ ਹੈ</string>
     <string name="settings_automation">ਆਟੋਮੇਸ਼ਨ</string>
     <string name="settings_automation_sub">ਹੋਰ ਐਪਾਂ, ਦੋਵੇਂ ਪਾਸੇ</string>
     <string name="settings_automation_title">ਹੋਰ ਐਪਾਂ ਤੋਂ ਆਟੋਮੇਸ਼ਨ</string>
