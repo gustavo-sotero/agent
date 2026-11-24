@@ -139,6 +139,21 @@ data class EventInfo(
 /** [woke] = wakes that went to the AI. */
 data class FireReport(val ran: List<Wake>, val agentCalls: Int, val told: Int, val retried: Int, val dropped: Int, val woke: Int, val nextAt: Long?)
 
+/** The three moments of a commitment: get ready, leave, and start. */
+data class Marks(val getReady: Long, val leave: Long, val start: Long)
+
+/** The marks' times and keys, pure so the rule is testable without a phone (B6, B8). */
+object CommitmentMarks {
+    fun marks(begin: Long, prepMin: Int, travelMin: Int): Marks {
+        val prep = prepMin.coerceAtLeast(0) * WakePlan.MIN
+        val travel = travelMin.coerceAtLeast(0) * WakePlan.MIN
+        return Marks(getReady = begin - travel - prep, leave = begin - travel, start = begin)
+    }
+
+    fun keys(eventId: Long, begin: Long): Triple<String, String, String> =
+        Triple("getready:$eventId:$begin", "leave:$eventId:$begin", "start:$eventId:$begin")
+}
+
 object WakePlan {
     const val MIN = 60_000L
     /** Wakes this close together are one wake-up and one AI run. */
@@ -231,6 +246,48 @@ object WakePlan {
         val wantKeys = want.map { it.key }.toSet()
         // Gone from the calendar: drop, except an after-meeting check already under way (the meeting happened).
         val stale = have.values.filter { it.key !in wantKeys && !(it.key.startsWith("after:") && it.tries > 0) && it.at > now }
+        return add to stale
+    }
+
+    /**
+     * The three marks of each upcoming meeting, one heads-up each: get ready, leave (the only urgent one) and start.
+     * With both settings at 0 there are no marks and [calendarWakes] keeps its single 30-minute heads-up. Once marks
+     * exist, a leftover `prep:` wake for the same event is stale so the old wake does not fire beside the new marks.
+     */
+    fun commitmentWakes(events: List<EventInfo>, existing: List<Wake>, prepMin: Int, travelMin: Int, now: Long,
+                        done: Set<String> = emptySet()): Pair<List<Wake>, List<Wake>> {
+        if (prepMin <= 0 && travelMin <= 0) return emptyList<Wake>() to emptyList()
+        val want = mutableListOf<Wake>()
+        for (e in events) {
+            if (!e.isMeeting || e.begin > now + HORIZON) continue
+            val name = e.title.ifBlank { "Meeting" }
+            val m = CommitmentMarks.marks(e.begin, prepMin, travelMin)
+            val keys = CommitmentMarks.keys(e.id, e.begin)
+            val marks = listOf(
+                Triple(keys.first, m.getReady, "$name: get ready"),
+                Triple(keys.second, m.leave, "$name: leave now"),
+                Triple(keys.third, m.start, "$name starts now"),
+            )
+            for ((key, at, reason) in marks) {
+                if (at <= now) continue
+                want += Wake(reason = reason, job = "", at = at, check = Check(Check.HEADS_UP), source = "calendar",
+                    key = key, since = e.begin, urgent = key == keys.second)
+            }
+        }
+        val have = existing.filter { it.source == "calendar" }
+        val add = want.filter { it.key !in done && have.none { w -> w.key == it.key } }
+        val wantKeys = want.map { it.key }.toSet()
+        val stale = have.filter { w ->
+            if (w.at <= now) return@filter false
+            val mark = w.key.startsWith("getready:") || w.key.startsWith("leave:") || w.key.startsWith("start:")
+            if (mark) return@filter w.key !in wantKeys
+            if (!w.key.startsWith("prep:")) return@filter false
+            // The old single heads-up for an event that now has marks.
+            val parts = w.key.removePrefix("prep:").split(":")
+            val id = parts.getOrNull(0)?.toLongOrNull() ?: return@filter false
+            val begin = parts.getOrNull(1)?.toLongOrNull() ?: return@filter false
+            events.any { it.id == id && it.begin == begin }
+        }
         return add to stale
     }
 
