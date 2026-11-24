@@ -121,7 +121,13 @@ object Wakes {
         }
     }
     private class Notifier(private val context: Context) : WakeNotifier {
-        override fun tell(title: String, body: String) = App.graph(context).phone.notify(title, body)
+        override fun tell(title: String, body: String) {
+            val g = App.graph(context)
+            g.phone.notify(title, body)
+            // Spoken marks are opt-in and stay silent during quiet hours; each mark is told once, so it is said once.
+            if (g.settings.speakCountdown() && !quiet(context).isQuiet(ZonedDateTime.now()))
+                g.speakSystem(if (body.isBlank()) title else "$title. $body")
+        }
     }
     private class Alarm(private val context: Context) : WakeAlarm {
         override fun arm(at: Long?) {
@@ -129,19 +135,37 @@ object Wakes {
         }
     }
 
-    fun engine(context: Context) = WakeEngine(Store(context), Probes(context), Agent(context), Notifier(context), Alarm(context)) { quiet(context) }
+    fun engine(context: Context) = WakeEngine(Store(context), Probes(context), Agent(context), Notifier(context), Alarm(context),
+        prep = { App.graph(context).settings.prepMinutes() }, travel = { App.graph(context).settings.travelMinutes() }) { quiet(context) }
+
+    /**
+     * One calendar sync for the alarm and the re-arm path: the marks use prep/travel from settings, with a
+     * per-event extra when the user set one for that event.
+     */
+    private suspend fun sync(context: Context, e: WakeEngine) {
+        val now = System.currentTimeMillis()
+        val events = Calendar.events(context, now)
+        val s = App.graph(context).settings
+        val perEvent = events.mapNotNull { event ->
+            val prep = s.extra("prep_min:${event.id}")?.toIntOrNull()
+            val travel = s.extra("travel_min:${event.id}")?.toIntOrNull()
+            if (prep == null && travel == null) null
+            else event.id to ((prep ?: s.prepMinutes()).coerceAtLeast(0) to (travel ?: s.travelMinutes()).coerceAtLeast(0))
+        }.toMap()
+        e.syncCalendar(events, now, afterMeeting(context), perEvent = perEvent)
+    }
 
     /** The alarm went off. */
     suspend fun fire(context: Context) = lock.withLock {
         val e = engine(context)
-        runCatching { e.syncCalendar(Calendar.events(context), System.currentTimeMillis(), afterMeeting(context)) }
+        runCatching { sync(context, e) }
         e.fire(ZonedDateTime.now())
     }
 
     /** Something changed (a wake added, the calendar changed, a reboot): plan again, no AI. */
     suspend fun rearm(context: Context) = lock.withLock {
         val e = engine(context)
-        runCatching { e.syncCalendar(Calendar.events(context), System.currentTimeMillis(), afterMeeting(context)) }
+        runCatching { sync(context, e) }
         e.rearm(ZonedDateTime.now())
         Calendar.watch(context)
     }

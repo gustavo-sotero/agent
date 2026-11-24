@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -558,10 +559,11 @@ class MainActivity : ComponentActivity() {
         var newChatSheet by remember { mutableStateOf(false) }
         val profileProjects = rememberProfileProjects()
         val needStore = com.past9.phoneaos.ui.rememberLoaded(Unit) { NeedStore.of(applicationContext) }
+        val nextCommitment = nextCommitmentCard()
         var refreshingCard by remember { mutableStateOf<String?>(null) }
         val home = HomeState(settings.agentName, settings.userName, status, items, goals, tasks, routines,
             notifRows.count { it.postedAt > System.currentTimeMillis() - 86_400_000L }, settings.notifApps.size, browserLive, cards = cards.filter { it.pinned }, miniApps = miniApps,
-            people = everyPerson, inbox = inboxNeeds)
+            people = everyPerson, inbox = inboxNeeds, nextCommitment = nextCommitment)
         // Nothing floats over the content: the sidebar is the way around, so a list only needs a breath below its last
         // row. Pages built on SubScreen already get the system inset from their scaffold; Home draws to the screen
         // edge, and a screen with a FAB passes the inset down too, because the button's padding is what lifts it off a
@@ -1279,5 +1281,40 @@ class MainActivity : ComponentActivity() {
         /** Put on a reminder's full-screen intent: this launch opens the app but is not the user answering. */
         const val EXTRA_FSI = "reminder_fsi"
     }
+}
+
+/**
+ * The next commitment for the Home countdown card: the soonest meeting still ahead, read off the phone's calendar.
+ * It ticks a minute only while the screen is resumed, so the screen being off costs nothing and there is no
+ * persistent notification (V16). B7's late notice is the scheduler's, not this card's.
+ */
+@androidx.compose.runtime.Composable
+private fun nextCommitmentCard(): com.past9.phoneaos.ui.screens.CommitmentCard? {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val card by androidx.compose.runtime.produceState<com.past9.phoneaos.ui.screens.CommitmentCard?>(null, lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) {
+                val now = System.currentTimeMillis()
+                val events = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { com.past9.phoneaos.triggers.Calendar.events(context, now) }.getOrElse { emptyList() }
+                }
+                val event = events.filter { it.isMeeting && it.begin > now }.minByOrNull { it.begin }
+                value = event?.let { e ->
+                    val settings = App.graph(context).settings
+                    val marks = com.past9.phoneaos.triggers.CommitmentMarks.marks(e.begin, settings.prepMinutesFor(e.id), settings.travelMinutesFor(e.id))
+                    val next = listOf(marks.getReady, marks.leave, marks.start).firstOrNull { it > now } ?: e.begin
+                    com.past9.phoneaos.ui.screens.CommitmentCard(
+                        title = e.title.ifBlank { context.getString(R.string.home_next_commitment) },
+                        begin = e.begin,
+                        nextMarkLabel = android.text.format.DateUtils.getRelativeTimeSpanString(next, now, android.text.format.DateUtils.MINUTE_IN_MILLIS).toString(),
+                        minutesLeft = ((e.begin - now) / 60_000L).coerceAtLeast(0).toInt(),
+                    )
+                }
+                kotlinx.coroutines.delay(60_000L)
+            }
+        }
+    }
+    return card
 }
 

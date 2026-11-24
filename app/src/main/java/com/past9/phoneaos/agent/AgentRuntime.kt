@@ -368,6 +368,7 @@ class AgentRuntime(
         if (forHelper) return workerTools().map { Gated(it) }
         val own = listOf(
             NowTool(),
+            com.past9.phoneaos.tools.TimeUntilTool(), com.past9.phoneaos.tools.CommitmentPlanTool(context),
             MemorySearchTool(db.memory()), MemorySaveTool(db.memory()), MemoryGetTool(db.memory()), MemoryUpdateTool(db.memory()),
             TaskListTool(db.tasks()), TaskAddTool(db.tasks()), TaskUpdateTool(db.tasks()), TaskDeleteTool(db.tasks()),
             com.past9.phoneaos.tools.ReminderSetTool(context),

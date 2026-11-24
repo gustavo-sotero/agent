@@ -68,7 +68,8 @@ class Graph(context: Context) {
     val call by lazy { com.past9.phoneaos.voice.CallController(app, db, settings, runtime, scope) }
 
     private val systemVoice by lazy { com.past9.phoneaos.system.Speaker(app) }
-    fun speakSystem(text: String) {}
+    /** Says a short system line (a commitment mark) with the phone's own voice, never the user's cloud voice. */
+    fun speakSystem(text: String) { if (text.isNotBlank()) systemVoice.say(text) }
 
     /** Replies already read out (or that existed before), so nothing is ever spoken twice. */
     private val spoken = java.util.Collections.synchronizedSet(mutableSetOf<Long>())

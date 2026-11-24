@@ -197,6 +197,22 @@ class SettingsStore(context: Context) {
     fun setAgentName(name: String) = edit { putString("agentName", name.trim()) }
     fun setSpeakReplies(on: Boolean) = edit { putBoolean("speakReplies", on) }
 
+    /** B8: minutes to get ready and to travel to a commitment; a per-event extra wins over the default. */
+    private fun minutes(key: String, fallback: Int): Int = extra(key)?.toIntOrNull()?.coerceAtLeast(0) ?: fallback
+    fun prepMinutes(): Int = minutes("prep_minutes", 20)
+    fun travelMinutes(): Int = minutes("travel_minutes", 25)
+    fun prepMinutesFor(eventId: Long): Int = minutes("prep_min:$eventId", prepMinutes())
+    fun travelMinutesFor(eventId: Long): Int = minutes("travel_min:$eventId", travelMinutes())
+    fun setPrepMinutes(min: Int) = setExtraNow("prep_minutes", min.coerceAtLeast(0).toString())
+    fun setTravelMinutes(min: Int) = setExtraNow("travel_minutes", min.coerceAtLeast(0).toString())
+    fun setEventMinutes(eventId: Long, prep: Int?, travel: Int?) {
+        if (prep != null) setExtraNow("prep_min:$eventId", prep.coerceAtLeast(0).toString())
+        if (travel != null) setExtraNow("travel_min:$eventId", travel.coerceAtLeast(0).toString())
+    }
+    /** Spoken commitment marks are off unless the user turns them on, and never during quiet hours. */
+    fun speakCountdown(): Boolean = extra("speak_countdown") == "true"
+    fun setSpeakCountdown(on: Boolean) = setExtraNow("speak_countdown", if (on) "true" else "false")
+
     fun apiKey(p: Provider = _state.value.provider): String? = secrets.getString("key_${p.name}", null)
     fun setApiKey(p: Provider, key: String) { secrets.edit().putString("key_${p.name}", key.trim()).apply(); _state.value = read() }
     fun clearApiKey(p: Provider) { secrets.edit().remove("key_${p.name}").apply(); _state.value = read() }

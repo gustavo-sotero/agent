@@ -152,6 +152,10 @@ object CommitmentMarks {
 
     fun keys(eventId: Long, begin: Long): Triple<String, String, String> =
         Triple("getready:$eventId:$begin", "leave:$eventId:$begin", "start:$eventId:$begin")
+
+    /** A late notice comes this long after the leave mark, once it has been delivered (B7). */
+    const val LATE_MIN = 10
+    fun lateKey(eventId: Long) = "late:$eventId"
 }
 
 object WakePlan {
@@ -255,13 +259,14 @@ object WakePlan {
      * exist, a leftover `prep:` wake for the same event is stale so the old wake does not fire beside the new marks.
      */
     fun commitmentWakes(events: List<EventInfo>, existing: List<Wake>, prepMin: Int, travelMin: Int, now: Long,
-                        done: Set<String> = emptySet()): Pair<List<Wake>, List<Wake>> {
-        if (prepMin <= 0 && travelMin <= 0) return emptyList<Wake>() to emptyList()
+                        done: Set<String> = emptySet(), perEvent: Map<Long, Pair<Int, Int>> = emptyMap()): Pair<List<Wake>, List<Wake>> {
+        if (prepMin <= 0 && travelMin <= 0 && perEvent.isEmpty()) return emptyList<Wake>() to emptyList()
         val want = mutableListOf<Wake>()
         for (e in events) {
             if (!e.isMeeting || e.begin > now + HORIZON) continue
             val name = e.title.ifBlank { "Meeting" }
-            val m = CommitmentMarks.marks(e.begin, prepMin, travelMin)
+            val (prep, travel) = perEvent[e.id] ?: (prepMin to travelMin)
+            val m = CommitmentMarks.marks(e.begin, prep, travel)
             val keys = CommitmentMarks.keys(e.id, e.begin)
             val marks = listOf(
                 Triple(keys.first, m.getReady, "$name: get ready"),
@@ -273,14 +278,22 @@ object WakePlan {
                 want += Wake(reason = reason, job = "", at = at, check = Check(Check.HEADS_UP), source = "calendar",
                     key = key, since = e.begin, urgent = key == keys.second)
             }
+            // B7: once the leave mark has been delivered, one late notice ten minutes later. It is marked done when it
+            // fires, so there is no loop and no second ack state.
+            if (keys.second in done) {
+                val at = m.leave + CommitmentMarks.LATE_MIN * MIN
+                if (at > now) want += Wake(reason = "$name: you're late", job = "", at = at, check = Check(Check.HEADS_UP),
+                    source = "calendar", key = CommitmentMarks.lateKey(e.id), since = e.begin, urgent = true)
+            }
         }
         val have = existing.filter { it.source == "calendar" }
-        val add = want.filter { it.key !in done && have.none { w -> w.key == it.key } }
-        val wantKeys = want.map { it.key }.toSet()
+        val wantByKey = want.associateBy { it.key }
         val stale = have.filter { w ->
             if (w.at <= now) return@filter false
-            val mark = w.key.startsWith("getready:") || w.key.startsWith("leave:") || w.key.startsWith("start:")
-            if (mark) return@filter w.key !in wantKeys
+            val wanted = wantByKey[w.key]
+            if (wanted != null) return@filter wanted.at != w.at
+            val mark = w.key.startsWith("getready:") || w.key.startsWith("leave:") || w.key.startsWith("start:") || w.key.startsWith("late:")
+            if (mark) return@filter true
             if (!w.key.startsWith("prep:")) return@filter false
             // The old single heads-up for an event that now has marks.
             val parts = w.key.removePrefix("prep:").split(":")
@@ -288,6 +301,8 @@ object WakePlan {
             val begin = parts.getOrNull(1)?.toLongOrNull() ?: return@filter false
             events.any { it.id == id && it.begin == begin }
         }
+        val staleIds = stale.map { it.id }.toSet()
+        val add = want.filter { it.key !in done && have.none { w -> w.key == it.key && w.id !in staleIds } }
         return add to stale
     }
 
@@ -329,6 +344,8 @@ class WakeEngine(
     private val agent: WakeAgent,
     private val notifier: WakeNotifier,
     private val alarm: WakeAlarm,
+    private val prep: () -> Int = { 0 },
+    private val travel: () -> Int = { 0 },
     private val quiet: () -> QuietHours,
 ) {
     /** Schedule one (from the agent). Refused without a reason. */
@@ -338,11 +355,19 @@ class WakeEngine(
         return id to null
     }
 
-    /** Bring calendar wakes up to date (no AI). */
-    suspend fun syncCalendar(events: List<EventInfo>, now: Long, afterMeeting: Boolean = true) {
+    /** Bring calendar wakes up to date (no AI). Prep and travel come from settings; a per-event map overrides them. */
+    suspend fun syncCalendar(events: List<EventInfo>, now: Long, afterMeeting: Boolean = true,
+                             prepMin: Int = prep(), travelMin: Int = travel(), perEvent: Map<Long, Pair<Int, Int>> = emptyMap()) {
         val (add, stale) = WakePlan.calendarWakes(events, store.all(), now, afterMeeting, store.done())
+        val (marks, oldMarks) = WakePlan.commitmentWakes(events, store.all(), prepMin, travelMin, now, store.done(), perEvent)
         stale.forEach { store.delete(it.id) }
-        add.forEach { store.save(it.copy(createdAt = now)) }
+        oldMarks.forEach { store.delete(it.id) }
+        // A `prep:` wake the marks replaced is in both lists: the marks are the newer plan.
+        val staleKeys = oldMarks.map { it.key }.toSet()
+        val withMarks = marks.map { it.since }.toSet()
+        add.filter { it.key !in staleKeys && !(it.key.startsWith("prep:") && it.since in withMarks) }
+            .forEach { store.save(it.copy(createdAt = now)) }
+        marks.forEach { store.save(it.copy(createdAt = now)) }
     }
 
     suspend fun rearm(now: ZonedDateTime): Long? = WakePlan.nextAlarm(store.all(), now, quiet()).also { alarm.arm(it) }
