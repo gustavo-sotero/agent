@@ -221,6 +221,7 @@
     <string name="home_need_todo">ನಿಮ್ಮ ಮಾಡಬೇಕಾದ ಕೆಲಸ</string>
     <string name="home_need_helper_asks">ಒಬ್ಬ ಸಹಾಯಕ ಕೇಳುತ್ತಿದ್ದಾರೆ</string>
     <string name="home_need_question">ಪ್ರಶ್ನೆ</string>
+    <string name="home_need_inbox">ನಿಮ್ಮ ಇನ್‌ಬಾಕ್ಸ್‌ನಿಂದ</string>
     <string name="home_need_swipe_cd">%1$s. ತೆರವುಗೊಳಿಸಲು ಸ್ವೈಪ್ ಮಾಡಿ, ಹೆಚ್ಚಿನ ಆಯ್ಕೆಗಳಿಗೆ ಒತ್ತಿ ಹಿಡಿಯಿರಿ</string>
     <string name="home_need_clear">ತೆರವುಗೊಳಿಸಿ</string>
     <string name="home_need_got_it">ಅರ್ಥವಾಯಿತು</string>

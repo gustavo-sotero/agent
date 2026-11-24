@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.data.ChatItem
+import com.past9.phoneaos.data.InboxItemRow
 import com.past9.phoneaos.data.TaskRow
 import com.past9.phoneaos.ui.ChoiceSheet
 import com.past9.phoneaos.ui.SheetChoice
@@ -55,6 +56,8 @@ sealed interface NeedTarget {
     data class ProjectChat(val chat: String) : NeedTarget
     /** That task, opened on the Tasks screen (the agent's tab for its own steps). */
     data class Task(val taskId: Long, val agentTab: Boolean) : NeedTarget
+    /** That inbox item, opened in the Inbox (Phase VIII fills the screen; the notifications list leads there until then). */
+    data class Inbox(val itemId: Long) : NeedTarget
     /** Nothing to open any more; [line] says so plainly. */
     data class Gone(val line: String) : NeedTarget
 }
@@ -71,8 +74,8 @@ object Needs {
     private fun meta(i: ChatItem) = runCatching { JSONObject(i.meta) }.getOrDefault(JSONObject())
     private fun waiting(i: ChatItem) = i.kind == "question" && !meta(i).has("answer")
 
-    /** The cards and blocked steps that need him, from the live rows, oldest ask first. */
-    fun needs(items: List<ChatItem>, tasks: List<TaskRow>): List<Need> =
+    /** The cards, blocked steps and inbox items that need him, from the live rows, oldest ask first. */
+    fun needs(items: List<ChatItem>, tasks: List<TaskRow>, inbox: List<InboxItemRow> = emptyList()): List<Need> =
         items.filter { waiting(it) }.map { q ->
             val m = meta(q)
             val connect = com.past9.phoneaos.tools.ConnectRequest.parse(q.text)
@@ -80,7 +83,10 @@ object Needs {
             val title = when (kind) { "connect" -> connect!!.summary; "approval" -> q.text.split("|", limit = 3).getOrElse(1) { "" }; else -> q.text }
             Need("q${q.id}", kind, title.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim(), itemId = q.id,
                 chat = m.optString("chat").takeIf { it != "main" }.orEmpty(), helper = m.optString("helper"))
-        } + tasks.filter { it.status == "blocked" && it.blocker.isNotBlank() && it.owner == "agent" }.map { t -> Need("b${t.id}", "blocked", t.title, sig = t.blocker, taskId = t.id) }
+        } + tasks.filter { it.status == "blocked" && it.blocker.isNotBlank() && it.owner == "agent" }.map { t -> Need("b${t.id}", "blocked", t.title, sig = t.blocker, taskId = t.id) } +
+            // Unread inbox items are one more source (Phase VIII): the row's id names the card, and its reference
+            // keeps a cleared item from coming back while the row itself stays new.
+            inbox.filter { it.state == "new" }.map { i -> Need("i${i.id}", "inbox", i.title, sig = i.sourceRef) }
 
     /** His open to-dos, soonest first. */
     fun todos(tasks: List<TaskRow>): List<Need> = tasks.filter { it.owner == "user" && it.status != "done" }
@@ -88,12 +94,17 @@ object Needs {
 
     fun visible(all: List<Need>, hidden: NeedHidden, now: Long) = all.filterNot { hidden.hides(it, now) }
 
-    /** Where a tap goes, checked against the rows as they are now: a row that is answered, done or deleted gives [NeedTarget.Gone]. */
-    fun target(n: Need, items: List<ChatItem>, tasks: List<TaskRow>): NeedTarget {
+    /** Where a tap goes, checked against the rows as they are now: a row that is answered, done, read or deleted gives [NeedTarget.Gone]. */
+    fun target(n: Need, items: List<ChatItem>, tasks: List<TaskRow>, inbox: List<InboxItemRow> = emptyList()): NeedTarget {
         if (n.isTask) {
             val t = tasks.firstOrNull { it.id == n.taskId } ?: return NeedTarget.Gone(MISSING)
             if (t.status == "done" || (n.kind == "blocked" && t.status != "blocked")) return NeedTarget.Gone(HANDLED)
             return NeedTarget.Task(t.id, agentTab = t.owner == "agent")
+        }
+        if (n.key.startsWith("i")) {
+            val id = n.key.drop(1).toLongOrNull() ?: return NeedTarget.Gone(MISSING)
+            val item = inbox.firstOrNull { it.id == id } ?: return NeedTarget.Gone(MISSING)
+            return if (item.state == "new") NeedTarget.Inbox(item.id) else NeedTarget.Gone(HANDLED)
         }
         val q = items.firstOrNull { it.id == n.itemId } ?: return NeedTarget.Gone(MISSING)
         return if (waiting(q)) NeedTarget.ChatAt(q.id) else NeedTarget.Gone(HANDLED)
@@ -116,13 +127,14 @@ object Needs {
         return when (n.kind) {
             "approval" -> t(R.string.home_need_approval, "Approval"); "connect" -> t(R.string.home_need_connect, "Connect an app")
             "blocked" -> t(R.string.home_need_blocked, "Blocked step"); "todo" -> t(R.string.home_need_todo, "Your to-do")
+            "inbox" -> t(R.string.home_need_inbox, "From your inbox")
             else -> if (n.helper.isNotBlank()) t(R.string.home_need_helper_asks, "A helper asks") else t(R.string.home_need_question, "Question")
         }
     }
 
     /** The rows of the card's sheet: open it, tick it off (tasks only), put it off, or clear it. */
     fun choices(n: Need, now: ZonedDateTime = ZonedDateTime.now()): List<SheetChoice> = listOfNotNull(
-        SheetChoice("open", "Open", when { n.kind == "todo" -> "See it on your list"; n.kind == "blocked" -> "See the step and what it needs"; else -> "Go to it in the chat" }, Icons.AutoMirrored.Rounded.OpenInNew),
+        SheetChoice("open", "Open", when { n.kind == "todo" -> "See it on your list"; n.kind == "inbox" -> "See it in your inbox"; n.kind == "blocked" -> "See the step and what it needs"; else -> "Go to it in the chat" }, Icons.AutoMirrored.Rounded.OpenInNew),
         SheetChoice("project", "Open the project chat", "Where this was asked", Icons.Rounded.Forum).takeIf { projectTarget(n) != null },
         SheetChoice("done", "Done", "Tick it off", Icons.Rounded.CheckCircle).takeIf { n.isTask },
         SheetChoice("hour", "Snooze for 1 hour", "Hide it until then", Icons.Rounded.Snooze),
@@ -155,7 +167,7 @@ class NeedStore(load: () -> String? = { null }, private val save: (String) -> Un
      * a card answered), so the same row shows again if it is opened again. A row that is simply not loaded yet keeps
      * its entry: an empty list at start-up must never bring cleared cards back.
      */
-    fun prune(items: List<ChatItem>, tasks: List<TaskRow>, now: Long) {
+    fun prune(items: List<ChatItem>, tasks: List<TaskRow>, now: Long, inbox: List<InboxItemRow> = emptyList()) {
         val h = hidden.value
         fun closed(key: String): Boolean {
             val id = key.drop(1).toLongOrNull() ?: return true
@@ -163,6 +175,7 @@ class NeedStore(load: () -> String? = { null }, private val save: (String) -> Un
                 'q' -> items.firstOrNull { it.id == id }?.let { runCatching { JSONObject(it.meta).has("answer") }.getOrDefault(false) } ?: false
                 't' -> tasks.firstOrNull { it.id == id }?.let { it.status == "done" } ?: false
                 'b' -> tasks.firstOrNull { it.id == id }?.let { it.status != "blocked" } ?: false
+                'i' -> inbox.firstOrNull { it.id == id }?.let { it.state != "new" } ?: false
                 else -> true
             }
         }

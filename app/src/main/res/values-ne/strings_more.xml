@@ -221,6 +221,7 @@
     <string name="home_need_todo">तपाईंको गर्नुपर्ने काम</string>
     <string name="home_need_helper_asks">एक सहायकले सोध्छ</string>
     <string name="home_need_question">प्रश्न</string>
+    <string name="home_need_inbox">तपाईंको इनबक्सबाट</string>
     <string name="home_need_swipe_cd">%1$s। हटाउन स्वाइप गर्नुहोस्, थपका लागि थिचिराख्नुहोस्</string>
     <string name="home_need_clear">हटाउनुहोस्</string>
     <string name="home_need_got_it">बुझें</string>

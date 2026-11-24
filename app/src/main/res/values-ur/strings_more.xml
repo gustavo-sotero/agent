@@ -221,6 +221,7 @@
     <string name="home_need_todo">آپ کا کام</string>
     <string name="home_need_helper_asks">ایک مددگار پوچھ رہا ہے</string>
     <string name="home_need_question">سوال</string>
+    <string name="home_need_inbox">آپ کے ان باکس سے</string>
     <string name="home_need_swipe_cd">%1$s۔ صاف کرنے کے لیے سوائپ کریں، مزید کے لیے دبائے رکھیں</string>
     <string name="home_need_clear">صاف کریں</string>
     <string name="home_need_got_it">سمجھ گیا</string>

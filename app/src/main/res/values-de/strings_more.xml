@@ -221,6 +221,7 @@
     <string name="home_need_todo">Dein To-do</string>
     <string name="home_need_helper_asks">Ein Helfer fragt</string>
     <string name="home_need_question">Frage</string>
+    <string name="home_need_inbox">Aus deinem Posteingang</string>
     <string name="home_need_swipe_cd">%1$s. Wischen zum Entfernen, halten für mehr</string>
     <string name="home_need_clear">Entfernen</string>
     <string name="home_need_got_it">Verstanden</string>

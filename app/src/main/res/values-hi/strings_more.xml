@@ -221,6 +221,7 @@
     <string name="home_need_todo">आपका टू-डू</string>
     <string name="home_need_helper_asks">एक हेल्पर पूछ रहा है</string>
     <string name="home_need_question">सवाल</string>
+    <string name="home_need_inbox">आपके इनबॉक्स से</string>
     <string name="home_need_swipe_cd">%1$s। हटाने के लिए स्वाइप करें, और विकल्पों के लिए दबाए रखें</string>
     <string name="home_need_clear">हटाएँ</string>
     <string name="home_need_got_it">समझ गया</string>

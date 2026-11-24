@@ -220,6 +220,7 @@
     <string name="home_need_todo">Việc của bạn</string>
     <string name="home_need_helper_asks">Trợ thủ hỏi</string>
     <string name="home_need_question">Câu hỏi</string>
+    <string name="home_need_inbox">Từ hộp thư đến của bạn</string>
     <string name="home_need_swipe_cd">%1$s. Vuốt để xóa, nhấn giữ để xem thêm</string>
     <string name="home_need_clear">Xóa</string>
     <string name="home_need_got_it">Đã hiểu</string>

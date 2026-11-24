@@ -221,6 +221,7 @@
     <string name="home_need_todo">Η εκκρεμότητά σου</string>
     <string name="home_need_helper_asks">Ρωτά ένας βοηθός</string>
     <string name="home_need_question">Ερώτηση</string>
+    <string name="home_need_inbox">Από τα εισερχόμενά σου</string>
     <string name="home_need_swipe_cd">%1$s. Σύρε για αφαίρεση, κράτα πατημένο για περισσότερα</string>
     <string name="home_need_clear">Αφαίρεση</string>
     <string name="home_need_got_it">Κατάλαβα</string>

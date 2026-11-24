@@ -220,6 +220,7 @@
     <string name="home_need_todo">你的待辦</string>
     <string name="home_need_helper_asks">幫手在詢問</string>
     <string name="home_need_question">問題</string>
+    <string name="home_need_inbox">來自你的收件匣</string>
     <string name="home_need_swipe_cd">%1$s。滑動清除，長按檢視更多</string>
     <string name="home_need_clear">清除</string>
     <string name="home_need_got_it">知道了</string>

@@ -13,6 +13,11 @@
     <string name="home_needs">ആവശ്യം: %1$s</string>
     <string name="home_cards">നിങ്ങളുടെ കാർഡുകൾ</string>
     <string name="home_cards_sub">നിങ്ങൾക്കായി എപ്പോഴും പുതുക്കിയത്. തുറക്കാൻ ഒന്നിൽ ടാപ്പ് ചെയ്യുക</string>
+    <string name="home_next_commitment">അടുത്ത പ്രതിബദ്ധത</string>
+    <string name="home_next_commitment_sub">ദിവസം നിന്നോട് അടുത്തതായി ആവശ്യപ്പെടുന്നത്</string>
+    <string name="home_commitment_none">നിങ്ങളുടെ കലണ്ടറിൽ ഇതുവരെ ഒന്നുമില്ല</string>
+    <string name="home_commitment_minutes">%1$d മിനിറ്റ്</string>
+    <string name="home_plan_my_day">എന്റെ ദിവസം ആസൂത്രണം ചെയ്യുക</string>
     <string name="home_todos">നിങ്ങളുടെ ചെയ്യേണ്ടവ</string>
     <string name="home_todos_empty">നിങ്ങളുടെ പട്ടികയിൽ ഒന്നുമില്ല</string>
     <plurals name="home_todos_open">

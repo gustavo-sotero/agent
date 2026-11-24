@@ -13,6 +13,11 @@
     <string name="home_needs">Potřebuje: %1$s</string>
     <string name="home_cards">Vaše karty</string>
     <string name="home_cards_sub">Udržované aktuální za vás. Klepnutím otevřete</string>
+    <string name="home_next_commitment">Další závazek</string>
+    <string name="home_next_commitment_sub">Další věc, kterou po tobě den chce</string>
+    <string name="home_commitment_none">V kalendáři zatím nic není</string>
+    <string name="home_commitment_minutes">%1$d min</string>
+    <string name="home_plan_my_day">Naplánovat můj den</string>
     <string name="home_todos">Vaše úkoly</string>
     <string name="home_todos_empty">Nic na seznamu</string>
     <plurals name="home_todos_open">

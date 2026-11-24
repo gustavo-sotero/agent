@@ -13,6 +13,11 @@
     <string name="home_needs">Nodig: %1$s</string>
     <string name="home_cards">Je kaarten</string>
     <string name="home_cards_sub">Voor je bijgehouden. Tik op een kaart om te openen</string>
+    <string name="home_next_commitment">Volgende afspraak</string>
+    <string name="home_next_commitment_sub">Het volgende dat de dag van je vraagt</string>
+    <string name="home_commitment_none">Nog niets in je agenda</string>
+    <string name="home_commitment_minutes">%1$d min</string>
+    <string name="home_plan_my_day">Plan mijn dag</string>
     <string name="home_todos">Je to-do’s</string>
     <string name="home_todos_empty">Niets op je lijst</string>
     <plurals name="home_todos_open">

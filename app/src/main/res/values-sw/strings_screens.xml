@@ -12,6 +12,11 @@
     <string name="home_needs">Inahitaji: %1$s</string>
     <string name="home_cards">Kadi zako</string>
     <string name="home_cards_sub">Hudumishwa kuwa mpya kwa ajili yako. Gusa moja kuifungua</string>
+    <string name="home_next_commitment">Ahadi inayofuata</string>
+    <string name="home_next_commitment_sub">Jambo linalofuata ambalo siku inakuomba</string>
+    <string name="home_commitment_none">Bado hakuna kitu kwenye kalenda yako</string>
+    <string name="home_commitment_minutes">%1$d dak</string>
+    <string name="home_plan_my_day">Panga siku yangu</string>
     <string name="home_todos">Mambo yako ya kufanya</string>
     <string name="home_todos_empty">Hakuna kitu kwenye orodha yako</string>
     <plurals name="home_todos_open">

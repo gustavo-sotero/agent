@@ -221,6 +221,7 @@
     <string name="home_need_todo">Je to-do</string>
     <string name="home_need_helper_asks">Een helper vraagt</string>
     <string name="home_need_question">Vraag</string>
+    <string name="home_need_inbox">Uit je inbox</string>
     <string name="home_need_swipe_cd">%1$s. Veeg om te wissen, houd vast voor meer</string>
     <string name="home_need_clear">Wissen</string>
     <string name="home_need_got_it">Duidelijk</string>

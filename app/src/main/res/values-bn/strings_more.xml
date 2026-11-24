@@ -221,6 +221,7 @@
     <string name="home_need_todo">আপনার করণীয়</string>
     <string name="home_need_helper_asks">একজন সহকারী জিজ্ঞেস করছে</string>
     <string name="home_need_question">প্রশ্ন</string>
+    <string name="home_need_inbox">আপনার ইনবক্স থেকে</string>
     <string name="home_need_swipe_cd">%1$s। সরাতে সোয়াইপ করুন, আরও দেখতে ধরে রাখুন</string>
     <string name="home_need_clear">সরান</string>
     <string name="home_need_got_it">বুঝেছি</string>

@@ -220,6 +220,7 @@
     <string name="home_need_todo">Kazi yako</string>
     <string name="home_need_helper_asks">Msaidizi anauliza</string>
     <string name="home_need_question">Swali</string>
+    <string name="home_need_inbox">Kutoka kwenye kikasha chako</string>
     <string name="home_need_swipe_cd">%1$s. Telezesha kuondoa, shikilia kwa zaidi</string>
     <string name="home_need_clear">Futa</string>
     <string name="home_need_got_it">Nimeelewa</string>

@@ -13,6 +13,11 @@
     <string name="home_needs">Gerekli: %1$s</string>
     <string name="home_cards">Kartların</string>
     <string name="home_cards_sub">Senin için güncel tutulur. Açmak için birine dokun</string>
+    <string name="home_next_commitment">Sonraki taahhüt</string>
+    <string name="home_next_commitment_sub">Günün senden istediği sıradaki şey</string>
+    <string name="home_commitment_none">Takviminde henüz bir şey yok</string>
+    <string name="home_commitment_minutes">%1$d dk</string>
+    <string name="home_plan_my_day">Günümü planla</string>
     <string name="home_todos">Yapılacaklar</string>
     <string name="home_todos_empty">Listende hiçbir şey yok</string>
     <plurals name="home_todos_open">

@@ -13,6 +13,11 @@
     <string name="home_needs">Szükséges: %1$s</string>
     <string name="home_cards">A kártyáid</string>
     <string name="home_cards_sub">Naprakészen tartva helyetted. Koppints egyre a megnyitáshoz</string>
+    <string name="home_next_commitment">Következő elköteleződés</string>
+    <string name="home_next_commitment_sub">A következő dolog, amit a nap kér tőled</string>
+    <string name="home_commitment_none">Még nincs semmi a naptáradban</string>
+    <string name="home_commitment_minutes">%1$d perc</string>
+    <string name="home_plan_my_day">Tervezd meg a napom</string>
     <string name="home_todos">A teendőid</string>
     <string name="home_todos_empty">Semmi sincs a listádon</string>
     <plurals name="home_todos_open">

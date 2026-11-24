@@ -13,6 +13,11 @@
     <string name="home_needs">দরকার: %1$s</string>
     <string name="home_cards">আপনার কার্ড</string>
     <string name="home_cards_sub">আপনার জন্য হালনাগাদ রাখা হয়। খুলতে একটিতে ট্যাপ করুন</string>
+    <string name="home_next_commitment">পরবর্তী প্রতিশ্রুতি</string>
+    <string name="home_next_commitment_sub">দিনটি আপনার কাছে এরপর যা চায়</string>
+    <string name="home_commitment_none">আপনার ক্যালেন্ডারে এখনও কিছু নেই</string>
+    <string name="home_commitment_minutes">%1$d মিনিট</string>
+    <string name="home_plan_my_day">আমার দিন পরিকল্পনা করুন</string>
     <string name="home_todos">আপনার করণীয়</string>
     <string name="home_todos_empty">আপনার তালিকায় কিছু নেই</string>
     <plurals name="home_todos_open">

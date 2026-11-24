@@ -13,6 +13,11 @@
     <string name="home_needs">必要なもの：%1$s</string>
     <string name="home_cards">あなたのカード</string>
     <string name="home_cards_sub">常に最新に保たれます。タップして開く</string>
+    <string name="home_next_commitment">次の予定</string>
+    <string name="home_next_commitment_sub">今日が次にあなたに求めること</string>
+    <string name="home_commitment_none">カレンダーはまだ空です</string>
+    <string name="home_commitment_minutes">%1$d分</string>
+    <string name="home_plan_my_day">今日の予定を立てる</string>
     <string name="home_todos">あなたの To-Do</string>
     <string name="home_todos_empty">リストは空です</string>
     <plurals name="home_todos_open">

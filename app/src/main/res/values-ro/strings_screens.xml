@@ -13,6 +13,11 @@
     <string name="home_needs">Are nevoie de: %1$s</string>
     <string name="home_cards">Cardurile tale</string>
     <string name="home_cards_sub">Ținute la zi pentru tine. Atinge unul pentru a-l deschide</string>
+    <string name="home_next_commitment">Următorul angajament</string>
+    <string name="home_next_commitment_sub">Următorul lucru pe care ziua ți-l cere</string>
+    <string name="home_commitment_none">Încă nimic în calendarul tău</string>
+    <string name="home_commitment_minutes">%1$d min</string>
+    <string name="home_plan_my_day">Planifică-mi ziua</string>
     <string name="home_todos">Lista ta de făcut</string>
     <string name="home_todos_empty">Nimic pe listă</string>
     <plurals name="home_todos_open">

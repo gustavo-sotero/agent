@@ -223,6 +223,7 @@
     <string name="home_need_todo">Ваша справа</string>
     <string name="home_need_helper_asks">Питає помічник</string>
     <string name="home_need_question">Запитання</string>
+    <string name="home_need_inbox">З твоєї скриньки</string>
     <string name="home_need_swipe_cd">%1$s. Змахніть, щоб прибрати, утримуйте для інших дій</string>
     <string name="home_need_clear">Прибрати</string>
     <string name="home_need_got_it">Зрозуміло</string>

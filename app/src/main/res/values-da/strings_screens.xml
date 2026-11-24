@@ -12,6 +12,11 @@
     <string name="home_needs">Kræver: %1$s</string>
     <string name="home_cards">Dine kort</string>
     <string name="home_cards_sub">Holdes opdaterede for dig. Tryk på ét for at åbne det</string>
+    <string name="home_next_commitment">Næste aftale</string>
+    <string name="home_next_commitment_sub">Den næste ting, dagen kræver af dig</string>
+    <string name="home_commitment_none">Intet i din kalender endnu</string>
+    <string name="home_commitment_minutes">%1$d min.</string>
+    <string name="home_plan_my_day">Planlæg min dag</string>
     <string name="home_todos">Dine opgaver</string>
     <string name="home_todos_empty">Intet på din liste</string>
     <plurals name="home_todos_open">

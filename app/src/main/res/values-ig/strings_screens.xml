@@ -13,6 +13,11 @@
     <string name="home_needs">Chọrọ: %1$s</string>
     <string name="home_cards">Kaadị gị</string>
     <string name="home_cards_sub">A na-edebe ha n\'oge maka gị. Pịa otu ime ya</string>
+    <string name="home_next_commitment">Nkwa na-esote</string>
+    <string name="home_next_commitment_sub">Ihe na-esote ụbọchị na-arịọ gị</string>
+    <string name="home_commitment_none">Ọnweghị ihe na kalenda gị ugbu a</string>
+    <string name="home_commitment_minutes">%1$d min</string>
+    <string name="home_plan_my_day">Hazie ụbọchị m</string>
     <string name="home_todos">Ọrụ gị</string>
     <string name="home_todos_empty">Enweghị ihe n\'ndepụta gị</string>
     <plurals name="home_todos_open">

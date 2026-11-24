@@ -223,6 +223,7 @@
     <string name="home_need_todo">Twoja sprawa</string>
     <string name="home_need_helper_asks">Pyta pomocnik</string>
     <string name="home_need_question">Pytanie</string>
+    <string name="home_need_inbox">Z twojej skrzynki</string>
     <string name="home_need_swipe_cd">%1$s. Przesuń, aby usunąć, przytrzymaj po więcej</string>
     <string name="home_need_clear">Usuń</string>
     <string name="home_need_got_it">Rozumiem</string>

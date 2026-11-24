@@ -222,6 +222,7 @@
     <string name="home_need_todo">La teva tasca</string>
     <string name="home_need_helper_asks">Un ajudant pregunta</string>
     <string name="home_need_question">Pregunta</string>
+    <string name="home_need_inbox">De la teva safata d\'entrada</string>
     <string name="home_need_swipe_cd">%1$s. Llisca per esborrar, mantén premut per a més</string>
     <string name="home_need_clear">Esborra</string>
     <string name="home_need_got_it">Entesos</string>

@@ -13,6 +13,11 @@
     <string name="home_needs">Χρειάζεται: %1$s</string>
     <string name="home_cards">Οι κάρτες σου</string>
     <string name="home_cards_sub">Ενημερώνονται για σένα. Πάτησε μία για άνοιγμα</string>
+    <string name="home_next_commitment">Επόμενη δέσμευση</string>
+    <string name="home_next_commitment_sub">Το επόμενο που σου ζητά η ημέρα</string>
+    <string name="home_commitment_none">Τίποτα στο ημερολόγιό σου ακόμη</string>
+    <string name="home_commitment_minutes">%1$d λεπ.</string>
+    <string name="home_plan_my_day">Σχεδίασε τη μέρα μου</string>
     <string name="home_todos">Οι εκκρεμότητές σου</string>
     <string name="home_todos_empty">Τίποτα στη λίστα σου</string>
     <plurals name="home_todos_open">

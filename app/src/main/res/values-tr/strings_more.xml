@@ -221,6 +221,7 @@
     <string name="home_need_todo">Yapılacağın</string>
     <string name="home_need_helper_asks">Bir yardımcı soruyor</string>
     <string name="home_need_question">Soru</string>
+    <string name="home_need_inbox">Gelen kutundan</string>
     <string name="home_need_swipe_cd">%1$s. Kaldırmak için kaydır, daha fazlası için basılı tut</string>
     <string name="home_need_clear">Kaldır</string>
     <string name="home_need_got_it">Anladım</string>

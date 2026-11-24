@@ -13,6 +13,11 @@
     <string name="home_needs">Necesita: %1$s</string>
     <string name="home_cards">Tus tarjetas</string>
     <string name="home_cards_sub">Siempre al día. Toca una para abrirla</string>
+    <string name="home_next_commitment">Próximo compromiso</string>
+    <string name="home_next_commitment_sub">Lo siguiente que te pide el día</string>
+    <string name="home_commitment_none">Aún no hay nada en tu calendario</string>
+    <string name="home_commitment_minutes">%1$d min</string>
+    <string name="home_plan_my_day">Planificar mi día</string>
     <string name="home_todos">Tus pendientes</string>
     <string name="home_todos_empty">No hay nada en tu lista</string>
     <plurals name="home_todos_open">

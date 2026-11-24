@@ -220,6 +220,7 @@
     <string name="home_need_todo">Tehtäväsi</string>
     <string name="home_need_helper_asks">Apulainen kysyy</string>
     <string name="home_need_question">Kysymys</string>
+    <string name="home_need_inbox">Saapuneista viesteistäsi</string>
     <string name="home_need_swipe_cd">%1$s. Tyhjennä pyyhkäisemällä, lisää painamalla pitkään</string>
     <string name="home_need_clear">Tyhjennä</string>
     <string name="home_need_got_it">Selvä</string>

@@ -225,6 +225,7 @@
     <string name="home_need_todo">مهمتك</string>
     <string name="home_need_helper_asks">مساعد يسأل</string>
     <string name="home_need_question">سؤال</string>
+    <string name="home_need_inbox">من صندوق الوارد</string>
     <string name="home_need_swipe_cd">%1$s. اسحب لمسحه، واضغط مطولًا للمزيد</string>
     <string name="home_need_clear">مسح</string>
     <string name="home_need_got_it">فهمت</string>

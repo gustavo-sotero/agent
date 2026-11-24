@@ -221,6 +221,7 @@
     <string name="home_need_todo">Your to-do</string>
     <string name="home_need_helper_asks">A helper asks</string>
     <string name="home_need_question">Question</string>
+    <string name="home_need_inbox">From your inbox</string>
     <string name="home_need_swipe_cd">%1$s. Swipe to clear it, hold for more</string>
     <string name="home_need_clear">Clear</string>
     <string name="home_need_got_it">Got it</string>

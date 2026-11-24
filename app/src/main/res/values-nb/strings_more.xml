@@ -220,6 +220,7 @@
     <string name="home_need_todo">Gjøremålet ditt</string>
     <string name="home_need_helper_asks">En hjelper spør</string>
     <string name="home_need_question">Spørsmål</string>
+    <string name="home_need_inbox">Fra innboksen din</string>
     <string name="home_need_swipe_cd">%1$s. Sveip for å fjerne, hold for mer</string>
     <string name="home_need_clear">Fjern</string>
     <string name="home_need_got_it">Skjønner</string>

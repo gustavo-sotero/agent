@@ -13,6 +13,11 @@
     <string name="home_needs">Cần: %1$s</string>
     <string name="home_cards">Thẻ của bạn</string>
     <string name="home_cards_sub">Luôn được cập nhật cho bạn. Nhấn một cái để mở</string>
+    <string name="home_next_commitment">Cam kết tiếp theo</string>
+    <string name="home_next_commitment_sub">Điều tiếp theo mà ngày hôm nay đòi hỏi ở bạn</string>
+    <string name="home_commitment_none">Lịch của bạn vẫn chưa có gì</string>
+    <string name="home_commitment_minutes">%1$d phút</string>
+    <string name="home_plan_my_day">Lên kế hoạch cho ngày của tôi</string>
     <string name="home_todos">Việc của bạn</string>
     <string name="home_todos_empty">Danh sách của bạn đang trống</string>
     <plurals name="home_todos_open">

@@ -221,6 +221,7 @@
     <string name="home_need_todo">کار شما</string>
     <string name="home_need_helper_asks">یک کمک‌کار می‌پرسد</string>
     <string name="home_need_question">پرسش</string>
+    <string name="home_need_inbox">از صندوق ورودی تو</string>
     <string name="home_need_swipe_cd">%1$s. برای پاک کردن بکشید، برای بیشتر نگه دارید</string>
     <string name="home_need_clear">پاک کردن</string>
     <string name="home_need_got_it">متوجه شدم</string>

@@ -13,6 +13,11 @@
     <string name="home_needs">தேவை: %1$s</string>
     <string name="home_cards">உங்கள் அட்டைகள்</string>
     <string name="home_cards_sub">உங்களுக்காக புதுப்பிக்கப்பட்டவை. திறக்க ஒன்றைத் தட்டவும்</string>
+    <string name="home_next_commitment">அடுத்த உறுதிமொழி</string>
+    <string name="home_next_commitment_sub">நாள் உங்களிடம் அடுத்ததாகக் கேட்பது</string>
+    <string name="home_commitment_none">உங்கள் நாட்காட்டியில் இன்னும் எதுவும் இல்லை</string>
+    <string name="home_commitment_minutes">%1$d நிமிடம்</string>
+    <string name="home_plan_my_day">என் நாளைத் திட்டமிடு</string>
     <string name="home_todos">உங்கள் பணிகள்</string>
     <string name="home_todos_empty">உங்கள் பட்டியலில் எதுவும் இல்லை</string>
     <plurals name="home_todos_open">

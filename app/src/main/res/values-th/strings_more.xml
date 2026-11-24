@@ -220,6 +220,7 @@
     <string name="home_need_todo">สิ่งที่ต้องทำของคุณ</string>
     <string name="home_need_helper_asks">ผู้ช่วยถาม</string>
     <string name="home_need_question">คำถาม</string>
+    <string name="home_need_inbox">จากกล่องจดหมายของคุณ</string>
     <string name="home_need_swipe_cd">%1$s ปัดเพื่อล้าง กดค้างเพื่อดูเพิ่ม</string>
     <string name="home_need_clear">ล้าง</string>
     <string name="home_need_got_it">เข้าใจแล้ว</string>

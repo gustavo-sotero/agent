@@ -13,6 +13,11 @@
     <string name="home_needs">Kailangan: %1$s</string>
     <string name="home_cards">Iyong mga card</string>
     <string name="home_cards_sub">Pinananatiling napapanahon para sa iyo. Pindutin ang isa para buksan</string>
+    <string name="home_next_commitment">Susunod na pangako</string>
+    <string name="home_next_commitment_sub">Ang susunod na hinihiling ng araw sa iyo</string>
+    <string name="home_commitment_none">Wala pang laman ang iyong kalendaryo</string>
+    <string name="home_commitment_minutes">%1$d min</string>
+    <string name="home_plan_my_day">Planuhin ang aking araw</string>
     <string name="home_todos">Iyong mga to-do</string>
     <string name="home_todos_empty">Walang laman ang listahan mo</string>
     <plurals name="home_todos_open">

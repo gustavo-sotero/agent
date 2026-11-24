@@ -13,6 +13,11 @@
     <string name="home_needs">Ó nílò: %1$s</string>
     <string name="home_cards">Àwọn káàdì rẹ</string>
     <string name="home_cards_sub">A ń mú wọn jẹ́ tuntun fún ọ. Tẹ ọ̀kan láti ṣí i</string>
+    <string name="home_next_commitment">Ileri t’ó tẹ̀le</string>
+    <string name="home_next_commitment_sub">Ohun tó tẹ̀le tí ọjọ́ ń béèrè lọ́wọ́ rẹ</string>
+    <string name="home_commitment_none">Kò sí nǹkan kankan nínú kàlẹ́ńdà rẹ</string>
+    <string name="home_commitment_minutes">%1$d ìṣẹ́jú</string>
+    <string name="home_plan_my_day">Ṣètò ọjọ́ mi</string>
     <string name="home_todos">Àwọn iṣẹ́ rẹ</string>
     <string name="home_todos_empty">Kò sí nǹkan kan lórí àtòjọ rẹ</string>
     <plurals name="home_todos_open">

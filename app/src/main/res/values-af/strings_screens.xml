@@ -12,6 +12,11 @@
     <string name="home_needs">Het nodig: %1$s</string>
     <string name="home_cards">Jou kaarte</string>
     <string name="home_cards_sub">Word vir jou op datum gehou. Tik op een om dit oop te maak</string>
+    <string name="home_next_commitment">Volgende verbintenis</string>
+    <string name="home_next_commitment_sub">Die volgende ding wat die dag van jou vra</string>
+    <string name="home_commitment_none">Nog niks op jou kalender nie</string>
+    <string name="home_commitment_minutes">%1$d min</string>
+    <string name="home_plan_my_day">Beplan my dag</string>
     <string name="home_todos">Jou doenlys</string>
     <string name="home_todos_empty">Niks op jou lys nie</string>
     <plurals name="home_todos_open">

@@ -13,6 +13,11 @@
     <string name="home_needs">E tlhoka: %1$s</string>
     <string name="home_cards">Dikarata tsa gago</string>
     <string name="home_cards_sub">Di bolokwa di le tsa bosheng mo go wena. Kgotla nngwe go e bula</string>
+    <string name="home_next_commitment">Boitlamo jo bo latelang</string>
+    <string name="home_next_commitment_sub">Selo se se latelang se letsatsi le se kopang mo go wena</string>
+    <string name="home_commitment_none">Ga go na sepe mo khalendareng ya gago</string>
+    <string name="home_commitment_minutes">%1$d metsotso</string>
+    <string name="home_plan_my_day">Rulaganya letsatsi la me</string>
     <string name="home_todos">Ditiro tsa gago</string>
     <string name="home_todos_empty">Ga go sepe mo lenaneng la gago</string>
     <plurals name="home_todos_open">

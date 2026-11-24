@@ -12,6 +12,11 @@
     <string name="home_needs">Yana buƙata: %1$s</string>
     <string name="home_cards">Katunanka</string>
     <string name="home_cards_sub">Ana kiyaye su na zamani maka. Danna ɗaya don buɗewa</string>
+    <string name="home_next_commitment">Alkawari na gaba</string>
+    <string name="home_next_commitment_sub">Abu na gaba da ranar ke nema a gare ka</string>
+    <string name="home_commitment_none">Babu komai a kalandar ka tukuna</string>
+    <string name="home_commitment_minutes">%1$d min</string>
+    <string name="home_plan_my_day">Tsara rana ta</string>
     <string name="home_todos">Abubuwan da za ka yi</string>
     <string name="home_todos_empty">Babu komai a jerinka</string>
     <plurals name="home_todos_open">

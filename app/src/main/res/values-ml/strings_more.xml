@@ -221,6 +221,7 @@
     <string name="home_need_todo">നിങ്ങളുടെ ചെയ്യേണ്ട കാര്യം</string>
     <string name="home_need_helper_asks">ഒരു സഹായി ചോദിക്കുന്നു</string>
     <string name="home_need_question">ചോദ്യം</string>
+    <string name="home_need_inbox">നിങ്ങളുടെ ഇൻബോക്സിൽ നിന്ന്</string>
     <string name="home_need_swipe_cd">%1$s. മായ്ക്കാൻ സ്വൈപ്പ് ചെയ്യുക, കൂടുതൽ ഓപ്ഷനുകൾക്ക് അമർത്തിപ്പിടിക്കുക</string>
     <string name="home_need_clear">മായ്ക്കുക</string>
     <string name="home_need_got_it">മനസ്സിലായി</string>

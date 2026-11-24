@@ -222,6 +222,7 @@
     <string name="home_need_todo">Sarcina ta</string>
     <string name="home_need_helper_asks">Un ajutor întreabă</string>
     <string name="home_need_question">Întrebare</string>
+    <string name="home_need_inbox">Din căsuța ta de mesaje</string>
     <string name="home_need_swipe_cd">%1$s. Glisează pentru a elimina, ține apăsat pentru mai mult</string>
     <string name="home_need_clear">Elimină</string>
     <string name="home_need_got_it">Am înțeles</string>

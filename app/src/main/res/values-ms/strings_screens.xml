@@ -13,6 +13,11 @@
     <string name="home_needs">Perlu: %1$s</string>
     <string name="home_cards">Kad anda</string>
     <string name="home_cards_sub">Sentiasa dikemas kini untuk anda. Ketik satu untuk membuka</string>
+    <string name="home_next_commitment">Komitmen seterusnya</string>
+    <string name="home_next_commitment_sub">Perkara seterusnya yang dituntut hari ini daripada anda</string>
+    <string name="home_commitment_none">Belum ada apa-apa dalam kalendar anda</string>
+    <string name="home_commitment_minutes">%1$d min</string>
+    <string name="home_plan_my_day">Rancang hari saya</string>
     <string name="home_todos">Senarai tugas anda</string>
     <string name="home_todos_empty">Tiada apa-apa dalam senarai anda</string>
     <plurals name="home_todos_open">

@@ -12,6 +12,11 @@
     <string name="home_needs">Tarvitsee: %1$s</string>
     <string name="home_cards">Korttisi</string>
     <string name="home_cards_sub">Pidetään ajan tasalla puolestasi. Avaa napauttamalla</string>
+    <string name="home_next_commitment">Seuraava sitoumus</string>
+    <string name="home_next_commitment_sub">Seuraava asia, jota päivä sinulta pyytää</string>
+    <string name="home_commitment_none">Kalenterissasi ei ole vielä mitään</string>
+    <string name="home_commitment_minutes">%1$d min</string>
+    <string name="home_plan_my_day">Suunnittele päiväni</string>
     <string name="home_todos">Tehtäväsi</string>
     <string name="home_todos_empty">Listallasi ei ole mitään</string>
     <plurals name="home_todos_open">

@@ -220,6 +220,7 @@
     <string name="home_need_todo">Din opgave</string>
     <string name="home_need_helper_asks">En hjælper spørger</string>
     <string name="home_need_question">Spørgsmål</string>
+    <string name="home_need_inbox">Fra din indbakke</string>
     <string name="home_need_swipe_cd">%1$s. Stryg for at rydde, hold for mere</string>
     <string name="home_need_clear">Ryd</string>
     <string name="home_need_got_it">Forstået</string>

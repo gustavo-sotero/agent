@@ -13,6 +13,11 @@
     <string name="home_needs">Idinga: %1$s</string>
     <string name="home_cards">Amakhadi akho</string>
     <string name="home_cards_sub">Agcinwa esexesheni kuwe. Cofa elinye ukuvula</string>
+    <string name="home_next_commitment">Isibophelelo esilandelayo</string>
+    <string name="home_next_commitment_sub">Into elandelayo eliyifunayo usuku kuwe</string>
+    <string name="home_commitment_none">Akukho nto kwikhalenda yakho okwangoku</string>
+    <string name="home_commitment_minutes">%1$d imin</string>
+    <string name="home_plan_my_day">Cwangcisa usuku lwam</string>
     <string name="home_todos">Imisebenzi yakho</string>
     <string name="home_todos_empty">Akukho nto kuluhlu lwakho</string>
     <plurals name="home_todos_open">

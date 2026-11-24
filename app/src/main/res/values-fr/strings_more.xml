@@ -222,6 +222,7 @@
     <string name="home_need_todo">Votre tâche</string>
     <string name="home_need_helper_asks">Un auxiliaire demande</string>
     <string name="home_need_question">Question</string>
+    <string name="home_need_inbox">De ta boîte de réception</string>
     <string name="home_need_swipe_cd">%1$s. Balayez pour effacer, maintenez pour plus</string>
     <string name="home_need_clear">Effacer</string>
     <string name="home_need_got_it">Compris</string>

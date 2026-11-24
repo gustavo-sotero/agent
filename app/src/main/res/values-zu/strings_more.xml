@@ -221,6 +221,7 @@
     <string name="home_need_todo">Okwakho okufanele ukwenziwe</string>
     <string name="home_need_helper_asks">Umsizi uyabuza</string>
     <string name="home_need_question">Umbuzo</string>
+    <string name="home_need_inbox">Kusuka ebhokisini lakho lokungena</string>
     <string name="home_need_swipe_cd">%1$s. Swayipha ukukususa, bamba ukuthola okunye</string>
     <string name="home_need_clear">Sula</string>
     <string name="home_need_got_it">Ngiyezwa</string>

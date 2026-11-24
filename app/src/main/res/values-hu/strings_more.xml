@@ -221,6 +221,7 @@
     <string name="home_need_todo">A teendőd</string>
     <string name="home_need_helper_asks">Egy segéd kérdez</string>
     <string name="home_need_question">Kérdés</string>
+    <string name="home_need_inbox">A beérkező üzeneteidből</string>
     <string name="home_need_swipe_cd">%1$s. Húzd el az eltávolításhoz, tartsd lenyomva továbbiakért</string>
     <string name="home_need_clear">Eltávolítás</string>
     <string name="home_need_got_it">Értem</string>

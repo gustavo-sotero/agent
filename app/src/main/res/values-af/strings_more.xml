@@ -220,6 +220,7 @@
     <string name="home_need_todo">Jou taak</string>
     <string name="home_need_helper_asks">\'n Helper vra</string>
     <string name="home_need_question">Vraag</string>
+    <string name="home_need_inbox">Van jou inkassie</string>
     <string name="home_need_swipe_cd">%1$s. Swiep om uit te vee, hou vir meer</string>
     <string name="home_need_clear">Vee uit</string>
     <string name="home_need_got_it">Verstaan</string>

@@ -13,6 +13,11 @@
     <string name="home_needs">يحتاج إلى: %1$s</string>
     <string name="home_cards">بطاقاتك</string>
     <string name="home_cards_sub">تُحدَّث لأجلك. اضغط على واحدة لفتحها</string>
+    <string name="home_next_commitment">الالتزام التالي</string>
+    <string name="home_next_commitment_sub">الشيء التالي الذي يطلبه منك اليوم</string>
+    <string name="home_commitment_none">لا شيء في تقويمك بعد</string>
+    <string name="home_commitment_minutes">%1$d دقيقة</string>
+    <string name="home_plan_my_day">خطط ليومي</string>
     <string name="home_todos">مهامك</string>
     <string name="home_todos_empty">لا شيء في قائمتك</string>
     <plurals name="home_todos_open">

@@ -232,6 +232,8 @@ class MainActivity : ComponentActivity() {
         }
         if (offerReliability) com.past9.phoneaos.ui.screens.ReliabilitySheet { offerReliability = false }
         val items by remember(dataDb) { dataDb.chat().all() }.collectAsStateWithLifecycle(emptyList())
+        // One inbox flow feeds the needs block: the three newest items waiting for a look (empty until Phase VIII).
+        val inboxNeeds by remember(dataDb) { dataDb.inbox().needsFlow(3) }.collectAsStateWithLifecycle(emptyList())
         val remoteStatus by (remote?.status ?: g.runtime.status).collectAsStateWithLifecycle()
         val liveCards = remote?.cards?.collectAsStateWithLifecycle()?.value
         // ONE working number for the whole app: the Home header, the agents pill and the Working list all count the same
@@ -559,7 +561,7 @@ class MainActivity : ComponentActivity() {
         var refreshingCard by remember { mutableStateOf<String?>(null) }
         val home = HomeState(settings.agentName, settings.userName, status, items, goals, tasks, routines,
             notifRows.count { it.postedAt > System.currentTimeMillis() - 86_400_000L }, settings.notifApps.size, browserLive, cards = cards.filter { it.pinned }, miniApps = miniApps,
-            people = everyPerson)
+            people = everyPerson, inbox = inboxNeeds)
         // Nothing floats over the content: the sidebar is the way around, so a list only needs a breath below its last
         // row. Pages built on SubScreen already get the system inset from their scaffold; Home draws to the screen
         // edge, and a screen with a FAB passes the inset down too, because the button's padding is what lifts it off a
@@ -638,9 +640,15 @@ class MainActivity : ComponentActivity() {
                                 is NeedTarget.ChatAt -> { ChatFocus.id.value = t.itemId; nav.navigate("chat") }
                                 is NeedTarget.ProjectChat -> openFromCard = t.chat to getString(R.string.main_project_chat)
                                 is NeedTarget.Task -> { TaskFocus.target = t; go("tasks") }
+                                // The inbox screen arrives with Phase VIII; until then the notifications list is the way in.
+                                is NeedTarget.Inbox -> nav.navigate("notifications")
                                 is NeedTarget.Gone -> Unit
                             } },
                             needs = needStore,
+                            onInbox = { nav.navigate("notifications") },
+                            onNextCommitment = { },
+                            // The planner lands with Phase V; until then the day is planned on the task list.
+                            onPlanMyDay = { go("tasks") },
                         ), bottomPadding = listPad + navInset)
                     }
                 }

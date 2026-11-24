@@ -221,6 +221,7 @@
     <string name="home_need_todo">உங்கள் பணி</string>
     <string name="home_need_helper_asks">ஓர் உதவியாளர் கேட்கிறார்</string>
     <string name="home_need_question">கேள்வி</string>
+    <string name="home_need_inbox">உங்கள் இன்பாக்ஸில் இருந்து</string>
     <string name="home_need_swipe_cd">%1$s. நீக்க ஸ்வைப் செய்யவும், மேலும் விருப்பங்களுக்கு அழுத்திப் பிடிக்கவும்</string>
     <string name="home_need_clear">நீக்கு</string>
     <string name="home_need_got_it">புரிந்தது</string>

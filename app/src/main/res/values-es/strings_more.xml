@@ -222,6 +222,7 @@
     <string name="home_need_todo">Tu pendiente</string>
     <string name="home_need_helper_asks">Un ayudante pregunta</string>
     <string name="home_need_question">Pregunta</string>
+    <string name="home_need_inbox">De tu bandeja de entrada</string>
     <string name="home_need_swipe_cd">%1$s. Desliza para quitarla, mantén pulsado para más</string>
     <string name="home_need_clear">Quitar</string>
     <string name="home_need_got_it">Entendido</string>

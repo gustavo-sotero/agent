@@ -13,6 +13,11 @@
     <string name="home_needs">需要：%1$s</string>
     <string name="home_cards">你的卡片</string>
     <string name="home_cards_sub">为你保持最新。点按打开</string>
+    <string name="home_next_commitment">下一个安排</string>
+    <string name="home_next_commitment_sub">今天接下来需要你做的事</string>
+    <string name="home_commitment_none">你的日历上还没有内容</string>
+    <string name="home_commitment_minutes">%1$d 分钟</string>
+    <string name="home_plan_my_day">规划我的一天</string>
     <string name="home_todos">你的待办</string>
     <string name="home_todos_empty">清单上没有内容</string>
     <plurals name="home_todos_open">

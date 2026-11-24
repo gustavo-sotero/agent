@@ -220,6 +220,7 @@
     <string name="home_need_todo">あなたの To-Do</string>
     <string name="home_need_helper_asks">ヘルパーからの確認</string>
     <string name="home_need_question">質問</string>
+    <string name="home_need_inbox">受信トレイから</string>
     <string name="home_need_swipe_cd">%1$s。スワイプで消去、長押しでその他</string>
     <string name="home_need_clear">消去</string>
     <string name="home_need_got_it">了解</string>

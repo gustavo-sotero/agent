@@ -221,6 +221,7 @@
     <string name="home_need_todo">તમારી ટુ-ડૂ</string>
     <string name="home_need_helper_asks">મદદનીશ પૂછે છે</string>
     <string name="home_need_question">પ્રશ્ન</string>
+    <string name="home_need_inbox">તમારા ઇનબોક્સમાંથી</string>
     <string name="home_need_swipe_cd">%1$s. સાફ કરવા સ્વાઇપ કરો, વધુ માટે દબાવી રાખો</string>
     <string name="home_need_clear">સાફ કરો</string>
     <string name="home_need_got_it">સમજ્યું</string>

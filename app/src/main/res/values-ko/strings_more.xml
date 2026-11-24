@@ -220,6 +220,7 @@
     <string name="home_need_todo">내 할 일</string>
     <string name="home_need_helper_asks">도우미의 질문</string>
     <string name="home_need_question">질문</string>
+    <string name="home_need_inbox">받은편지함에서</string>
     <string name="home_need_swipe_cd">%1$s. 밀어서 지우고, 길게 눌러 더 보기</string>
     <string name="home_need_clear">지우기</string>
     <string name="home_need_got_it">확인</string>

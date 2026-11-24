@@ -221,6 +221,7 @@
     <string name="home_need_todo">Okwakho ekufuneka kwenziwe</string>
     <string name="home_need_helper_asks">Umncedisi uyabuza</string>
     <string name="home_need_question">Umbuzo</string>
+    <string name="home_need_inbox">Ukusuka kwibhokisi yakho yemiyalezo</string>
     <string name="home_need_swipe_cd">%1$s. Swayipha ukuyicima, bamba ukufumana ezinye</string>
     <string name="home_need_clear">Cima</string>
     <string name="home_need_got_it">Ndiyaqonda</string>

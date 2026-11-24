@@ -220,6 +220,7 @@
     <string name="home_need_todo">Iṣẹ́ rẹ tó yẹ kí o ṣe</string>
     <string name="home_need_helper_asks">Olùrànlọ́wọ́ ń béèrè</string>
     <string name="home_need_question">Ìbéèrè</string>
+    <string name="home_need_inbox">Láti inú àpótí ìfiránṣẹ́ rẹ</string>
     <string name="home_need_swipe_cd">%1$s. Ra láti pa á rẹ́, dì í mú fún àwọn mìíràn</string>
     <string name="home_need_clear">Pa rẹ́</string>
     <string name="home_need_got_it">Mo gbọ́</string>

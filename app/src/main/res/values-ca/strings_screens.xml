@@ -13,6 +13,11 @@
     <string name="home_needs">Necessita: %1$s</string>
     <string name="home_cards">Les teves targetes</string>
     <string name="home_cards_sub">Mantingudes al dia per a tu. Toca\'n una per obrir-la</string>
+    <string name="home_next_commitment">Següent compromís</string>
+    <string name="home_next_commitment_sub">La propera cosa que el dia et demana</string>
+    <string name="home_commitment_none">Encara no hi ha res al teu calendari</string>
+    <string name="home_commitment_minutes">%1$d min</string>
+    <string name="home_plan_my_day">Planifica el meu dia</string>
     <string name="home_todos">Les teves tasques pendents</string>
     <string name="home_todos_empty">Res a la teva llista</string>
     <plurals name="home_todos_open">

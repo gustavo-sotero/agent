@@ -13,6 +13,11 @@
     <string name="home_needs">Потрібно: %1$s</string>
     <string name="home_cards">Ваші картки</string>
     <string name="home_cards_sub">Оновлюються автоматично. Натисніть, щоб відкрити</string>
+    <string name="home_next_commitment">Наступне зобов\'язання</string>
+    <string name="home_next_commitment_sub">Наступне, що день просить у тебе</string>
+    <string name="home_commitment_none">У календарі поки нічого немає</string>
+    <string name="home_commitment_minutes">%1$d хв</string>
+    <string name="home_plan_my_day">Спланувати мій день</string>
     <string name="home_todos">Ваші справи</string>
     <string name="home_todos_empty">У списку порожньо</string>
     <plurals name="home_todos_open">
