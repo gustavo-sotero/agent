@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
@@ -84,6 +85,18 @@ data class TaskRow(
     val reminderRepeatMin: Int? = null,
     /** Attempts before it stops; null keeps the intensity's default. */
     val reminderMaxTries: Int? = null,
+    /** Minutes the task should take; null = unknown. */
+    val estimateMin: Int? = null,
+    /** easy | medium | hard */
+    val difficulty: String? = null,
+    /** Short text of the task that must come first; empty = none. */
+    val prereq: String = "",
+    /** Position inside a goal. Quoted as `` `order` `` in hand-written SQL (SQLite keyword). */
+    val order: Int = 0,
+    /** high | normal | low */
+    val priority: String = "normal",
+    /** Epoch millis of the day-plan block start; null = unscheduled. */
+    val scheduledAt: Long? = null,
 )
 
 /**
@@ -133,6 +146,122 @@ data class NotificationRow(
     val title: String,
     val text: String,
     val postedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "habits")
+data class HabitRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val icon: String = "",
+    /** daily | weekly | times_per_week */
+    val frequency: String,
+    /** "1,3,5" ISO-8601 (Mon = 1), weekly only */
+    val daysOfWeek: String = "",
+    /** times_per_week only */
+    val perWeek: Int = 0,
+    val preferredTime: String = "08:00",
+    /** gentle | normal | insistent | none */
+    val reminderIntensity: String = "normal",
+    val active: Boolean = true,
+    val createdAt: Long,
+    val archivedAt: Long? = null,
+)
+
+/** One check-in per habit per local day; the unique index makes the upsert replace. */
+@Entity(tableName = "habit_checkins", indices = [Index(value = ["habitId", "date"], unique = true)])
+data class HabitCheckinRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val habitId: Long,
+    /** YYYY-MM-DD, local */
+    val date: String,
+    /** done | partial | paused | not_applicable */
+    val state: String,
+    val note: String = "",
+    val at: Long,
+)
+
+@Entity(tableName = "focus_sessions")
+data class FocusSessionRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val label: String,
+    val taskId: Long? = null,
+    val plannedMin: Int,
+    val startedAt: Long,
+    val endedAt: Long? = null,
+    /** running | paused | done | abandoned */
+    val state: String,
+    /** When the current pause began; null = not paused. */
+    val pausedAt: Long? = null,
+    val completedMin: Int = 0,
+    /** advanced | stuck | partial */
+    val outcome: String? = null,
+    val note: String = "",
+)
+
+/** The applied plan of one local day; the unique date means applying twice replaces. */
+@Entity(tableName = "day_plans", indices = [Index(value = ["date"], unique = true)])
+data class DayPlanRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** YYYY-MM-DD, local */
+    val date: String,
+    /** The applied blocks. */
+    val json: String,
+    val version: Int = 1,
+    val createdAt: Long,
+)
+
+@Entity(
+    tableName = "inbox_items",
+    indices = [Index(value = ["source", "sourceRef"], unique = true), Index(value = ["state", "receivedAt"])],
+)
+data class InboxItemRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** notification | email */
+    val source: String,
+    val sourceRef: String,
+    val app: String = "",
+    val title: String,
+    val body: String = "",
+    val receivedAt: Long,
+    val priority: String = "normal",
+    /** new | seen | actioned | dismissed | snoozed */
+    val state: String = "new",
+    /** 0 = the model has not classified it; set with priority/why so a run never reprocesses it. */
+    val triagedAt: Long = 0,
+    val taskId: Long? = null,
+    val snoozedUntil: Long? = null,
+    val why: String = "",
+    val createdAt: Long,
+)
+
+@Entity(tableName = "places")
+data class PlaceRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val lat: Double,
+    val lng: Double,
+    val radiusM: Int = 150,
+    /** home | work | custom */
+    val kind: String = "custom",
+    val address: String = "",
+    val createdAt: Long,
+)
+
+@Entity(tableName = "geofence_triggers", indices = [Index(value = ["placeId"])])
+data class GeofenceTriggerRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val placeId: Long,
+    /** enter | exit */
+    val event: String,
+    /** remind | task | wake */
+    val action: String = "remind",
+    val text: String,
+    val taskId: Long? = null,
+    val enabled: Boolean = true,
+    val lastFiredAt: Long = 0,
+    /** YYYY-MM-DD of the last `task` action: one task per trigger per day. */
+    val lastTaskDay: String = "",
+    val cooldownMin: Int = 30,
 )
 
 @Dao
@@ -218,9 +347,78 @@ interface TriggerDao {
     @Query("DELETE FROM triggers WHERE id = :id") suspend fun delete(id: Long)
 }
 
+@Dao
+interface HabitDao {
+    @Query("SELECT * FROM habits ORDER BY createdAt") fun flow(): Flow<List<HabitRow>>
+    @Query("SELECT * FROM habits ORDER BY createdAt") suspend fun all(): List<HabitRow>
+    @Query("SELECT * FROM habits WHERE active = 1 ORDER BY createdAt") suspend fun active(): List<HabitRow>
+    @Query("SELECT * FROM habits WHERE id = :id") suspend fun habit(id: Long): HabitRow?
+    @Insert suspend fun insert(h: HabitRow): Long
+    @Update suspend fun update(h: HabitRow)
+    @Query("UPDATE habits SET active = 0, archivedAt = :at WHERE id = :id") suspend fun archive(id: Long, at: Long)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertCheckin(c: HabitCheckinRow): Long
+    @Query("DELETE FROM habit_checkins WHERE habitId = :habitId AND date = :date") suspend fun deleteCheckin(habitId: Long, date: String)
+    @Query("SELECT * FROM habit_checkins WHERE habitId = :habitId AND date >= :from ORDER BY date") suspend fun checkins(habitId: Long, from: String): List<HabitCheckinRow>
+    /** One window read for the whole screen, never a query per habit. */
+    @Query("SELECT * FROM habit_checkins WHERE date >= :from ORDER BY habitId, date") suspend fun checkinsSince(from: String): List<HabitCheckinRow>
+}
+
+@Dao
+interface FocusDao {
+    @Query("SELECT * FROM focus_sessions WHERE state IN ('running', 'paused') ORDER BY startedAt DESC LIMIT 1") suspend fun running(): FocusSessionRow?
+    @Query("SELECT * FROM focus_sessions WHERE id = :id") suspend fun session(id: Long): FocusSessionRow?
+    @Insert suspend fun insert(s: FocusSessionRow): Long
+    @Update suspend fun update(s: FocusSessionRow)
+    @Query("SELECT * FROM focus_sessions WHERE startedAt >= :from AND startedAt < :to ORDER BY startedAt") suspend fun day(from: Long, to: Long): List<FocusSessionRow>
+}
+
+@Dao
+interface PlanDao {
+    @Query("SELECT * FROM day_plans WHERE date = :date") suspend fun plan(date: String): DayPlanRow?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(p: DayPlanRow): Long
+    @Query("DELETE FROM day_plans WHERE date = :date") suspend fun deleteFor(date: String)
+}
+
+@Dao
+interface InboxDao {
+    @Query("SELECT * FROM inbox_items WHERE state = :state AND (:after = 0 OR id < :after) ORDER BY receivedAt DESC LIMIT :limit")
+    suspend fun page(state: String, limit: Int, after: Long = 0): List<InboxItemRow>
+    @Query("SELECT * FROM inbox_items WHERE state = 'new' ORDER BY receivedAt DESC LIMIT :limit") fun needsFlow(limit: Int = 3): Flow<List<InboxItemRow>>
+    @Query("SELECT COUNT(*) FROM inbox_items WHERE state = :state") suspend fun count(state: String): Int
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(item: InboxItemRow): Long
+    @Query("SELECT * FROM inbox_items WHERE source = :source AND sourceRef = :ref") suspend fun byRef(source: String, ref: String): InboxItemRow?
+    @Query("SELECT * FROM inbox_items WHERE id = :id") suspend fun byId(id: Long): InboxItemRow?
+    @Update suspend fun update(item: InboxItemRow)
+    @Query("UPDATE inbox_items SET app = :name WHERE app = :old") suspend fun updateApp(old: String, name: String)
+    @Query("DELETE FROM inbox_items WHERE receivedAt < :before") suspend fun prune(before: Long)
+    @Query("DELETE FROM inbox_items WHERE app = :app") suspend fun forget(app: String)
+}
+
+@Dao
+interface PlaceDao {
+    @Query("SELECT * FROM places ORDER BY createdAt") suspend fun places(): List<PlaceRow>
+    @Query("SELECT * FROM places ORDER BY createdAt") fun placesFlow(): Flow<List<PlaceRow>>
+    @Query("SELECT * FROM places WHERE id = :id") suspend fun place(id: Long): PlaceRow?
+    @Insert suspend fun insert(p: PlaceRow): Long
+    @Update suspend fun update(p: PlaceRow)
+    @Query("DELETE FROM places WHERE id = :id") suspend fun delete(id: Long)
+    @Query("DELETE FROM geofence_triggers WHERE placeId = :placeId") suspend fun deleteTriggersFor(placeId: Long)
+    @Query("SELECT * FROM geofence_triggers WHERE placeId = :placeId ORDER BY id") suspend fun triggersFor(placeId: Long): List<GeofenceTriggerRow>
+    @Query("SELECT * FROM geofence_triggers ORDER BY id") suspend fun triggers(): List<GeofenceTriggerRow>
+    @Query("SELECT * FROM geofence_triggers WHERE id = :id") suspend fun trigger(id: Long): GeofenceTriggerRow?
+    @Insert suspend fun insertTrigger(t: GeofenceTriggerRow): Long
+    @Update suspend fun updateTrigger(t: GeofenceTriggerRow)
+    @Query("DELETE FROM geofence_triggers WHERE id = :id") suspend fun deleteTrigger(id: Long)
+}
+
 @Database(
-    entities = [ChatItem::class, TurnRow::class, MemoryRow::class, GoalRow::class, TaskRow::class, TriggerRow::class, NotificationRow::class, PersonRow::class, PersonLogRow::class, ReminderStateRow::class],
-    version = 4,
+    entities = [
+        ChatItem::class, TurnRow::class, MemoryRow::class, GoalRow::class, TaskRow::class, TriggerRow::class,
+        NotificationRow::class, PersonRow::class, PersonLogRow::class, ReminderStateRow::class,
+        HabitRow::class, HabitCheckinRow::class, FocusSessionRow::class, DayPlanRow::class, InboxItemRow::class,
+        PlaceRow::class, GeofenceTriggerRow::class,
+    ],
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDb : RoomDatabase() {
@@ -231,6 +429,11 @@ abstract class AppDb : RoomDatabase() {
     abstract fun triggers(): TriggerDao
     abstract fun notifications(): NotificationDao
     abstract fun people(): PeopleDao
+    abstract fun habits(): HabitDao
+    abstract fun focus(): FocusDao
+    abstract fun plans(): PlanDao
+    abstract fun inbox(): InboxDao
+    abstract fun places(): PlaceDao
 
     companion object {
         fun open(context: Context): AppDb =
