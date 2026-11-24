@@ -103,6 +103,7 @@
     <string name="ui_open">Buksan</string>
     <string name="ui_open_menu">Buksan ang menu</string>
     <string name="ui_undo">I-undo</string>
+    <string name="chat_new_conversation">Bagong usapan</string>
     <string name="ui_card_updated">Na-update %1$s</string>
     <string name="ui_card_eyebrow">CARD</string>
     <string name="ui_card_deleted">Nabura ang card na ito</string>

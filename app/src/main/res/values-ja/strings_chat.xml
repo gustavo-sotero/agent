@@ -98,6 +98,7 @@
     <string name="ui_open">開く</string>
     <string name="ui_open_menu">メニューを開く</string>
     <string name="ui_undo">元に戻す</string>
+    <string name="chat_new_conversation">新しい会話</string>
     <string name="ui_card_updated">%1$s に更新</string>
     <string name="ui_card_eyebrow">カード</string>
     <string name="ui_card_deleted">このカードは削除されました</string>

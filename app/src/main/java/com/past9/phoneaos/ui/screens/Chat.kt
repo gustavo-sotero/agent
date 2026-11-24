@@ -87,6 +87,8 @@ data class ChatActions(
     val onStop: () -> Unit = {},
     val onAnswer: (Long, String) -> Unit = { _, _ -> },
     val onMenu: () -> Unit = {},
+    /** Start a new conversation (the overflow's only item); null hides the overflow. */
+    val onNewConversation: (() -> Unit)? = null,
     val onBrowser: () -> Unit = {},
     val onMic: () -> Unit = {},
     val onProfile: () -> Unit = {},
@@ -446,6 +448,16 @@ private fun ChatTopBar(agentName: String, status: AgentStatus, browserLive: Bool
             }
             AnimatedVisibility(browserLive, enter = scaleIn(spring(0.6f, 800f)) + fadeIn(), exit = scaleOut() + fadeOut()) {
                 FilledTonalIconButton(onClick = actions.onBrowser) { Icon(Icons.Rounded.Language, stringResource(R.string.chat_watch_browser)) }
+            }
+            actions.onNewConversation?.let { onNew ->
+                Box {
+                    var open by remember { mutableStateOf(false) }
+                    IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.home_more_label)) }
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.chat_new_conversation)) },
+                            onClick = { open = false; onNew() })
+                    }
+                }
             }
         }
     }

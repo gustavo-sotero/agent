@@ -98,6 +98,7 @@
     <string name="ui_open">Buka</string>
     <string name="ui_open_menu">Buka menu</string>
     <string name="ui_undo">Urungkan</string>
+    <string name="chat_new_conversation">Percakapan baru</string>
     <string name="ui_card_updated">Diperbarui %1$s</string>
     <string name="ui_card_eyebrow">KARTU</string>
     <string name="ui_card_deleted">Kartu ini sudah dihapus</string>

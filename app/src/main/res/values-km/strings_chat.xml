@@ -98,6 +98,7 @@
     <string name="ui_open">បើក</string>
     <string name="ui_open_menu">បើកម៉ឺនុយ</string>
     <string name="ui_undo">ត្រឡប់វិញ</string>
+    <string name="chat_new_conversation">ការសន្ទនាថ្មី</string>
     <string name="ui_card_updated">បានធ្វើបច្ចុប្បន្នភាព %1$s</string>
     <string name="ui_card_eyebrow">កាត</string>
     <string name="ui_card_deleted">កាតនេះត្រូវបានលុប</string>

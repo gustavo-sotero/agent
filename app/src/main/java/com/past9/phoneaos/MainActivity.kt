@@ -1,6 +1,7 @@
 package com.past9.phoneaos
 
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AddComment
 
 import android.Manifest
 import android.content.Intent
@@ -549,6 +550,11 @@ class MainActivity : ComponentActivity() {
         val miniApps by com.past9.phoneaos.miniapps.MiniAppsHub.apps.collectAsStateWithLifecycle()
         LaunchedEffect(Unit) { com.past9.phoneaos.miniapps.MiniAppsHub.pendingOpen.collect { id -> if (id != null) { nav.navigate("miniapp/$id") { launchSingleTop = true }; com.past9.phoneaos.miniapps.MiniAppsHub.pendingOpen.value = null } } }
         var openCard by remember { mutableStateOf<String?>(null) }
+        // A new conversation started here or from Settings: its undo is an in-memory snapshot, and a paired phone
+        // asks first because the chat being cleared is the computer's.
+        var askNewChat by remember { mutableStateOf(false) }
+        var newChatSheet by remember { mutableStateOf(false) }
+        val profileProjects = rememberProfileProjects()
         val needStore = com.past9.phoneaos.ui.rememberLoaded(Unit) { NeedStore.of(applicationContext) }
         var refreshingCard by remember { mutableStateOf<String?>(null) }
         val home = HomeState(settings.agentName, settings.userName, status, items, goals, tasks, routines,
@@ -581,6 +587,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        /** One way to start fresh, from the profile, the chat overflow and Settings. */
+        fun startNewChat() {
+            scope.launch {
+                val snap = g.runtime.newConversation()
+                if (snap == null) { askNewChat = true; return@launch }
+                com.past9.phoneaos.ui.AppNotice.say(getString(R.string.chat_new_conversation), getString(R.string.ui_undo), 10_000) {
+                    scope.launch { g.runtime.restoreConversation(snap) }
+                }
+                nav.navigate("chat") { launchSingleTop = true }
+            }
+        }
+        val profileChatActions = ProfileActions(onBack = { nav.popBackStack() }, onChat = { nav.navigate("chat") },
+            onMemory = { nav.navigate("memory") }, onRoutines = { go("routines") }, onStyle = { nav.navigate("style") }, onGoals = { go("tasks") },
+            onProjectChat = { chat, name -> nav.navigate("pchat/" + Uri.encode(chat) + "?name=" + Uri.encode(name)) },
+            onNewMainChat = { startNewChat() })
 
         com.past9.phoneaos.ui.AppShell(
             agentName = settings.agentName, counts = counts, current = route, onGo = ::go, drawer = drawer,
@@ -592,6 +613,11 @@ class MainActivity : ComponentActivity() {
             com.past9.phoneaos.ui.ConfirmSheet(androidx.compose.material.icons.Icons.Rounded.Call, getString(R.string.main_calls), getString(R.string.main_calls_need_key), why,
                 confirm = getString(R.string.main_open_settings), onConfirm = { callWhy = null; nav.navigate("settings") { launchSingleTop = true } }, onDismiss = { callWhy = null })
         }
+        if (askNewChat) com.past9.phoneaos.ui.ConfirmSheet(androidx.compose.material.icons.Icons.Rounded.AddComment,
+            getString(R.string.proj_new_chat), getString(R.string.settings_clear_chat), getString(R.string.settings_clear_chat_sub),
+            confirm = getString(R.string.proj_new_chat),
+            onConfirm = { askNewChat = false; g.runtime.clearConversation(); nav.navigate("chat") { launchSingleTop = true } },
+            onDismiss = { askNewChat = false })
         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxWidth().weight(1f)
             .then(if (linkState?.let { com.past9.phoneaos.remote.RemoteTrouble.shows(it) } == true) androidx.compose.ui.Modifier.consumeWindowInsets(WindowInsets.statusBars) else androidx.compose.ui.Modifier)) {
             androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.LocalComposerTools provides composerTools,
@@ -620,10 +646,7 @@ class MainActivity : ComponentActivity() {
                 }
                 composable("profile") {
                     androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surface) {
-                        ProfileScreen(home, memories, ProfileActions(onBack = { nav.popBackStack() }, onChat = { nav.navigate("chat") },
-                            onMemory = { nav.navigate("memory") }, onRoutines = { go("routines") }, onStyle = { nav.navigate("style") }, onGoals = { go("tasks") },
-                            onProjectChat = { chat, name -> nav.navigate("pchat/" + Uri.encode(chat) + "?name=" + Uri.encode(name)) },
-                            onNewMainChat = { g.runtime.clearConversation(); nav.navigate("chat") }))
+                        ProfileScreen(home, memories, profileChatActions, profileProjects)
                     }
                 }
                 composable("notifications") {
@@ -674,11 +697,13 @@ class MainActivity : ComponentActivity() {
                             onReport = { path -> nav.navigate("report?path=" + Uri.encode(path)) },
                             onOpenChat = { chat, name -> nav.navigate("pchat/" + Uri.encode(chat) + "?name=" + Uri.encode(name)) },
                             onMenu = { scope.launch { drawer.open() } }, onBrowser = { nav.navigate("browser") }, onProfile = { nav.navigate("profile") },
+                            onNewConversation = { newChatSheet = true },
                             onMic = { toggleMic(mainBox) },
                         ), openCount = tasks.count { it.status != "done" }, attachments = attachments, modelLabel = modelLabel, docs = docs.keys.toList(),
                         morning = if (!morningNow) null else (brief?.takeIf { it.ideas.isNotEmpty() }?.let { b ->
                             com.past9.phoneaos.ui.screens.MorningUi(b.greeting, b.line, b.body, b.ideas.map { it.icon to it.text }, preparingBrief, { com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity) })
                         } ?: com.past9.phoneaos.ui.screens.MorningUi(preparing = preparingBrief, onBackToChat = { com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity) })))
+                    if (newChatSheet) NewChatChoice(profileProjects, profileChatActions, onDismiss = { newChatSheet = false })
                 }
                 composable("pchat/{chat}?name={name}") { e ->
                     com.past9.phoneaos.ui.screens.ProjectChatScreen(e.arguments?.getString("chat").orEmpty(), e.arguments?.getString("name").orEmpty(),
@@ -944,7 +969,7 @@ class MainActivity : ComponentActivity() {
                             if (k == com.past9.phoneaos.data.SubKind.OPENCODE) { g.settings.setProvider(Provider.OPENCODE_GO); nav.navigate("key") }
                             else { g.settings.setSubKind(k); g.settings.setMode(PowerMode.SUBSCRIPTION); nav.navigate("sub") } },
                         onPinHome = { com.past9.phoneaos.system.Identity.pinNamedShortcut(this@MainActivity, g.settings.state.value.agentName, g.settings.state.value.mascot, g.settings.state.value.accent) },
-                        onClearChat = { g.runtime.clearConversation() },
+                        onClearChat = { startNewChat() },
                         onResetAll = { scope.launch { g.automation.stop(); g.runtime.stop(); g.db.clearAllTables(); g.settings.resetAll() } },
                         onBattery = { runCatching { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) } },
                         language = language,

@@ -102,6 +102,7 @@
     <string name="ui_open">Åpne</string>
     <string name="ui_open_menu">Åpne meny</string>
     <string name="ui_undo">Angre</string>
+    <string name="chat_new_conversation">Ny samtale</string>
     <string name="ui_card_updated">Oppdatert %1$s</string>
     <string name="ui_card_eyebrow">KORT</string>
     <string name="ui_card_deleted">Dette kortet er slettet</string>

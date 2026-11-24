@@ -102,6 +102,7 @@
     <string name="ui_open">Fungua</string>
     <string name="ui_open_menu">Fungua menyu</string>
     <string name="ui_undo">Tendua</string>
+    <string name="chat_new_conversation">Mazungumzo mapya</string>
     <string name="ui_card_updated">Imesasishwa %1$s</string>
     <string name="ui_card_eyebrow">KADI</string>
     <string name="ui_card_deleted">Kadi hii imefutwa</string>

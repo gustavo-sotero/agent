@@ -103,6 +103,7 @@
     <string name="ui_open">খুলুন</string>
     <string name="ui_open_menu">মেনু খুলুন</string>
     <string name="ui_undo">ফিরিয়ে নিন</string>
+    <string name="chat_new_conversation">নতুন কথোপকথন</string>
     <string name="ui_card_updated">%1$s আপডেট হয়েছে</string>
     <string name="ui_card_eyebrow">কার্ড</string>
     <string name="ui_card_deleted">এই কার্ডটি মুছে ফেলা হয়েছে</string>

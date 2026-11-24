@@ -98,6 +98,7 @@
     <string name="ui_open">เปิด</string>
     <string name="ui_open_menu">เปิดเมนู</string>
     <string name="ui_undo">เลิกทำ</string>
+    <string name="chat_new_conversation">บทสนทนาใหม่</string>
     <string name="ui_card_updated">อัปเดต %1$s</string>
     <string name="ui_card_eyebrow">การ์ด</string>
     <string name="ui_card_deleted">การ์ดนี้ถูกลบแล้ว</string>

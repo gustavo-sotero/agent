@@ -277,6 +277,8 @@ interface NotificationDao {
 @Dao
 interface ChatDao {
     @Query("SELECT * FROM chat_items ORDER BY id") fun all(): Flow<List<ChatItem>>
+    /** Every row, once, for the undo snapshot: a clear followed by a restore puts the same ids back. */
+    @Query("SELECT * FROM chat_items ORDER BY id") suspend fun items(): List<ChatItem>
     @Insert suspend fun insert(item: ChatItem): Long
     @Update suspend fun update(item: ChatItem)
     @Query("SELECT * FROM chat_items WHERE id = :id") suspend fun get(id: Long): ChatItem?
@@ -292,6 +294,8 @@ interface ChatDao {
     @Query("SELECT * FROM chat_items WHERE kind = 'helper' AND meta LIKE '%\"state\":\"working\"%'") suspend fun workingHelperRows(): List<ChatItem>
     @Query("SELECT * FROM chat_items WHERE kind = 'question' AND createdAt >= :since ORDER BY id DESC LIMIT 30") suspend fun questionsSince(since: Long): List<ChatItem>
 
+    /** Every thread's turns, branches included: the clear wipes all of them, so the undo keeps all of them. */
+    @Query("SELECT * FROM turns ORDER BY id") suspend fun turns(): List<TurnRow>
     @Query("SELECT * FROM turns WHERE thread = :thread ORDER BY id DESC LIMIT :limit") suspend fun recentTurns(thread: String, limit: Int): List<TurnRow>
     @Insert suspend fun insertTurn(t: TurnRow): Long
     @Query("DELETE FROM turns WHERE thread = :thread") suspend fun clearTurns(thread: String)

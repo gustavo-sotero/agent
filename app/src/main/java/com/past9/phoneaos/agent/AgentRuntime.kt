@@ -1701,6 +1701,33 @@ class AgentRuntime(
     fun clearConversation() = scope.launch { clearChat() }
 
     /**
+     * What a new conversation threw away, kept in memory only: the undo is a notice ten seconds long, not a file.
+     * Rows keep their ids, so the thread a turn belongs to and every reference from one row to another survive.
+     */
+    suspend fun snapshotConversation(): ConversationSnapshot = ConversationSnapshot(db.chat().items(), db.chat().turns())
+
+    /**
+     * Start over and hand back what was cleared, or null when this phone is paired: the chat on screen is then the
+     * computer's, and the phone cannot put back what the computer filed away. The caller asks first in that case,
+     * and offers no undo.
+     */
+    suspend fun newConversation(): ConversationSnapshot? {
+        if (runCatching { com.past9.phoneaos.remote.RemoteHub.session.value }.getOrNull() != null) return null
+        val before = snapshotConversation()
+        clearChat()
+        return before
+    }
+
+    /** Put a cleared conversation back exactly as it was, ids included. Anything the clear wrote goes with it. */
+    suspend fun restoreConversation(snapshot: ConversationSnapshot) {
+        db.chat().clear(); db.chat().clearTurns("main"); db.chat().clearBranchTurns()
+        snapshot.items.forEach { db.chat().insert(it) }
+        snapshot.turns.forEach { db.chat().insertTurn(it) }
+        settings.setExtra("branch_pending", null)
+        unmerged.set(0)
+    }
+
+    /**
      * The clear itself: the computer's chat, then this phone's copy, then a line when only half of it could happen.
      * The ask never throws out of here: a link that is down still clears the phone, and says which half it could not do.
      */
@@ -1923,3 +1950,6 @@ internal fun clearNotice(outcome: NewChatOutcome, context: Context? = null): Str
     NewChatOutcome.UNREACHABLE -> context?.getString(com.past9.phoneaos.R.string.rt_clear_unreachable) ?:
         "This phone's chat is cleared. Your computer could not be reached just now, so its chat is still there and will show again when it syncs. Clear again once it is back."
 }
+
+/** A conversation as it was before a new chat: every row and every turn, branches included. Memory only. */
+data class ConversationSnapshot(val items: List<ChatItem>, val turns: List<TurnRow>)

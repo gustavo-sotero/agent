@@ -98,6 +98,7 @@
     <string name="ui_open">Mở</string>
     <string name="ui_open_menu">Mở menu</string>
     <string name="ui_undo">Hoàn tác</string>
+    <string name="chat_new_conversation">Cuộc trò chuyện mới</string>
     <string name="ui_card_updated">Cập nhật %1$s</string>
     <string name="ui_card_eyebrow">THẺ</string>
     <string name="ui_card_deleted">Thẻ này đã bị xóa</string>
