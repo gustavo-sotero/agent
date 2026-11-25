@@ -371,6 +371,8 @@ interface HabitDao {
     @Query("SELECT * FROM habit_checkins WHERE habitId = :habitId AND date >= :from ORDER BY date") suspend fun checkins(habitId: Long, from: String): List<HabitCheckinRow>
     /** One window read for the whole screen, never a query per habit. */
     @Query("SELECT * FROM habit_checkins WHERE date >= :from ORDER BY habitId, date") suspend fun checkinsSince(from: String): List<HabitCheckinRow>
+    /** The whole history for the screen, one subscription instead of a query per habit. */
+    @Query("SELECT * FROM habit_checkins ORDER BY habitId, date") fun checkinsFlow(): Flow<List<HabitCheckinRow>>
 }
 
 @Dao

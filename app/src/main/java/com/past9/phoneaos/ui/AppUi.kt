@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Loop
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.HorizontalDivider
@@ -176,6 +177,7 @@ fun AppDrawerContent(agentName: String, counts: NavCounts, current: String?, onG
         Item(Icons.Rounded.ChatBubble, stringResource(R.string.ui_nav_chat), null, "chat", current, onGo)
         Item(Icons.Rounded.Home, stringResource(R.string.home_tab_home), null, "home", current, onGo)
         Item(Icons.Rounded.TaskAlt, stringResource(R.string.ui_nav_tasks), counts.tasks.takeIf { it > 0 }?.let { stringResource(R.string.ui_nav_tasks_open, it) }, "tasks", current, onGo)
+        Item(Icons.Rounded.Loop, stringResource(R.string.ui_nav_habits), null, "habits", current, onGo)
         Item(Icons.Rounded.Psychology, stringResource(R.string.ui_nav_memory), counts.memories.takeIf { it > 0 }?.toString(), "memory", current, onGo)
         Item(Icons.Rounded.Schedule, stringResource(R.string.ui_nav_routines), counts.routines.takeIf { it > 0 }?.let { stringResource(R.string.ui_nav_routines_on, it) }, "routines", current, onGo)
         Item(Icons.Rounded.Language, stringResource(R.string.ui_nav_browser), null, "browser", current, onGo)

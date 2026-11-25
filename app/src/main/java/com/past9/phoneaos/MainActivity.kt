@@ -52,6 +52,7 @@ import com.past9.phoneaos.data.MemoryRow
 import com.past9.phoneaos.data.PowerMode
 import com.past9.phoneaos.data.Provider
 import com.past9.phoneaos.data.TaskRow
+import com.past9.phoneaos.data.HabitCheckinRow
 import com.past9.phoneaos.system.Speaker
 import com.past9.phoneaos.triggers.Routines
 import com.past9.phoneaos.ui.screens.*
@@ -269,6 +270,13 @@ class MainActivity : ComponentActivity() {
         val liveUi = remote?.let { r -> liveCards?.let { list -> com.past9.phoneaos.remote.LiveCardsUi(list, r::cardView, r::stopCard, r::dismissCard) { chat, name -> openFromCard = chat to name } } }
         val goals by remember(dataDb) { dataDb.tasks().goals() }.collectAsStateWithLifecycle(emptyList())
         val tasks by remember(dataDb) { dataDb.tasks().tasks() }.collectAsStateWithLifecycle(emptyList())
+        val habits by remember(dataDb) { dataDb.habits().flow() }.collectAsStateWithLifecycle(emptyList())
+        val habitCheckinRows by remember(dataDb) { dataDb.habits().checkinsFlow() }.collectAsStateWithLifecycle(emptyList())
+        val habitMarks = remember(habitCheckinRows) {
+            habitCheckinRows.groupBy { it.habitId }.mapValues { (_, rows) ->
+                rows.mapNotNull { row -> runCatching { java.time.LocalDate.parse(row.date) }.getOrNull()?.let { it to row.state } }.toMap()
+            }
+        }
         val reminderStates by remember(dataDb) { dataDb.reminders().states() }.collectAsStateWithLifecycle(emptyList())
         val memories by remember(dataDb) { dataDb.memory().all() }.collectAsStateWithLifecycle(emptyList())
         // People (issue #13): Home counts who is going quiet. The rows come from the database, the names from the one
@@ -839,6 +847,49 @@ class MainActivity : ComponentActivity() {
                             onDismiss = { planSheet = false },
                         )
                     }
+                }
+                // Habits: small regular things. They have no Home card and no badge (V2); the drawer row and the
+                // reminder are the whole surface.
+                composable("habits") {
+                    HabitsScreen(
+                        habits = habits,
+                        marks = habitMarks,
+                        weekStart = g.settings.habitWeekStart(),
+                        bottomPadding = listPad + navInset,
+                        actions = HabitActions(
+                            onBack = { nav.popBackStack() },
+                            onCheck = { habit, date, state ->
+                                scope.launch {
+                                    dataDb.habits().upsertCheckin(HabitCheckinRow(habitId = habit.id, date = date.toString(), state = state, at = System.currentTimeMillis()))
+                                    com.past9.phoneaos.triggers.HabitReminders.syncAll(this@MainActivity, force = true)
+                                    com.past9.phoneaos.ui.AppNotice.say(getString(R.string.habits_marked_done), getString(R.string.ui_undo), 10_000) {
+                                        scope.launch {
+                                            dataDb.habits().deleteCheckin(habit.id, date.toString())
+                                            com.past9.phoneaos.triggers.HabitReminders.syncAll(this@MainActivity, force = true)
+                                        }
+                                    }
+                                }
+                            },
+                            onUndo = { habit, date ->
+                                scope.launch {
+                                    dataDb.habits().deleteCheckin(habit.id, date.toString())
+                                    com.past9.phoneaos.triggers.HabitReminders.syncAll(this@MainActivity, force = true)
+                                }
+                            },
+                            onSave = { habit ->
+                                scope.launch {
+                                    if (habit.id == 0L) dataDb.habits().insert(habit) else dataDb.habits().update(habit)
+                                    com.past9.phoneaos.triggers.HabitReminders.syncAll(this@MainActivity, force = true)
+                                }
+                            },
+                            onArchive = { habit ->
+                                scope.launch {
+                                    dataDb.habits().archive(habit.id, System.currentTimeMillis())
+                                    com.past9.phoneaos.triggers.HabitReminders.syncAll(this@MainActivity, force = true)
+                                }
+                            },
+                        ),
+                    )
                 }
                 // People: the personal CRM (GitHub issue #13). The permission for contacts is asked when Import is
                 // tapped, never at app start.

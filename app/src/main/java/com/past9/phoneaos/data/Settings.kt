@@ -247,6 +247,12 @@ class SettingsStore(context: Context) {
     fun inboxMuted(): Set<String> = extra("inbox_muted")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
     fun setInboxMuted(pkgs: Set<String>) = setExtraNow("inbox_muted", pkgs.joinToString(","))
 
+    /** The habit grid and its streaks start on this day; the local week, never a fixed Monday. */
+    fun habitWeekStart(): java.time.DayOfWeek =
+        java.time.DayOfWeek.of((extra("habit_week_start")?.toIntOrNull() ?: 1).coerceIn(1, 7))
+
+    fun setHabitWeekStart(day: java.time.DayOfWeek) = setExtraNow("habit_week_start", day.value.toString())
+
     /** Off by default: triage only suggests, never writes to the task list on its own (V5). */
     fun inboxAutoTask(): Boolean = extra("inbox_auto_task") == "true"
     fun setInboxAutoTask(on: Boolean) = setExtraNow("inbox_auto_task", if (on) "true" else "false")

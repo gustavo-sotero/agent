@@ -1,4 +1,4 @@
-package com.past9.phoneaos.ui.screens
+﻿package com.past9.phoneaos.ui.screens
 
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
@@ -167,6 +167,8 @@ fun SettingsScreen(
     val screenOn = screenNow ?: lines.screensOn ?: false
     val screenReady = screenNow != null || lines.screensOn != null
     var inboxSheet by remember { mutableStateOf(false) }
+    var weekSheet by remember { mutableStateOf(false) }
+    var weekStartDay by remember { mutableStateOf(com.past9.phoneaos.App.graph(ctx).settings.habitWeekStart()) }
     if (voiceSheet) VoiceSheet(s, actions.voice) { voiceSheet = false }
     SubScreen(stringResource(R.string.settings_title), null, actions.onBack, topLevel = true) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = com.past9.phoneaos.ui.sidePad(16.dp)).padding(bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -177,16 +179,16 @@ fun SettingsScreen(
                 Line(Icons.Rounded.Person, yourName, s.userName.ifBlank { stringResource(R.string.settings_not_set) }) { editValue = s.userName; edit = yourName to actions.setUserName }
                 Line(Icons.Rounded.Face, agentNameLabel, s.agentName) { editValue = s.agentName; edit = agentNameLabel to actions.setAgentName }
                 Line(Icons.Rounded.AddToHomeScreen, stringResource(R.string.settings_pin_home, s.agentName), stringResource(R.string.settings_pin_home_sub, s.agentName)) { actions.onPinHome() }
-                Line(Icons.Rounded.Palette, stringResource(R.string.settings_style), "${com.past9.phoneaos.ui.theme.accentOf(s.accent).label} · ${com.past9.phoneaos.ui.mascotOf(s.mascot).label}") { actions.onStyle() }
+                Line(Icons.Rounded.Palette, stringResource(R.string.settings_style), "${com.past9.phoneaos.ui.theme.accentOf(s.accent).label} Â· ${com.past9.phoneaos.ui.mascotOf(s.mascot).label}") { actions.onStyle() }
                 Line(Icons.Rounded.Language, stringResource(R.string.settings_language),
                     com.past9.phoneaos.system.AppLocale.choices.firstOrNull { it.tag == actions.language }?.name ?: stringResource(R.string.settings_language_phone)) { pickLanguage = true }
             }
             SectionHeader(stringResource(R.string.settings_power), stringResource(R.string.settings_power_sub), Modifier.padding(start = 4.dp, top = 12.dp))
             AppCard(padding = PaddingValues(vertical = 4.dp)) {
-                Line(Icons.Rounded.Key, stringResource(R.string.settings_api_key), if (s.mode == PowerMode.API_KEY) "${s.provider.label} · ${stringResource(if (s.hasKey) R.string.settings_key_saved else R.string.settings_no_key)}" else stringResource(R.string.settings_not_in_use),
+                Line(Icons.Rounded.Key, stringResource(R.string.settings_api_key), if (s.mode == PowerMode.API_KEY) "${s.provider.label} Â· ${stringResource(if (s.hasKey) R.string.settings_key_saved else R.string.settings_no_key)}" else stringResource(R.string.settings_not_in_use),
                     trailing = { RadioButton(s.mode == PowerMode.API_KEY, { actions.setMode(PowerMode.API_KEY) }) }) { actions.setMode(PowerMode.API_KEY) }
                 Line(Icons.Rounded.AutoAwesome, stringResource(R.string.settings_subscription),
-                    if (s.mode == PowerMode.SUBSCRIPTION) runtime?.let { "${s.subKind.label} ${stringResource(s.subKind.plan)} · ${it.note}" } ?: stringResource(R.string.settings_subscription_sub) else stringResource(R.string.settings_subscription_sub),
+                    if (s.mode == PowerMode.SUBSCRIPTION) runtime?.let { "${s.subKind.label} ${stringResource(s.subKind.plan)} Â· ${it.note}" } ?: stringResource(R.string.settings_subscription_sub) else stringResource(R.string.settings_subscription_sub),
                     trailing = { RadioButton(s.mode == PowerMode.SUBSCRIPTION, { pickSub = true }) }) { pickSub = true }
             }
             if (s.mode == PowerMode.API_KEY) AppCard(padding = PaddingValues(vertical = 4.dp)) {
@@ -252,6 +254,8 @@ fun SettingsScreen(
                 val wakeWordOn by wakeWordStore.state.collectAsState()
                 Line(Icons.Rounded.RecordVoiceOver, stringResource(R.string.settings_wake_word), if (wakeWordOn.enabled) stringResource(R.string.settings_wake_word_listening, wakeWordOn.customPhrase.ifBlank { com.past9.phoneaos.wakeword.WakePhrase.defaultFor(s.agentName) }) else stringResource(R.string.settings_wake_word_off)) { wakeWord = true }
                 if (wakeWord) WakeWordSheet { wakeWord = false }
+                Line(Icons.Rounded.CalendarToday, stringResource(R.string.settings_habit_week_start),
+                    java.time.format.DateTimeFormatter.ofPattern("EEEE", java.util.Locale.getDefault()).format(weekStartDay)) { weekSheet = true }
                 Line(Icons.Rounded.BatteryChargingFull, stringResource(R.string.settings_battery), stringResource(R.string.settings_battery_sub)) { actions.onBattery() }
             }
             SectionHeader(stringResource(R.string.inbox_title), stringResource(R.string.settings_inbox_sub), Modifier.padding(start = 4.dp, top = 12.dp))
@@ -259,6 +263,26 @@ fun SettingsScreen(
             Line(Icons.Rounded.Inbox, stringResource(R.string.inbox_title), stringResource(R.string.settings_inbox_sub)) { inboxSheet = true }
         }
         if (inboxSheet) InboxSettingsSheet { inboxSheet = false }
+        if (weekSheet) com.past9.phoneaos.ui.ChoiceSheet(
+            Icons.Rounded.CalendarToday,
+            stringResource(R.string.habits_title),
+            stringResource(R.string.settings_habit_week_start),
+            java.time.DayOfWeek.entries.map { day ->
+                com.past9.phoneaos.ui.SheetChoice(
+                    day.value.toString(),
+                    java.time.format.DateTimeFormatter.ofPattern("EEEE", java.util.Locale.getDefault()).format(day),
+                    line = if (day == weekStartDay) stringResource(R.string.settings_habit_week_start_sub) else "",
+                    selected = day == weekStartDay,
+                )
+            },
+            onPick = { choice ->
+                weekSheet = false
+                val day = java.time.DayOfWeek.of(choice.id.toIntOrNull() ?: 1)
+                weekStartDay = day
+                com.past9.phoneaos.App.graph(ctx).settings.setHabitWeekStart(day)
+            },
+            onDismiss = { weekSheet = false },
+        )
         SectionHeader(stringResource(R.string.settings_automation), stringResource(R.string.settings_automation_sub), Modifier.padding(start = 4.dp, top = 12.dp))
             AppCard(padding = PaddingValues(vertical = 4.dp)) {
                 Line(Icons.Rounded.Bolt, stringResource(R.string.settings_automation_title),
@@ -507,3 +531,4 @@ private fun AutomationSheet(
         }
     }
 }
+
