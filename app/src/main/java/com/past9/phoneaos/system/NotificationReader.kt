@@ -52,7 +52,9 @@ class NotificationReader : NotificationListenerService() {
             val dao = g.db.notifications()
             // Apps re-post the same notification as it updates; keep one copy per 10 minutes.
             if (dao.dupes(sbn.packageName, title, text, sbn.postTime - 600_000) > 0) return@launch
-            dao.insert(NotificationRow(pkg = sbn.packageName, app = app, title = title, text = text, postedAt = sbn.postTime))
+            val row = NotificationRow(pkg = sbn.packageName, app = app, title = title, text = text, postedAt = sbn.postTime)
+            val id = dao.insert(row)
+            com.past9.phoneaos.inbox.InboxCollect.ingest(applicationContext, listOf(row.copy(id = id)))
             dao.prune(System.currentTimeMillis() - 7 * 86_400_000L)
             if (!live) return@launch
             g.db.triggers().list().filter { it.enabled && it.kind == "notification" }.forEach { t ->

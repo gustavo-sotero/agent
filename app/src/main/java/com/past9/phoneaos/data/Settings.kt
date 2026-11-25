@@ -240,6 +240,13 @@ class SettingsStore(context: Context) {
     fun setMorningSummaryAt(at: java.time.LocalTime) =
         setExtraNow("morning_summary_at", "%02d:%02d".format(at.hour, at.minute))
 
+    fun inboxRetentionDays(): Int = (extra("inbox_retention_days")?.toIntOrNull() ?: 30).coerceIn(1, 365)
+    fun setInboxRetentionDays(days: Int) = setExtraNow("inbox_retention_days", days.coerceIn(1, 365).toString())
+
+    /** Packages whose notifications never reach the inbox (V17: local mute, no model). */
+    fun inboxMuted(): Set<String> = extra("inbox_muted")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+    fun setInboxMuted(pkgs: Set<String>) = setExtraNow("inbox_muted", pkgs.joinToString(","))
+
     fun apiKey(p: Provider = _state.value.provider): String? = secrets.getString("key_${p.name}", null)
     fun setApiKey(p: Provider, key: String) { secrets.edit().putString("key_${p.name}", key.trim()).apply(); _state.value = read() }
     fun clearApiKey(p: Provider) { secrets.edit().remove("key_${p.name}").apply(); _state.value = read() }
