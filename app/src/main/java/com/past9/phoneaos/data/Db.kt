@@ -394,6 +394,8 @@ interface InboxDao {
     @Query("SELECT * FROM inbox_items WHERE state = :state AND (:after = 0 OR id < :after) ORDER BY receivedAt DESC LIMIT :limit")
     suspend fun page(state: String, limit: Int, after: Long = 0): List<InboxItemRow>
     @Query("SELECT * FROM inbox_items WHERE state = 'new' ORDER BY receivedAt DESC LIMIT :limit") fun needsFlow(limit: Int = 3): Flow<List<InboxItemRow>>
+    @Query("SELECT * FROM inbox_items ORDER BY receivedAt DESC LIMIT 300") fun flow(): Flow<List<InboxItemRow>>
+    @Query("SELECT * FROM inbox_items ORDER BY receivedAt DESC LIMIT :limit") suspend fun recent(limit: Int): List<InboxItemRow>
     @Query("SELECT COUNT(*) FROM inbox_items WHERE state = :state") suspend fun count(state: String): Int
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(item: InboxItemRow): Long
     @Query("SELECT * FROM inbox_items WHERE source = :source AND sourceRef = :ref") suspend fun byRef(source: String, ref: String): InboxItemRow?

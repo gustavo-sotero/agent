@@ -732,7 +732,28 @@ class MainActivity : ComponentActivity() {
                         onBack = { nav.popBackStack() },
                         onToggle = { pkg, on -> g.settings.setNotifApp(pkg, on); if (!on) scope.launch { g.db.notifications().forget(pkg) } },
                         onGrantAccess = { runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } },
+                        onInbox = { nav.navigate("inbox") },
                     ), loading = apps.isEmpty())
+                }
+                composable("inbox") {
+                    LaunchedEffect(Unit) {
+                        scope.launch {
+                            com.past9.phoneaos.inbox.InboxTriage.ensure(applicationContext)
+                            com.past9.phoneaos.inbox.InboxTriage.run(applicationContext)
+                        }
+                    }
+                    val inboxRows by remember(dataDb) { dataDb.inbox().flow() }.collectAsStateWithLifecycle(emptyList())
+                    com.past9.phoneaos.ui.screens.InboxScreen(
+                        items = inboxRows,
+                        actions = com.past9.phoneaos.ui.screens.InboxActions(
+                            onBack = { nav.popBackStack() },
+                            onToTask = { item -> scope.launch { com.past9.phoneaos.inbox.InboxActions(applicationContext, dataDb).toTask(item.id) } },
+                            onSnooze = { item, minutes -> scope.launch { com.past9.phoneaos.inbox.InboxActions(applicationContext, dataDb).snooze(item.id, minutes) } },
+                            onArchive = { item -> scope.launch { com.past9.phoneaos.inbox.InboxActions(applicationContext, dataDb).archive(item.id) } },
+                            onMute = { item -> scope.launch { com.past9.phoneaos.inbox.InboxActions(applicationContext, dataDb).mute(item.id) } },
+                        ),
+                        bottomPadding = listPad + navInset,
+                    )
                 }
                 composable("recordings?box={box}") { e ->
                     com.past9.phoneaos.ui.screens.RecordingsScreen(e.arguments?.getString("box")?.ifBlank { null } ?: "main", onBack = { nav.popBackStack() })

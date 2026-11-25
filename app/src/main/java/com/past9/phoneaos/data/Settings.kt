@@ -247,6 +247,10 @@ class SettingsStore(context: Context) {
     fun inboxMuted(): Set<String> = extra("inbox_muted")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
     fun setInboxMuted(pkgs: Set<String>) = setExtraNow("inbox_muted", pkgs.joinToString(","))
 
+    /** Off by default: triage only suggests, never writes to the task list on its own (V5). */
+    fun inboxAutoTask(): Boolean = extra("inbox_auto_task") == "true"
+    fun setInboxAutoTask(on: Boolean) = setExtraNow("inbox_auto_task", if (on) "true" else "false")
+
     fun apiKey(p: Provider = _state.value.provider): String? = secrets.getString("key_${p.name}", null)
     fun setApiKey(p: Provider, key: String) { secrets.edit().putString("key_${p.name}", key.trim()).apply(); _state.value = read() }
     fun clearApiKey(p: Provider) { secrets.edit().remove("key_${p.name}").apply(); _state.value = read() }

@@ -411,4 +411,22 @@
     <string name="plan_not_fit">%1$s behöver %2$d min och den största luckan är %3$d min.</string>
     <string name="morning_title">Your day</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
+    <string name="inbox_title">Inbox</string>
+    <string name="inbox_sub">Triage</string>
+    <string name="inbox_empty">Nothing here.</string>
+    <string name="inbox_count">%1$d items</string>
+    <string name="inbox_filter_new">New</string>
+    <string name="inbox_filter_snoozed">Snoozed</string>
+    <string name="inbox_filter_done">Done</string>
+    <string name="inbox_to_task">To task</string>
+    <string name="inbox_snooze">Snooze</string>
+    <string name="inbox_archive">Archive</string>
+    <string name="inbox_mute">Mute app</string>
+    <string name="inbox_high">High</string>
+    <string name="inbox_back">Back</string>
+    <string name="settings_inbox_sub">Inbox settings</string>
+    <string name="inbox_auto_task">Auto task</string>
+    <string name="inbox_auto_task_sub">Default off</string>
+    <string name="inbox_retention">Keep days</string>
+    <string name="inbox_muted_apps">Muted apps</string>
 </resources>

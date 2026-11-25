@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,6 +28,8 @@ data class PhoneApp(val pkg: String, val label: String, val icon: android.graphi
 
 data class NotificationsActions(
     val onBack: () -> Unit = {},
+    /** Leads to the inbox: the same notifications, triaged. */
+    val onInbox: (() -> Unit)? = null,
     val onToggle: (String, Boolean) -> Unit = { _, _ -> },
     val onGrantAccess: () -> Unit = {},
 )
@@ -43,6 +46,17 @@ fun NotificationsScreen(access: Boolean, apps: List<PhoneApp>, allowed: Set<Stri
             item {
                 Text(stringResource(R.string.notif_intro),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(4.dp))
+            }
+            // The inbox is where the same notifications get a state; this is its door.
+            actions.onInbox?.let { open ->
+                item {
+                    AppCard(onClick = open) {
+                        Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.inbox_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, null)
+                        }
+                    }
+                }
             }
             if (!access) item {
                 AppCard(container = MaterialTheme.colorScheme.tertiaryContainer) {

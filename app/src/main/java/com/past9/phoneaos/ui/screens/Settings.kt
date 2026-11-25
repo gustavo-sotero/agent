@@ -166,6 +166,7 @@ fun SettingsScreen(
     var screenNow by remember { mutableStateOf<Boolean?>(null) }
     val screenOn = screenNow ?: lines.screensOn ?: false
     val screenReady = screenNow != null || lines.screensOn != null
+    var inboxSheet by remember { mutableStateOf(false) }
     if (voiceSheet) VoiceSheet(s, actions.voice) { voiceSheet = false }
     SubScreen(stringResource(R.string.settings_title), null, actions.onBack, topLevel = true) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = com.past9.phoneaos.ui.sidePad(16.dp)).padding(bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -253,7 +254,12 @@ fun SettingsScreen(
                 if (wakeWord) WakeWordSheet { wakeWord = false }
                 Line(Icons.Rounded.BatteryChargingFull, stringResource(R.string.settings_battery), stringResource(R.string.settings_battery_sub)) { actions.onBattery() }
             }
-            SectionHeader(stringResource(R.string.settings_automation), stringResource(R.string.settings_automation_sub), Modifier.padding(start = 4.dp, top = 12.dp))
+            SectionHeader(stringResource(R.string.inbox_title), stringResource(R.string.settings_inbox_sub), Modifier.padding(start = 4.dp, top = 12.dp))
+        AppCard(padding = PaddingValues(vertical = 4.dp)) {
+            Line(Icons.Rounded.Inbox, stringResource(R.string.inbox_title), stringResource(R.string.settings_inbox_sub)) { inboxSheet = true }
+        }
+        if (inboxSheet) InboxSettingsSheet { inboxSheet = false }
+        SectionHeader(stringResource(R.string.settings_automation), stringResource(R.string.settings_automation_sub), Modifier.padding(start = 4.dp, top = 12.dp))
             AppCard(padding = PaddingValues(vertical = 4.dp)) {
                 Line(Icons.Rounded.Bolt, stringResource(R.string.settings_automation_title),
                     when {
@@ -348,6 +354,76 @@ private fun Line(icon: ImageVector, title: String, value: String, danger: Boolea
 private fun helpersLine(roster: List<com.past9.phoneaos.data.HelperModel>, single: String): String =
     if (roster.isEmpty()) stringResource(R.string.settings_helpers_single, single)
     else pluralStringResource(R.plurals.settings_helpers_count, roster.size, roster.size, roster.joinToString(", ") { it.name.substringAfterLast('/') })
+
+/** Inbox: how long items stay, whether triage may create tasks, and which apps are muted. */
+@Composable
+private fun InboxSettingsSheet(onDismiss: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val settings = remember { com.past9.phoneaos.App.graph(ctx).settings }
+    var autoTask by remember { mutableStateOf(settings.inboxAutoTask()) }
+    var days by remember { mutableStateOf(settings.inboxRetentionDays()) }
+    var muted by remember { mutableStateOf(settings.inboxMuted()) }
+    val apps = remember { settings.state.value.notifApps.sorted() }
+
+    com.past9.phoneaos.ui.AgentSheet(onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding(),
+        ) {
+            com.past9.phoneaos.ui.SheetHead(
+                Icons.Rounded.Inbox,
+                stringResource(R.string.settings_title),
+                stringResource(R.string.inbox_title),
+                stringResource(R.string.settings_inbox_sub),
+            )
+            Spacer(Modifier.height(20.dp))
+            AppCard(padding = PaddingValues(vertical = 4.dp)) {
+                Line(
+                    Icons.Rounded.AutoMode,
+                    stringResource(R.string.inbox_auto_task),
+                    stringResource(R.string.inbox_auto_task_sub),
+                    trailing = {
+                        Switch(autoTask, { on ->
+                            autoTask = on
+                            settings.setInboxAutoTask(on)
+                        })
+                    },
+                ) {}
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(stringResource(R.string.inbox_retention), style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(8.dp))
+            com.past9.phoneaos.ui.ChoiceChips(
+                listOf(Triple("7", "7", null), Triple("30", "30", null), Triple("90", "90", null)),
+                days.toString(),
+                { pick ->
+                    days = pick.toIntOrNull() ?: 30
+                    settings.setInboxRetentionDays(days)
+                },
+            )
+            if (apps.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Text(stringResource(R.string.inbox_muted_apps), style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(8.dp))
+                AppCard(padding = PaddingValues(vertical = 4.dp)) {
+                    apps.forEach { pkg ->
+                        Line(
+                            Icons.Rounded.NotificationsOff,
+                            pkg,
+                            "",
+                            trailing = {
+                                Switch(pkg in muted, { on ->
+                                    muted = if (on) muted + pkg else muted - pkg
+                                    settings.setInboxMuted(muted)
+                                })
+                            },
+                        ) {}
+                    }
+                }
+            }
+        }
+    }
+}
 
 /**
  * Settings > Automation from other apps (GitHub issue #18): the address, the token and the switch. A slide-up sheet,

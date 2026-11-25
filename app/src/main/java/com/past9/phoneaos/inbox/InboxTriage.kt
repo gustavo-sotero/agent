@@ -1,0 +1,122 @@
+package com.past9.phoneaos.inbox
+
+import android.content.Context
+import androidx.room.withTransaction
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.past9.phoneaos.App
+import com.past9.phoneaos.data.InboxItemRow
+import com.past9.phoneaos.data.TaskRow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/**
+ * Batched triage: the model reads at most twenty new items and suggests a priority, a reason and,
+ * optionally, a task. Nothing reaches the task list unless the user turned auto-task on (V5).
+ */
+object InboxTriage {
+    const val WORK = "inbox_triage"
+    private const val BATCH = 20
+
+    suspend fun run(context: Context): Int {
+        val g = App.graph(context)
+        val db = g.db
+        val items = db.inbox().page("new", BATCH).filter { it.triagedAt == 0L }
+        if (items.isEmpty()) return 0
+
+        val advice = runCatching {
+            parse(g.runtime.runBackground("Inbox triage", prompt(items)))
+        }.getOrDefault(emptyMap())
+        val autoTask = g.settings.inboxAutoTask()
+
+        var done = 0
+        for (item in items) {
+            val a = advice[item.id]
+            val now = System.currentTimeMillis()
+            db.withTransaction {
+                var taskId = item.taskId
+                val suggestion = a?.task.orEmpty().trim()
+                if (autoTask && suggestion.isNotEmpty()) {
+                    taskId = db.tasks().insertTask(
+                        TaskRow(
+                            title = suggestion,
+                            notes = item.body,
+                            owner = "user",
+                            status = "todo",
+                            createdAt = now,
+                            updatedAt = now,
+                        )
+                    )
+                }
+                db.inbox().update(
+                    item.copy(
+                        priority = a?.priority ?: "normal",
+                        why = a?.why.orEmpty(),
+                        triagedAt = now,
+                        taskId = taskId,
+                    )
+                )
+            }
+            done++
+        }
+        return done
+    }
+
+    fun ensure(context: Context) {
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            WORK,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<TriageWorker>(30, TimeUnit.MINUTES).build(),
+        )
+    }
+
+    class TriageWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
+        override suspend fun doWork(): Result {
+            runCatching { run(applicationContext) }
+            return Result.success()
+        }
+    }
+
+    private fun prompt(items: List<InboxItemRow>): String = buildString {
+        append("Triage these phone notifications. For each one reply with a priority (high, normal or low), ")
+        append("one short reason in the user's language, and a task title only when it clearly asks for an action. ")
+        append("Reply with a JSON array only, no prose, like ")
+        append("""[{"id":1,"priority":"normal","why":"...","task":""}]""")
+        append(".\n")
+        for (item in items) {
+            append("- id ${item.id}; app ${item.app}; title ${item.title}; body ${item.body}\n")
+        }
+    }
+
+    private data class Advice(val priority: String, val why: String, val task: String)
+
+    private fun parse(raw: String?): Map<Long, Advice> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val from = raw.indexOf('[')
+        val to = raw.lastIndexOf(']')
+        if (from < 0 || to <= from) return emptyMap()
+        return runCatching {
+            val array = JSONArray(raw.substring(from, to + 1))
+            buildMap {
+                for (i in 0 until array.length()) {
+                    val o = array.optJSONObject(i) ?: continue
+                    val id = o.optLong("id", 0)
+                    if (id <= 0) continue
+                    val priority = o.optString("priority").lowercase()
+                    put(
+                        id,
+                        Advice(
+                            priority = if (priority in setOf("high", "normal", "low")) priority else "normal",
+                            why = o.optString("why").trim(),
+                            task = o.optString("task").trim(),
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+}
