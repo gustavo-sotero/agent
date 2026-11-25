@@ -152,6 +152,17 @@ Your phone can be the remote, not the engine. Under **Connections, Machines** yo
 - **Commands that change things ask first.** The card shows the exact command, unless you switch on *Run without asking* for that machine.
 - **At home**, put the phone and the computer on the same [Tailscale](https://tailscale.com) network and use the computer's tailnet address. On Windows, turn on *OpenSSH Server* under Settings, Optional features, or run `sshd` inside WSL.
 
+## Places and geofenced reminders
+
+Under **Settings, Places** you can save a position and a trigger: when you enter or leave its radius, the phone shows a reminder, adds a task, or wakes the agent. The radius is 100-500 m (150 m by default), each trigger has a 30 minute cooldown, and a task runs once per day per trigger.
+
+- **Needs Google Play services and location allowed all the time.** Without them the screen says so and links to the setting; there is no fallback. No new permission is declared for this.
+- **One fence per place and event**, so a trigger registered while you are away never fires a false exit.
+- **Your coordinates stay on the phone**: the chat tools list places and triggers without latitude, longitude or address, and the only Google Play services call is the availability check.
+- **A "Simulate" button** on the Places screen runs the same handler the geofence receiver uses, for testing.
+
+Details, rules and limits: [`docs/places.md`](docs/places.md).
+
 ## Connect other apps: intents, MacroDroid, Tasker
 
 The agent talks to the other apps on your phone the way Android apps talk to each other, with intents, and other apps can talk to it the same way. Everything stays on the phone.

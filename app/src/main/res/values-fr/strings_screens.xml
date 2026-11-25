@@ -479,4 +479,23 @@
     <string name="settings_habit_week_start">La semaine commence</string>
     <string name="settings_habit_week_start_sub">La grille et la série suivent ce jour</string>
     <string name="habits_rate_value">%1$d%%</string>
+    <string name="places_title">Places</string>
+    <string name="places_sub">Saved places</string>
+    <string name="places_empty">Nothing saved</string>
+    <string name="places_new">New place</string>
+    <string name="places_name">Place name</string>
+    <string name="places_radius_value">%1$d m</string>
+    <string name="places_use_location">Current location</string>
+    <string name="places_no_play">Unavailable</string>
+    <string name="places_no_background">Autoriser la localisation en permanence</string>
+    <string name="places_open_settings">Open settings</string>
+    <string name="places_enter">Enter</string>
+    <string name="places_exit">Exit</string>
+    <string name="places_action_remind">Reminder</string>
+    <string name="places_action_task">Task</string>
+    <string name="places_action_wake">Wake</string>
+    <string name="places_simulate">Simulate</string>
+    <string name="places_remove">Remove</string>
+    <string name="settings_places_sub">Geofenced reminders</string>
+    <string name="bg_no_location">La localisation n\'est pas autorisée en permanence, donc les lieux ne peuvent pas te rappeler.</string>
 </resources>

@@ -462,4 +462,23 @@
     <string name="settings_habit_week_start">ವಾರ ಆರಂಭ</string>
     <string name="settings_habit_week_start_sub">ಗ್ರಿಡ್ ಮತ್ತು ಸರಣಿ ಈ ದಿನವನ್ನು ಅನುಸರಿಸುತ್ತವೆ</string>
     <string name="habits_rate_value">%1$d%%</string>
+    <string name="places_title">Places</string>
+    <string name="places_sub">Saved places</string>
+    <string name="places_empty">Nothing saved</string>
+    <string name="places_new">New place</string>
+    <string name="places_name">Place name</string>
+    <string name="places_radius_value">%1$d m</string>
+    <string name="places_use_location">Current location</string>
+    <string name="places_no_play">Unavailable</string>
+    <string name="places_no_background">ಸ್ಥಳಕ್ಕೆ ಯಾವಾಗಲೂ ಅನುಮತಿಸಿ</string>
+    <string name="places_open_settings">Open settings</string>
+    <string name="places_enter">Enter</string>
+    <string name="places_exit">Exit</string>
+    <string name="places_action_remind">Reminder</string>
+    <string name="places_action_task">Task</string>
+    <string name="places_action_wake">Wake</string>
+    <string name="places_simulate">Simulate</string>
+    <string name="places_remove">Remove</string>
+    <string name="settings_places_sub">Geofenced reminders</string>
+    <string name="bg_no_location">ಸ್ಥಳಕ್ಕೆ ಯಾವಾಗಲೂ ಅನುಮತಿ ಇಲ್ಲ, ಆದ್ದರಿಂದ ಸ್ಥಳಗಳು ನಿಮಗೆ ನೆನಪಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ.</string>
 </resources>

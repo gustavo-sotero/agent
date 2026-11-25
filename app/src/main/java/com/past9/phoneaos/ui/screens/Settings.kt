@@ -57,6 +57,8 @@ data class SettingsActions(
     val onLinked: () -> Unit = {},
     /** Settings > Recordings: the dictations kept on this phone. */
     val onRecordings: () -> Unit = {},
+    /** Settings > Places: geofenced reminders. */
+    val onPlaces: () -> Unit = {},
     /** Settings > Automation from other apps (GitHub issue #18): the switch that lets a macro fire a routine. */
     val setAutomationAllowed: (Boolean) -> Unit = {},
     /** A fresh token; every macro holding the old one stops working. */
@@ -263,6 +265,10 @@ fun SettingsScreen(
             Line(Icons.Rounded.Inbox, stringResource(R.string.inbox_title), stringResource(R.string.settings_inbox_sub)) { inboxSheet = true }
         }
         if (inboxSheet) InboxSettingsSheet { inboxSheet = false }
+        SectionHeader(stringResource(R.string.places_title), stringResource(R.string.settings_places_sub), Modifier.padding(start = 4.dp, top = 12.dp))
+        AppCard(padding = PaddingValues(vertical = 4.dp)) {
+            Line(Icons.Rounded.Place, stringResource(R.string.places_title), stringResource(R.string.settings_places_sub)) { actions.onPlaces() }
+        }
         if (weekSheet) com.past9.phoneaos.ui.ChoiceSheet(
             Icons.Rounded.CalendarToday,
             stringResource(R.string.habits_title),

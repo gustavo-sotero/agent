@@ -763,6 +763,58 @@ class MainActivity : ComponentActivity() {
                         bottomPadding = listPad + navInset,
                     )
                 }
+                composable("places") {
+                    var placeBump by remember { mutableIntStateOf(0) }
+                    val places by remember(dataDb) { dataDb.places().placesFlow() }.collectAsStateWithLifecycle(emptyList())
+                    val triggers = com.past9.phoneaos.ui.rememberLoaded(placeBump) { dataDb.places().triggers() } ?: emptyList()
+                    val available = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.places.Geofences.available(applicationContext) } ?: false
+                    val canEnable = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.places.Geofences.canEnable(applicationContext) } ?: false
+                    com.past9.phoneaos.ui.screens.PlacesScreen(
+                        places = places,
+                        triggers = triggers,
+                        available = available,
+                        canEnable = canEnable,
+                        actions = com.past9.phoneaos.ui.screens.PlaceActions(
+                            onBack = { nav.popBackStack() },
+                            onAdd = { name, radius ->
+                                scope.launch {
+                                    val fix = com.past9.phoneaos.tools.PhoneLocationTool(applicationContext).current()
+                                    if (fix != null) {
+                                        dataDb.places().insert(
+                                            com.past9.phoneaos.data.PlaceRow(
+                                                name = name,
+                                                lat = fix.lat,
+                                                lng = fix.lng,
+                                                radiusM = com.past9.phoneaos.places.GeofencePlan.clampRadius(radius),
+                                                createdAt = System.currentTimeMillis(),
+                                            )
+                                        )
+                                        com.past9.phoneaos.places.Geofences.sync(applicationContext)
+                                        placeBump++
+                                    }
+                                }
+                            },
+                            onDelete = { place ->
+                                scope.launch {
+                                    dataDb.places().deleteTriggersFor(place.id)
+                                    dataDb.places().delete(place.id)
+                                    com.past9.phoneaos.places.Geofences.sync(applicationContext)
+                                    placeBump++
+                                }
+                            },
+                            onSimulate = { place, event -> scope.launch { com.past9.phoneaos.places.Geofences.handle(applicationContext, place.id, event) } },
+                            onOpenSettings = { com.past9.phoneaos.tools.PhoneLocation.openAppSettings(this@MainActivity) },
+                            onToggleTask = { trigger, on ->
+                                scope.launch {
+                                    dataDb.places().updateTrigger(trigger.copy(enabled = on))
+                                    com.past9.phoneaos.places.Geofences.sync(applicationContext)
+                                    placeBump++
+                                }
+                            },
+                        ),
+                        bottomPadding = listPad + navInset,
+                    )
+                }
                 composable("recordings?box={box}") { e ->
                     com.past9.phoneaos.ui.screens.RecordingsScreen(e.arguments?.getString("box")?.ifBlank { null } ?: "main", onBack = { nav.popBackStack() })
                 }
@@ -1107,7 +1159,8 @@ class MainActivity : ComponentActivity() {
                     // peek() is null when nothing is handed off; loading draws the row's own subtitle, so both are "no line".
                     val handoff = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.handoff.HandoffStore.peek(this@MainActivity) ?: "" }?.takeIf { it.isNotBlank() }
                     val problems = com.past9.phoneaos.ui.rememberLoaded(problemsBump) {
-                        com.past9.phoneaos.system.Background.problems(com.past9.phoneaos.system.Background.check(this@MainActivity), this@MainActivity)
+                        val hasPlaces = runCatching { kotlinx.coroutines.runBlocking { g.db.places().places().isNotEmpty() } }.getOrDefault(false)
+                        com.past9.phoneaos.system.Background.problems(com.past9.phoneaos.system.Background.check(this@MainActivity), this@MainActivity, hasPlaces = hasPlaces)
                     }
                     val screensOn = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.screen.Screens.on(this@MainActivity) }
                     val nextOnlyOn = com.past9.phoneaos.ui.rememberLoaded(Unit) { g.settings.focusNextOnly() }
@@ -1139,6 +1192,7 @@ class MainActivity : ComponentActivity() {
                         setLanguage = { com.past9.phoneaos.system.AppLocale.set(this@MainActivity, it) },
                         onLinked = { nav.navigate("linked") },
                         onRecordings = { nav.navigate("recordings?box=main") },
+                        onPlaces = { nav.navigate("places") },
                         linkedLine = linkedLine,
                         setAutomationAllowed = { on -> g.settings.setAutomationAllowed(on) },
                         rotateAutomationToken = { g.settings.rotateAutomationToken() },

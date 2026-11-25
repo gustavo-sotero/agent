@@ -233,6 +233,14 @@ class PhoneLocationTool(private val context: Context, private val askMs: Long = 
         return PhoneLocation.Fix(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else null, l.time, age.coerceAtLeast(0), l.provider ?: "unknown")
     }
 
+    /** A fresh position for the Places screen and tools, from the best provider that answers. */
+    suspend fun current(): PhoneLocation.Fix? {
+        val lm = context.getSystemService(LocationManager::class.java) ?: return null
+        val providers = PhoneLocation.providers({ runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) })
+        val l = oneFix(lm, providers) ?: providers.firstNotNullOfOrNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }
+        return l?.let { fixOf(it, System.currentTimeMillis()) }
+    }
+
     /** One position from the best provider that answers, then every listener is removed. */
     @SuppressLint("MissingPermission")
     private suspend fun oneFix(lm: LocationManager, providers: List<String>): Location? = suspendCancellableCoroutine { cont ->
