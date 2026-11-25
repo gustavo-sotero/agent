@@ -447,4 +447,7 @@
     <string name="inbox_auto_task_sub">Default off</string>
     <string name="inbox_retention">Keep days</string>
     <string name="inbox_muted_apps">Muted apps</string>
+    <string name="habit_due">C\'est l\'heure.</string>
+    <string name="habit_partial">Partial</string>
+    <string name="habit_paused">Paused</string>
 </resources>

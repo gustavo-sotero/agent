@@ -602,6 +602,7 @@
         <receiver android:name=".system.AlarmReceiver" android:exported="false" />
         <receiver android:name=".triggers.ReminderActionReceiver" android:exported="false" />
         <receiver android:name=".triggers.FocusActionReceiver" android:exported="false" />
+        <receiver android:name=".triggers.HabitActionReceiver" android:exported="false" />
         <!-- Intents in: any app fires a routine or sends an instruction. Exported on purpose; the token extra is the lock. -->
         <receiver android:name=".automation.IntentTriggerReceiver" android:exported="true">
             <intent-filter>
