@@ -405,4 +405,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">ఫలితం లేకుండా ముగించు</string>
     <string name="focus_left">%1$d నిమిషాలు మిగిలాయి</string>
+    <string name="home_timeline_sub">రోజు ఎలా ఉంది</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">మీ రోజు మారింది. కొత్త ప్రణాళికను వర్తించాలా?</string>
+    <string name="plan_not_fit">%1$s కి %2$d నిమిషాలు కావాలి మరియు అతిపెద్ద ఖాళీ %3$d నిమిషాలు.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

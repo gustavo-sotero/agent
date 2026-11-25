@@ -405,4 +405,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">முடிவு இல்லாமல் முடி</string>
     <string name="focus_left">%1$d நிமிடம் மீதம்</string>
+    <string name="home_timeline_sub">நாள் எப்படி இருக்கிறது</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">உங்கள் நாள் மாறியது. புதிய திட்டத்தைப் பயன்படுத்தவா?</string>
+    <string name="plan_not_fit">%1$s க்கு %2$d நிமிடம் தேவை, மிகப்பெரிய இடைவெளி %3$d நிமிடம்.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

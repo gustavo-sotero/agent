@@ -439,4 +439,11 @@
     <string name="focus_paused">Wstrzymano</string>
     <string name="focus_end_without">Zakończ bez wyniku</string>
     <string name="focus_left">Pozostało %1$d min</string>
+    <string name="home_timeline_sub">Jak wygląda dzień</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">Twój dzień się zmienił. Zastosować nowy plan?</string>
+    <string name="plan_not_fit">%1$s potrzebuje %2$d min, a największa luka to %3$d min.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

@@ -405,4 +405,11 @@
     <string name="focus_paused">Pausiert</string>
     <string name="focus_end_without">Ohne Ergebnis beenden</string>
     <string name="focus_left">Noch %1$d Min.</string>
+    <string name="home_timeline_sub">Wie der Tag aussieht</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">Dein Tag hat sich geändert. Neuen Plan anwenden?</string>
+    <string name="plan_not_fit">%1$s braucht %2$d Min., und die größte Lücke ist %3$d Min.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

@@ -560,6 +560,11 @@ class MainActivity : ComponentActivity() {
         val cards by g.cards.cards.collectAsStateWithLifecycle()
         val miniApps by com.past9.phoneaos.miniapps.MiniAppsHub.apps.collectAsStateWithLifecycle()
         LaunchedEffect(Unit) { com.past9.phoneaos.miniapps.MiniAppsHub.pendingOpen.collect { id -> if (id != null) { nav.navigate("miniapp/$id") { launchSingleTop = true }; com.past9.phoneaos.miniapps.MiniAppsHub.pendingOpen.value = null } } }
+        // The watcher only proposes; the morning summary only reads the plan the user applied.
+        LaunchedEffect(Unit) {
+            com.past9.phoneaos.triggers.Replanner.install(applicationContext)
+            com.past9.phoneaos.triggers.MorningSummary.sync(applicationContext)
+        }
         var openCard by remember { mutableStateOf<String?>(null) }
         // A new conversation started here or from Settings: its undo is an in-memory snapshot, and a paired phone
         // asks first because the chat being cleared is the computer's.
@@ -568,10 +573,22 @@ class MainActivity : ComponentActivity() {
         val profileProjects = rememberProfileProjects()
         val needStore = com.past9.phoneaos.ui.rememberLoaded(Unit) { NeedStore.of(applicationContext) }
         val nextCommitment = nextCommitmentCard()
+        var planReload by remember { mutableStateOf(0) }
+        var planSheet by remember { mutableStateOf(false) }
+        var planProposal by remember { mutableStateOf<com.past9.phoneaos.plan.Proposal?>(null) }
+        val planBlocks = com.past9.phoneaos.ui.rememberLoaded(planReload) {
+            val row = runCatching { g.db.plans().plan(java.time.LocalDate.now().toString()) }.getOrNull()
+            row?.let { com.past9.phoneaos.tools.PlanTools.decode(it.json) } ?: emptyList()
+        } ?: emptyList()
         var refreshingCard by remember { mutableStateOf<String?>(null) }
         val home = HomeState(settings.agentName, settings.userName, status, items, goals, tasks, routines,
             notifRows.count { it.postedAt > System.currentTimeMillis() - 86_400_000L }, settings.notifApps.size, browserLive, cards = cards.filter { it.pinned }, miniApps = miniApps,
-            people = everyPerson, inbox = inboxNeeds, nextCommitment = nextCommitment)
+            people = everyPerson, inbox = inboxNeeds, nextCommitment = nextCommitment, timeline = planBlocks)
+        fun openPlan() {
+            planSheet = true
+            planProposal = null
+            scope.launch { planProposal = com.past9.phoneaos.tools.PlanTools(applicationContext, dataDb).proposal() }
+        }
         // Nothing floats over the content: the sidebar is the way around, so a list only needs a breath below its last
         // row. Pages built on SubScreen already get the system inset from their scaffold; Home draws to the screen
         // edge, and a screen with a FAB passes the inset down too, because the button's padding is what lifts it off a
@@ -657,10 +674,24 @@ class MainActivity : ComponentActivity() {
                             needs = needStore,
                             onInbox = { nav.navigate("notifications") },
                             onNextCommitment = { },
-                            // The planner lands with Phase V; until then the day is planned on the task list.
-                            onPlanMyDay = { go("tasks") },
+                            onPlanMyDay = { openPlan() },
                             onFocus = { go("focus") },
                         ), bottomPadding = listPad + navInset)
+                    }
+                    if (planSheet && planProposal != null) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { planSheet = false }) {
+                        com.past9.phoneaos.ui.cards.PlanProposalCard(
+                            date = java.time.LocalDate.now().toString(),
+                            proposal = planProposal!!,
+                            onApply = {
+                                scope.launch {
+                                    com.past9.phoneaos.tools.PlanTools(applicationContext, dataDb).apply(planProposal!!, java.time.LocalDate.now().toString())
+                                    planReload++
+                                    planSheet = false
+                                    com.past9.phoneaos.ui.AppNotice.say(getString(R.string.plan_applied))
+                                }
+                            },
+                            onDismiss = { planSheet = false },
+                        )
                     }
                 }
                 composable("focus") {
@@ -770,7 +801,23 @@ class MainActivity : ComponentActivity() {
                         onReminder = { t, intensity, snooze -> ops.updateTask(t.copy(reminder = intensity,
                             dueAt = snooze?.let { System.currentTimeMillis() + it * 60_000 } ?: t.dueAt, updatedAt = System.currentTimeMillis())) },
                         onFocus = { t -> scope.launch { com.past9.phoneaos.triggers.FocusAlarms.start(this@MainActivity, 25, t.title, t.id) }; go("focus") },
+                        onPlan = { openPlan() },
                     ))
+                    if (planSheet && planProposal != null) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { planSheet = false }) {
+                        com.past9.phoneaos.ui.cards.PlanProposalCard(
+                            date = java.time.LocalDate.now().toString(),
+                            proposal = planProposal!!,
+                            onApply = {
+                                scope.launch {
+                                    com.past9.phoneaos.tools.PlanTools(applicationContext, dataDb).apply(planProposal!!, java.time.LocalDate.now().toString())
+                                    planReload++
+                                    planSheet = false
+                                    com.past9.phoneaos.ui.AppNotice.say(getString(R.string.plan_applied))
+                                }
+                            },
+                            onDismiss = { planSheet = false },
+                        )
+                    }
                 }
                 // People: the personal CRM (GitHub issue #13). The permission for contacts is asked when Import is
                 // tapped, never at app start.

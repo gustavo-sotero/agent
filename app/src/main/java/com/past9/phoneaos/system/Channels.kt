@@ -48,9 +48,15 @@ object Channels {
         return PLACES
     }
 
+    fun morning(context: Context): String {
+        ensure(context, MORNING) { NotificationChannel(MORNING, "Morning", NotificationManager.IMPORTANCE_DEFAULT) }
+        return MORNING
+    }
+
     private const val FOCUS = "focus"
     private const val INBOX = "inbox"
     private const val PLACES = "places"
+    private const val MORNING = "morning"
 
     private fun ensure(context: Context, id: String, create: () -> NotificationChannel): NotificationChannel? {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return null

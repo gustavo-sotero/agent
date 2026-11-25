@@ -405,4 +405,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">Tapusin nang walang resulta</string>
     <string name="focus_left">%1$d min ang natitira</string>
+    <string name="home_timeline_sub">Ano ang hitsura ng araw</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">Nagbago ang araw mo. Ilapat ang bagong plano?</string>
+    <string name="plan_not_fit">Kailangan ng %1$s ang %2$d min at ang pinakamalaking puwang ay %3$d min.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

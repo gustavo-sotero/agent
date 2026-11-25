@@ -404,4 +404,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">Afslut uden resultat</string>
     <string name="focus_left">%1$d min tilbage</string>
+    <string name="home_timeline_sub">Sådan ser dagen ud</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">Din dag har ændret sig. Vil du anvende den nye plan?</string>
+    <string name="plan_not_fit">%1$s kræver %2$d min, og det største hul er %3$d min.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

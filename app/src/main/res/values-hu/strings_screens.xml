@@ -405,4 +405,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">Befejezés eredmény nélkül</string>
     <string name="focus_left">%1$d perc van hátra</string>
+    <string name="home_timeline_sub">Hogyan néz ki a nap</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">Megváltozott a napod. Alkalmazza az új tervet?</string>
+    <string name="plan_not_fit">A(z) %1$s %2$d percet igényel, a legnagyobb rés pedig %3$d perc.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

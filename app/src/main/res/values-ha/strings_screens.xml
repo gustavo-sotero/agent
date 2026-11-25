@@ -404,4 +404,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">Ƙare ba tare da sakamako ba</string>
     <string name="focus_left">%1$d minti ya rage</string>
+    <string name="home_timeline_sub">Yadda ranar take</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">Ranarku ya canza. A yi sabon shiri?</string>
+    <string name="plan_not_fit">%1$s na bukatar %2$d min kuma babban rata shine %3$d min.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

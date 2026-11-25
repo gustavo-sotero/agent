@@ -439,4 +439,11 @@
     <string name="focus_paused">Пауза</string>
     <string name="focus_end_without">Завершить без результата</string>
     <string name="focus_left">Осталось %1$d мин</string>
+    <string name="home_timeline_sub">Как выглядит день</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">Твой день изменился. Применить новый план?</string>
+    <string name="plan_not_fit">%1$s нужно %2$d мин, а самый большой промежуток — %3$d мин.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

@@ -405,4 +405,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">Sonuç olmadan bitir</string>
     <string name="focus_left">%1$d dk kaldı</string>
+    <string name="home_timeline_sub">Gün nasıl görünüyor</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">Günün değişti. Yeni plan uygulansın mı?</string>
+    <string name="plan_not_fit">%1$s için %2$d dk gerekiyor ve en geniş boşluk %3$d dk.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

@@ -405,4 +405,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">Gqiba ngaphandle kwesiphumo</string>
     <string name="focus_left">%1$d yemizuzu iseleyo</string>
+    <string name="home_timeline_sub">Usuku lukhangeleka njani</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">Usuku lwakho lutshintshile. Sebenzisa isicwangciso esitsha?</string>
+    <string name="plan_not_fit">%1$s idinga %2$d min kwaye esona sithuba sikhulu yi %3$d min.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

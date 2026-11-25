@@ -405,4 +405,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">Fedisa ntle le sephetho</string>
     <string name="focus_left">%1$d metsotso e setseng</string>
+    <string name="home_timeline_sub">Hore na letsatsi le shebahala joang</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">Letsatsi la hao le fetohile. Kenya moralo o mocha?</string>
+    <string name="plan_not_fit">%1$s e hloka %2$d min mme sebaka se seholo ke %3$d min.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

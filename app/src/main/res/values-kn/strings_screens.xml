@@ -405,4 +405,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">ಫಲಿತಾಂಶವಿಲ್ಲದೆ ಮುಗಿಸಿ</string>
     <string name="focus_left">%1$d ನಿಮಿಷ ಬಾಕಿ</string>
+    <string name="home_timeline_sub">ದಿನ ಹೇಗೆ ಕಾಣುತ್ತದೆ</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">ನಿಮ್ಮ ದಿನ ಬದಲಾಗಿದೆ. ಹೊಸ ಯೋಜನೆ ಅನ್ವಯಿಸುವುದೇ?</string>
+    <string name="plan_not_fit">%1$s ಗೆ %2$d ನಿಮಿಷ ಬೇಕು ಮತ್ತು ಅತಿದೊಡ್ಡ ಅಂತರ %3$d ನಿಮಿಷ.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

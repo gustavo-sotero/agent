@@ -473,4 +473,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">إنهاء بدون نتيجة</string>
     <string name="focus_left">%1$d دقيقة متبقية</string>
+    <string name="home_timeline_sub">كيف يبدو اليوم</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">تغيّر يومك. هل تريد تطبيق الخطة الجديدة؟</string>
+    <string name="plan_not_fit">يحتاج %1$s إلى %2$d دقيقة وأوسع فراغ هو %3$d دقيقة.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

@@ -422,4 +422,11 @@
     <string name="focus_paused">In pausa</string>
     <string name="focus_end_without">Termina senza esito</string>
     <string name="focus_left">%1$d min rimasti</string>
+    <string name="home_timeline_sub">Come appare la giornata</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">La tua giornata è cambiata. Applicare il nuovo piano?</string>
+    <string name="plan_not_fit">%1$s richiede %2$d min e lo spazio più ampio è di %3$d min.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

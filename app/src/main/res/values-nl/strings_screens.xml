@@ -405,4 +405,11 @@
     <string name="focus_paused">Gepauzeerd</string>
     <string name="focus_end_without">Beëindigen zonder resultaat</string>
     <string name="focus_left">Nog %1$d min</string>
+    <string name="home_timeline_sub">Hoe de dag eruitziet</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">Je dag is veranderd. Het nieuwe plan toepassen?</string>
+    <string name="plan_not_fit">%1$s heeft %2$d min nodig en de grootste opening is %3$d min.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

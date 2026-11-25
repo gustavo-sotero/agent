@@ -388,4 +388,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">결과 없이 종료</string>
     <string name="focus_left">%1$d분 남음</string>
+    <string name="home_timeline_sub">오늘의 흐름</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">하루가 바뀌었습니다. 새 계획을 적용할까요?</string>
+    <string name="plan_not_fit">%1$s에는 %2$d분이 필요하지만 가장 큰 빈틈은 %3$d분입니다.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

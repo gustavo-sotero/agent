@@ -60,6 +60,8 @@ data class TaskActions(
     val onDelete: (TaskRow) -> Unit = {},
     val onAsk: (String) -> Unit = {},
     val onFocus: (TaskRow) -> Unit = {},
+    /** Opens the plan proposal for today, from the sheet of a task the day plans around. */
+    val onPlan: () -> Unit = {},
     /** task, new intensity (or "none"), snooze minutes (null = just change the intensity) */
     val onReminder: (TaskRow, String, Long?) -> Unit = { _, _, _ -> },
 )
@@ -292,6 +294,10 @@ internal fun TaskSheet(t: TaskRow, actions: TaskActions, state: ReminderStateRow
             if (!done && t.owner == "user") TextButton(onClick = { actions.onFocus(t); onDismiss() }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                 Icon(Icons.Rounded.Timer, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.focus_title))
             }
+            // The planner works around this step's own estimate; it only proposes.
+            if (!done && t.owner == "user") TextButton(onClick = { actions.onPlan(); onDismiss() }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Icon(Icons.Rounded.Event, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.home_plan_my_day))
+            }
             if (!done && t.owner == "user") TextButton(onClick = { actions.onAsk("Help me with task #${t.id}: ${t.title}"); onDismiss() }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                 Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.tasks_ask_agent))
             }
@@ -341,6 +347,7 @@ internal fun TaskSheet(t: TaskRow, actions: TaskActions, state: ReminderStateRow
                 if (SubField.BLOCKED in fields) add(stringResource(R.string.tasks_needs, t.blocker) to cs.onSurface)
                 if (SubField.LATE in fields) t.dueAt?.let { add(stringResource(R.string.tasks_late, dueLabel(it)) to tone) }
                 else if (SubField.DUE in fields) t.dueAt?.let { add(dueLabel(it) to tone) }
+                if (SubField.SCHEDULED in fields) t.scheduledAt?.let { add(stringResource(R.string.tasks_scheduled, dueLabel(it)) to cs.onSurfaceVariant) }
                 if (SubField.NOTES in fields) add(t.notes to cs.onSurface)
                 if (SubField.YOURS in fields) add(stringResource(R.string.tasks_you) to cs.onSurface)
             }

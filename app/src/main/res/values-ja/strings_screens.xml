@@ -388,4 +388,11 @@
     <string name="focus_paused">一時停止中</string>
     <string name="focus_end_without">結果なしで終了</string>
     <string name="focus_left">残り%1$d分</string>
+    <string name="home_timeline_sub">今日の流れ</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">今日の予定が変わりました。新しい計画を適用しますか？</string>
+    <string name="plan_not_fit">%1$s には %2$d 分必要ですが、最大の空きは %3$d 分です。</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

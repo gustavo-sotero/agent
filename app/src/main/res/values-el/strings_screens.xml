@@ -405,4 +405,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">Τερματισμός χωρίς αποτέλεσμα</string>
     <string name="focus_left">Απομένουν %1$d λεπτά</string>
+    <string name="home_timeline_sub">Πώς φαίνεται η μέρα</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">Η μέρα σου άλλαξε. Εφαρμογή του νέου πλάνου;</string>
+    <string name="plan_not_fit">Το %1$s χρειάζεται %2$d λεπτά και το μεγαλύτερο κενό είναι %3$d λεπτά.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

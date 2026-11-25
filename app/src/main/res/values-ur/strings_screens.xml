@@ -405,4 +405,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">نتیجے کے بغیر ختم کریں</string>
     <string name="focus_left">%1$d منٹ باقی</string>
+    <string name="home_timeline_sub">دن کیسا لگ رہا ہے</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">آپ کا دن بدل گیا۔ نئی منصوبہ بندی لاگو کریں؟</string>
+    <string name="plan_not_fit">%1$s کو %2$d منٹ درکار ہیں اور سب سے بڑا وقفہ %3$d منٹ ہے۔</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

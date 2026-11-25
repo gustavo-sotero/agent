@@ -388,4 +388,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">បញ្ចប់ដោយគ្មានលទ្ធផល</string>
     <string name="focus_left">នៅសល់ %1$d នាទី</string>
+    <string name="home_timeline_sub">ថ្ងៃនេះមើលទៅយ៉ាងណា</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">ថ្ងៃរបស់អ្នកបានផ្លាស់ប្ដូរ។ អនុវត្តផែនការថ្មី?</string>
+    <string name="plan_not_fit">%1$s ត្រូវការ %2$d នាទី ហើយចន្លោះធំបំផុតគឺ %3$d នាទី។</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

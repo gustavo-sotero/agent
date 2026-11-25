@@ -366,10 +366,12 @@ class AgentRuntime(
      */
     fun tools(forHelper: Boolean = false, turn: Turn = mainTurn): List<Tool> {
         if (forHelper) return workerTools().map { Gated(it) }
+        val planner = com.past9.phoneaos.tools.PlanTools(context, db)
         val own = listOf(
             NowTool(),
             com.past9.phoneaos.tools.TimeUntilTool(), com.past9.phoneaos.tools.CommitmentPlanTool(context),
             com.past9.phoneaos.tools.FocusStartTool(context), com.past9.phoneaos.tools.FocusStatusTool(context), com.past9.phoneaos.tools.FocusStopTool(context),
+            planner.planDay, planner.planApply, planner.planShow,
             MemorySearchTool(db.memory()), MemorySaveTool(db.memory()), MemoryGetTool(db.memory()), MemoryUpdateTool(db.memory()),
             TaskListTool(db.tasks()), TaskAddTool(db.tasks()), TaskUpdateTool(db.tasks()), TaskDeleteTool(db.tasks()), TaskBreakdownTool(),
             com.past9.phoneaos.tools.ReminderSetTool(context),

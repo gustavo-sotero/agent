@@ -405,4 +405,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">ഫലമില്ലാതെ അവസാനിപ്പിക്കുക</string>
     <string name="focus_left">%1$d മിനിറ്റ് ബാക്കി</string>
+    <string name="home_timeline_sub">ദിവസം എങ്ങനെയിരിക്കുന്നു</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">നിങ്ങളുടെ ദിവസം മാറി. പുതിയ പദ്ധതി പ്രയോഗിക്കണോ?</string>
+    <string name="plan_not_fit">%1$s ന് %2$d മിനിറ്റ് വേണം, ഏറ്റവും വലിയ ഇടവേള %3$d മിനിറ്റാണ്.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

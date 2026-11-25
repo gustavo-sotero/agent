@@ -32,6 +32,7 @@ import com.past9.phoneaos.data.ChatItem
 import com.past9.phoneaos.data.GoalRow
 import com.past9.phoneaos.data.TaskRow
 import com.past9.phoneaos.data.TriggerRow
+import com.past9.phoneaos.plan.Block
 import com.past9.phoneaos.triggers.Routines
 import com.past9.phoneaos.ui.AgentAvatar
 import com.past9.phoneaos.ui.AppNotice
@@ -45,6 +46,7 @@ import com.past9.phoneaos.ui.subFields
 import com.past9.phoneaos.ui.theme.Eyebrow
 import com.past9.phoneaos.ui.theme.LocalExtra
 import org.json.JSONObject
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -75,6 +77,8 @@ data class HomeState(
     val inbox: List<com.past9.phoneaos.data.InboxItemRow> = emptyList(),
     /** The next commitment on the calendar, with the mark before it; null until the calendar knows one. */
     val nextCommitment: CommitmentCard? = null,
+    /** Today's applied plan; when it has blocks the commitment slot shows the timeline instead. */
+    val timeline: List<com.past9.phoneaos.plan.Block> = emptyList(),
 )
 
 /**
@@ -247,9 +251,14 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
                 }
             }
         } else item(key = "needs-none") { NothingNeedsYou(Modifier.padding(top = 2.dp)) }
-        // The next commitment, fed by the calendar (Phase IV); until then the block offers the planner.
-        item { SectionHeader(stringResource(R.string.home_next_commitment), stringResource(R.string.home_next_commitment_sub), Modifier.padding(start = 4.dp, top = 6.dp)) }
-        item(key = "commitment") { CommitmentBlock(s.nextCommitment, actions.onNextCommitment, actions.onPlanMyDay) }
+        if (s.timeline.isNotEmpty()) {
+            item { SectionHeader(stringResource(R.string.tasks_today), stringResource(R.string.home_timeline_sub), Modifier.padding(start = 4.dp, top = 6.dp)) }
+            item(key = "timeline") { TimelineBlock(s.timeline, actions.onPlanMyDay) }
+        } else {
+            // The next commitment, fed by the calendar (Phase IV); until then the block offers the planner.
+            item { SectionHeader(stringResource(R.string.home_next_commitment), stringResource(R.string.home_next_commitment_sub), Modifier.padding(start = 4.dp, top = 6.dp)) }
+            item(key = "commitment") { CommitmentBlock(s.nextCommitment, actions.onNextCommitment, actions.onPlanMyDay) }
+        }
     }
     val secondary: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
         item { SectionHeader(stringResource(R.string.home_todos), if (myTodos.isEmpty()) stringResource(R.string.home_todos_empty) else pluralStringResource(R.plurals.home_todos_open, myTodos.size, myTodos.size), Modifier.padding(start = 4.dp, top = 6.dp)) {
@@ -322,6 +331,29 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
                 else -> Needs.snoozeUntil(id)?.let { store.snooze(n, it) }
             }
         })
+    }
+}
+
+/** Today's applied plan as a short timeline; the planner stays one tap away at its foot. */
+@Composable
+private fun TimelineBlock(blocks: List<Block>, onPlan: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val zone = ZoneId.systemDefault()
+    val fmt = DateTimeFormatter.ofPattern("HH:mm")
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(vertical = 6.dp)) {
+            blocks.forEachIndexed { i, b ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${fmt.format(Instant.ofEpochMilli(b.start).atZone(zone))}–${fmt.format(Instant.ofEpochMilli(b.end).atZone(zone))}", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+                    Spacer(Modifier.width(14.dp))
+                    Text(b.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                if (i != blocks.lastIndex) HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = cs.outlineVariant)
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onPlan) { Text(stringResource(R.string.home_plan_my_day)) }
+            }
+        }
     }
 }
 
@@ -423,6 +455,7 @@ fun TodoLine(t: TaskRow, today: LocalDate, onToggle: (TaskRow) -> Unit,
     if (SubField.BLOCKED in fields) parts.add(stringResource(R.string.tasks_needs, t.blocker))
     if (SubField.LATE in fields) { val due = t.dueAt; if (due != null) parts.add(stringResource(R.string.tasks_late, dueLabel(due))) }
     else if (SubField.DUE in fields) { val due = t.dueAt; if (due != null) parts.add(dueLabel(due)) }
+    if (SubField.SCHEDULED in fields) { val at = t.scheduledAt; if (at != null) parts.add(stringResource(R.string.tasks_scheduled, dueLabel(at))) }
     if (SubField.NOTES in fields) parts.add(t.notes)
     if (SubField.YOURS in fields) parts.add(stringResource(R.string.tasks_you))
     val label = parts.joinToString(" - ").takeIf { it.isNotBlank() }

@@ -405,4 +405,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">ያለ ውጤት ጨርስ</string>
     <string name="focus_left">%1$d ደቂቃ ቀርቷል</string>
+    <string name="home_timeline_sub">ቀኑ እንዴት እንደሚመስል</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">ቀንዎ ተቀይሯል። አዲሱን እቅድ ይተግብሩ?</string>
+    <string name="plan_not_fit">%1$s ይፈልጋል %2$d ደቂቃ እና ትልቁ ክፍተት %3$d ደቂቃ ነው።</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

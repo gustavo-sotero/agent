@@ -217,6 +217,29 @@ class SettingsStore(context: Context) {
     fun focusNextOnly(): Boolean = extra("focus_next_only") == "true"
     fun setFocusNextOnly(on: Boolean) = setExtraNow("focus_next_only", if (on) "true" else "false")
 
+    /** The work window the day planner packs into. */
+    fun workHours(): Pair<java.time.LocalTime, java.time.LocalTime> {
+        val raw = extra("work_hours") ?: "09:00-18:00"
+        val start = runCatching { java.time.LocalTime.parse(raw.substringBefore('-')) }.getOrNull() ?: java.time.LocalTime.of(9, 0)
+        val end = runCatching { java.time.LocalTime.parse(raw.substringAfter('-')) }.getOrNull() ?: java.time.LocalTime.of(18, 0)
+        return start to end
+    }
+
+    fun setWorkHours(start: java.time.LocalTime, end: java.time.LocalTime) =
+        setExtraNow("work_hours", "%02d:%02d-%02d:%02d".format(start.hour, start.minute, end.hour, end.minute))
+
+    fun defaultTaskMin(): Int = minutes("default_task_min", 25)
+    fun planBufferMin(): Int = minutes("plan_buffer_min", 10)
+
+    fun morningSummary(): Boolean = extra("morning_summary") == "true"
+    fun setMorningSummary(on: Boolean) = setExtraNow("morning_summary", if (on) "true" else "false")
+
+    fun morningSummaryAt(): java.time.LocalTime =
+        runCatching { java.time.LocalTime.parse(extra("morning_summary_at") ?: "07:30") }.getOrNull() ?: java.time.LocalTime.of(7, 30)
+
+    fun setMorningSummaryAt(at: java.time.LocalTime) =
+        setExtraNow("morning_summary_at", "%02d:%02d".format(at.hour, at.minute))
+
     fun apiKey(p: Provider = _state.value.provider): String? = secrets.getString("key_${p.name}", null)
     fun setApiKey(p: Provider, key: String) { secrets.edit().putString("key_${p.name}", key.trim()).apply(); _state.value = read() }
     fun clearApiKey(p: Provider) { secrets.edit().remove("key_${p.name}").apply(); _state.value = read() }

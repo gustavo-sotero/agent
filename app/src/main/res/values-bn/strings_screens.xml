@@ -405,4 +405,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">ফলাফল ছাড়াই শেষ করুন</string>
     <string name="focus_left">%1$d মিনিট বাকি</string>
+    <string name="home_timeline_sub">দিনটি কেমন দেখাচ্ছে</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">আপনার দিন বদলেছে। নতুন পরিকল্পনা প্রয়োগ করবেন?</string>
+    <string name="plan_not_fit">%1$s এর জন্য %2$d মিনিট দরকার এবং সবচেয়ে বড় ফাঁক %3$d মিনিট।</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

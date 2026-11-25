@@ -405,4 +405,11 @@
     <string name="focus_paused">Paused</string>
     <string name="focus_end_without">Khutsisa ntle le dipholo</string>
     <string name="focus_left">%1$d metsotso e setseng</string>
+    <string name="home_timeline_sub">Letsatsi le lebega jang</string>
+    <string name="plan_apply">Apply</string>
+    <string name="plan_applied">Plan applied</string>
+    <string name="plan_stale">Letsatsi la gago le fetogile. A o dirise leano le lesha?</string>
+    <string name="plan_not_fit">%1$s e tlhoka %2$d min mme phatlha e kgolo ke %3$d min.</string>
+    <string name="morning_title">Your day</string>
+    <string name="tasks_scheduled">Scheduled %1$s</string>
 </resources>

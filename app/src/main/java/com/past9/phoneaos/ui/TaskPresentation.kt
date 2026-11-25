@@ -14,7 +14,7 @@ import java.util.Locale
  */
 enum class Lateness { NONE, TODAY, TOMORROW, LATE }
 
-enum class SubField { BLOCKED, LATE, DUE, NOTES, YOURS }
+enum class SubField { BLOCKED, LATE, DUE, SCHEDULED, NOTES, YOURS }
 
 enum class TaskFilter { OPEN, TODAY, LATE, DONE }
 
@@ -46,6 +46,7 @@ fun subFields(t: TaskRow, now: Long, zone: ZoneId = ZoneId.systemDefault()): Lis
         if (t.status == "blocked" && t.blocker.isNotBlank()) add(SubField.BLOCKED)
         // A late task carries its date inside the late label, so the plain date would repeat it.
         if (late == Lateness.LATE) add(SubField.LATE) else if (t.dueAt != null) add(SubField.DUE)
+        if (t.scheduledAt != null) add(SubField.SCHEDULED)
         if (t.notes.isNotBlank()) add(SubField.NOTES)
         if (t.owner == "user" && t.goalId != null) add(SubField.YOURS)
     }
