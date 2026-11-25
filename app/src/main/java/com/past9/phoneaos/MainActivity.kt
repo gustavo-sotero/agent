@@ -686,10 +686,11 @@ class MainActivity : ComponentActivity() {
                             onFocus = { go("focus") },
                         ), bottomPadding = listPad + navInset)
                     }
-                    if (planSheet && planProposal != null) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { planSheet = false }) {
+                    if (planSheet && planProposal != null) com.past9.phoneaos.ui.AgentSheet(onDismiss = { planSheet = false }) {
                         com.past9.phoneaos.ui.cards.PlanProposalCard(
                             date = java.time.LocalDate.now().toString(),
                             proposal = planProposal!!,
+                            modifier = androidx.compose.ui.Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                             onApply = {
                                 scope.launch {
                                     com.past9.phoneaos.tools.PlanTools(applicationContext, dataDb).apply(planProposal!!, java.time.LocalDate.now().toString())
@@ -884,10 +885,11 @@ class MainActivity : ComponentActivity() {
                         onFocus = { t -> scope.launch { com.past9.phoneaos.triggers.FocusAlarms.start(this@MainActivity, 25, t.title, t.id) }; go("focus") },
                         onPlan = { openPlan() },
                     ))
-                    if (planSheet && planProposal != null) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { planSheet = false }) {
+                    if (planSheet && planProposal != null) com.past9.phoneaos.ui.AgentSheet(onDismiss = { planSheet = false }) {
                         com.past9.phoneaos.ui.cards.PlanProposalCard(
                             date = java.time.LocalDate.now().toString(),
                             proposal = planProposal!!,
+                            modifier = androidx.compose.ui.Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                             onApply = {
                                 scope.launch {
                                     com.past9.phoneaos.tools.PlanTools(applicationContext, dataDb).apply(planProposal!!, java.time.LocalDate.now().toString())

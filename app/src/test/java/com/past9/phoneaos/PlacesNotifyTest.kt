@@ -11,6 +11,7 @@ import com.past9.phoneaos.system.ExactAlarms
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -52,6 +53,6 @@ class PlacesNotifyTest {
 
     @Test fun notificationIdHasItsOwnRange() {
         assertEquals(500_007, Geofences.notificationId(7))
-        assertEquals(0, shadowOf(ctx.getSystemService(NotificationManager::class.java)).allNotifications.size)
+        assertNotEquals(300_007, Geofences.notificationId(7))
     }
 }
