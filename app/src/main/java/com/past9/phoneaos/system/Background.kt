@@ -28,6 +28,10 @@ object Background {
         val exactAlarms: Boolean,
         val notifications: Boolean,
         val calendar: Boolean,
+        /** Fine location, which geofenced reminders need. */
+        val location: Boolean = false,
+        /** "Allow all the time": below 29 it is implied by the install-time permission. */
+        val locationAlways: Boolean = false,
         /** Android's standby bucket (10 active ... 40 rare, 45 restricted), -1 unknown. */
         val bucket: Int,
         val samsung: Boolean,
@@ -43,6 +47,8 @@ object Background {
             exactAlarms = ExactAlarms.canExact(context),
             notifications = NotificationManagerCompat.from(context).areNotificationsEnabled(),
             calendar = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED,
+            location = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED,
+            locationAlways = Build.VERSION.SDK_INT < 29 || ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED,
             bucket = runCatching { usm?.appStandbyBucket ?: -1 }.getOrDefault(-1),
             samsung = Build.MANUFACTURER.equals("samsung", ignoreCase = true),
         )
