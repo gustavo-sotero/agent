@@ -295,7 +295,7 @@ python_cmd() {
 }
 
 cmd_verify() {
-  local log failures new total py
+  local log failures new total py md
   log="$TMP/test.log"
   [ "$QUIET" -eq 1 ] || say "upstream-sync: verify"
 
