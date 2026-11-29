@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">응답하는 기기가 없습니다.</string>
+    <string name="answer_order_first">순서의 첫 번째</string>
+    <string name="answer_order_finishing">이번 턴을 마친 뒤 %1$s에 돌려줍니다</string>
+    <string name="answer_order_handback">%1$s 준비됨. 응답 순서대로 돌려줍니다</string>
+    <string name="answer_order_unavailable">%1$s이(가) 이 휴대전화의 최근 확인에 응답하지 않았습니다. 다음 기기를 사용합니다</string>
+    <string name="answer_order_answering">%1$s 응답 중: %2$s.</string>
+    <string name="answer_order_tied">순서에 동점이 있습니다. 페어링 순서, 그다음 기기 ID를 사용합니다.</string>
+</resources>

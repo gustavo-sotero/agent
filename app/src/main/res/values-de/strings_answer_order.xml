@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Kein Gerät antwortet.</string>
+    <string name="answer_order_first">erstes in der Reihenfolge</string>
+    <string name="answer_order_finishing">beendet diese Runde, bevor sie an %1$s zurückgeht</string>
+    <string name="answer_order_handback">%1$s ist bereit; Rückgabe nach Antwortreihenfolge</string>
+    <string name="answer_order_unavailable">%1$s hat die letzte Prüfung von diesem Telefon nicht beantwortet; das nächste Gerät wird verwendet</string>
+    <string name="answer_order_answering">%1$s antwortet: %2$s.</string>
+    <string name="answer_order_tied">Die Reihenfolge hat gleichrangige Positionen; es gilt die Kopplungsreihenfolge, dann die Geräte-ID.</string>
+</resources>

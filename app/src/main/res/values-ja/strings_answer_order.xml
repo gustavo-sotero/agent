@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">応答している端末はありません。</string>
+    <string name="answer_order_first">順序の先頭</string>
+    <string name="answer_order_finishing">このターンを終えてから %1$s に戻します</string>
+    <string name="answer_order_handback">%1$s の準備ができました。応答順に戻します</string>
+    <string name="answer_order_unavailable">%1$s はこのスマートフォンからの最新の確認に応答していません。次の端末を使います</string>
+    <string name="answer_order_answering">%1$s が応答中: %2$s。</string>
+    <string name="answer_order_tied">順序に同順位があります。ペアリング順、次に端末 ID を使います。</string>
+</resources>

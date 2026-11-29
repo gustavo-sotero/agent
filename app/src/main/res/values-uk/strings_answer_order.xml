@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Жоден пристрій не відповідає.</string>
+    <string name="answer_order_first">перший у черзі</string>
+    <string name="answer_order_finishing">завершує цей хід, перш ніж повернути його пристрою %1$s</string>
+    <string name="answer_order_handback">%1$s готовий; повернення за порядком відповіді</string>
+    <string name="answer_order_unavailable">%1$s не відповів на останню перевірку з цього телефона; використовується наступний пристрій</string>
+    <string name="answer_order_answering">%1$s відповідає: %2$s.</string>
+    <string name="answer_order_tied">У порядку є однакові позиції; спершу порядок спарювання, потім ідентифікатор пристрою.</string>
+</resources>

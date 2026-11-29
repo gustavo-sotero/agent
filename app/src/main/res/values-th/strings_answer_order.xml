@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">ไม่มีอุปกรณ์ใดกำลังตอบ</string>
+    <string name="answer_order_first">ลำดับแรก</string>
+    <string name="answer_order_finishing">กำลังจบรอบนี้ก่อนส่งคืนให้ %1$s</string>
+    <string name="answer_order_handback">%1$s พร้อมแล้ว ส่งคืนตามลำดับการตอบ</string>
+    <string name="answer_order_unavailable">%1$s ไม่ได้ตอบการตรวจสอบล่าสุดจากโทรศัพท์เครื่องนี้ กำลังใช้อุปกรณ์ถัดไป</string>
+    <string name="answer_order_answering">%1$s กำลังตอบ: %2$s</string>
+    <string name="answer_order_tied">ลำดับมีตำแหน่งเท่ากัน ใช้ลำดับการจับคู่ แล้วจึงใช้รหัสอุปกรณ์</string>
+</resources>

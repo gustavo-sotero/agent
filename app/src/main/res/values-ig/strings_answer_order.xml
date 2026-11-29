@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Ọ dịghị ngwaọrụ na-aza.</string>
+    <string name="answer_order_first">nke mbụ n\'usoro</string>
+    <string name="answer_order_finishing">na-emecha nke a tupu eweghachi ya na %1$s</string>
+    <string name="answer_order_handback">%1$s dị njikere; a na-eweghachi ya n\'usoro azịza</string>
+    <string name="answer_order_unavailable">%1$s azaghị nyocha ọhụrụ sitere na ekwentị a; a na-eji ngwaọrụ ọzọ</string>
+    <string name="answer_order_answering">%1$s na-aza: %2$s.</string>
+    <string name="answer_order_tied">Usoro ahụ nwere ọnọdụ nhata; a na-eji usoro njikọ, wee bụrụ id ngwaọrụ.</string>
+</resources>

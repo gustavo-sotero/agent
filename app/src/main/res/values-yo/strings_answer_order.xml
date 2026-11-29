@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Ko si ẹrọ tí ń dáhùn.</string>
+    <string name="answer_order_first">akọ́kọ́ nínú ìtòlẹ́sẹẹsẹ</string>
+    <string name="answer_order_finishing">ń parí ìyí yìí kí ó tó dá a padà sí %1$s</string>
+    <string name="answer_order_handback">%1$s ti ṣetán; a ń dá a padà ní ìtòlẹ́sẹẹsẹ ìdáhùn</string>
+    <string name="answer_order_unavailable">%1$s kò dáhùn àyẹ̀wò tuntun láti fọ́nù yìí; a ń lo ẹrọ tó kàn</string>
+    <string name="answer_order_answering">%1$s ń dáhùn: %2$s.</string>
+    <string name="answer_order_tied">Ìtòlẹ́sẹẹsẹ ní ibi tó dọ́gba; a ń lo ìtòlẹ́sẹẹsẹ ìsopọ̀, lẹ́yìn náà id ẹrọ.</string>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">कुनै पनि यन्त्र जवाफ दिइरहेको छैन।</string>
+    <string name="answer_order_first">क्रममा पहिलो</string>
+    <string name="answer_order_finishing">यो पटक सकाएर %1$s लाई फर्काउँछ</string>
+    <string name="answer_order_handback">%1$s तयार छ; जवाफको क्रममा फर्काइँदै छ</string>
+    <string name="answer_order_unavailable">%1$s ले यो फोनको पछिल्लो जाँचको जवाफ दिएको छैन; अर्को यन्त्र प्रयोग गरिँदै छ</string>
+    <string name="answer_order_answering">%1$s जवाफ दिइरहेको छ: %2$s।</string>
+    <string name="answer_order_tied">क्रममा बराबर स्थान छन्; जोडी क्रम, त्यसपछि यन्त्र आईडी प्रयोग गरिन्छ।</string>
+</resources>

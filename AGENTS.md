@@ -27,9 +27,10 @@ Agent is an Android app (`com.past9.phoneaos`) that runs an autonomous agent on 
 - `wearproto/` — protocol shared by phone and watch (`Wire.kt`, `Call.kt`, `Pairing.kt`, `gesture/`), used by both apps.
 - `watchface/still|orb|data` — three Watch Face Format faces, resources only; Gradle projects `:facestill`, `:faceorb`, `:facedata`.
 - `host/` — `agent-host.mjs`, a dependency-free Node background service that runs helper jobs on a PC/server; tests in `host/test/`.
-- `docs/` — day-feature docs (`features.md`, `reminders.md`, `places.md`), UI-audit reports, `docs/plans/` with finished plans under `docs/plans/history/`, plus the GitHub Pages site (`index.html`, images, demos); `docs/wear/v2/` is a design/asset folder.
+- `docs/` — day-feature docs (`features.md`, `reminders.md`, `places.md`), `docs/upstream.md` (fork point and the four-command sync), UI-audit reports, `docs/plans/` with finished plans under `docs/plans/history/`, plus the GitHub Pages site (`index.html`, images, demos); `docs/wear/v2/` is a design/asset folder.
 - `scripts/` — translation checker and its test, live voice proof script, allowlist.
-- `tools/` — runtime pack builder, APK signature check, call/WhatsApp script checks, prompt generators, watch-face renderer, fake Node/LLM test doubles (`tools/fake-node/`).
+- `tools/` — runtime pack builder, APK signature check, call/WhatsApp script checks, prompt generators, watch-face renderer, `upstream-sync.sh` with its test script and baseline file, fake Node/LLM test doubles (`tools/fake-node/`).
+- `.github/` — upstream's `workflows/secret-scan.yml` (gitleaks) and `tools/hooks/pre-commit`, kept as files, not installed; no build, test or release workflow.
 - `gradle/` — version catalog (`libs.versions.toml`) and wrapper.
 - `app/src/main/java/.../` packages: `agent` (loop/providers/models), `tools` (one file per domain), `data` (Room, settings, profiles, transfers), `ui` (screens, cards, composer, theme), `browser` (WebView + foreground service), `remote` (pairing, RPC, media), `voice` (dictation, calls), `triggers` (routines, reminders, watchers), `system` (services, permissions, locale, identity), `machines` (SSH), `connections` (Composio), plus `cards`, `media`, `assist`, `wakeword`, `wear` (relay), `automation`, `camera`, `screen`, `miniapps`, `people`, `share` (share sheet), `handoff`, `runtime`, `wakeup`, `docs` (PDF layout), and the day features `focus`, `habits`, `inbox`, `places`, `plan`.
 
@@ -108,7 +109,7 @@ tools/upstream-sync.sh merge     # refuses a dirty tree; starts the merge and st
 tools/upstream-sync.sh verify    # suite vs tools/upstream-sync-baseline.txt, translations, Room, tool registry
 ```
 
-No install/lint/format/typecheck/deploy command is defined: there is no `package.json`, no task runner, no CI workflow, and no formatter config (searched `Makefile`, `justfile`, `Taskfile*`, `.github/`, `package.json`, `*.gradle.kts`).
+No install/lint/format/typecheck/deploy command is defined: there is no `package.json`, no task runner and no formatter config, and CI is only upstream's gitleaks scan (searched `Makefile`, `justfile`, `Taskfile*`, `.github/`, `package.json`, `*.gradle.kts`).
 
 ## 7. Configuration & environment
 
@@ -128,7 +129,7 @@ No install/lint/format/typecheck/deploy command is defined: there is no `package
 - Robolectric setup: `isIncludeAndroidResources = true`, `robolectric.graphicsMode=NATIVE`, `pixelCopyRenderMode=hardware`, 3 GB heap (`app/build.gradle.kts`).
 - Translation gate: `python3 scripts/check-translations.py` plus `scripts/test_check_translations.py`; unit tests run the same check (`README.md`).
 - Host tests: `host/test/host.test.mjs` uses `node:test` and a fake Claude binary; no documented run command and no npm script.
-- No CI workflow, no coverage gate, no ktlint/detekt/spotless configuration — a change is "done" when `testDebugUnitTest` is green and the diff was reviewed.
+- CI is upstream's `.github/workflows/secret-scan.yml` (gitleaks on push) and nothing else: no build, test or release workflow, and no coverage gate, ktlint/detekt/spotless configuration — a change is "done" when `testDebugUnitTest` is green and the diff was reviewed.
 
 ## 9. Git & contribution rules
 
@@ -168,7 +169,7 @@ No install/lint/format/typecheck/deploy command is defined: there is no `package
 
 ## 12. Gaps (searched, not found)
 
-- No CI: `.github/` does not exist; searched workflows, `.gitlab-ci.yml`, `Jenkinsfile`.
+- CI is only upstream's gitleaks scan: `.github/` holds `workflows/secret-scan.yml` and nothing else; no build, test or release workflow (`gitlab-ci.yml`, `Jenkinsfile` searched, none).
 - No linter/formatter tool: searched ktlint, detekt, spotless, checkstyle, pmd, `.editorconfig`, eslint/prettier configs.
 - No `package.json`, lockfile, `Makefile`, `justfile` or `Taskfile`; host commands come from the script's own usage header.
 - No documented host-test command (`host/test/host.test.mjs`, `node:test`); `scripts/test_check_translations.py` likewise has no documented runner.

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">هیچ دستگاهی پاسخ نمی‌دهد.</string>
+    <string name="answer_order_first">اول در ترتیب</string>
+    <string name="answer_order_finishing">این نوبت را تمام می‌کند و سپس به %1$s برمی‌گرداند</string>
+    <string name="answer_order_handback">%1$s آماده است؛ بازگردانی بر اساس ترتیب پاسخ</string>
+    <string name="answer_order_unavailable">%1$s به آخرین بررسی این تلفن پاسخ نداده است؛ دستگاه بعدی استفاده می‌شود</string>
+    <string name="answer_order_answering">%1$s پاسخ می‌دهد: %2$s.</string>
+    <string name="answer_order_tied">ترتیب جایگاه‌های مساوی دارد؛ ابتدا ترتیب جفت‌سازی و سپس شناسه دستگاه استفاده می‌شود.</string>
+</resources>

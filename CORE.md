@@ -84,7 +84,7 @@ Roots: `~/.agents/skills` (policy `always` and delivery loop) and `.agents/skill
 ### Upstream update (the original project moved)
 1. **Plain action (no skill)** — `tools/upstream-sync.sh status`: behind/ahead, conflicts, owned-path hits.
 2. **Plain action (no skill)** — `tools/upstream-sync.sh snapshot`, then commit the tree; `merge` refuses a dirty one.
-3. **Plain action (no skill)** — `tools/upstream-sync.sh merge`, resolve every conflict by keeping both sides.
+3. **Plain action (no skill)** — `tools/upstream-sync.sh merge`, resolve every conflict by keeping both sides, then `assembleDebug`: a conflict-free merge can still break a contract two files share.
 4. **verification-before-completion** — `tools/upstream-sync.sh verify` (suite vs baseline, translations, Room, registry).
 5. **Plain action (no skill)** — merge into `main` with `Upstream: merge … at <tip>`; never rebase, never force-push. Log it in `docs/upstream.md`.
 

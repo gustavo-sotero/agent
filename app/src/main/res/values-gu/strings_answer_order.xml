@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">કોઈ ઉપકરણ જવાબ આપતું નથી.</string>
+    <string name="answer_order_first">ક્રમમાં પ્રથમ</string>
+    <string name="answer_order_finishing">આ વારો પૂરો કરીને %1$s ને પાછું આપશે</string>
+    <string name="answer_order_handback">%1$s તૈયાર છે; જવાબના ક્રમમાં પાછું આપવામાં આવે છે</string>
+    <string name="answer_order_unavailable">%1$s એ આ ફોનની તાજેતરની ચકાસણીનો જવાબ આપ્યો નથી; આગળનું ઉપકરણ વપરાય છે</string>
+    <string name="answer_order_answering">%1$s જવાબ આપી રહ્યું છે: %2$s.</string>
+    <string name="answer_order_tied">ક્રમમાં સમાન સ્થાનો છે; પેરિંગ ક્રમ, પછી ઉપકરણ આઈડી વપરાય છે.</string>
+</resources>

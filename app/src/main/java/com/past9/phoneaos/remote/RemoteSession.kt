@@ -362,7 +362,13 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 if (this@RemoteSession.rpc !== rpc) return
                 _state.value = LinkState.Connected(pick.brain, pick.url)
                 syncJob?.cancel()
-                syncJob = scope.launch { connectSync(pick); runCatching { readRunState() }; pushDictations() }
+                syncJob = scope.launch {
+                    // The link can drop while the first read is in flight (a pause, a brain handback): that is a
+                    // closed socket, not a crash, so nothing may escape this coroutine.
+                    runCatching { connectSync(pick) }
+                    runCatching { readRunState() }
+                    runCatching { pushDictations() }
+                }
                 // Answers to the computer's commands that a drop kept from arriving go now.
                 scope.launch { runCatching { commands.resendUndelivered() } }
             }

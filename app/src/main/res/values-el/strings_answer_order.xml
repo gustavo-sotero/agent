@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Καμία συσκευή δεν απαντά.</string>
+    <string name="answer_order_first">πρώτη στη σειρά</string>
+    <string name="answer_order_finishing">ολοκληρώνει αυτή τη σειρά πριν την επιστρέψει στη συσκευή %1$s</string>
+    <string name="answer_order_handback">Η συσκευή %1$s είναι έτοιμη· επιστροφή με σειρά απάντησης</string>
+    <string name="answer_order_unavailable">Η συσκευή %1$s δεν απάντησε στον τελευταίο έλεγχο από αυτό το τηλέφωνο· χρησιμοποιείται η επόμενη συσκευή</string>
+    <string name="answer_order_answering">Απαντά η συσκευή %1$s: %2$s.</string>
+    <string name="answer_order_tied">Η σειρά έχει ισοπαλίες· χρησιμοποιείται η σειρά σύζευξης και μετά το αναγνωριστικό συσκευής.</string>
+</resources>

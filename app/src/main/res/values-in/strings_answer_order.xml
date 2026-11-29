@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Tidak ada perangkat yang menjawab.</string>
+    <string name="answer_order_first">pertama dalam urutan</string>
+    <string name="answer_order_finishing">menyelesaikan giliran ini sebelum dikembalikan ke %1$s</string>
+    <string name="answer_order_handback">%1$s siap; dikembalikan sesuai urutan jawaban</string>
+    <string name="answer_order_unavailable">%1$s belum menjawab pemeriksaan terakhir dari ponsel ini; perangkat berikutnya dipakai</string>
+    <string name="answer_order_answering">%1$s menjawab: %2$s.</string>
+    <string name="answer_order_tied">Urutan memiliki posisi seri; dipakai urutan pemasangan, lalu id perangkat.</string>
+</resources>

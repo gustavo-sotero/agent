@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Hakuna kifaa kinachojibu.</string>
+    <string name="answer_order_first">cha kwanza kwa mpangilio</string>
+    <string name="answer_order_finishing">kinamaliza zamu hii kabla ya kurudisha kwa %1$s</string>
+    <string name="answer_order_handback">%1$s kiko tayari; kinarudisha kwa mpangilio wa majibu</string>
+    <string name="answer_order_unavailable">%1$s hakijajibu ukaguzi wa hivi karibuni kutoka simu hii; kifaa kinachofuata kinatumika</string>
+    <string name="answer_order_answering">%1$s kinajibu: %2$s.</string>
+    <string name="answer_order_tied">Mpangilio una nafasi zilizo sawa; mpangilio wa kuoanisha unatumika, kisha kitambulisho cha kifaa.</string>
+</resources>

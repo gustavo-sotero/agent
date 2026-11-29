@@ -6,8 +6,11 @@ import org.json.JSONObject
 /**
  * One device on his link (devices.list on the computer): a computer that answers, a server, another phone. What
  * Connections > Your machines shows instead of "Add a machine" when he is linked (29 Oct 2026).
+ *
+ * Only the answering device gets [line]: the answer-order sentence plus the node's availability warning, both written
+ * by BrainChooser with resources (27 Nov 2026). Every other row is drawn from the kind and state, never English text.
  */
-data class MeshDevice(val id: String, val name: String, val kind: String, val roles: List<String>, val lastSeen: Long, val state: State) {
+data class MeshDevice(val id: String, val name: String, val kind: String, val roles: List<String>, val lastSeen: Long, val state: State, val line: String? = null) {
     enum class State { ANSWERING, ONLINE, SELF, AWAY }
 
     companion object {

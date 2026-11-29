@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Không có thiết bị nào đang trả lời.</string>
+    <string name="answer_order_first">đầu tiên trong thứ tự</string>
+    <string name="answer_order_finishing">đang hoàn tất lượt này trước khi trả lại cho %1$s</string>
+    <string name="answer_order_handback">%1$s đã sẵn sàng; trả lại theo thứ tự trả lời</string>
+    <string name="answer_order_unavailable">%1$s chưa trả lời lần kiểm tra gần nhất từ điện thoại này; đang dùng thiết bị tiếp theo</string>
+    <string name="answer_order_answering">%1$s đang trả lời: %2$s.</string>
+    <string name="answer_order_tied">Thứ tự có các vị trí bằng nhau; dùng thứ tự ghép nối, rồi đến id thiết bị.</string>
+</resources>

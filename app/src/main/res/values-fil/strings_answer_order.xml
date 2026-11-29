@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Walang device na sumasagot.</string>
+    <string name="answer_order_first">una sa pagkakasunod-sunod</string>
+    <string name="answer_order_finishing">tinatapos ang turn na ito bago ibalik sa %1$s</string>
+    <string name="answer_order_handback">Handa na ang %1$s; ibinabalik ayon sa pagkakasunod-sunod ng sagot</string>
+    <string name="answer_order_unavailable">Hindi sumagot ang %1$s sa huling check mula sa teleponong ito; gagamitin ang susunod na device</string>
+    <string name="answer_order_answering">Sumasagot ang %1$s: %2$s.</string>
+    <string name="answer_order_tied">May magkaparehong puwesto ang pagkakasunod-sunod; gagamitin ang pairing order, pagkatapos ang device id.</string>
+</resources>

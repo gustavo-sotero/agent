@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">কোনও ডিভাইস উত্তর দিচ্ছে না।</string>
+    <string name="answer_order_first">ক্রমে প্রথম</string>
+    <string name="answer_order_finishing">এই ধাপটি শেষ করে %1$s-কে ফেরত দেবে</string>
+    <string name="answer_order_handback">%1$s প্রস্তুত; উত্তরের ক্রম অনুযায়ী ফেরত দেওয়া হচ্ছে</string>
+    <string name="answer_order_unavailable">%1$s এই ফোনের সাম্প্রতিক পরীক্ষার উত্তর দেয়নি; পরবর্তী ডিভাইস ব্যবহার করা হচ্ছে</string>
+    <string name="answer_order_answering">%1$s উত্তর দিচ্ছে: %2$s।</string>
+    <string name="answer_order_tied">ক্রমে সমান অবস্থান আছে; জোড়ার ক্রম, তারপর ডিভাইস আইডি ব্যবহার করা হচ্ছে।</string>
+</resources>

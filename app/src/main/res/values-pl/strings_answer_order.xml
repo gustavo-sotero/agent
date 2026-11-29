@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Żadne urządzenie nie odpowiada.</string>
+    <string name="answer_order_first">pierwsze w kolejności</string>
+    <string name="answer_order_finishing">kończy tę turę, zanim odda ją do %1$s</string>
+    <string name="answer_order_handback">%1$s jest gotowe; oddawanie według kolejności odpowiedzi</string>
+    <string name="answer_order_unavailable">%1$s nie odpowiedziało na ostatnie sprawdzenie z tego telefonu; używane jest następne urządzenie</string>
+    <string name="answer_order_answering">%1$s odpowiada: %2$s.</string>
+    <string name="answer_order_tied">Kolejność ma remisy; używana jest kolejność parowania, a potem identyfikator urządzenia.</string>
+</resources>

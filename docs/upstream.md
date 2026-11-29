@@ -52,6 +52,18 @@ compiles. So: **keep both sides**, in the semantic sense when two lines express 
 fork's newer predicate with upstream's extra argument). After resolving, `grep -rn "<<<<<<<\|>>>>>>>" app/ tools/`
 must be empty, and `tools/upstream-sync.sh verify` must list both sides in the tool registry.
 
+## When keep-both is not enough
+
+A merge can be free of conflict markers and still break the build: upstream and the fork change one *contract* in
+two different files. On 2026-11-29 the fork had taken `line` out of `MeshDevice` (rows are drawn from the kind and
+the state, in the phone's language) while upstream's new `meshDevices()` and `LinkedMachines` banner still filled and
+read it. Nothing conflicted, and `:app:compileDebugKotlin` failed on the first build that saw both.
+
+The fix keeps both behaviours instead of picking a side: `line: String?` exists again and is set **only** for the
+answering device (the answer-order sentence plus the node's availability warning, both built from resources); every
+other row stays `deviceLine(d)`. So run `assembleDebug` after resolving, before `verify` — the suite compiles the app
+too, but the build says why in the first thirty seconds.
+
 ## Owned paths
 
 These encode this fork's own conventions and must survive a merge untouched:
@@ -86,4 +98,10 @@ tools/upstream-sync.sh verify
 
 | Date | Base | Upstream tip | Conflicts | Resolution | Gates | Merge commit |
 |---|---|---|---|---|---|---|
-| 2026-11-29 | `72ab230` | `d74798c` (53 commits) | 6 files, 11 hunks | keep both sides | `testDebugUnitTest` at baseline, translations ok, `assembleDebug` ok | see `git log` |
+| 2026-11-29 | `72ab230` | `d74798c` (53 commits) | 6 files, 11 hunks | keep both sides | `testDebugUnitTest` at baseline, translations ok, `assembleDebug` ok | `166087f` |
+
+Three things the merge needed beyond the six hunks, all found by running the gates rather than reading the diff:
+
+- **The answering line.** The fork removed `MeshDevice.line` in 24 Nov's localization pass; upstream now fills it with the answer-order sentence and the node's availability warning (both written from resources). It came back as an optional field, set only for the answering device, so the banner works and the rows keep their localized text.
+- **The seven `answer_order_*` strings.** Upstream shipped them in `values-es` only. The other 53 locales got `strings_answer_order.xml`; without it the translation gate and `ProductRowTest` fail.
+- **A coroutine guard.** `RemoteSession`'s first read ran unguarded, so a link that dropped mid-read threw out of a scope with no exception handler: it surfaced as an unrelated test failure and would crash at runtime. `connectSync`/`readRunState`/`pushDictations` are now `runCatching`, like the resend beside them.

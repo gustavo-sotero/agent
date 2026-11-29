@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Ga go na sedirisiwa se se arabelang.</string>
+    <string name="answer_order_first">sa ntlha mo tatelanong</string>
+    <string name="answer_order_finishing">e wedisa nako eno pele e busetsa kwa go %1$s</string>
+    <string name="answer_order_handback">%1$s se siame; se busediwa ka tatelano ya dikarabo</string>
+    <string name="answer_order_unavailable">%1$s ga se a araba tlhatlhobo ya bosheng go tswa mo mogaleng ono; go dirisiwa sedirisiwa se se latelang</string>
+    <string name="answer_order_answering">%1$s se a araba: %2$s.</string>
+    <string name="answer_order_tied">Tatelano e na le maemo a a lekalekanang; go dirisiwa tatelano ya go kopanya, morago id ya sedirisiwa.</string>
+</resources>

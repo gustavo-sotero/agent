@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Geen toestel antwoord nie.</string>
+    <string name="answer_order_first">eerste in die volgorde</string>
+    <string name="answer_order_finishing">maak hierdie beurt klaar voordat dit aan %1$s teruggegee word</string>
+    <string name="answer_order_handback">%1$s is gereed; gee terug volgens antwoordvolgorde</string>
+    <string name="answer_order_unavailable">%1$s het nie die jongste kontrole van hierdie foon beantwoord nie; die volgende toestel word gebruik</string>
+    <string name="answer_order_answering">%1$s antwoord: %2$s.</string>
+    <string name="answer_order_tied">Die volgorde het gelyke posisies; eers die koppelvolgorde, dan die toestel-id.</string>
+</resources>

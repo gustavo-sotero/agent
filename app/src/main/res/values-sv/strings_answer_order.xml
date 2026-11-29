@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Ingen enhet svarar.</string>
+    <string name="answer_order_first">först i ordningen</string>
+    <string name="answer_order_finishing">avslutar den här omgången innan den lämnas tillbaka till %1$s</string>
+    <string name="answer_order_handback">%1$s är klar; lämnar tillbaka i svarsordning</string>
+    <string name="answer_order_unavailable">%1$s har inte svarat på den senaste kontrollen från den här telefonen; nästa enhet används</string>
+    <string name="answer_order_answering">%1$s svarar: %2$s.</string>
+    <string name="answer_order_tied">Ordningen har delade placeringar; parkopplingsordningen används först, sedan enhets-id.</string>
+</resources>

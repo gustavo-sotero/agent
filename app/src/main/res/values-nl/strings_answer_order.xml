@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Geen enkel apparaat antwoordt.</string>
+    <string name="answer_order_first">eerste in de volgorde</string>
+    <string name="answer_order_finishing">maakt deze beurt af voordat het teruggaat naar %1$s</string>
+    <string name="answer_order_handback">%1$s is klaar; teruggeven in antwoordvolgorde</string>
+    <string name="answer_order_unavailable">%1$s heeft de laatste controle vanaf deze telefoon niet beantwoord; het volgende apparaat wordt gebruikt</string>
+    <string name="answer_order_answering">%1$s antwoordt: %2$s.</string>
+    <string name="answer_order_tied">De volgorde heeft gelijke plaatsen; eerst de koppelvolgorde, dan het apparaat-id.</string>
+</resources>

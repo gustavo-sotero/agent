@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">कोई भी डिवाइस उत्तर नहीं दे रहा है।</string>
+    <string name="answer_order_first">क्रम में पहला</string>
+    <string name="answer_order_finishing">यह चरण पूरा करके %1$s को वापस सौंपेगा</string>
+    <string name="answer_order_handback">%1$s तैयार है; उत्तर के क्रम में वापस दिया जा रहा है</string>
+    <string name="answer_order_unavailable">%1$s ने इस फ़ोन की नवीनतम जाँच का उत्तर नहीं दिया; अगला डिवाइस इस्तेमाल हो रहा है</string>
+    <string name="answer_order_answering">%1$s उत्तर दे रहा है: %2$s।</string>
+    <string name="answer_order_tied">क्रम में बराबर स्थान हैं; पेयरिंग क्रम, फिर डिवाइस आईडी इस्तेमाल होती है।</string>
+</resources>

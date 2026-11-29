@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Babu wata na\'ura da ke amsawa.</string>
+    <string name="answer_order_first">na farko a jerin</string>
+    <string name="answer_order_finishing">yana kammala wannan zagayen kafin a mayar da shi ga %1$s</string>
+    <string name="answer_order_handback">%1$s a shirye yake; ana mayarwa bisa jerin amsa</string>
+    <string name="answer_order_unavailable">%1$s bai amsa sabon binciken wannan waya ba; ana amfani da na\'ura ta gaba</string>
+    <string name="answer_order_answering">%1$s yana amsawa: %2$s.</string>
+    <string name="answer_order_tied">Jerin yana da matsayi daidai; ana amfani da jerin haɗi sannan id na na\'ura.</string>
+</resources>

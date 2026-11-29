@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">எந்தச் சாதனமும் பதிலளிக்கவில்லை.</string>
+    <string name="answer_order_first">வரிசையில் முதல்</string>
+    <string name="answer_order_finishing">இந்தச் சுற்றை முடித்து %1$s க்கு திருப்பித் தரும்</string>
+    <string name="answer_order_handback">%1$s தயாராக உள்ளது; பதில் வரிசையில் திருப்பித் தரப்படுகிறது</string>
+    <string name="answer_order_unavailable">%1$s இந்த மொபைலின் சமீபத்திய சரிபார்ப்புக்கு பதிலளிக்கவில்லை; அடுத்த சாதனம் பயன்படுத்தப்படுகிறது</string>
+    <string name="answer_order_answering">%1$s பதிலளிக்கிறது: %2$s.</string>
+    <string name="answer_order_tied">வரிசையில் சமநிலை இடங்கள் உள்ளன; இணைப்பு வரிசை, பின்னர் சாதன ஐடி பயன்படுத்தப்படுகிறது.</string>
+</resources>

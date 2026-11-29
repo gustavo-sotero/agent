@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">ਕੋਈ ਵੀ ਡਿਵਾਈਸ ਜਵਾਬ ਨਹੀਂ ਦੇ ਰਹੀ।</string>
+    <string name="answer_order_first">ਕ੍ਰਮ ਵਿੱਚ ਪਹਿਲਾ</string>
+    <string name="answer_order_finishing">ਇਹ ਵਾਰੀ ਪੂਰੀ ਕਰਕੇ %1$s ਨੂੰ ਵਾਪਸ ਦੇਵੇਗਾ</string>
+    <string name="answer_order_handback">%1$s ਤਿਆਰ ਹੈ; ਜਵਾਬ ਦੇ ਕ੍ਰਮ ਵਿੱਚ ਵਾਪਸ ਦਿੱਤਾ ਜਾ ਰਿਹਾ ਹੈ</string>
+    <string name="answer_order_unavailable">%1$s ਨੇ ਇਸ ਫ਼ੋਨ ਦੀ ਤਾਜ਼ਾ ਜਾਂਚ ਦਾ ਜਵਾਬ ਨਹੀਂ ਦਿੱਤਾ; ਅਗਲੀ ਡਿਵਾਈਸ ਵਰਤੀ ਜਾ ਰਹੀ ਹੈ</string>
+    <string name="answer_order_answering">%1$s ਜਵਾਬ ਦੇ ਰਿਹਾ ਹੈ: %2$s।</string>
+    <string name="answer_order_tied">ਕ੍ਰਮ ਵਿੱਚ ਬਰਾਬਰ ਸਥਾਨ ਹਨ; ਜੋੜੀ ਕ੍ਰਮ, ਫਿਰ ਡਿਵਾਈਸ ਆਈਡੀ ਵਰਤੀ ਜਾਂਦੀ ਹੈ।</string>
+</resources>
