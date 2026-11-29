@@ -18,6 +18,8 @@ interface ToolContext {
     suspend fun updateActivity(id: Long, text: String, meta: JSONObject = JSONObject())
     /** Ask the user and wait for the answer. Null when nobody can answer (a background run). */
     suspend fun ask(question: String, options: List<String>): String?
+    /** Post a step proposal card in the chat. False when nobody is looking (a background run). */
+    suspend fun propose(title: String, steps: List<com.past9.phoneaos.tools.breakdown.ProposedStep>, goalId: Long? = null): Boolean = false
     /** Post a phone notification. */
     suspend fun notify(title: String, body: String)
     /** Same, callable from non-suspending callbacks. */

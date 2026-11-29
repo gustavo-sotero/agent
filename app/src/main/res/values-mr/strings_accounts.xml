@@ -306,4 +306,8 @@
     </plurals>
     <string name="share_pause">थांबवा</string>
     <string name="share_play">प्ले करा</string>
+    <string name="svc_reminder_rings">%1$s सेकंद वाजते</string>
+    <string name="svc_reminder_every">दर %1$d मिनिटांनी</string>
+    <string name="svc_reminder_dnd">त्रास देऊ नका आणि शांत तासांमधून जाते</string>
+    <string name="svc_reminder_stream_full">फोनच्या कमाल व्हॉल्यूमवर अलार्म स्ट्रीमवर वाजते.</string>
 </resources>

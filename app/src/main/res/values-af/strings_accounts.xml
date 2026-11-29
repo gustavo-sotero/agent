@@ -305,4 +305,8 @@
     </plurals>
     <string name="share_pause">Onderbreek</string>
     <string name="share_play">Speel</string>
+    <string name="svc_reminder_rings">Lui vir %1$s s</string>
+    <string name="svc_reminder_every">elke %1$d min</string>
+    <string name="svc_reminder_dnd">Breek deur Nie Steur Nie en stil ure</string>
+    <string name="svc_reminder_stream_full">Speel op die wekkerstroom teen die telefoon se maksimum volume.</string>
 </resources>

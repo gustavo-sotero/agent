@@ -1,4 +1,16 @@
 <resources>
+    <string name="habits_template_water">Juo vettä</string>
+    <string name="habits_template_walk">Kävele</string>
+    <string name="habits_template_read">Lue</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Luo tapa</string>
+    <string name="habits_water_unit">lasia</string>
+    <string name="home_digest">Päiväsi lukuina</string>
+    <string name="home_digest_tasks">Tehtävät</string>
+    <string name="home_digest_overdue">Myöhässä</string>
+    <string name="home_digest_habits">Tavat</string>
+    <string name="home_digest_next">Seuraava muistutus</string>
+    <string name="home_capture">Lisää tehtävä</string>
     <string name="home_settings">Asetukset</string>
     <string name="home_right_now">JUURI NYT</string>
     <string name="home_open_profile">Avaa profiili</string>
@@ -63,7 +75,7 @@
     <string name="home_when_notif">Kun vastaava ilmoitus saapuu</string>
     <string name="home_overdue">Myöhässä</string>
     <string name="home_due">Erääntyy %1$s</string>
-    <string name="home_tab_home">Koti</string>
+    <string name="home_tab_home">Yleiskatsaus</string>
     <string name="home_tab_tasks">Tehtävät</string>
     <string name="home_tab_memory">Muisti</string>
     <string name="home_tab_routines">Rutiinit</string>
@@ -480,4 +492,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">Sijainti ei ole sallittu aina, joten paikat eivät voi muistuttaa sinua.</string>
+    <string name="tasks_when_exact">Aseta päivä ja kellonaika</string>
+    <string name="habits_time_invalid">Käytä aikaa kuten 07.30.</string>
+    <string name="tasks_other_date">Toinen päivä…</string>
+    <string name="tasks_more_options">Lisää vaihtoehtoja</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Päivän tavoite</string>
+    <string name="habits_unit">Yksikkö</string>
+    <string name="habits_window">Aikaikkuna</string>
+    <string name="habits_every">Joka</string>
+    <string name="habits_preview">Tänään: %1$s</string>
+    <string name="habits_target_suggested">Käytä %1$d</string>
+    <string name="habits_target_mismatch">Tavoite on suurempi kuin tämän aikaikkunan lähettämät muistutukset.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 muistutus</item>
+        <item quantity="other">%1$d muistutusta</item>
+    </plurals>
+    <string name="habits_silence_today">Mykistä tänään</string>
+    <string name="habits_progress">%1$d / %2$d</string>
 </resources>

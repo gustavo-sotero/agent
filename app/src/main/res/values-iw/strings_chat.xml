@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">היום שלך</string>
+    <string name="ui_drawer_agent">סוכן</string>
     <string name="chat_earlier_messages">הודעות קודמות</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d חדשה</item>
@@ -211,4 +213,11 @@
     <string name="openui_sent">נשלח</string>
     <string name="openui_rated">דורג %1$s מתוך 5</string>
     <string name="openui_rated_reviews">דורג %1$s מתוך 5, %2$s ביקורות</string>
+    <string name="chat_sending">שולח</string>
+    <string name="chat_preparing_voice">מכין את הודעת הקול שלך</string>
+    <string name="chat_photo_removed">התמונה הוסרה.</string>
+    <string name="chat_document_removed">המסמך הוסר.</string>
+    <string name="chat_history_position">%1$d–%2$d מתוך %3$d</string>
+    <string name="chat_history_beginning">התחלה</string>
+    <string name="chat_history_later">הודעות מאוחרות יותר</string>
 </resources>

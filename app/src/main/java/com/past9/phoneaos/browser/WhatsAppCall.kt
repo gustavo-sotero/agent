@@ -14,9 +14,22 @@ import org.json.JSONObject
 object CallTestAccounts {
     const val MAX = 5
 
+    /** Why a typed number cannot be a test account. The UI supplies the words; [why] stays English for the agent. */
+    enum class Error { EMPTY, NON_DIGIT, COUNTRY_CODE, LENGTH, DUPLICATE, FULL }
+
     sealed interface Parsed {
         data class Ok(val number: String) : Parsed
-        data class Bad(val why: String) : Parsed
+        data class Bad(val reason: Error, val detail: String? = null) : Parsed {
+            val why: String
+                get() = when (reason) {
+                    Error.EMPTY -> "Type the test account's WhatsApp number, with its country code."
+                    Error.NON_DIGIT -> "A phone number has only digits."
+                    Error.COUNTRY_CODE -> "Use the full number with its country code, like +44 20 7946 0958."
+                    Error.LENGTH -> "That is not a full phone number. Include the country code."
+                    Error.DUPLICATE -> "${detail.orEmpty()} is already listed."
+                    Error.FULL -> "The list is full. Remove a number first."
+                }
+        }
     }
 
     enum class Gate { ALLOWED, SWITCH_OFF, NO_NUMBER, NOT_SIGNED_IN, OTHER_ACCOUNT }
@@ -24,13 +37,13 @@ object CallTestAccounts {
     /** What the user typed, as digits with the country code and nothing else, or why it can't be a number. */
     fun normalise(input: String): Parsed {
         val t = input.trim()
-        if (t.isEmpty()) return Parsed.Bad("Type the test account's WhatsApp number, with its country code.")
-        if (t.any { !(it.isDigit() || it in "+ -().") }) return Parsed.Bad("A phone number has only digits.")
+        if (t.isEmpty()) return Parsed.Bad(Error.EMPTY)
+        if (t.any { !(it.isDigit() || it in "+ -().") }) return Parsed.Bad(Error.NON_DIGIT)
         var d = t.filter { it.isDigit() }
         val plus = t.startsWith("+")
         if (!plus && d.startsWith("00")) d = d.drop(2)
-        else if (!plus && d.startsWith("0")) return Parsed.Bad("Use the full number with its country code, like +44 20 7946 0958.")
-        if (d.length !in 8..15 || d.startsWith("0")) return Parsed.Bad("That is not a full phone number. Include the country code.")
+        else if (!plus && d.startsWith("0")) return Parsed.Bad(Error.COUNTRY_CODE)
+        if (d.length !in 8..15 || d.startsWith("0")) return Parsed.Bad(Error.LENGTH)
         return Parsed.Ok(d)
     }
 
@@ -40,17 +53,28 @@ object CallTestAccounts {
 
     fun encode(numbers: List<String>): String = numbers.joinToString("\n")
 
-    /** [list] with [input] added. The error is null when it was added. */
-    fun add(list: List<String>, input: String): Pair<List<String>, String?> = when (val p = normalise(input)) {
-        is Parsed.Bad -> list to p.why
+    /** [list] with [input] added, with the typed reason for the inline error. */
+    fun addTyped(list: List<String>, input: String): Pair<List<String>, Parsed.Bad?> = when (val p = normalise(input)) {
+        is Parsed.Bad -> list to p
         is Parsed.Ok -> when {
-            p.number in list -> list to "${show(p.number)} is already listed."
-            list.size >= MAX -> list to "The list is full. Remove a number first."
+            p.number in list -> list to Parsed.Bad(Error.DUPLICATE, detail = show(p.number))
+            list.size >= MAX -> list to Parsed.Bad(Error.FULL)
             else -> (list + p.number) to null
         }
     }
 
+    /** [list] with [input] added. The error is null when it was added. */
+    fun add(list: List<String>, input: String): Pair<List<String>, String?> = addTyped(list, input).let { (l, bad) -> l to bad?.why }
+
     fun remove(list: List<String>, number: String): List<String> = list.filterNot { it == digits(number) }
+
+    /** Puts a removed number back at its old place unless it is already there. False when left alone. */
+    fun restore(list: List<String>, number: String, index: Int): Pair<List<String>, Boolean> {
+        val n = digits(number)
+        if (list.any { it == n }) return list to false
+        val at = index.coerceIn(0, list.size)
+        return (list.take(at) + n + list.drop(at)) to true
+    }
 
     fun show(number: String): String = "+" + digits(number)
 

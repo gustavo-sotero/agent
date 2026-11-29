@@ -1,8 +1,13 @@
 build/
 .gradle/
 .kotlin/
+.idea/
 local.properties
 *.apk
+# build/test logs and Python bytecode: scratch output, never committed
+*.log
+__pycache__/
+*.pyc
 app/src/main/jniLibs/
 app/src/main/assets/runtime/node_modules.zip
 app/src/main/assets/runtime/cacert.pem

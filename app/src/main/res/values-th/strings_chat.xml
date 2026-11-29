@@ -1,5 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <string name="ui_drawer_your_day">วันของคุณ</string>
+    <string name="ui_drawer_agent">ตัวแทน</string>
     <string name="chat_earlier_messages">ข้อความก่อนหน้า</string>
     <plurals name="chat_new_count">
         <item quantity="other">ใหม่ %1$d</item>
@@ -187,4 +189,11 @@
     <string name="openui_sent">ส่งแล้ว</string>
     <string name="openui_rated">ให้คะแนน %1$s จาก 5</string>
     <string name="openui_rated_reviews">ให้คะแนน %1$s จาก 5 มี %2$s รีวิว</string>
+    <string name="chat_sending">กำลังส่ง</string>
+    <string name="chat_preparing_voice">กำลังเตรียมข้อความเสียงของคุณ</string>
+    <string name="chat_photo_removed">นำรูปออกแล้ว</string>
+    <string name="chat_document_removed">นำเอกสารออกแล้ว</string>
+    <string name="chat_history_position">%1$d–%2$d จาก %3$d</string>
+    <string name="chat_history_beginning">จุดเริ่มต้น</string>
+    <string name="chat_history_later">ข้อความถัดไป</string>
 </resources>

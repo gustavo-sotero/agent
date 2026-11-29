@@ -306,4 +306,8 @@
     </plurals>
     <string name="share_pause">Szünet</string>
     <string name="share_play">Lejátszás</string>
+    <string name="svc_reminder_rings">%1$s mp-ig szól</string>
+    <string name="svc_reminder_every">%1$d percenként</string>
+    <string name="svc_reminder_dnd">Átjut a Ne zavarjanak és a csendes órákon</string>
+    <string name="svc_reminder_stream_full">A telefon maximális hangerejével, az ébresztő hangcsatornán szól.</string>
 </resources>

@@ -37,33 +37,35 @@ object DayPlan {
         if (dayEnd <= dayStart) return Proposal(emptyList(), open(tasks).map { NotFit(it, need(it, defaultTaskMin), 0) })
 
         val windows = windows(dayStart, dayEnd, events, now)
-        val longest = windows.maxOfOrNull { it.second - it.first }?.div(MINUTE)?.toInt() ?: 0
         val buffer = bufferMin.coerceAtLeast(0) * MINUTE
 
         val blocks = mutableListOf<Block>()
         val naoCabe = mutableListOf<NotFit>()
-        var w = 0
-        var cursor = 0L
+        // One cursor per free window: a task seeks the first window that still fits it, so a small gap left by a
+        // larger block stays available to a smaller task instead of being abandoned with the window.
+        val cursors = LongArray(windows.size) { windows[it].first }
         for (task in open(tasks).sortedWith(order)) {
             val minutes = need(task, defaultTaskMin)
             val length = minutes * MINUTE
             var placed = false
-            while (w < windows.size) {
-                val (from, to) = windows[w]
-                val start = maxOf(cursor, from)
+            for (i in windows.indices) {
+                val (from, to) = windows[i]
+                val start = maxOf(cursors[i], from)
                 if (start + length <= to) {
                     blocks += Block(task.id, task.title, start, start + length)
-                    cursor = start + length + buffer
+                    cursors[i] = start + length + buffer
                     placed = true
                     break
                 }
-                w++
-                cursor = 0
-                if (w < windows.size) cursor = windows[w].first
             }
-            if (!placed) naoCabe += NotFit(task, minutes, longest)
+            if (!placed) {
+                val free = windows.indices.maxOfOrNull { i ->
+                    ((windows[i].second - maxOf(cursors[i], windows[i].first)) / MINUTE).toInt().coerceAtLeast(0)
+                } ?: 0
+                naoCabe += NotFit(task, minutes, free)
+            }
         }
-        return Proposal(blocks, naoCabe)
+        return Proposal(blocks.sortedBy { it.start }, naoCabe)
     }
 
     /** Timed commitments inside the work window, merged; all-day rows do not block a work day. */

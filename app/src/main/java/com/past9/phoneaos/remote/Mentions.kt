@@ -51,9 +51,16 @@ object Mentions {
     /** The send that answers on a project's card: into that same project chat, its answer back to the main chat. */
     fun replyArgs(chat: String, text: String, attachments: JSONArray = JSONArray()): List<Any?> = listOf(text.trim(), attachments, chat, JSONObject().put("replyIn", "main"))
 
-    /** A page of a project chat, newest first: the newest [limit], or those before [before] (ms) for the page above. */
+    /** A full project page: its questions and approvals are cards that can be answered there. */
     fun pageWhere(chat: String, limit: Int, before: Long? = null): JSONObject =
-        JSONObject().put("chat", chat).put("kinds", JSONArray(listOf("user", "agent", "notice"))).put("limit", limit).put("newestFirst", true).apply { if (before != null && before > 0) put("before", before) }
+        JSONObject().put("chat", chat).put("kinds", JSONArray(listOf("user", "agent", "notice", "question", "approval"))).put("limit", limit).put("newestFirst", true).apply { if (before != null && before > 0) put("before", before) }
+
+    /**
+     * The main chat's preview stays narrow: a few three-kind rows for a project helper line, never a card payload or an
+     * unbounded window. Broadening this is a privacy/limit contract change, not an implementation detail.
+     */
+    fun previewWhere(chat: String, limit: Int): JSONObject =
+        JSONObject().put("chat", chat).put("kinds", JSONArray(listOf("user", "agent", "notice"))).put("limit", limit).put("newestFirst", true)
 
     /** Rows by id, oldest first: a newer read replaces the copy it had, a page above adds to it. */
     fun merge(have: List<JSONObject>, more: List<JSONObject>): List<JSONObject> {

@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">पानी पिएँ</string>
+    <string name="habits_template_walk">टहलें</string>
+    <string name="habits_template_read">पढ़ें</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">आदत बनाएँ</string>
+    <string name="habits_water_unit">गिलास</string>
+    <string name="home_digest">अंकों में आपका दिन</string>
+    <string name="home_digest_tasks">कार्य</string>
+    <string name="home_digest_overdue">अतिदेय</string>
+    <string name="home_digest_habits">आदतें</string>
+    <string name="home_digest_next">अगला अनुस्मारक</string>
+    <string name="home_capture">कार्य जोड़ें</string>
     <string name="home_settings">सेटिंग</string>
     <string name="home_right_now">अभी</string>
     <string name="home_open_profile">प्रोफ़ाइल खोलें</string>
@@ -64,7 +76,7 @@
     <string name="home_when_notif">जब कोई मेल खाता नोटिफ़िकेशन आए</string>
     <string name="home_overdue">देर हो चुकी</string>
     <string name="home_due">देय %1$s</string>
-    <string name="home_tab_home">होम</string>
+    <string name="home_tab_home">अवलोकन</string>
     <string name="home_tab_tasks">कार्य</string>
     <string name="home_tab_memory">मेमोरी</string>
     <string name="home_tab_routines">रूटीन</string>
@@ -481,4 +493,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">स्थान को हमेशा अनुमति नहीं है, इसलिए जगहें आपको याद नहीं दिला सकतीं।</string>
+    <string name="tasks_when_exact">दिनांक और समय सेट करें</string>
+    <string name="habits_time_invalid">07:30 जैसा समय इस्तेमाल करें।</string>
+    <string name="tasks_other_date">दूसरी तारीख…</string>
+    <string name="tasks_more_options">और विकल्प</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">दैनिक लक्ष्य</string>
+    <string name="habits_unit">इकाई</string>
+    <string name="habits_window">समय-सीमा</string>
+    <string name="habits_every">हर</string>
+    <string name="habits_preview">आज: %1$s</string>
+    <string name="habits_target_suggested">%1$d उपयोग करें</string>
+    <string name="habits_target_mismatch">लक्ष्य इस समय-सीमा में भेजे जा सकने वाले रिमाइंडरों से अधिक है।</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">%1$d रिमाइंडर</item>
+        <item quantity="other">%1$d रिमाइंडर</item>
+    </plurals>
+    <string name="habits_silence_today">आज शांत करें</string>
+    <string name="habits_progress">%2$d में से %1$d</string>
 </resources>

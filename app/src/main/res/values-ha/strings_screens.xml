@@ -1,4 +1,16 @@
 <resources>
+    <string name="habits_template_water">Sha ruwa</string>
+    <string name="habits_template_walk">Yi tafiya</string>
+    <string name="habits_template_read">Karanta</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Ƙirƙiri ɗabi\'a</string>
+    <string name="habits_water_unit">gilashi</string>
+    <string name="home_digest">Ranarku a lambobi</string>
+    <string name="home_digest_tasks">Ayyuka</string>
+    <string name="home_digest_overdue">Sun wuce lokaci</string>
+    <string name="home_digest_habits">Halaye</string>
+    <string name="home_digest_next">Tunatarwa na gaba</string>
+    <string name="home_capture">Ƙara aiki</string>
     <string name="home_settings">Saituna</string>
     <string name="home_right_now">YANZU</string>
     <string name="home_open_profile">Buɗe bayanin martaba</string>
@@ -63,7 +75,7 @@
     <string name="home_when_notif">Lokacin da sanarwa mai dacewa ta iso</string>
     <string name="home_overdue">Ya wuce lokaci</string>
     <string name="home_due">Ya kamata a yi %1$s</string>
-    <string name="home_tab_home">Gida</string>
+    <string name="home_tab_home">Bayani</string>
     <string name="home_tab_tasks">Ayyuka</string>
     <string name="home_tab_memory">Ƙwaƙwalwa</string>
     <string name="home_tab_routines">Tsare-tsare</string>
@@ -480,4 +492,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">Ba a yarda da wuri koyaushe ba, don haka wurare ba za su iya tunatar da ku ba.</string>
+    <string name="tasks_when_exact">Saita kwanan wata da lokaci</string>
+    <string name="habits_time_invalid">Yi amfani da lokaci kamar 07:30.</string>
+    <string name="tasks_other_date">Wata rana…</string>
+    <string name="tasks_more_options">Ƙarin zaɓuɓɓuka</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Manufar yau</string>
+    <string name="habits_unit">Raka\'a</string>
+    <string name="habits_window">Taga</string>
+    <string name="habits_every">Kowane</string>
+    <string name="habits_preview">Yau: %1$s</string>
+    <string name="habits_target_suggested">Yi amfani da %1$d</string>
+    <string name="habits_target_mismatch">Manufar ta fi adadin tunatarwar da wannan taga zai iya aikawa.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">tunatarwa 1</item>
+        <item quantity="other">%1$d tunatarwa</item>
+    </plurals>
+    <string name="habits_silence_today">Yi shiru yau</string>
+    <string name="habits_progress">%1$d cikin %2$d</string>
 </resources>

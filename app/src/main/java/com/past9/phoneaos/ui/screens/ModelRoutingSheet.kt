@@ -26,8 +26,12 @@ data class RoutingActions(
     val accounts: () -> List<Provider> = { emptyList() },
     /** The models one of those accounts can use. */
     val models: suspend (Provider) -> List<ModelInfo> = { emptyList() },
+    /** A second, explicit attempt after a failure; never a silent fallback to another provider. */
+    val retry: suspend (Provider) -> List<ModelInfo> = models,
     val set: (ModelRoute, Provider, String) -> Unit = { _, _, _ -> },
     val clear: (ModelRoute) -> Unit = {},
+    /** No saved account: the way to add one, instead of dead text. */
+    val onAddKey: () -> Unit = {},
 )
 
 /** The words and icon for a route, as the Settings row and the sheet show them. */
@@ -58,12 +62,13 @@ internal fun ModelRoutingSheet(route: ModelRoute, current: RouteChoice?, actions
     val accounts = remember { actions.accounts() }
     var provider by remember { mutableStateOf(current?.provider?.takeIf { it in accounts } ?: accounts.firstOrNull()) }
     var models by remember { mutableStateOf<List<ModelInfo>?>(null) }
-    var failed by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf<Throwable?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
     var q by remember { mutableStateOf("") }
-    LaunchedEffect(provider) {
+    LaunchedEffect(provider, attempt) {
         val p = provider ?: return@LaunchedEffect
         models = null; failed = null; q = ""
-        runCatching { actions.models(p) }.onSuccess { models = it }.onFailure { failed = it.message ?: it::class.simpleName }
+        runCatching { if (attempt == 0) actions.models(p) else actions.retry(p) }.onSuccess { models = it }.onFailure { failed = it }
     }
     com.past9.phoneaos.ui.AgentSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding().testTag("routing-sheet")) {
@@ -71,13 +76,15 @@ internal fun ModelRoutingSheet(route: ModelRoute, current: RouteChoice?, actions
             Spacer(Modifier.height(16.dp))
             if (accounts.isEmpty()) {
                 Text(stringResource(R.string.routing_no_accounts), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = actions.onAddKey, modifier = Modifier.heightIn(min = 48.dp).testTag("routing-add-key")) { Text(stringResource(R.string.routing_add_api_key)) }
             } else {
                 Text(stringResource(R.string.settings_provider), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     accounts.forEach { p ->
                         FilterChip(selected = p == provider, onClick = { provider = p }, label = { Text(p.label, style = MaterialTheme.typography.labelLarge) },
-                            shape = RoundedCornerShape(50), modifier = Modifier.height(40.dp).testTag("routing-provider-${p.name}"))
+                            shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp).testTag("routing-provider-${p.name}"))
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -90,9 +97,18 @@ internal fun ModelRoutingSheet(route: ModelRoute, current: RouteChoice?, actions
                     Spacer(Modifier.height(4.dp))
                 }
                 when {
-                    failed != null -> Text(failed.orEmpty(), color = cs.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+                    failed != null -> com.past9.phoneaos.ui.ErrorState(
+                        title = stringResource(R.string.routing_load_failed),
+                        line = failed?.let { com.past9.phoneaos.agent.AgentRuntime.friendlyError(it as? Exception ?: Exception(it)) } ?: "",
+                        detail = failed?.message,
+                        onRetry = { attempt++ },
+                        retryTag = "routing-retry",
+                    )
                     list == null -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
-                    list.isEmpty() -> Text(stringResource(R.string.models_no_models), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+                    list.isEmpty() -> Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        Text(stringResource(R.string.models_no_models), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = { attempt++ }, modifier = Modifier.heightIn(min = 48.dp).testTag("routing-retry")) { Text(stringResource(R.string.ui_retry)) }
+                    }
                     else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
                         items(list.filter { q.isBlank() || it.name.contains(q, true) || it.id.contains(q, true) }, key = { it.id }) { m ->
                             val sel = current?.provider == provider && current?.model == m.id

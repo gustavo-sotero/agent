@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,6 +24,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -44,10 +47,11 @@ import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.AppSheet
 import com.past9.phoneaos.ui.AppTextField
 import com.past9.phoneaos.ui.ChoiceChips
+import com.past9.phoneaos.ui.ConfirmSheet
+import com.past9.phoneaos.ui.MinTarget
 import com.past9.phoneaos.ui.SectionHeader
 import com.past9.phoneaos.ui.SheetField
 import com.past9.phoneaos.ui.SubScreen
-import androidx.compose.ui.res.stringResource
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -68,10 +72,16 @@ data class FocusActionsUi(
     val onPause: () -> Unit,
     val onResume: () -> Unit,
     val onExtend: () -> Unit,
+    /** An outcome ends the block; null abandons it. Two commands, two meanings (D4). */
     val onStop: (String?, String) -> Unit,
 )
 
-/** The focus timer: one ring, the state that comes from the row, and the day's finished blocks. */
+/**
+ * The focus timer: one ring, the state that comes from the row, and the day's finished blocks.
+ *
+ * Any size from 5 to 120 minutes (25 and 50 stay one tap), the exact end time, +5 while there is
+ * room, and two separate ways out: End keeps an outcome, Abandon leaves the block unfinished.
+ */
 @Composable
 fun FocusScreen(s: FocusUi, actions: FocusActionsUi, bottomPadding: Dp = 120.dp) {
     val cs = MaterialTheme.colorScheme
@@ -83,8 +93,16 @@ fun FocusScreen(s: FocusUi, actions: FocusActionsUi, bottomPadding: Dp = 120.dp)
         }
     }
     var label by rememberSaveable { mutableStateOf("") }
-    var preset by rememberSaveable { mutableStateOf(25) }
-    var stopping by remember { mutableStateOf(false) }
+    var preset by rememberSaveable { mutableStateOf("25") }
+    var custom by rememberSaveable { mutableStateOf("") }
+    var ending by remember { mutableStateOf(false) }
+    var abandoning by remember { mutableStateOf(false) }
+    val typed = custom.trim().toIntOrNull()
+    val minutes = when (preset) {
+        "custom" -> typed?.coerceIn(FocusPlan.MIN_MINUTES, FocusPlan.MAX_MINUTES)
+        else -> preset.toIntOrNull()
+    } ?: 25
+    val validSize = preset != "custom" || (typed != null && typed in FocusPlan.MIN_MINUTES..FocusPlan.MAX_MINUTES)
     SubScreen(stringResource(R.string.focus_title), stringResource(R.string.focus_subtitle), actions.onBack) { pad ->
         LazyColumn(
             Modifier.padding(pad),
@@ -103,12 +121,34 @@ fun FocusScreen(s: FocusUi, actions: FocusActionsUi, bottomPadding: Dp = 120.dp)
                             listOf(
                                 Triple("25", "25", null),
                                 Triple("50", "50", null),
+                                Triple("custom", stringResource(R.string.focus_custom), null),
                             ),
-                            selected = preset.toString(),
-                            onSelect = { preset = it.toIntOrNull() ?: 25 },
+                            selected = preset,
+                            onSelect = { preset = it },
+                        )
+                        if (preset == "custom") {
+                            Spacer(Modifier.height(12.dp))
+                            AppTextField(
+                                custom, { custom = it.filter(Char::isDigit).take(3) },
+                                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                placeholder = { Text(stringResource(R.string.focus_minutes)) },
+                                supportingText = { Text(stringResource(R.string.focus_minutes_hint)) },
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            stringResource(R.string.focus_ends_at, timeOf(System.currentTimeMillis() + minutes * 60_000L)),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(14.dp))
-                        Button(onClick = { actions.onStart(label.trim(), preset) }, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) {
+                        Button(
+                            onClick = { actions.onStart(label.trim(), minutes) },
+                            enabled = validSize,
+                            modifier = Modifier.fillMaxWidth(),
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
                             Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.focus_start))
@@ -119,6 +159,7 @@ fun FocusScreen(s: FocusUi, actions: FocusActionsUi, bottomPadding: Dp = 120.dp)
                 item {
                     val state = FocusPlan.state(current, now)
                     val fraction = if (current.plannedMin <= 0) 0f else (state.elapsedMin.toFloat() / current.plannedMin).coerceIn(0f, 1f)
+                    val room = FocusPlan.canExtend(current)
                     AppCard {
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(Modifier.size(220.dp), contentAlignment = Alignment.Center) {
@@ -136,6 +177,12 @@ fun FocusScreen(s: FocusUi, actions: FocusActionsUi, bottomPadding: Dp = 120.dp)
                             }
                             Spacer(Modifier.height(18.dp))
                             Text(current.label, style = MaterialTheme.typography.titleLarge)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                stringResource(R.string.focus_ends_at, timeOf(FocusPlan.endAt(current))),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = cs.onSurfaceVariant,
+                            )
                             if (current.state == "paused") {
                                 Spacer(Modifier.height(4.dp))
                                 Text(stringResource(R.string.focus_paused), style = MaterialTheme.typography.labelLarge, color = cs.primary)
@@ -144,12 +191,40 @@ fun FocusScreen(s: FocusUi, actions: FocusActionsUi, bottomPadding: Dp = 120.dp)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = { if (current.state == "paused") actions.onResume() else actions.onPause() },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).heightIn(min = MinTarget),
                                     shapes = ButtonDefaults.shapes(),
                                 ) { Text(stringResource(if (current.state == "paused") R.string.focus_resume else R.string.focus_pause)) }
-                                TextButton(onClick = actions.onExtend, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.focus_extend)) }
-                                TextButton(onClick = { stopping = true }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.focus_stop), color = cs.error) }
+                                OutlinedButton(
+                                    onClick = actions.onExtend,
+                                    enabled = room,
+                                    modifier = Modifier.weight(1f).heightIn(min = MinTarget),
+                                    shapes = ButtonDefaults.shapes(),
+                                ) { Text(stringResource(R.string.focus_extend)) }
                             }
+                            if (!room) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(stringResource(R.string.focus_ceiling), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            }
+                            Spacer(Modifier.height(18.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { ending = true },
+                                    modifier = Modifier.weight(1f).heightIn(min = MinTarget),
+                                    shapes = ButtonDefaults.shapes(),
+                                ) { Text(stringResource(R.string.focus_end)) }
+                                OutlinedButton(
+                                    onClick = { abandoning = true },
+                                    modifier = Modifier.weight(1f).heightIn(min = MinTarget),
+                                    shapes = ButtonDefaults.shapes(),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.error),
+                                ) { Text(stringResource(R.string.focus_abandon)) }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                stringResource(R.string.focus_end_vs_abandon),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -182,26 +257,33 @@ fun FocusScreen(s: FocusUi, actions: FocusActionsUi, bottomPadding: Dp = 120.dp)
             }
         }
     }
-    if (stopping) StopFocusSheet(
-        onDismiss = { stopping = false },
-        onStop = { outcome, note -> stopping = false; actions.onStop(outcome, note) },
+    if (ending) EndFocusSheet(
+        onDismiss = { ending = false },
+        onStop = { outcome, note -> ending = false; actions.onStop(outcome, note) },
+    )
+    if (abandoning) ConfirmSheet(
+        icon = Icons.Rounded.Timer,
+        eyebrow = stringResource(R.string.focus_title),
+        title = stringResource(R.string.focus_abandon),
+        line = stringResource(R.string.focus_abandon_line),
+        confirm = stringResource(R.string.focus_abandon),
+        cancel = stringResource(R.string.onb_not_now),
+        destructive = true,
+        onConfirm = { abandoning = false; actions.onStop(null, "") },
+        onDismiss = { abandoning = false },
     )
 }
 
+/** End keeps an outcome; it is the only sheet that asks what came of the block. */
 @Composable
-private fun StopFocusSheet(onDismiss: () -> Unit, onStop: (String?, String) -> Unit) {
+private fun EndFocusSheet(onDismiss: () -> Unit, onStop: (String?, String) -> Unit) {
     var outcome by rememberSaveable { mutableStateOf("advanced") }
     var note by rememberSaveable { mutableStateOf("") }
     AppSheet(
         Icons.Rounded.Timer, stringResource(R.string.focus_title), stringResource(R.string.focus_outcome), onDismiss,
-        primary = stringResource(R.string.focus_stop),
+        primary = stringResource(R.string.focus_end),
         primaryEnabled = true,
         onPrimary = { onStop(outcome, note.trim()) },
-        secondary = {
-            TextButton(onClick = { onStop(null, "") }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                Text(stringResource(R.string.focus_end_without))
-            }
-        },
     ) {
         ChoiceChips(
             listOf(

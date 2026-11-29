@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">Bea apă</string>
+    <string name="habits_template_walk">Mergi pe jos</string>
+    <string name="habits_template_read">Citește</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Creează un obicei</string>
+    <string name="habits_water_unit">pahare</string>
+    <string name="home_digest">Ziua ta în cifre</string>
+    <string name="home_digest_tasks">Sarcini</string>
+    <string name="home_digest_overdue">Întârziate</string>
+    <string name="home_digest_habits">Obiceiuri</string>
+    <string name="home_digest_next">Următoarea memento</string>
+    <string name="home_capture">Adaugă o sarcină</string>
     <string name="home_settings">Setări</string>
     <string name="home_right_now">ACUM</string>
     <string name="home_open_profile">Deschide profilul</string>
@@ -67,7 +79,7 @@
     <string name="home_when_notif">Când vine o notificare potrivită</string>
     <string name="home_overdue">Depășit</string>
     <string name="home_due">Scadent %1$s</string>
-    <string name="home_tab_home">Acasă</string>
+    <string name="home_tab_home">Prezentare generală</string>
     <string name="home_tab_tasks">Sarcini</string>
     <string name="home_tab_memory">Memorie</string>
     <string name="home_tab_routines">Rutine</string>
@@ -498,4 +510,23 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">Locația nu este permisă tot timpul, așa că locurile nu te pot anunța.</string>
+    <string name="tasks_when_exact">Setează data și ora</string>
+    <string name="habits_time_invalid">Folosește o oră precum 07:30.</string>
+    <string name="tasks_other_date">Altă dată…</string>
+    <string name="tasks_more_options">Mai multe opțiuni</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Ținta zilei</string>
+    <string name="habits_unit">Unitate</string>
+    <string name="habits_window">Fereastră</string>
+    <string name="habits_every">La fiecare</string>
+    <string name="habits_preview">Astăzi: %1$s</string>
+    <string name="habits_target_suggested">Folosește %1$d</string>
+    <string name="habits_target_mismatch">Ținta este mai mare decât mementourile pe care le poate trimite această fereastră.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 memento</item>
+        <item quantity="few">%1$d mementouri</item>
+        <item quantity="other">%1$d mementouri</item>
+    </plurals>
+    <string name="habits_silence_today">Fără sunet astăzi</string>
+    <string name="habits_progress">%1$d din %2$d</string>
 </resources>

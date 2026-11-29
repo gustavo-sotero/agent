@@ -44,24 +44,30 @@ object ReminderEscalation {
     const val MAX_REPEAT_CAP = 60
     const val MAX_TRIES_CAP = 10
 
+    /** However a task sets its ring, one attempt never holds the phone longer than two minutes. */
+    const val RING_CAP = 120_000
+
     data class Rule(
         val intensity: String = NORMAL,
         val sound: String = SOUND_DEFAULT,
         val repeatMin: Int = NORMAL_REPEAT_MIN,
         val maxTries: Int = NORMAL_TRIES,
         val urgent: Boolean = false,
+        /** How long one ring plays; the task's own choice, clamped to 1 ms..two minutes. */
+        val ringMs: Int = com.past9.phoneaos.data.DEFAULT_RING_MS,
     ) {
         val repeats: Boolean get() = repeatMin > 0 && maxTries > 1
     }
 
     /** The rule a task asked for, with unknown values falling back and every bound clamped. */
-    fun rule(intensity: String, sound: String? = null, repeatMin: Int? = null, maxTries: Int? = null, urgent: Boolean = false): Rule {
+    fun rule(intensity: String, sound: String? = null, repeatMin: Int? = null, maxTries: Int? = null, urgent: Boolean = false, ringMs: Int? = null): Rule {
         val i = if (intensity in INTENSITIES) intensity else NORMAL
         val s = sound?.takeIf { it in SOUNDS } ?: defaultSound(i)
-        if (i == GENTLE) return Rule(GENTLE, s, GENTLE_REPEAT_MIN, GENTLE_TRIES, urgent)
+        val ring = (ringMs ?: com.past9.phoneaos.data.DEFAULT_RING_MS).coerceIn(1, RING_CAP)
+        if (i == GENTLE) return Rule(GENTLE, s, GENTLE_REPEAT_MIN, GENTLE_TRIES, urgent, ring)
         val repeat = (repeatMin ?: defaultRepeat(i)).coerceIn(1, MAX_REPEAT_CAP)
         val tries = (maxTries ?: defaultTries(i)).coerceIn(1, MAX_TRIES_CAP)
-        return Rule(i, s, repeat, tries, urgent)
+        return Rule(i, s, repeat, tries, urgent, ring)
     }
 
     /**
@@ -92,8 +98,11 @@ object ReminderEscalation {
     fun afterFire(rule: Rule, state: ReminderStateRow, now: Long, quiet: QuietHours, zone: ZoneId): Long? {
         if (!rule.repeats || state.tries >= rule.maxTries) return null
         val next = state.lastFiredAt + rule.repeatMin * MIN
-        if (next > state.dueAt + HARD_CAP) return null
-        return if (rule.urgent) next else quiet.nextLoud(Instant.ofEpochMilli(next).atZone(zone)).toInstant().toEpochMilli()
+        // The cap is about when the phone actually rings, so a deferral out of quiet hours is counted in:
+        // checking the raw time first let a quiet-hours reminder ring past the six-hour mark.
+        val at = if (rule.urgent) next else quiet.nextLoud(Instant.ofEpochMilli(next).atZone(zone)).toInstant().toEpochMilli()
+        if (at > state.dueAt + HARD_CAP) return null
+        return at
     }
 
     /** Saw it: this escalation stops, the task is untouched. */

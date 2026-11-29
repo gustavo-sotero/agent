@@ -45,9 +45,9 @@ import com.past9.phoneaos.ui.AppTextField
 import com.past9.phoneaos.ui.Markdown
 import com.past9.phoneaos.ui.MorphIconButton
 import com.past9.phoneaos.ui.screens.Approval
+import com.past9.phoneaos.ui.screens.ApprovalDecisionButtons
 import com.past9.phoneaos.ui.screens.ApprovalBody
 import com.past9.phoneaos.ui.screens.ApprovalSheet
-import com.past9.phoneaos.ui.screens.HoldToApprove
 import com.past9.phoneaos.ui.screens.QuestionCard
 import com.past9.phoneaos.ui.theme.Eyebrow
 import com.past9.phoneaos.ui.theme.Radius
@@ -253,6 +253,7 @@ fun ApprovalInSheet(item: ChatItem, onAnswer: (Long, String) -> Unit) {
     val a = remember(item.id, item.text, item.meta) { Approval.of(item) }
     val cs = MaterialTheme.colorScheme
     var open by remember(item.id) { mutableStateOf(false) }
+    var deciding by remember(item.id) { mutableStateOf(false) }
     Surface(shape = RoundedCornerShape(Radius.md), color = cs.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -266,9 +267,8 @@ fun ApprovalInSheet(item: ChatItem, onAnswer: (Long, String) -> Unit) {
             if (a.details.isNotBlank()) { Spacer(Modifier.height(10.dp)); ApprovalBody(a.details, full = false) }
             if (a.failed) { Spacer(Modifier.height(8.dp)); Text(Approval.FAILED, style = MaterialTheme.typography.bodyMedium, color = cs.error) }
             Spacer(Modifier.height(12.dp))
-            HoldToApprove { onAnswer(item.id, "Approve") }
+            ApprovalDecisionButtons(enabled = !deciding, onDecide = { deciding = true; onAnswer(item.id, it) })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { onAnswer(item.id, "Decline") }) { Text(stringResource(R.string.chat_decline), style = MaterialTheme.typography.labelLarge, color = cs.onTertiaryContainer) }
                 if (a.details.isNotBlank()) TextButton(onClick = { open = true }) { Text(stringResource(R.string.assist_read_all), style = MaterialTheme.typography.labelLarge, color = cs.onTertiaryContainer) }
             }
         }

@@ -11,7 +11,10 @@ import java.io.File
 
 /** Opens sessions to the user's machines: resolves secrets and gateways, pins the host key on first use. */
 class MachineService(val store: MachineStore) {
-    fun creds(m: Machine) = Creds(store.password(m.id), store.privateKey(m.id), store.passphrase(m.id))
+    /** This session's redacted command ring, shared by every tool and the machine detail. Process memory only. */
+    val history = MachineHistory()
+
+    fun creds(m: Machine): Creds = store.credentials(m.id) ?: Creds(null, null, null)
 
     /** Network: always off the main thread (Android refuses sockets there). */
     suspend fun open(m: Machine): Ssh.Session = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -21,15 +24,24 @@ class MachineService(val store: MachineStore) {
         s
     }
 
-    /** Connect, sign in and find out what the machine is. Null when it worked, otherwise why not. */
-    suspend fun test(m: Machine): String? = runCatching {
-        open(m).use { s ->
-            val r = Ssh.run(s, "uname -sr 2>/dev/null || ver; nproc 2>/dev/null || echo %NUMBER_OF_PROCESSORS%", timeoutSec = 20)
-            val lines = r.output.lines().map { it.trim() }.filter { it.isNotBlank() }
-            val about = listOfNotNull(lines.getOrNull(0)?.let(::prettyOs), lines.getOrNull(1)?.toIntOrNull()?.let { "$it cores" }).joinToString(" · ")
-            store.update(m.id) { it.copy(about = about) }
+    /** Tests a saved machine. Success may refresh what it is and pin its key; failure writes nothing. */
+    suspend fun test(m: Machine): MachineTestResult {
+        val via = m.via?.let { store.get(it) }?.let { it to creds(it) }
+        val result = MachineProbe.probe(draftOf(m), via)
+        if (result is MachineTestResult.Success) {
+            store.update(m.id) {
+                it.copy(about = result.about.ifBlank { it.about }, hostKey = result.hostKey.takeIf { h -> h.isNotBlank() } ?: it.hostKey)
+            }
         }
-    }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
+        return result
+    }
+
+    /** The saved machine as a draft, with the credentials this service would connect with. */
+    fun draftOf(m: Machine): MachineDraft {
+        val c = creds(m)
+        return MachineDraft(m.id, m.name, m.host, m.port, m.user, m.auth, m.via, m.trusted, m.hostKey, m.about,
+            password = c.password, privateKey = c.privateKey, passphrase = c.passphrase, savedSecretAvailable = true)
+    }
 
     fun need(ref: String): Machine = store.find(ref) ?: throw SshException("No machine called \"$ref\". Machines: ${store.machines.value.joinToString { it.name }.ifBlank { "none yet (the user adds them in Connections)" }}.")
 
@@ -105,9 +117,12 @@ class MachineRunTool(private val svc: MachineService) : Tool {
         val full = dir(input.optString("cwd").takeIf { it.isNotBlank() })?.let { "cd $it && $cmd" } ?: cmd
         val m = svc.need(input.optString("machine"))
         approve(ctx, m, "Run", "$ $full", CommandSafety.isReadOnly(cmd))?.let { return it }
-        val id = ctx.activity("${m.name}: ${cmd.take(80)}", JSONObject().put("tool", "machine").put("machine", m.name).put("command", full))
+        val shown = MachineHistory.redact(cmd).take(80)
+        val id = ctx.activity("${m.name}: $shown", JSONObject().put("tool", "machine").put("machine", m.name).put("command", MachineHistory.redact(full)))
+        val started = System.currentTimeMillis()
         val r = svc.with(m.id) { _, s -> Ssh.run(s, full, input.optLong("timeout_sec", 120).coerceIn(5, 600)) }
-        ctx.updateActivity(id, "${m.name}: ${cmd.take(80)}", JSONObject().put("exit", r.exit ?: -1).put("result", r.output.takeLast(4000)))
+        svc.history.record(m.id, full, r.exit, r.timedOut, System.currentTimeMillis() - started)
+        ctx.updateActivity(id, "${m.name}: $shown", JSONObject().put("exit", r.exit ?: -1).put("result", r.output.takeLast(4000)))
         return (if (r.timedOut) "Timed out (still running when cut off). Use machine_job_start for long work.\n" else "exit ${r.exit}\n") + r.output.ifBlank { "(no output)" }
     }
 }
@@ -130,7 +145,8 @@ class MachineJobStartTool(private val svc: MachineService) : Tool {
             appendLine("echo \$! > \"\$J/$label.pid\"; echo \"started pid \$(cat \"\$J/$label.pid\")\"")
         }
         val r = svc.with(m.id) { _, s -> Ssh.run(s, "bash -s", 30, stdin = script) }
-        ctx.activity("${m.name}: started $label", JSONObject().put("tool", "machine").put("machine", m.name).put("command", cmd))
+        svc.history.record(m.id, cmd, r.exit, r.timedOut, 0)
+        ctx.activity("${m.name}: started $label", JSONObject().put("tool", "machine").put("machine", m.name).put("command", MachineHistory.redact(cmd)))
         return if (r.exit == 0) "Started \"$label\" on ${m.name} (${r.output.trim()}). Log: ~/.agent-jobs/$label.log. Check it with machine_job_status; don't wait in a loop, schedule a check if it will take long."
         else "Couldn't start it (exit ${r.exit}): ${r.output}"
     }

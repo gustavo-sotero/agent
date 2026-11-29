@@ -200,7 +200,10 @@ object ComposioConnect {
             chunk.forEach { slug ->
                 val arr = res.optJSONObject(slug)?.optJSONArray("accounts") ?: JSONArray()
                 out[slug] = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { a ->
-                    Account(a.optString("id"), slug, if (a.optString("status").equals("active", true)) "ACTIVE" else "INITIATED",
+                    // Keep what the provider said: a pending, failed or expired sign-in is not "started" by default.
+                    val raw = a.optString("status").uppercase()
+                    val status = when (raw) { "INITIALIZING" -> "INITIATED"; "" -> "INITIATED"; else -> raw }
+                    Account(a.optString("id"), slug, status,
                         identity(a).ifBlank { workspaceLabel(slug, a.optString("id")) }, a.optString("alias").takeIf { it != "null" } ?: "", a.optBoolean("is_default"))
                 }.sortedBy { if (it.status == "ACTIVE") 0 else 1 }
             }
@@ -239,11 +242,21 @@ object ComposioConnect {
     suspend fun statuses(key: String, slugs: List<String>): Map<String, Pair<String, String>> =
         accounts(key, slugs).mapValues { (_, l) -> l.firstOrNull()?.let { it.status to it.id } ?: ("" to "") }
 
-    /** Start connecting an app; returns the sign-in link (valid about 10 minutes). */
-    suspend fun connectLink(key: String, slug: String): String {
+    /** Start connecting an app; returns the valid sign-in link (valid about 10 minutes) and its account id. */
+    suspend fun connectLink(key: String, slug: String): com.past9.phoneaos.connections.ConnectStart {
         val r = data(key, "COMPOSIO_MANAGE_CONNECTIONS", JSONObject().put("toolkits", JSONArray().put(JSONObject().put("name", slug).put("action", "add"))))
-        return r.optJSONObject("results")?.optJSONObject(slug)?.optString("redirect_url")?.takeIf { it.startsWith("http") }
-            ?: throw IllegalStateException("Composio didn't return a sign-in link for ${AppCatalog.name(slug)}.")
+        return connectStartFrom(r, slug)
+    }
+
+    /** The pure parser for a COMPOSIO_MANAGE_CONNECTIONS add answer, shared by the client and its tests. */
+    fun connectStartFrom(data: JSONObject, slug: String): com.past9.phoneaos.connections.ConnectStart {
+        val o = data.optJSONObject("results")?.optJSONObject(slug) ?: data.optJSONObject(slug) ?: data
+        val url = o.optString("redirect_url").trim()
+        if (!com.past9.phoneaos.connections.PendingAuthStore.isValidHttpsUrl(url)) {
+            throw IllegalStateException("Composio didn't return a valid sign-in link for ${AppCatalog.name(slug)}.")
+        }
+        val account = listOf("connected_account_id", "account_id", "id").firstNotNullOfOrNull { k -> o.optString(k).takeIf { it.isNotBlank() && it != "null" } }.orEmpty()
+        return com.past9.phoneaos.connections.ConnectStart(url, account)
     }
 
     suspend fun disconnect(key: String, slug: String, accountId: String) {
@@ -282,7 +295,8 @@ object ComposioConnect {
             val a = ctx.ask(if (before > 0) req.copy(reason = "add another ${req.name} account" + if (req.reason.isNotBlank()) ", so I can ${req.reason.removePrefix("so I can ")}" else "").text else req.text, ConnectRequest.OPTIONS)
             if (a == null) { out.appendLine("Nobody is around to connect ${req.name}. Tell the user they can connect it from Connections in the app."); continue }
             if (a != "Connect") { out.appendLine("The user declined connecting ${req.name}${if (a != "Decline") " and said: $a" else ""}. Don't send a link; carry on without it."); continue }
-            val link = runCatching { connectLink(k, slug) }.getOrElse { out.appendLine("Couldn't start connecting ${req.name}: ${it.message}"); continue }
+            val start = runCatching { connectLink(k, slug) }.getOrElse { out.appendLine("Couldn't start connecting ${req.name}: ${it.message}"); continue }
+            val link = start.redirectUrl
             openLink(link)
             val id = ctx.activity("Waiting for you to sign in to ${req.name}", JSONObject().put("tool", "apps").put("link", link).put("app", slug))
             val deadline = System.currentTimeMillis() + 5 * 60_000

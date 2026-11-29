@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">Minum air</string>
+    <string name="habits_template_walk">Berjalan</string>
+    <string name="habits_template_read">Baca</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Cipta tabiat</string>
+    <string name="habits_water_unit">gelas</string>
+    <string name="home_digest">Hari anda dalam angka</string>
+    <string name="home_digest_tasks">Tugasan</string>
+    <string name="home_digest_overdue">Lewat</string>
+    <string name="home_digest_habits">Tabiat</string>
+    <string name="home_digest_next">Peringatan seterusnya</string>
+    <string name="home_capture">Tambah tugasan</string>
     <string name="home_settings">Tetapan</string>
     <string name="home_right_now">SEKARANG</string>
     <string name="home_open_profile">Buka profil</string>
@@ -61,7 +73,7 @@
     <string name="home_when_notif">Apabila pemberitahuan yang sepadan tiba</string>
     <string name="home_overdue">Lewat</string>
     <string name="home_due">Perlu disiapkan %1$s</string>
-    <string name="home_tab_home">Laman Utama</string>
+    <string name="home_tab_home">Gambaran keseluruhan</string>
     <string name="home_tab_tasks">Tugas</string>
     <string name="home_tab_memory">Memori</string>
     <string name="home_tab_routines">Rutin</string>
@@ -464,4 +476,21 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">Lokasi tidak dibenarkan sepanjang masa, jadi tempat tidak boleh mengingatkan anda.</string>
+    <string name="tasks_when_exact">Tetapkan tarikh dan masa</string>
+    <string name="habits_time_invalid">Gunakan masa seperti 07:30.</string>
+    <string name="tasks_other_date">Tarikh lain…</string>
+    <string name="tasks_more_options">Pilihan lain</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Sasaran harian</string>
+    <string name="habits_unit">Unit</string>
+    <string name="habits_window">Tetingkap</string>
+    <string name="habits_every">Setiap</string>
+    <string name="habits_preview">Hari ini: %1$s</string>
+    <string name="habits_target_suggested">Guna %1$d</string>
+    <string name="habits_target_mismatch">Sasaran lebih tinggi daripada peringatan yang boleh dihantar tetingkap ini.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="other">%1$d peringatan</item>
+    </plurals>
+    <string name="habits_silence_today">Senyapkan hari ini</string>
+    <string name="habits_progress">%1$d daripada %2$d</string>
 </resources>

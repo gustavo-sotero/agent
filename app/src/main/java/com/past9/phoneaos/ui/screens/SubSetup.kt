@@ -21,6 +21,8 @@ import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.SubScreen
 import com.past9.phoneaos.ui.theme.Eyebrow
 import com.past9.phoneaos.ui.theme.LocalExtra
+import com.past9.phoneaos.runtime.SubscriptionLoginState
+import com.past9.phoneaos.runtime.LoginFailure
 
 /**
  * One path, one thing to do at a time: it installs by itself, then a single "Sign in" button,
@@ -30,7 +32,8 @@ import com.past9.phoneaos.ui.theme.LocalExtra
 @Composable
 fun SubSetupScreen(kind: SubKind, signInHelp: String, info: RuntimeInfo, installed: Boolean, log: List<String>, installing: Boolean, onBack: () -> Unit, onInstall: () -> Unit, onSaveToken: (String) -> Unit, onUseKey: () -> Unit,
                    onSignIn: () -> Unit = {}, signingIn: Boolean = false, signInError: String? = null, needsCode: Boolean = false, onCode: (String) -> Unit = {},
-                   verifying: Boolean = false, onDone: () -> Unit = {}, modelLabel: String = "", onModel: () -> Unit = {}, onSignOut: () -> Unit = {}) {
+                   verifying: Boolean = false, onDone: () -> Unit = {}, modelLabel: String = "", onModel: () -> Unit = {}, onSignOut: () -> Unit = {},
+                   login: SubscriptionLoginState = SubscriptionLoginState.Idle, onCancelLogin: () -> Unit = {}, onReopenLogin: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     var showToken by remember { mutableStateOf(false) }
     var showLog by remember { mutableStateOf(false) }
@@ -77,6 +80,39 @@ fun SubSetupScreen(kind: SubKind, signInHelp: String, info: RuntimeInfo, install
                     Spacer(Modifier.height(14.dp))
                     Button(onClick = onDone, modifier = Modifier.fillMaxWidth().height(52.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.sub_start_chatting)) }
                     TextButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.sub_sign_out_other)) }
+                }
+                // The process-owned login, shared by every screen that opens this setup.
+                login is SubscriptionLoginState.Running -> AppCard {
+                    Text(stringResource(R.string.sub_in_browser), style = Eyebrow, color = cs.primary)
+                    Text(stringResource(R.string.sub_authorize_title), style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(6.dp))
+                    Text(stringResource(R.string.sub_no_code), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                    Spacer(Modifier.height(12.dp)); LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (login.url != null) OutlinedButton(onClick = onReopenLogin, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(R.string.sub_reopen_sign_in)) }
+                        OutlinedButton(onClick = onCancelLogin, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(R.string.sub_cancel_sign_in)) }
+                    }
+                }
+                login is SubscriptionLoginState.TimedOut -> AppCard(container = cs.errorContainer) {
+                    Text(stringResource(R.string.sub_sign_in_timed_out), color = cs.onErrorContainer)
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = onSignIn, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.sub_sign_in_button, kind.label)) }
+                }
+                login is SubscriptionLoginState.Cancelled -> AppCard {
+                    Text(stringResource(R.string.sub_sign_in_cancelled), color = cs.onSurfaceVariant)
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = onSignIn, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.sub_sign_in_button, kind.label)) }
+                }
+                login is SubscriptionLoginState.Interrupted -> AppCard {
+                    Text(stringResource(R.string.sub_sign_in_interrupted), color = cs.onSurfaceVariant)
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = onSignIn, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.sub_sign_in_button, kind.label)) }
+                }
+                login is SubscriptionLoginState.Failed -> AppCard(container = cs.errorContainer) {
+                    Text(login.detail ?: stringResource(R.string.sub_error, login.cause.name), color = cs.onErrorContainer)
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = onSignIn, modifier = Modifier.heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.sub_sign_in_button, kind.label)) }
                 }
                 // 3a. Checking the code
                 verifying -> AppCard {

@@ -64,8 +64,15 @@ object Wakes {
                 Check.NONE -> Probe.Found("")
                 Check.HEADS_UP -> {
                     val inMin = ((w.since - now) / 60_000).coerceAtLeast(0)
-                    if (w.since in 1 until now) Probe.Gone else Probe.Tell(w.reason.removeSuffix(" starts soon"),
-                        context.getString(com.past9.phoneaos.R.string.svc_wake_starts_in, inMin, java.time.Instant.ofEpochMilli(w.since).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withSecond(0).withNano(0).toString()))
+                    // A mark before the meeting (get ready, leave) is gone once the meeting begins. The start mark
+                    // has at == since, so it must still tell in the instant after its own alarm fires.
+                    if (w.since in 1 until now && w.at < w.since) Probe.Gone else {
+                        // The stored reason is also the model's prompt and stays English on purpose; what the
+                        // phone shows is the event's own name, with the localized countdown line underneath.
+                        val name = w.reason.substringBefore(':').removeSuffix(" starts now").trim().ifBlank { w.reason }
+                        Probe.Tell(name,
+                            context.getString(com.past9.phoneaos.R.string.svc_wake_starts_in, inMin, java.time.Instant.ofEpochMilli(w.since).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withSecond(0).withNano(0).toString()))
+                    }
                 }
                 Check.TASK_OPEN -> {
                     val t = g.db.tasks().task(c.taskId)
@@ -159,7 +166,11 @@ object Wakes {
     suspend fun fire(context: Context) = lock.withLock {
         val e = engine(context)
         runCatching { sync(context, e) }
-        e.fire(ZonedDateTime.now())
+        val report = e.fire(ZonedDateTime.now())
+        // The mark that just fired is now in `done`; sync once more so the late notice it unlocks is armed in the
+        // same window, instead of waiting for the next calendar change (or never being scheduled at all).
+        runCatching { sync(context, e) }
+        report.copy(nextAt = e.rearm(ZonedDateTime.now()))
     }
 
     /** Something changed (a wake added, the calendar changed, a reboot): plan again, no AI. */
@@ -168,6 +179,9 @@ object Wakes {
         runCatching { sync(context, e) }
         e.rearm(ZonedDateTime.now())
         Calendar.watch(context)
+        // A quiet-hours save that was interrupted after its write but before this point is drained here: the marker
+        // only clears once the rearm path has actually completed.
+        App.graph(context).settings.setExtra("quiet_hours_rearm_pending", null)
     }
 
     fun afterMeeting(context: Context) = App.graph(context).settings.extra("after_meeting") != "off"

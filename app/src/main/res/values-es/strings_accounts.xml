@@ -325,4 +325,8 @@
     </plurals>
     <string name="share_pause">Pausar</string>
     <string name="share_play">Reproducir</string>
+    <string name="svc_reminder_rings">Suena %1$s s</string>
+    <string name="svc_reminder_every">cada %1$d min</string>
+    <string name="svc_reminder_dnd">Atraviesa No molestar y las horas de silencio</string>
+    <string name="svc_reminder_stream_full">Se reproduce en el canal de alarma con el volumen máximo del teléfono.</string>
 </resources>

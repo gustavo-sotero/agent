@@ -1,13 +1,13 @@
 # CORE.md — Agent (com.past9.phoneaos)
 
-> Core file — always loaded via `instructions` in `opencode.json`. Full detail: `AGENTS.md`. Generated from repo evidence on 2026-11-23; re-run `inithis` when manifests, configs, structure or installed skills change.
+> Core file — always loaded via `instructions` in `opencode.json`. Full detail: `AGENTS.md`. Generated from repo evidence on 2026-11-28; re-run `inithis` when manifests, configs, structure or installed skills change.
 > Budget: ≤8 KB / ≤90 lines. One fact per bullet. Every skill listed here was verified on disk and matched to this repo.
 
 ## What this is
-An Android agent that browses the web, keeps a wiki memory, runs routines and answers in cards; the phone can also hand the work to a paired computer. Sideloaded APK, MIT, no service of its own. Entry: `App.kt` (process graph) → `MainActivity.kt` (Compose NavHost) → `agent/AgentRuntime.kt` and `agent/AgentLoop.kt` (provider-neutral tool loop).
+An Android agent that browses the web, keeps a wiki memory, runs routines and answers in cards; it also runs the day — tasks and insistent reminders, habits, focus sessions, a day plan, a notification inbox and geofenced places — and the phone can hand the work to a paired computer. Sideloaded APK, MIT, no service of its own. Entry: `App.kt` (process graph) → `MainActivity.kt` (Compose NavHost) → `agent/AgentRuntime.kt` and `agent/AgentLoop.kt` (provider-neutral tool loop).
 
 ## Stack in one line
-Kotlin 2.2.10 + Compose (BOM 2026.09.00, Material 3 1.5.0-alpha29) on AGP 9.1.1 / Gradle 9.3.1 / JDK 17, compileSdk 37, minSdk 28 (`app/build.gradle.kts`); Room 2.7.0 + KSP; modules `app`, `wear`, `wearproto` and three watch faces (`settings.gradle.kts`).
+Kotlin 2.2.10 + Compose (BOM 2026.09.00, Material 3 1.5.0-alpha29) on AGP 9.1.1 / Gradle 9.3.1 / JDK 17, compileSdk 37, minSdk 28 (`app/build.gradle.kts`); Room 2.7.0 + KSP; modules `app`, `wear`, `wearproto` and three watch faces (`settings.gradle.kts`); geofences use Play Services location 21.3.0.
 
 ## Commands that matter
 ```bash
@@ -28,7 +28,7 @@ python3 scripts/check-translations.py
 - Unit tests are Robolectric JVM tests: sshd-sftp must be the service-less jar or Robolectric breaks (`app/build.gradle.kts`).
 
 ## Skills for this project
-Roots: `~/.agents/skills` (policy `always` and delivery loop) and `.agents/skills` (16 Android/Kotlin skills pinned by `skills-lock.json`). Invoke by exact id through the harness skill mechanism; a harness without the id skips the row.
+Roots: `~/.agents/skills` (policy `always` and delivery loop) and `.agents/skills` (17 Android/Kotlin skills pinned by `skills-lock.json`). Invoke by exact id through the harness skill mechanism; a harness without the id skips the row.
 
 | Skill | Invoke when | Why this repo |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ Roots: `~/.agents/skills` (policy `always` and delivery loop) and `.agents/skill
 | verification-before-completion | before claiming work done | universal: run the checks before asserting success |
 | implementation-review | after implementing, before landing | universal: review changes in the same session |
 | gradle-run | any `./gradlew` run, or a build failure | six Gradle modules, wrapper 9.3.1, configuration cache on (`gradle.properties`) |
-| test-driven-development | adding a feature or fixing a bug | 163 unit-test files under `app/src/test/` |
+| test-driven-development | adding a feature or fixing a bug | 300 unit-test files under `app/src/test/` |
 | using-robolectric-correctly | writing or debugging a JVM unit test | Robolectric 4.16.1, `includeAndroidResources`, NATIVE graphics (`app/build.gradle.kts`) |
 | testing-coroutines-with-runtest | testing suspend or Flow code | `kotlinx-coroutines-test` 1.10.2; loop and services are coroutine-based |
 | compose-ui-testing-patterns | UI test or screenshot change | Roborazzi 1.75.0, screenshots in light and dark (`README.md`) |
@@ -81,7 +81,14 @@ Roots: `~/.agents/skills` (policy `always` and delivery loop) and `.agents/skill
 3. **Plain action (no skill)** — `tools/check-apk-signature.sh` against the published certificate.
 4. **verification-before-completion** — signature matches and the suite is green.
 
+### Upstream update (the original project moved)
+1. **Plain action (no skill)** — `tools/upstream-sync.sh status`: behind/ahead, conflicts, owned-path hits.
+2. **Plain action (no skill)** — `tools/upstream-sync.sh snapshot`, then commit the tree; `merge` refuses a dirty one.
+3. **Plain action (no skill)** — `tools/upstream-sync.sh merge`, resolve every conflict by keeping both sides.
+4. **verification-before-completion** — `tools/upstream-sync.sh verify` (suite vs baseline, translations, Room, registry).
+5. **Plain action (no skill)** — merge into `main` with `Upstream: merge … at <tip>`; never rebase, never force-push. Log it in `docs/upstream.md`.
+
 ## Read next
 - `AGENTS.md` — full reference: stack, structure, architecture, environment, traps, gaps.
 - `README.md` — user-facing behaviour, install, setup and risks.
-- `docs/` — `wear.md`, `wake-word.md`, `live-voice.md`, `signing-and-key-rotation.md`, `automation-macrodroid.md`.
+- `docs/` — `features.md`, `reminders.md`, `places.md`, `wear.md`, `wake-word.md`, `live-voice.md`, `signing-and-key-rotation.md`, `automation-macrodroid.md`; plans live under `docs/plans/`.

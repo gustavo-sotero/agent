@@ -76,11 +76,19 @@ fun LearnedToolSheet(a: LearnedApp, t: LearnedTool, edit: LearnedEdit, onDismiss
     var what by remember(t.name) { mutableStateOf(t.description) }
     var sure by remember { mutableStateOf(false) }
     val slug = LearnedApp.slug(name)
-    AppSheet(Icons.Rounded.AutoAwesome, a.name, t.name.replace('_', ' '), onDismiss, primary = stringResource(R.string.machines_save), primaryEnabled = slug.length >= 2 && what.isNotBlank() && (slug == t.name || a.tools.none { it.name == slug }),
+    val duplicate = slug != t.name && a.tools.any { it.name == slug }
+    val nameProblem = when {
+        slug.length < 2 -> R.string.screen_name_too_short
+        duplicate -> R.string.screen_name_taken
+        else -> null
+    }
+    AppSheet(Icons.Rounded.AutoAwesome, a.name, t.name.replace('_', ' '), onDismiss, primary = stringResource(R.string.machines_save), primaryEnabled = nameProblem == null && what.isNotBlank(),
         onPrimary = { edit.replaceTool(a.id, t.name, t.copy(name = slug, description = what.trim())); onDismiss() }) {
         Text(learnedToolLine(t), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
         Spacer(Modifier.height(16.dp))
         SheetField(name, { name = it }, stringResource(R.string.machines_name), "", singleLine = true, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None))
+        // Save is disabled only with the reason beside the name, never silently.
+        if (nameProblem != null) Text(stringResource(nameProblem), style = MaterialTheme.typography.bodySmall, color = cs.error, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
         Spacer(Modifier.height(12.dp))
         SheetField(what, { what = it }, stringResource(R.string.screen_what_it_does), "", minLines = 2, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
         Spacer(Modifier.height(16.dp))

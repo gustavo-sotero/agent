@@ -306,4 +306,8 @@
     </plurals>
     <string name="share_pause">ባለበት አቁም</string>
     <string name="share_play">አጫውት</string>
+    <string name="svc_reminder_rings">ለ%1$s ሰከንድ ይጮኻል</string>
+    <string name="svc_reminder_every">በየ%1$d ደቂቃው</string>
+    <string name="svc_reminder_dnd">አታዘናጋ እና የጸጥታ ሰዓቶችን ይሻገራል</string>
+    <string name="svc_reminder_stream_full">በስልኩ ከፍተኛ ድምጽ በማንቂያ ዥረት ላይ ይጫወታል።</string>
 </resources>

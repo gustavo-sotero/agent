@@ -1,10 +1,12 @@
 package com.past9.phoneaos.remote
 
 import com.past9.phoneaos.data.ChatItem
+import com.past9.phoneaos.data.DEFAULT_RING_MS
 import com.past9.phoneaos.data.GoalRow
 import com.past9.phoneaos.data.MemoryRow
 import com.past9.phoneaos.data.TaskRow
 import com.past9.phoneaos.data.TriggerRow
+import com.past9.phoneaos.triggers.ReminderEscalation
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
@@ -231,8 +233,19 @@ object RemoteRows {
         val created = o.optLong("createdAt", System.currentTimeMillis())
         val goal = o.optString("goalId").takeIf { it.isNotBlank() && it != "null" }?.let { ids.localOrNull(it) }
         val due = if (o.isNull("dueAt")) null else o.optLong("dueAt").takeIf { it > 0 }
-        return TaskRow(ids.local(o.getString("id"), created), goal, o.optString("title"), o.optString("notes"), o.optString("status", "todo"),
-            due, o.optString("owner", "user"), o.optString("blocker"), created, o.optLong("updatedAt", created))
+        // A reminder set on the computer has to come back the same: intensity, tone, tries, gap and ring length.
+        return TaskRow(
+            id = ids.local(o.getString("id"), created), goalId = goal, title = o.optString("title"),
+            notes = o.optString("notes"), status = o.optString("status", "todo"), dueAt = due,
+            owner = o.optString("owner", "user"), blocker = o.optString("blocker"), createdAt = created,
+            updatedAt = o.optLong("updatedAt", created),
+            urgent = o.optBoolean("urgent", false),
+            reminder = o.optString("reminder").ifBlank { ReminderEscalation.NORMAL },
+            reminderSound = o.optString("reminderSound").takeIf { it.isNotBlank() && it != "null" },
+            reminderRepeatMin = if (o.isNull("reminderRepeatMin")) null else o.optInt("reminderRepeatMin"),
+            reminderMaxTries = if (o.isNull("reminderMaxTries")) null else o.optInt("reminderMaxTries"),
+            reminderRingMs = if (o.isNull("reminderRingMs")) DEFAULT_RING_MS else o.optInt("reminderRingMs").coerceIn(1, ReminderEscalation.RING_CAP),
+        )
     }
 
     fun trigger(o: JSONObject, ids: RemoteIds): TriggerRow {
@@ -303,6 +316,19 @@ object RemoteRows {
         return m
     }
 
+    /** A project card's answer and the RPC that carries it. The card's typed kind decides; display text never does. */
+    data class CardReply(val method: String, val value: String)
+
+    /** The words that mean yes on an approval; the same rule main-chat answers and project cards share. */
+    fun isYes(option: String): Boolean = option.trim().lowercase().let { s ->
+        listOf("approve", "yes", "allow", "ok", "go", "send", "do it", "confirm").any { s.startsWith(it) }
+    }
+
+    /** Approvals are decided, questions are answered; either way exactly one RPC is chosen by the typed kind. */
+    fun replyCall(remoteKind: String, option: String): CardReply =
+        if (remoteKind.equals("approval", ignoreCase = true)) CardReply("chat.decide", if (isYes(option)) "approve" else "decline")
+        else CardReply("chat.answer", option.trim())
+
     // ---- back to the computer: data.upsert rows. An id means update; none means create. ----
 
     fun taskInput(t: TaskRow, ids: RemoteIds): JSONObject = JSONObject().apply {
@@ -310,13 +336,20 @@ object RemoteRows {
         put("title", t.title); put("notes", t.notes); put("status", t.status); put("owner", t.owner); put("blocker", t.blocker)
         put("dueAt", t.dueAt ?: JSONObject.NULL)
         put("goalId", t.goalId?.let { ids.remote(it) } ?: JSONObject.NULL)
+        put("urgent", t.urgent); put("reminder", t.reminder)
+        put("reminderSound", t.reminderSound ?: JSONObject.NULL)
+        put("reminderRepeatMin", t.reminderRepeatMin ?: JSONObject.NULL)
+        put("reminderMaxTries", t.reminderMaxTries ?: JSONObject.NULL)
+        put("reminderRingMs", t.reminderRingMs)
         put("updatedAt", System.currentTimeMillis())
     }
 
     fun memoryInput(m: MemoryRow, ids: RemoteIds): JSONObject = JSONObject().apply {
         ids.remote(m.id)?.let { put("id", it) }
         put("title", m.title); put("body", m.body); put("kind", m.kind); put("topics", m.topics); put("pinned", m.pinned)
-        put("source", "user"); put("updatedAt", System.currentTimeMillis())
+        // The page's own provenance travels with it: a UI save is not always a "user" page.
+        put("source", m.source)
+        put("updatedAt", System.currentTimeMillis())
     }
 
     fun triggerInput(r: TriggerRow, ids: RemoteIds): JSONObject = JSONObject().apply {

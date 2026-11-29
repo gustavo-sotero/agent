@@ -305,4 +305,8 @@
     </plurals>
     <string name="share_pause">Pausa</string>
     <string name="share_play">Spela upp</string>
+    <string name="svc_reminder_rings">Ringer %1$s s</string>
+    <string name="svc_reminder_every">var %1$d min</string>
+    <string name="svc_reminder_dnd">Går igenom Stör inte och tysta timmar</string>
+    <string name="svc_reminder_stream_full">Spelas upp på larmkanalen med telefonens högsta volym.</string>
 </resources>

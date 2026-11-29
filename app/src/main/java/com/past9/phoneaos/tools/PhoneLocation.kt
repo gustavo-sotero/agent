@@ -235,9 +235,16 @@ class PhoneLocationTool(private val context: Context, private val askMs: Long = 
 
     /** A fresh position for the Places screen and tools, from the best provider that answers. */
     suspend fun current(): PhoneLocation.Fix? {
+        val fine = androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
+        val coarse = androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (fine != android.content.pm.PackageManager.PERMISSION_GRANTED && coarse != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return null
+        }
         val lm = context.getSystemService(LocationManager::class.java) ?: return null
         val providers = PhoneLocation.providers({ runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) })
-        val l = oneFix(lm, providers) ?: providers.firstNotNullOfOrNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }
+        // A provider that never answers would otherwise leave the caller waiting forever.
+        val l = withTimeoutOrNull(10_000) { oneFix(lm, providers) }
+            ?: providers.firstNotNullOfOrNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }
         return l?.let { fixOf(it, System.currentTimeMillis()) }
     }
 

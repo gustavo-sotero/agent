@@ -64,7 +64,9 @@ open class MediaAppsSheetTest(private val dark: Boolean) {
     }
 
     private fun show(a: MediaAppsActions, name: String? = null) {
-        rule.mainClock.autoAdvance = false
+        // A picture needs a still clock; an interaction needs a running one, because performScrollTo settles its scroll
+        // over frames and waits forever when the clock is paused (it used to spin until the heap ran out).
+        rule.mainClock.autoAdvance = name == null
         rule.setContent {
             AppTheme(dark = dark) {
                 CompositionLocalProvider(LocalSheetPreview provides true) {
@@ -72,8 +74,11 @@ open class MediaAppsSheetTest(private val dark: Boolean) {
                 }
             }
         }
-        rule.mainClock.advanceTimeBy(1200)
-        if (name != null) rule.onRoot().captureRoboImage(File("build/design/media-apps-$width-$name-${if (dark) "dark" else "light"}.png").path)
+        if (name != null) {
+            rule.mainClock.advanceTimeBy(1200)
+            rule.onRoot().captureRoboImage(File("build/design/media-apps-$width-$name-${if (dark) "dark" else "light"}.png").path)
+            rule.mainClock.autoAdvance = true
+        }
     }
 
     @Test fun picture() {

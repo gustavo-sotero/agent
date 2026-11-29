@@ -19,6 +19,7 @@ import com.past9.phoneaos.MainActivity
 import com.past9.phoneaos.R
 import com.past9.phoneaos.data.ReminderStateRow
 import com.past9.phoneaos.data.TaskRow
+import com.past9.phoneaos.data.TriggerRow
 import com.past9.phoneaos.system.ChatOnScreen
 import com.past9.phoneaos.system.ExactAlarms
 import com.past9.phoneaos.system.ForegroundGuard
@@ -58,6 +59,17 @@ object Reminders {
     fun notificationId(id: Long): Int = 200_000 + id.toInt()
 
     /**
+     * Routine escalations live in the same `reminder_state` table, keyed above every id a task can reach, so the
+     * engine, the alarm and the ring service serve both without a second table or a second engine.
+     */
+    const val ROUTINE_KEY_BASE = 10_000_000L
+
+    fun routineKey(triggerId: Long): Long = ROUTINE_KEY_BASE + triggerId
+
+    /** The routine behind a key, or null when the key belongs to a task. */
+    fun routineIdOf(key: Long): Long? = (key - ROUTINE_KEY_BASE).takeIf { key >= ROUTINE_KEY_BASE }
+
+    /**
      * The in-app test button schedules a real reminder while the app is on screen by definition, and a
      * ring nobody hears proves nothing. The id is remembered and consumed by the one fire that honors
      * it, so the "already looking at it" skip still applies to every ordinary reminder.
@@ -68,6 +80,38 @@ object Reminders {
         prefs(context).edit().putLong(RING_KEY, id).commit()
     }
 
+    /** How far ahead the throwaway row a preview rings is placed: far enough to save and sync, near enough to hear. */
+    const val PREVIEW_LEAD_MS = 15_000L
+
+    /**
+     * The row a preview rings, built from the person's own values instead of a fixed worst case. Only the id,
+     * the title and the due instant differ from what the sheet would save, so the sound that plays is the one
+     * the saved reminder really makes.
+     */
+    fun previewRow(row: TaskRow, title: String, now: Long): TaskRow =
+        row.copy(id = 0, title = title, owner = "user", dueAt = now + PREVIEW_LEAD_MS)
+
+    /**
+     * Rings [row]'s own reminder once, through the same service an ordinary reminder uses, and returns the
+     * throwaway task's id (-1 when the graph is not up). The previous preview row is replaced, so repeated
+     * taps never leave an older test ringing.
+     */
+    suspend fun preview(context: Context, row: TaskRow): Long {
+        val g = App.graph(context) ?: return -1L
+        val title = context.getString(R.string.rel_test_task)
+        // Stop the previous preview only when it is really ringing: asking to stop a service that is not
+        // up leaves a "stop" parked in ForegroundGuard, which would cancel the next legitimate ring.
+        if (ForegroundGuard.isUp(ReminderRingService::class.java)) ReminderRingService.stop(context)
+        runCatching {
+            g.db.tasks().allTasks().filter { it.owner == "user" && it.title == title }
+                .forEach { g.db.tasks().deleteTask(it.id) }
+        }
+        val id = g.db.tasks().insertTask(previewRow(row, title, System.currentTimeMillis()))
+        requestRing(context, id)
+        syncAll(context)
+        return id
+    }
+
     private fun tookRingRequest(context: Context, id: Long): Boolean {
         val p = prefs(context)
         if (p.getLong(RING_KEY, -1L) != id) return false
@@ -75,8 +119,37 @@ object Reminders {
         return true
     }
 
+    /**
+     * The same one-shot ring for settings with no task behind them (a routine being created): a throwaway task
+     * carries the values, so the sound played is the one the saved reminder really makes.
+     */
+    suspend fun preview(context: Context, config: ReminderConfig): Long =
+        preview(context, TaskRow(title = "", reminder = config.reminder, reminderSound = config.reminderSound,
+            reminderMaxTries = config.reminderMaxTries, reminderRepeatMin = config.reminderRepeatMin,
+            reminderRingMs = config.reminderRingMs, urgent = config.urgent))
+
     fun ruleOf(task: TaskRow): ReminderEscalation.Rule =
-        ReminderEscalation.rule(task.reminder, task.reminderSound, task.reminderRepeatMin, task.reminderMaxTries, task.urgent)
+        ReminderEscalation.rule(task.reminder, task.reminderSound, task.reminderRepeatMin, task.reminderMaxTries, task.urgent, task.reminderRingMs)
+
+    fun ruleOf(routine: TriggerRow): ReminderEscalation.Rule =
+        ReminderEscalation.rule(routine.reminder, routine.reminderSound, routine.reminderRepeatMin, routine.reminderMaxTries, routine.urgent, routine.reminderRingMs)
+
+    /**
+     * A routine ran and its result is [body]: the notification it would post is its reminder, so it takes the same
+     * escalation a task does. The first attempt is armed for just after this, which also lets quiet hours defer it.
+     */
+    suspend fun alertRoutine(context: Context, triggerId: Long, body: String) = lock.withLock {
+        val g = App.graph(context) ?: return@withLock
+        val t = g.db.triggers().get(triggerId) ?: return@withLock
+        if (t.reminder == ReminderEscalation.OFF) return@withLock
+        val now = System.currentTimeMillis()
+        val id = routineKey(triggerId)
+        val at = now + 2_000
+        g.db.reminders().put(ReminderStateRow(taskId = id, dueAt = now, nextAt = at, body = body.take(500), updatedAt = now))
+        val armed = armed(context); armed[id] = at
+        ExactAlarms.set(context, ExactAlarms.ACTION_REMINDER, id, at, clock = true)
+        save(context, armed, said(context))
+    }
 
     private fun quiet(context: Context): QuietHours =
         QuietHours.parse(App.graph(context)?.settings?.extra("quiet_hours")) ?: QuietHours()
@@ -146,6 +219,23 @@ object Reminders {
         val dao = g.db.reminders()
 
         for (row in dao.all()) {
+            val routineId = routineIdOf(row.taskId)
+            if (routineId != null) {
+                // A routine's escalation is armed by its run, not by a deadline in the tasks table. It only needs
+                // keeping while that routine is still there, still alerting, and still waiting for an answer.
+                val trig = g.db.triggers().get(routineId)
+                if (trig == null || trig.reminder == ReminderEscalation.OFF ||
+                    !ReminderEscalation.active(row) || row.nextAt == null
+                ) {
+                    dao.delete(row.taskId)
+                    NotificationManagerCompat.from(context).cancel(notificationId(row.taskId))
+                    armed.remove(row.taskId)
+                } else {
+                    live += row
+                }
+                handled += row.taskId
+                continue
+            }
             val t = all[row.taskId]
             // The task is gone, completed, silenced, or its deadline moved: this occurrence is over.
             if (t == null || t.status == "done" || t.owner != "user" || t.reminder == ReminderEscalation.OFF || t.dueAt != row.dueAt) {
@@ -189,7 +279,7 @@ object Reminders {
                 val asked = tookRingRequest(context, it.id)
                 val ring = (!ChatOnScreen.resumed || asked) && ReminderDnd.shouldRing(rule) &&
                     (rule.urgent || !quiet(context).isQuiet(Instant.ofEpochMilli(now).atZone(zone()))) &&
-                    ReminderRingService.ring(context, it.id, 1, rule.maxTries, it.title, missedBody, rule.sound, rule.urgent, it.dueAt)
+                    ReminderRingService.ring(context, it.id, 1, rule.maxTries, it.title, missedBody, rule.sound, rule.urgent, it.dueAt, rule.ringMs)
                 show(context, it.id, it.title, missedBody, rule, 1, rule.maxTries, ringing = ring)
                 said += ReminderPlan.key(it.id, it.dueAt)
             }
@@ -210,6 +300,10 @@ object Reminders {
 
     /** The alarm for task [id] went off at [at]. */
     suspend fun fire(context: Context, id: Long, at: Long) = lock.withLock {
+        routineIdOf(id)?.let { triggerId ->
+            fireRoutine(context, triggerId, id, at)
+            return@withLock
+        }
         val g = App.graph(context) ?: return@withLock
         val dao = g.db.tasks()
         val rows = g.db.reminders()
@@ -280,7 +374,7 @@ object Reminders {
         val asked = tookRingRequest(context, id)
         val onScreen = ChatOnScreen.resumed && !asked
         val ring = !checkin && !onScreen && ReminderDnd.shouldRing(shown) &&
-            ReminderRingService.ring(context, id, tries, shown.maxTries, t.title, body(context, t), shown.sound, shown.urgent, at)
+            ReminderRingService.ring(context, id, tries, shown.maxTries, t.title, body(context, t), shown.sound, shown.urgent, at, shown.ringMs)
         show(context, id, t.title, body(context, t), shown, tries, shown.maxTries, ringing = ring)
         said += ReminderPlan.key(id, t.dueAt)
 
@@ -296,9 +390,80 @@ object Reminders {
         save(context, armed, said)
     }
 
+    /**
+     * One attempt of a routine's alert. Same rule, channels, quiet hours, ring and budget as a task reminder; the
+     * difference is where the title and the text come from (the routine and the run it just finished) and that its
+     * notification offers only the answer that ends the escalation.
+     */
+    private suspend fun fireRoutine(context: Context, triggerId: Long, id: Long, at: Long) {
+        val g = App.graph(context) ?: return
+        val now = System.currentTimeMillis()
+        val rows = g.db.reminders()
+        val armed = armed(context)
+        val said = said(context)
+        val t = g.db.triggers().get(triggerId)
+        if (t == null || t.reminder == ReminderEscalation.OFF) {
+            rows.delete(id)
+            NotificationManagerCompat.from(context).cancel(notificationId(id))
+            ExactAlarms.cancel(context, ExactAlarms.ACTION_REMINDER, id)
+            armed.remove(id)
+            save(context, armed, said)
+            return
+        }
+        val row = rows.state(id) ?: return
+        if (row.nextAt != at) return // a newer attempt is already armed
+        if (!ReminderEscalation.active(row)) {
+            NotificationManagerCompat.from(context).cancel(notificationId(id))
+            armed.remove(id)
+            save(context, armed, said)
+            return
+        }
+        val rule = ruleOf(t)
+        // Quiet hours: the user never saw this attempt, so it must not spend a try.
+        if (!rule.urgent && quiet(context).isQuiet(Instant.ofEpochMilli(now).atZone(zone()))) {
+            val next = quiet(context).nextLoud(Instant.ofEpochMilli(now).atZone(zone())).toInstant().toEpochMilli()
+            rows.put(row.copy(nextAt = next, updatedAt = now))
+            ExactAlarms.set(context, ExactAlarms.ACTION_REMINDER, id, next, clock = true)
+            armed[id] = next
+            save(context, armed, said)
+            return
+        }
+        armed.remove(id)
+        val tries = row.tries + 1
+        val fired = row.copy(tries = tries, lastFiredAt = now, nextAt = null, updatedAt = now)
+        val body = row.body.ifBlank { t.lastResult.take(500) }.ifBlank { context.getString(R.string.svc_reminder_time) }
+        val asked = tookRingRequest(context, id)
+        val onScreen = ChatOnScreen.resumed && !asked
+        val ring = !onScreen && ReminderDnd.shouldRing(rule) &&
+            ReminderRingService.ring(context, id, tries, rule.maxTries, t.name, body, rule.sound, rule.urgent, row.dueAt, rule.ringMs)
+        show(context, id, t.name, body, rule, tries, rule.maxTries, ringing = ring)
+        said += ReminderPlan.key(id, row.dueAt)
+        val next = ReminderEscalation.afterFire(rule, fired, now, quiet(context), zone())
+        if (next == null) {
+            rows.put(ReminderEscalation.expire(fired, now))
+            notice(context, id, t.name, tries)
+        } else {
+            rows.put(fired.copy(nextAt = next, updatedAt = now))
+            ExactAlarms.set(context, ExactAlarms.ACTION_REMINDER, id, next, clock = true)
+            armed[id] = next
+        }
+        save(context, armed, said)
+    }
+
     /** Saw it: the escalation stops; the task keeps whatever status it had. */
     suspend fun ack(context: Context, id: Long) = lock.withLock {
         val g = App.graph(context) ?: return@withLock
+        if (routineIdOf(id) != null) {
+            val rows = g.db.reminders()
+            val row = rows.state(id) ?: return@withLock
+            val now = System.currentTimeMillis()
+            rows.put(ReminderEscalation.acknowledge(row, now))
+            val armed = armed(context); armed.remove(id)
+            ExactAlarms.cancel(context, ExactAlarms.ACTION_REMINDER, id)
+            NotificationManagerCompat.from(context).cancel(notificationId(id))
+            save(context, armed, said(context))
+            return@withLock
+        }
         val rows = g.db.reminders()
         val row = rows.state(id) ?: return@withLock
         val now = System.currentTimeMillis()
@@ -378,6 +543,19 @@ object Reminders {
      */
     suspend fun ringStopped(context: Context, id: Long) = lock.withLock {
         val g = App.graph(context) ?: return@withLock
+        routineIdOf(id)?.let { triggerId ->
+            val t = g.db.triggers().get(triggerId)
+            val row = g.db.reminders().state(id)
+            val open = t != null && t.reminder != ReminderEscalation.OFF && row != null &&
+                ReminderEscalation.active(row) && row.nextAt != null
+            if (!open) {
+                NotificationManagerCompat.from(context).cancel(notificationId(id))
+                return@withLock
+            }
+            val body = row!!.body.ifBlank { t!!.lastResult.take(500) }.ifBlank { context.getString(R.string.svc_reminder_time) }
+            show(context, id, t!!.name, body, ruleOf(t), row.tries.coerceAtLeast(1), ruleOf(t).maxTries, silent = true)
+            return@withLock
+        }
         val t = g.db.tasks().task(id)
         val row = g.db.reminders().state(id)
         val open = t != null && t.status != "done" &&
@@ -556,10 +734,15 @@ object Reminders {
         if (silent) b.setSilent(true)
         // While it rings, Stop is the first action so it is reachable in the collapsed shade.
         if (ringing) b.addAction(0, context.getString(R.string.svc_reminder_ring_stop), stopRing)
-        b.addAction(0, context.getString(R.string.svc_reminder_doing), action(ReminderActionReceiver.START, 3))
-            .addAction(0, context.getString(R.string.svc_reminder_saw), action(ReminderActionReceiver.ACK, 2))
-            .addAction(0, context.getString(R.string.rt_done), action(ReminderActionReceiver.DONE, 0))
-            .addAction(0, context.getString(R.string.svc_reminder_later), action(ReminderActionReceiver.LATER, 1))
+        if (routineIdOf(id) != null) {
+            // A routine has nothing to do, complete or snooze: only the answer that ends the escalation is true.
+            b.addAction(0, context.getString(R.string.svc_reminder_saw), action(ReminderActionReceiver.ACK, 2))
+        } else {
+            b.addAction(0, context.getString(R.string.svc_reminder_doing), action(ReminderActionReceiver.START, 3))
+                .addAction(0, context.getString(R.string.svc_reminder_saw), action(ReminderActionReceiver.ACK, 2))
+                .addAction(0, context.getString(R.string.rt_done), action(ReminderActionReceiver.DONE, 0))
+                .addAction(0, context.getString(R.string.svc_reminder_later), action(ReminderActionReceiver.LATER, 1))
+        }
         if (insistent && fullAllowed) b.setFullScreenIntent(fsi, true)
         return b.build()
     }

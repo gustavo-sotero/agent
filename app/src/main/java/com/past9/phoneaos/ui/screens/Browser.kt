@@ -1,97 +1,55 @@
 package com.past9.phoneaos.ui.screens
 
-import androidx.compose.material.icons.rounded.*
-
 import android.widget.FrameLayout
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.past9.phoneaos.browser.BrowserEngine
-import com.past9.phoneaos.browser.PageState
-import com.past9.phoneaos.ui.DrawerMenuButton
-import com.past9.phoneaos.ui.EmptyState
-import kotlinx.coroutines.flow.MutableStateFlow
-import androidx.compose.ui.res.stringResource
-import com.past9.phoneaos.R
-
-data class BrowserActions(
-    val onClose: () -> Unit = {},
-    val onHandBack: () -> Unit = {},
-    /** Open (or switch to) the main agent's browser in this profile. */
-    val onProfile: (String) -> Unit = {},
-    val onAddProfile: (String) -> Unit = {},
-)
+import com.past9.phoneaos.browser.BrowserHandoffTarget
+import com.past9.phoneaos.browser.BrowserUiState
 
 /**
- * Watch any of the agent's browsers live, or take over (sign in, solve a captcha) and hand it
- * back. Each profile is its own set of signed-in accounts; helpers get their own browsers too.
+ * Watch any of the agent's browsers live, or take over (sign in, solve a captcha) and hand it back.
+ * Each profile is its own set of signed-in accounts; helpers get their own browsers too.
  */
 @Composable
-fun BrowserScreen(engines: Map<String, BrowserEngine>, profiles: List<String>, actions: BrowserActions) {
-    var selected by remember(engines.keys) { mutableStateOf(engines.keys.firstOrNull { it.startsWith("main/") } ?: engines.keys.firstOrNull()) }
-    val engine = selected?.let { engines[it] }
-    val page by (engine?.page ?: remember { MutableStateFlow(PageState()) }).collectAsState()
-    var adding by remember { mutableStateOf(false) }
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
-        topBar = {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-                Column(Modifier.statusBarsPadding()) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        DrawerMenuButton()
-                        IconButton(onClick = actions.onClose) { Icon(Icons.Rounded.Close, stringResource(R.string.browser_close)) }
-                        Column(Modifier.weight(1f)) {
-                            Text(page.title.ifBlank { stringResource(R.string.browser_title_default) }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (page.url.startsWith("https")) Icon(Icons.Rounded.Lock, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(" " + page.url.removePrefix("https://").removePrefix("http://").ifBlank { stringResource(R.string.browser_nothing_open) }, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                        Button(onClick = actions.onHandBack, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.browser_hand_back)) }
-                    }
-                    // Profiles (accounts) and any helper browsers that are open.
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        profiles.forEach { p ->
-                            val key = "main/$p"
-                            FilterChip(selected == key, { if (engines.containsKey(key)) selected = key else actions.onProfile(p) }, label = { Text(p) },
-                                leadingIcon = { Icon(Icons.Rounded.Person, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(50))
-                        }
-                        engines.keys.filter { !it.startsWith("main/") }.forEach { k ->
-                            FilterChip(selected == k, { selected = k }, label = { Text(k.substringBefore('/')) }, shape = RoundedCornerShape(50))
-                        }
-                        AssistChip({ adding = true }, label = { Text(stringResource(R.string.browser_profile)) }, leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(50))
-                    }
-                }
-            }
-        },
-    ) { pad ->
-        if (page.loading) LinearWavyProgressIndicator(Modifier.fillMaxWidth().padding(pad))
-        if (engine == null) Box(Modifier.padding(pad).fillMaxSize()) { EmptyState(stringResource(R.string.browser_empty), stringResource(R.string.browser_empty_body)) }
-        else key(selected) {
-            AndroidView(factory = { ctx -> FrameLayout(ctx).also { engine.attachTo(it) } }, onRelease = { engine.detachFrom(it) }, modifier = Modifier.padding(pad).fillMaxSize())
-        }
+fun BrowserScreen(engines: Map<String, BrowserEngine>, profiles: List<String>, actions: BrowserActions,
+                  handoff: BrowserHandoffTarget? = null) {
+    // A handoff names the exact browser (owner/profile) it was opened for: opening the screen on another engine
+    // would make Hand back answer an address the user never looked at, so that engine wins when it exists.
+    var selected by remember(engines.keys, handoff?.engineKey) {
+        mutableStateOf(
+            handoff?.engineKey?.takeIf { engines.containsKey(it) }
+                ?: engines.keys.firstOrNull { it.startsWith("main/") }
+                ?: engines.keys.firstOrNull(),
+        )
     }
-    if (adding) {
-        var name by remember { mutableStateOf("") }
-        com.past9.phoneaos.ui.AppSheet(androidx.compose.material.icons.Icons.Rounded.Language, stringResource(R.string.ui_nav_browser), stringResource(R.string.browser_new_profile), { adding = false }, primary = stringResource(R.string.browser_add_profile), primaryEnabled = name.isNotBlank(),
-            onPrimary = { actions.onAddProfile(name.trim()); adding = false }) {
-            Text(stringResource(R.string.browser_new_profile_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(16.dp))
-            com.past9.phoneaos.ui.SheetField(name, { name = it }, stringResource(R.string.browser_name), stringResource(R.string.browser_name_hint), singleLine = true)
+    val engine = selected?.let { engines[it] }
+    val empty = remember { kotlinx.coroutines.flow.MutableStateFlow(BrowserUiState()) }
+    val state by (engine?.ui ?: empty).collectAsState()
+    BrowserUi(
+        state = state,
+        selectedKey = selected,
+        profiles = profiles,
+        handoff = handoff,
+        actions = actions,
+        onSelect = { key -> if (engines.containsKey(key)) selected = key else actions.onProfile(key.removePrefix("main/")) },
+        onAddProfile = {},
+    ) { inner ->
+        if (engine != null) key(selected) {
+            AndroidView(
+                factory = { ctx -> FrameLayout(ctx).also { engine.attachTo(it) } },
+                onRelease = { engine.detachFrom(it) },
+                modifier = Modifier.padding(inner).fillMaxSize(),
+            )
         }
     }
 }

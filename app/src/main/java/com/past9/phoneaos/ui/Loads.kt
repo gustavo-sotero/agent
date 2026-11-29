@@ -29,3 +29,10 @@ fun <T : Any> rememberLoaded(vararg keys: Any?, initial: T? = null, load: suspen
     produceState<T?>(initial, *keys) {
         value = withContext(Loads.io) { load() }
     }.value
+
+/** Like [rememberLoaded], for a read that legitimately has no row to return (a deleted page, an absent id). */
+@Composable
+fun <T : Any> rememberLoadedOrNull(vararg keys: Any?, load: suspend () -> T?): T? =
+    produceState<T?>(null, *keys) {
+        value = withContext(Loads.io) { load() }
+    }.value

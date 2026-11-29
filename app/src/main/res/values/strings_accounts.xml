@@ -314,4 +314,28 @@
     </plurals>
     <string name="share_pause">Pause</string>
     <string name="share_play">Play</string>
+    <string name="svc_reminder_rings">Rings for %1$s s</string>
+    <string name="svc_reminder_every">every %1$d min</string>
+    <string name="svc_reminder_dnd">Break through Do Not Disturb and quiet hours</string>
+    <string name="svc_reminder_stream_full">Plays on the alarm stream at full phone volume.</string>
+    <!-- Profiles: search, accessible swatches, explicit Cancel, duplicate and bounded file transfer. -->
+    <string name="profiles_search">Search profiles</string>
+    <string name="profiles_search_accounts">Search accounts</string>
+    <string name="profiles_no_search">No profile matches</string>
+    <string name="profiles_duplicate">Duplicate</string>
+    <string name="profiles_copy_suffix">copy</string>
+    <string name="profiles_imported_suffix">imported</string>
+    <string name="profiles_cap_reached">100 profiles at most. Remove or export one first.</string>
+    <string name="profiles_managed_here">Managed on your computer. Profiles are read-only here.</string>
+    <string name="profiles_import">Import</string>
+    <string name="profiles_export">Export</string>
+    <string name="profiles_export_note">A profile file holds names, account labels and browser sign-ins. It never holds rules, keys or tokens.</string>
+    <string name="profiles_exported">%1$d profile(s) saved</string>
+    <string name="profiles_export_failed">That file could not be written.</string>
+    <string name="profiles_imported_counts">%1$d added, %2$d copied, %3$d accounts not on this phone</string>
+    <string name="profiles_import_malformed">That isn\'t a profile file from this app.</string>
+    <string name="profiles_import_too_large">That file is over 1 MiB. Nothing was imported.</string>
+    <string name="profiles_import_too_many">That file holds more than 100 profiles. Nothing was imported.</string>
+    <string name="profiles_import_invalid">A field in that file is not valid. Nothing was imported.</string>
+    <string name="profiles_import_write_failed">The profiles could not be saved. Nothing changed.</string>
 </resources>

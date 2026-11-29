@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">पानी पिउनुहोस्</string>
+    <string name="habits_template_walk">हिँड्नुहोस्</string>
+    <string name="habits_template_read">पढ्नुहोस्</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">बानी सिर्जना गर्नुहोस्</string>
+    <string name="habits_water_unit">गिलास</string>
+    <string name="home_digest">अङ्कमा तपाईंको दिन</string>
+    <string name="home_digest_tasks">कार्यहरू</string>
+    <string name="home_digest_overdue">म्याद नाघेको</string>
+    <string name="home_digest_habits">बानीहरू</string>
+    <string name="home_digest_next">अर्को सम्झना</string>
+    <string name="home_capture">कार्य थप्नुहोस्</string>
     <string name="home_settings">सेटिङ</string>
     <string name="home_right_now">अहिले</string>
     <string name="home_open_profile">प्रोफाइल खोल्नुहोस्</string>
@@ -64,7 +76,7 @@
     <string name="home_when_notif">मिल्ने सूचना आएपछि</string>
     <string name="home_overdue">म्याद नाघेको</string>
     <string name="home_due">म्याद %1$s</string>
-    <string name="home_tab_home">होम</string>
+    <string name="home_tab_home">अवलोकन</string>
     <string name="home_tab_tasks">कामहरू</string>
     <string name="home_tab_memory">मेमोरी</string>
     <string name="home_tab_routines">दिनचर्याहरू</string>
@@ -481,4 +493,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">स्थानलाई सधैं अनुमति छैन, त्यसैले ठाउँहरूले तपाईंलाई सम्झाउन सक्दैनन्।</string>
+    <string name="tasks_when_exact">मिति र समय सेट गर्नुहोस्</string>
+    <string name="habits_time_invalid">07:30 जस्तो समय प्रयोग गर्नुहोस्।</string>
+    <string name="tasks_other_date">अर्को मिति…</string>
+    <string name="tasks_more_options">थप विकल्पहरू</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">दैनिक लक्ष्य</string>
+    <string name="habits_unit">एकाइ</string>
+    <string name="habits_window">समय</string>
+    <string name="habits_every">हरेक</string>
+    <string name="habits_preview">आज: %1$s</string>
+    <string name="habits_target_suggested">%1$d प्रयोग गर्नुहोस्</string>
+    <string name="habits_target_mismatch">यो समयले पठाउन सक्ने सम्झनाभन्दा लक्ष्य बढी छ।</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 सम्झना</item>
+        <item quantity="other">%1$d सम्झना</item>
+    </plurals>
+    <string name="habits_silence_today">आज मौन गर्नुहोस्</string>
+    <string name="habits_progress">%2$d मध्ये %1$d</string>
 </resources>

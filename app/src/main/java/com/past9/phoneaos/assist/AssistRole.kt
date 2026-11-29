@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 
+import com.past9.phoneaos.R
+
 /**
  * Whether this app is the phone's digital assistant, and how the person makes it so. Android gives no dialog for it:
  * the assistant is picked in the phone's own Settings, so the app can only say where and open that page.
@@ -38,31 +40,35 @@ object AssistRole {
 
     fun openSettings(context: Context): Boolean = settingsIntents(context).any { i -> runCatching { context.startActivity(i); true }.getOrDefault(false) }
 
-    /** What the Settings row says. */
-    fun line(held: Boolean): String = if (held) "On: the assistant shortcut opens it over any app" else "Off: tap to make it the phone's assistant"
+    /** What the Settings row says: the words are resources, so every language reads its own. */
+    @androidx.annotation.StringRes
+    fun line(held: Boolean): Int = if (held) R.string.assist_role_on else R.string.assist_role_off
 
-    /** The two taps, and how the assistant is then called on THIS phone. Only what is true for the maker is said. */
-    data class Guide(val steps: List<String>, val triggers: List<String>)
+    /** The same line for a screen, in the reader's language. */
+    fun line(held: Boolean, context: Context): String = context.getString(line(held))
+
+    /** The Settings pages where the role is released; the same best-first order as [settingsIntents]. */
+    fun releaseSettingsIntents(context: Context): List<Intent> = settingsIntents(context)
+
+    /** Opens the phone's own page where the assistant role is changed. False when nothing could be opened. */
+    fun openReleaseSettings(context: Context): Boolean = releaseSettingsIntents(context).any { i -> runCatching { context.startActivity(i); true }.getOrDefault(false) }
+
+    /**
+     * The two taps, and how the assistant is then called on THIS phone. Only what is true for the maker is said.
+     * Each step is a string resource; [steps] and [triggers] name the ones for this phone, and the screen formats
+     * them (the second step takes the app's own label).
+     */
+    data class Guide(val appName: String, val steps: List<Int>, val triggers: List<Int>)
 
     fun guide(appName: String, manufacturer: String = Build.MANUFACTURER.orEmpty(), sdk: Int = Build.VERSION.SDK_INT): Guide {
         val maker = manufacturer.trim().lowercase()
-        val steps = listOf(
-            "Tap Open Settings below, then tap Digital assistant app (some phones call it Device assistance app).",
-            "Choose $appName and confirm.",
-        )
+        val steps = listOf(R.string.assist_guide_open, R.string.assist_guide_choose)
         val triggers = when {
-            maker == "samsung" -> listOf(
-                "Press and hold the side button. If it opens something else, set it in Settings, Advanced features, Side button, Long press: Digital assistant.",
-            )
-            maker == "google" -> listOf(
-                "Press and hold the power button. If it shows the power menu, set it in Settings, System, Gestures, Press and hold power button: Digital assistant.",
-                "With gesture navigation, swipe up from a bottom corner.",
-            )
-            else -> listOf(
-                "Use your phone's assistant shortcut: on most phones, holding the power or home button, or a swipe up from a bottom corner.",
-            )
+            maker == "samsung" -> listOf(R.string.assist_guide_samsung)
+            maker == "google" -> listOf(R.string.assist_guide_google_power, R.string.assist_guide_google_gesture)
+            else -> listOf(R.string.assist_guide_other)
         }
-        return Guide(steps, triggers)
+        return Guide(appName, steps, triggers)
     }
 
     /** This app's own assistant service, as the phone's settings name it. */

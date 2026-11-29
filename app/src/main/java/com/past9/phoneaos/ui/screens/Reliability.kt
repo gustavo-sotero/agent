@@ -104,18 +104,16 @@ fun ReliabilitySheet(onDismiss: () -> Unit) {
             scope.launch {
                 val g = App.graph(context)
                 runCatching {
-                    // One test at a time, answered or not: a second tap must never leave an older test ringing.
-                    ReminderRingService.stop(context)
+                    // A5: the test rings the reminder the person actually configured, never a hardcoded worst case.
+                    // One test at a time, answered or not: preview() replaces the last throwaway row.
                     val testTitle = context.getString(R.string.rel_test_task)
-                    g.db.tasks().allTasks()
-                        .filter { it.owner == "user" && it.title == testTitle }
-                        .forEach { g.db.tasks().deleteTask(it.id) }
-                    val testId = g.db.tasks().insertTask(TaskRow(title = testTitle, owner = "user",
-                        dueAt = System.currentTimeMillis() + 15_000, reminder = ReminderEscalation.INSISTENT, urgent = true))
+                    val own = g.db.tasks().allTasks()
+                        .filter { it.owner == "user" && it.reminder != ReminderEscalation.OFF && it.dueAt != null && it.title != testTitle }
+                        .maxByOrNull { it.id }
+                        ?: TaskRow(title = testTitle, reminder = ReminderEscalation.NORMAL)
                     // This screen is on screen by definition while the test runs, so the ordinary
                     // "already looking at it" skip would swallow the one ring the test exists to make.
-                    Reminders.requestRing(context, testId)
-                    Reminders.syncAll(context)
+                    Reminders.preview(context, own)
                 }
                 tick++
             }
@@ -139,16 +137,55 @@ fun ReliabilitySheet(onDismiss: () -> Unit) {
         Text(stringResource(R.string.rel_quiet_hours), style = MaterialTheme.typography.titleSmall)
         Text(stringResource(R.string.rel_quiet_body), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
-        val quietLoaded = com.past9.phoneaos.ui.rememberLoaded(Unit) { runCatching { com.past9.phoneaos.triggers.Wakes.quiet(context).toString() }.getOrDefault("23:00-07:00") }
-        var quietNow by remember { mutableStateOf<String?>(null) }
-        val quiet = quietNow ?: quietLoaded ?: "23:00-07:00"
-        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("off" to stringResource(R.string.rel_off), "22:00-06:00" to stringResource(R.string.rel_quiet_range, "22:00", "06:00"), "23:00-07:00" to stringResource(R.string.rel_quiet_range, "23:00", "07:00"), "00:00-08:00" to stringResource(R.string.rel_quiet_range, "00:00", "08:00")).forEach { (v, label) ->
-                FilterChip(selected = quiet == v, onClick = {
-                    quietNow = v
-                    scope.launch { App.graph(context).settings.setExtra("quiet_hours", v); runCatching { com.past9.phoneaos.triggers.Wakes.rearm(context) } }
-                }, label = { Text(label) })
-            }
+        val quietLoaded = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.triggers.Wakes.quiet(context) }
+        val quiet = quietLoaded
+        if (quiet == null) {
+            androidx.compose.material3.LoadingIndicator(Modifier.size(24.dp))
+        } else {
+            QuietHoursEditor(
+                initial = quiet,
+                onSave = { qh ->
+                    kotlinx.coroutines.withContext(com.past9.phoneaos.ui.Loads.io) {
+                        val store = App.graph(context).settings
+                        var storageOk = false
+                        try {
+                            store.setExtraNow("quiet_hours_rearm_pending", "1")
+                            storageOk = store.setExtraNowResult("quiet_hours", qh.toString()) && store.extra("quiet_hours") == qh.toString()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            storageOk = false
+                        }
+                        if (!storageOk) {
+                            runCatching { store.setExtraNow("quiet_hours_rearm_pending", null) }
+                            QuietHoursSaveResult.StorageFailed
+                        } else {
+                            val exact = runCatching { com.past9.phoneaos.system.ExactAlarms.canExact(context) }.getOrDefault(false)
+                            try {
+                                com.past9.phoneaos.triggers.Wakes.rearm(context)
+                                QuietHoursSaveResult.Saved(exact)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                QuietHoursSaveResult.RearmFailed
+                            }
+                        }
+                    }
+                },
+                onRetryRearm = {
+                    kotlinx.coroutines.withContext(com.past9.phoneaos.ui.Loads.io) {
+                        val exact = runCatching { com.past9.phoneaos.system.ExactAlarms.canExact(context) }.getOrDefault(false)
+                        try {
+                            com.past9.phoneaos.triggers.Wakes.rearm(context)
+                            QuietHoursSaveResult.Saved(exact)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            QuietHoursSaveResult.RearmFailed
+                        }
+                    }
+                },
+            )
         }
         if (h.samsung) {
             Spacer(Modifier.height(12.dp))

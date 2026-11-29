@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">שתה מים</string>
+    <string name="habits_template_walk">צא להליכה</string>
+    <string name="habits_template_read">קרא</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">צור הרגל</string>
+    <string name="habits_water_unit">כוסות</string>
+    <string name="home_digest">היום שלך במספרים</string>
+    <string name="home_digest_tasks">משימות</string>
+    <string name="home_digest_overdue">באיחור</string>
+    <string name="home_digest_habits">הרגלים</string>
+    <string name="home_digest_next">התזכורת הבאה</string>
+    <string name="home_capture">הוספת משימה</string>
     <string name="home_settings">הגדרות</string>
     <string name="home_right_now">עכשיו</string>
     <string name="home_open_profile">פתח פרופיל</string>
@@ -70,7 +82,7 @@
     <string name="home_when_notif">כשמגיעה התראה תואמת</string>
     <string name="home_overdue">באיחור</string>
     <string name="home_due">עד %1$s</string>
-    <string name="home_tab_home">בית</string>
+    <string name="home_tab_home">סקירה כללית</string>
     <string name="home_tab_tasks">משימות</string>
     <string name="home_tab_memory">זיכרון</string>
     <string name="home_tab_routines">שגרות</string>
@@ -515,4 +527,24 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">המיקום אינו מורשה כל הזמן, לכן מקומות לא יכולים להזכיר לך.</string>
+    <string name="tasks_when_exact">הגדרת תאריך ושעה</string>
+    <string name="habits_time_invalid">השתמשו בשעה כמו 07:30.</string>
+    <string name="tasks_other_date">תאריך אחר…</string>
+    <string name="tasks_more_options">אפשרויות נוספות</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">מטרה יומית</string>
+    <string name="habits_unit">יחידה</string>
+    <string name="habits_window">חלון</string>
+    <string name="habits_every">כל</string>
+    <string name="habits_preview">היום: %1$s</string>
+    <string name="habits_target_suggested">השתמש ב־%1$d</string>
+    <string name="habits_target_mismatch">היעד גבוה מהתזכורות שהחלון הזה יכול לשלוח.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">תזכורת אחת</item>
+        <item quantity="two">%1$d תזכורות</item>
+        <item quantity="many">%1$d תזכורות</item>
+        <item quantity="other">%1$d תזכורות</item>
+    </plurals>
+    <string name="habits_silence_today">השתק היום</string>
+    <string name="habits_progress">%1$d מתוך %2$d</string>
 </resources>

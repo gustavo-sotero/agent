@@ -51,12 +51,15 @@ object ModelCatalog {
             if (p == Provider.ANTHROPIC) { header("x-api-key", key); header("anthropic-version", "2023-06-01") } else header("Authorization", "Bearer $key")
             if (p == Provider.OPENCODE_GO || p == Provider.OPENCODE_ZEN) header("x-opencode-session", "models-" + java.util.UUID.randomUUID())
         }.build()
-        val ids = runCatching {
-            sharedHttp.newCall(req).execute().use { r ->
-                val arr = JSONObject(r.body!!.string()).optJSONArray("data") ?: org.json.JSONArray()
-                (0 until arr.length()).map { arr.getJSONObject(it).optString("id").removePrefix("models/") }
-            }
-        }.getOrDefault(emptyList()).ifEmpty { dev?.keys()?.asSequence()?.toList().orEmpty() }
+        // The provider's own answer is authoritative: a failure throws (never a silent public-catalogue substitute),
+        // and a successful but empty list stays empty. models.dev only enriches the rows below.
+        val ids = sharedHttp.newCall(req).execute().use { r ->
+            val text = r.body?.string().orEmpty()
+            if (!r.isSuccessful) throw ProviderException("The provider's model list answered ${r.code}.", r.code)
+            val arr = runCatching { JSONObject(text) }.getOrNull()?.optJSONArray("data") ?: org.json.JSONArray()
+            (0 until arr.length()).map { arr.getJSONObject(it).optString("id").removePrefix("models/") }
+        }
+        if (ids.isEmpty()) return@withContext emptyList()
         // Google still LISTS Gemini 2.5 but refuses it for new keys ("no longer available to new users"),
         // so picking it from the list failed the key check. Offer the always-current aliases instead.
         val usable = if (p == Provider.GEMINI) listOf("gemini-flash-latest", "gemini-flash-lite-latest", "gemini-pro-latest") + ids.filter { !it.startsWith("gemini-2.") && !it.startsWith("gemini-1.") } else ids

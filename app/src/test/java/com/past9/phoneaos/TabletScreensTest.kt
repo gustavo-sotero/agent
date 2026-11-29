@@ -110,8 +110,10 @@ class TabletScreensTest(private val size: String, private val qualifiers: String
     @Test fun memory() { shot("memory") { MemoryScreen(mem, MemoryActions()) } }
     /** What the memory route shows: list and page side by side on an expanded width, the list alone otherwise. */
     @Test fun memoryOpen() { shot("memory-open") {
-        if (com.past9.phoneaos.ui.widthClass() == com.past9.phoneaos.ui.WidthClass.EXPANDED) MemoryTwoPane(mem, 2L, {}, MemoryActions(), 120.dp, {}, {})
-        else WikiPageScreen(mem[1], mem, {}, {}, {}, {}, {})
+        val state = com.past9.phoneaos.ui.screens.MemoryListState(mem, mem.size)
+        val query = com.past9.phoneaos.ui.screens.MemoryQueryState()
+        if (com.past9.phoneaos.ui.widthClass() == com.past9.phoneaos.ui.WidthClass.EXPANDED) MemoryTwoPane(state, query, {}, 2L, {}, mem[1], mem, emptySet(), MemoryActions(), 120.dp, {}, {})
+        else WikiPageScreen(mem[1], mem, emptySet(), {}, {}, { _, _, _ -> }, { _, _ -> }, {})
     } }
     @Test fun tasksScreen() { shot("tasks") { TasksScreen(goals, tasks, TaskActions()) } }
     @Test fun onboarding() { shot("onboarding") { OnboardingScreen(OnboardingActions(), start = OnbStep.KEY) } }

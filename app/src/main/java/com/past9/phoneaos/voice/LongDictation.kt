@@ -258,6 +258,23 @@ object PieceTranscriber {
 }
 
 /**
+ * The answer to "start a dictation": it starts, or it says exactly why it will not, with the cleanup that would fix it.
+ * Kept next to the hub so the screen and the activity handle one contract.
+ */
+sealed interface DictationStart {
+    data object Started : DictationStart
+    data class NeedsCleanup(val plan: RecordingCleanupPlan) : DictationStart
+    data class Blocked(val reason: RecordingStorageBlock) : DictationStart
+    data class Failed(val reason: String) : DictationStart
+}
+
+/** Something the person must be told after a dictation or a Send, rendered once by the activity as a notice. */
+sealed interface DictationHubEvent {
+    data object StorageFull : DictationHubEvent
+    data object TakeQueueFull : DictationHubEvent
+}
+
+/**
  * The dictation running now, for the whole app: the mic, the tape, the engine and what the message box shows.
  * Lives outside the activity, so the screen turning off or the activity being rebuilt does not end it.
  */
@@ -266,6 +283,9 @@ object DictationHub {
 
     private val _ui = MutableStateFlow<Ui?>(null)
     val ui: StateFlow<Ui?> = _ui
+
+    /** Outcomes that happen off the activity's own call: a full tape or a full take queue. */
+    val events = kotlinx.coroutines.flow.MutableSharedFlow<DictationHubEvent>(replay = 0, extraBufferCapacity = 4)
 
     private var scope: CoroutineScope? = null
     private var engine: DictationEngine? = null
@@ -281,6 +301,8 @@ object DictationHub {
     private var currentChat = ""
     private var tape: DictationTape? = null
     private val interrupted = AtomicBoolean(false)
+    private val storageLimited = AtomicBoolean(false)
+    private val storageTold = AtomicBoolean(false)
 
     private fun noteState(v: DictationView): String = when (v.phase) {
         DictationView.Phase.DONE -> "done"
@@ -304,17 +326,35 @@ object DictationHub {
         (Build.VERSION.SDK_INT >= 33 && SystemDictation.available(context)) || PieceTranscriber.available(context)
 
     /** Start listening into [owner]'s box. [onText] gets the whole dictated text every time it changes, and whether it is the whole take written down from the audio (which replaces the caption whatever its length). Main thread. */
-    fun start(context: Context, owner: Any?, chat: String = "", onText: (String, Boolean) -> Unit): Boolean {
-        if (active) return false
+    fun start(context: Context, owner: Any?, chat: String = "", onText: (String, Boolean) -> Unit): DictationStart {
+        if (active) return DictationStart.Failed("A dictation is already running.")
         release()
         val ctx = context.applicationContext
         appContext = ctx
         this.owner = owner; this.onText = onText
         val dir = File(ctx.filesDir, "dictation").apply { mkdirs() }
         val saved = Dictations.of(ctx)
-        saved.prune()
+        // Never start by silently deleting user work: an explicit, confirmed cleanup comes first.
+        when (val decision = saved.preflight()) {
+            RecordingStorageDecision.Ready -> Unit
+            is RecordingStorageDecision.NeedsCleanup -> return DictationStart.NeedsCleanup(decision.plan)
+            is RecordingStorageDecision.Blocked -> return DictationStart.Blocked(decision.reason)
+        }
+        storageLimited.set(false); storageTold.set(false)
         val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
-        val tape = runCatching { DictationTape(File(dir, "$stamp.wav")) }.getOrNull() ?: return false
+        // What is left under the 600 MiB ceiling, headers included; the tape seals itself at that point.
+        val remaining = (DictationFolder.MAX_AUDIO_BYTES - saved.usage().audioBytes - DictationTape.HEADER).coerceAtLeast(0)
+        val tape = runCatching {
+            DictationTape(File(dir, "$stamp.wav"), remaining) {
+                storageLimited.set(true)
+                main.post {
+                    if (storageTold.compareAndSet(false, true)) {
+                        events.tryEmit(DictationHubEvent.StorageFull)
+                        engine?.finish()
+                    }
+                }
+            }
+        }.getOrNull() ?: return DictationStart.Failed("Couldn't create the recording file.")
         this.tape = tape
         // The words beside the audio, as they arrive (voice/Recordings.kt).
         val id = tape.file.name.removeSuffix(".wav"); val startedAt = System.currentTimeMillis()
@@ -332,7 +372,8 @@ object DictationHub {
         val e = DictationEngine(s, { android.os.SystemClock.elapsedRealtime() }, tape, live, transcribe,
             onView = { v ->
                 _ui.value = Ui(this.owner, v); this.onText?.invoke(v.text, v.final)
-                saved.note(id, startedAt, v.elapsedMs, v.text, noteState(v), chat, flush = v.ended, final = v.final)
+                val state = if (v.ended && storageLimited.get()) "storage_full" else noteState(v)
+                saved.note(id, startedAt, v.elapsedMs, v.text, state, chat, flush = v.ended, final = v.final)
                 if (v.ended) ended(v)
             },
             log = { Log.i(TAG, it) }, transcribeWhole = transcribeWhole, fixPreview = { NameFix.respell(it, names) })
@@ -350,7 +391,7 @@ object DictationHub {
         runCatching { DictationService.start(ctx) }
         Log.i(TAG, "dictation started: live=${live != null} pieces=${transcribe != null} tape=${tape.file.name}")
         e.start()
-        return true
+        return DictationStart.Started
     }
 
     /** He tapped stop. */
@@ -371,21 +412,38 @@ object DictationHub {
         val ctx = appContext ?: return null
         val id = currentId ?: return null
         val t = tape ?: return null
-        mic?.stop(); mic = null
         val said = Quiet.hasSpeech(t.levels(), 0, t.bytes)
         if (!said || !PieceTranscriber.available(ctx)) { engine?.finish(); return null }
+        // Admission is checked before the mic stops or anything is written: a full queue never loses the WAV.
+        val pcm = t.read(0, t.bytes)
+        if (Takes.of(ctx).admission(pcm.size.toLong()) != TakeAdmission.ALLOWED) {
+            events.tryEmit(DictationHubEvent.TakeQueueFull)
+            engine?.finish()
+            return null
+        }
+        mic?.stop(); mic = null
         onText = null
         engine?.handOff()
-        val pcm = t.read(0, t.bytes)
         val ok = runCatching { Takes.of(ctx).enqueue(id, null, caption, pcm) }.getOrDefault(false)
         return if (ok || Takes.of(ctx).states.value.containsKey(id)) id else null
     }
 
-    /** Throw it away. */
+    /** Throw it away. A silent, wordless cancellation has no recoverable speech, so only that one is discarded. */
     fun cancel() {
         mic?.stop(); mic = null
         engine?.cancel()
-        appContext?.let { c -> currentId?.let { id -> Dictations.of(c).note(id, currentStarted, _ui.value?.view?.elapsedMs ?: 0, _ui.value?.view?.text.orEmpty(), "cancelled", currentChat, flush = true) } }
+        appContext?.let { c ->
+            val id = currentId
+            if (id != null) {
+                val text = _ui.value?.view?.text.orEmpty()
+                val t = tape
+                val speech = t != null && Quiet.hasSpeech(t.levels(), 0, t.bytes)
+                val f = Dictations.of(c)
+                // Never write a note that would resurrect a take we are about to discard.
+                if (RecordingRetention.discardSilentCancellation(text, speech)) f.forget(id)
+                else f.note(id, currentStarted, _ui.value?.view?.elapsedMs ?: 0, text, "cancelled", currentChat, flush = true)
+            }
+        }
         _ui.value = null
         release()
     }

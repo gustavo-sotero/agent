@@ -99,4 +99,58 @@ class InboxTriageTest {
         InboxActions(ctx, db).archive(id)
         assertEquals("dismissed", db.inbox().byId(id)!!.state)
     }
+
+    /** D7: archive is reversible; the notice's undo puts the item back in the waiting list. */
+    @Test fun archivingCanBeUndone() = runBlocking {
+        val id = insertItem()
+        val actions = InboxActions(ctx, db)
+        actions.archive(id)
+        actions.restore(id)
+        val back = db.inbox().byId(id)!!
+        assertEquals("new", back.state)
+        assertNull(back.snoozedUntil)
+    }
+
+    /** Triage must reach every untriaged row, even behind a wall of already-triaged ones. */
+    @Test fun untriagedQuerySkipsTriagedSnoozedAndOld() = runBlocking {
+        val triaged = insertItem("já triado")
+        db.inbox().update(db.inbox().byId(triaged)!!.copy(triagedAt = 5))
+        val seen = insertItem("visto")
+        db.inbox().update(db.inbox().byId(seen)!!.copy(state = "seen"))
+        val waiting = insertItem("novo")
+
+        val rows = db.inbox().untriaged(10)
+        assertEquals(listOf(waiting), rows.map { it.id })
+    }
+
+    @Test fun untriagedIsCappedNewestFirst() = runBlocking {
+        val ids = (1..25).map { insertItem("item $it") }
+        val rows = db.inbox().untriaged(20)
+        assertEquals(20, rows.size)
+        assertEquals(ids.last(), rows.first().id)
+        assertTrue(rows.map { it.id }.containsAll(ids.drop(5)))
+    }
+
+    @Test fun disabledAppReachesNeitherTheModelNorTriage() = runBlocking {
+        // Not on the allowlist: the gate drops it before any prompt is built, and nothing is stamped.
+        val g = App.graph(ctx)
+        val id = g.db.inbox().upsert(
+            InboxItemRow(
+                source = "notification",
+                sourceRef = "com.bradesco:1",
+                app = "Banco",
+                title = "pagar boleto",
+                receivedAt = 1,
+                createdAt = 1,
+            ),
+        )
+        try {
+            assertEquals(0, com.past9.phoneaos.inbox.InboxTriage.run(ctx))
+            assertEquals(0L, g.db.inbox().byId(id)!!.triagedAt)
+            assertEquals("new", g.db.inbox().byId(id)!!.state)
+        } finally {
+            g.db.inbox().prune(Long.MAX_VALUE)
+        }
+    }
 }
+

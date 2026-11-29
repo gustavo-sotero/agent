@@ -1,4 +1,16 @@
 <resources>
+    <string name="habits_template_water">Drick vatten</string>
+    <string name="habits_template_walk">Promenera</string>
+    <string name="habits_template_read">Läs</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Skapa en vana</string>
+    <string name="habits_water_unit">glas</string>
+    <string name="home_digest">Din dag i siffror</string>
+    <string name="home_digest_tasks">Uppgifter</string>
+    <string name="home_digest_overdue">Försenade</string>
+    <string name="home_digest_habits">Vanor</string>
+    <string name="home_digest_next">Nästa påminnelse</string>
+    <string name="home_capture">Lägg till en uppgift</string>
     <string name="home_settings">Inställningar</string>
     <string name="home_right_now">JUST NU</string>
     <string name="home_open_profile">Öppna profil</string>
@@ -63,7 +75,7 @@
     <string name="home_when_notif">När en matchande avisering kommer</string>
     <string name="home_overdue">Försenad</string>
     <string name="home_due">Förfaller %1$s</string>
-    <string name="home_tab_home">Hem</string>
+    <string name="home_tab_home">Översikt</string>
     <string name="home_tab_tasks">Uppgifter</string>
     <string name="home_tab_memory">Minne</string>
     <string name="home_tab_routines">Rutiner</string>
@@ -480,4 +492,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">Platsen är inte tillåten hela tiden, så platser kan inte påminna dig.</string>
+    <string name="tasks_when_exact">Ange datum och tid</string>
+    <string name="habits_time_invalid">Ange en tid som 07.30.</string>
+    <string name="tasks_other_date">Annat datum…</string>
+    <string name="tasks_more_options">Fler alternativ</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Dagligt mål</string>
+    <string name="habits_unit">Enhet</string>
+    <string name="habits_window">Fönster</string>
+    <string name="habits_every">Var</string>
+    <string name="habits_preview">I dag: %1$s</string>
+    <string name="habits_target_suggested">Använd %1$d</string>
+    <string name="habits_target_mismatch">Målet är högre än de påminnelser som det här fönstret kan skicka.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 påminnelse</item>
+        <item quantity="other">%1$d påminnelser</item>
+    </plurals>
+    <string name="habits_silence_today">Tysta i dag</string>
+    <string name="habits_progress">%1$d av %2$d</string>
 </resources>

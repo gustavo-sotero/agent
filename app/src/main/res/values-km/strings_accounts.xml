@@ -295,4 +295,8 @@
     </plurals>
     <string name="share_pause">ផ្អាក</string>
     <string name="share_play">ចាក់</string>
+    <string name="svc_reminder_rings">រោទិ៍រយៈពេល %1$s វិនាទី</string>
+    <string name="svc_reminder_every">រៀងរាល់ %1$d នាទី</string>
+    <string name="svc_reminder_dnd">ឆ្លងកាត់កុំរំខាន និងម៉ោងស្ងប់ស្ងាត់</string>
+    <string name="svc_reminder_stream_full">ចាក់នៅលើស្ទ្រីមរោទិ៍ក្នុងកម្រិតសំឡេងអតិបរមារបស់ទូរសព្ទ។</string>
 </resources>

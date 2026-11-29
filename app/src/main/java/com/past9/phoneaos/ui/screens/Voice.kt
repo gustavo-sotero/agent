@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +19,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -26,7 +30,10 @@ import com.past9.phoneaos.data.AgentSettings
 import com.past9.phoneaos.ui.AgentAvatar
 import com.past9.phoneaos.ui.theme.Eyebrow
 import com.past9.phoneaos.voice.CallState
+import com.past9.phoneaos.voice.MicAsk
+import com.past9.phoneaos.voice.MicRecoveryAction
 import com.past9.phoneaos.voice.Tts
+import com.past9.phoneaos.voice.micRecovery
 import androidx.compose.ui.res.stringResource
 import com.past9.phoneaos.R
 
@@ -38,6 +45,8 @@ data class VoiceActions(
     val setSpeak: (Boolean) -> Unit = {},
     val setLive: (Boolean) -> Unit = {},
     val setAutoPlay: (Boolean) -> Unit = {},
+    /** Opens the phone-wide text-to-speech settings; false when no Settings activity could be opened. */
+    val openSystemVoiceSettings: () -> Boolean = { false },
 )
 
 /** Slide-up: who speaks for your agent, with which key, and whether you can call it. */
@@ -78,6 +87,31 @@ fun VoiceSheet(s: AgentSettings, actions: VoiceActions, onDismiss: () -> Unit) {
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(onClick = actions.preview, enabled = has, shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.voice_hear)) }
+            } else {
+                // The phone's own voice is chosen in the phone's Settings, not hidden: say where and offer the route.
+                Spacer(Modifier.height(16.dp))
+                Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(18.dp)) {
+                        Text(stringResource(R.string.voice_system_title), style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(4.dp))
+                        Text(stringResource(R.string.voice_system_line), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        Spacer(Modifier.height(12.dp))
+                        var failed by remember { mutableStateOf(false) }
+                        OutlinedButton(
+                            onClick = { failed = !actions.openSystemVoiceSettings() },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text(stringResource(R.string.voice_system_open)) }
+                        if (failed) {
+                            Spacer(Modifier.height(8.dp))
+                            com.past9.phoneaos.ui.ErrorState(
+                                title = stringResource(R.string.voice_system_title),
+                                line = stringResource(R.string.voice_system_failed),
+                                onRetry = { failed = !actions.openSystemVoiceSettings() },
+                            )
+                        }
+                    }
+                }
             }
             Spacer(Modifier.height(20.dp))
             Spacer(Modifier.height(12.dp))
@@ -128,25 +162,50 @@ fun callStatusLabel(st: CallState, ctx: android.content.Context? = null): String
 /** The sound button's label and icon for where the sound comes out. */
 @Composable
 private fun routeLabel(route: String): String = when (route) {
-    "EARPIECE" -> stringResource(R.string.voice_route_earpiece); "BLUETOOTH" -> "Bluetooth"; "WIRED" -> stringResource(R.string.voice_route_earphones); "USB" -> stringResource(R.string.voice_route_headset); "HEARING_AID" -> stringResource(R.string.voice_route_hearing_aid); else -> stringResource(R.string.voice_route_speaker)
+    "EARPIECE" -> stringResource(R.string.voice_route_earpiece); "BLUETOOTH" -> stringResource(R.string.voice_route_bluetooth); "WIRED" -> stringResource(R.string.voice_route_earphones); "USB" -> stringResource(R.string.voice_route_headset); "HEARING_AID" -> stringResource(R.string.voice_route_hearing_aid); else -> stringResource(R.string.voice_route_speaker)
 }
 
 /** The call: the character, breathing with whoever is talking, what was said, and the controls. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CallScreen(name: String, st: CallState, onMute: () -> Unit, onEnd: () -> Unit, onStart: () -> Unit, actions: List<String> = emptyList(),
                /** What the main agent is waiting on: shown right here so the call never hides it. */
                question: com.past9.phoneaos.data.ChatItem? = null, onAnswer: (Long, String) -> Unit = { _, _ -> }, onBrowser: () -> Unit = {},
                /** Moves the sound to the next place it can go (earphones, loudspeaker, earpiece). */
-               onRoute: () -> Unit = {}) {
+               onRoute: () -> Unit = {},
+               /** Stops the agent's current reply without ending the call. */
+               onStopSpeaking: () -> Unit = {},
+               /** Only screenshot tests pass these; the app asks the phone and its own memory of the prompt. */
+               micAsked: Boolean? = null, micRationale: Boolean? = null) {
     val cs = MaterialTheme.colorScheme
+    val context = androidx.compose.ui.platform.LocalContext.current
     val level by animateFloatAsState(maxOf(st.mine, st.theirs), spring(0.6f, 800f), label = "lvl")
     LaunchedEffect(Unit) { if (!st.active) onStart() }
-    // Back ends the call, the same as End and the notification's End.
-    androidx.activity.compose.BackHandler(enabled = st.active) { onEnd() }
-    // The microphone was refused: Try again asks for it again, then starts the call.
+    // The duration counts from the moment the call began connecting, once a second while it is on.
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(st.active, st.startedAt) {
+        while (st.active) { nowMs = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000) }
+        if (!st.active) nowMs = System.currentTimeMillis()
+    }
+    // Back during a live call asks first; End stays one direct tap. An ended call's Back just leaves.
+    var confirmBack by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = st.active) { confirmBack = true }
+    // The microphone was refused: a first refusal asks again, a permanent one goes to Settings once.
     val registry = androidx.activity.compose.LocalActivityResultRegistryOwner.current
     val askMic = if (registry != null) androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { onStart() } else null
-    val again: () -> Unit = { if (st.needsMic && askMic != null) askMic.launch(android.Manifest.permission.RECORD_AUDIO) else onStart() }
+    val activity = context.findActivity()
+    val asked = micAsked ?: MicAsk.asked
+    val rationale = micRationale ?: runCatching {
+        activity != null && androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(activity, android.Manifest.permission.RECORD_AUDIO)
+    }.getOrDefault(true)
+    val recovery = if (st.needsMic) micRecovery(granted = false, asked = asked, rationale = rationale) else MicRecoveryAction.NONE
+    val again: () -> Unit = {
+        when {
+            recovery == MicRecoveryAction.SETTINGS -> runCatching { com.past9.phoneaos.system.Background.openAppDetails(context) }
+            st.needsMic && askMic != null -> { MicAsk.asked = true; askMic.launch(android.Manifest.permission.RECORD_AUDIO) }
+            else -> onStart()
+        }
+    }
     Surface(color = cs.primaryContainer, modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(8.dp))
@@ -154,10 +213,25 @@ fun CallScreen(name: String, st: CallState, onMute: () -> Unit, onEnd: () -> Uni
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             CallStatus(st)
+            if (st.startedAt > 0) Text(humanDuration(st.elapsedMs(nowMs)), style = MaterialTheme.typography.labelLarge, color = cs.onPrimaryContainer.copy(alpha = 0.8f))
             // A card waiting on him makes the call compact: a small avatar, the card scrolling in the middle, and the
             // mute and end buttons always on screen (22 Oct 2026: a big approval card pushed Decline and End call off it).
             val compact = question != null
-            val captions = st.lines.isNotEmpty() && !compact
+            // Compact mode may start with the captions out of the way, but the conversation is always reachable here.
+            var showTranscript by remember(compact) { mutableStateOf(false) }
+            if (compact) {
+                val expandedLabel = stringResource(if (showTranscript) R.string.voice_hide_transcript else R.string.voice_show_transcript)
+                val transcriptState = stringResource(if (showTranscript) R.string.voice_transcript_expanded else R.string.voice_transcript_collapsed)
+                TextButton(
+                    onClick = { showTranscript = !showTranscript },
+                    modifier = Modifier.heightIn(min = 48.dp).semantics {
+                        role = androidx.compose.ui.semantics.Role.Button
+                        selected = showTranscript
+                        stateDescription = transcriptState
+                    },
+                ) { Text(expandedLabel, style = MaterialTheme.typography.labelLarge, color = cs.onPrimaryContainer) }
+            }
+            val captions = st.lines.isNotEmpty() && (!compact || showTranscript)
             Column(Modifier.weight(1f).fillMaxWidth().then(if (compact) Modifier.verticalScroll(rememberScrollState()) else Modifier),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = if (compact || captions) Arrangement.Top else Arrangement.Center) {
             Spacer(Modifier.height(if (compact) 8.dp else if (captions) 20.dp else 0.dp))
@@ -172,7 +246,7 @@ fun CallScreen(name: String, st: CallState, onMute: () -> Unit, onEnd: () -> Uni
                 }
             }
             // The agent's latest reply to what the call handed it, so the outcome is on screen as well as said.
-            if (st.reply.isNotBlank() && !compact) {
+            if (st.reply.isNotBlank() && (!compact || showTranscript)) {
                 Spacer(Modifier.height(10.dp))
                 Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.surface.copy(alpha = 0.85f), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -185,7 +259,7 @@ fun CallScreen(name: String, st: CallState, onMute: () -> Unit, onEnd: () -> Uni
             if (question != null) {
                 Spacer(Modifier.height(12.dp))
                 when {
-                    question.text.startsWith("APPROVAL|") -> CallApprovalCard(question, onAnswer)
+                    Approval.isApproval(question) -> CallApprovalCard(question, onAnswer)
                     question.text.startsWith(com.past9.phoneaos.tools.ConnectRequest.PREFIX) -> ConnectCard(question, onAnswer)
                     else -> QuestionCard(question, onAnswer, onBrowser)
                 }
@@ -213,7 +287,7 @@ fun CallScreen(name: String, st: CallState, onMute: () -> Unit, onEnd: () -> Uni
                 Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(20.dp), tint = cs.onErrorContainer); Spacer(Modifier.width(12.dp))
-                        Text(st.error, style = MaterialTheme.typography.bodyMedium, color = cs.onErrorContainer)
+                        Text(com.past9.phoneaos.voice.CallCore.plainError(st.error, context), style = MaterialTheme.typography.bodyMedium, color = cs.onErrorContainer)
                     }
                 }
             }
@@ -223,7 +297,8 @@ fun CallScreen(name: String, st: CallState, onMute: () -> Unit, onEnd: () -> Uni
             }
             }
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(4.dp), maxItemsInEachRow = 4) {
                 if (st.active) {
                     CallControl(if (st.muted) stringResource(R.string.voice_unmute) else stringResource(R.string.voice_mute)) {
                         FilledTonalIconButton(onClick = onMute, modifier = Modifier.size(64.dp),
@@ -236,6 +311,12 @@ fun CallScreen(name: String, st: CallState, onMute: () -> Unit, onEnd: () -> Uni
                             Icon(Icons.Rounded.CallEnd, stringResource(R.string.voice_end_call), Modifier.size(34.dp))
                         }
                     }
+                    // Only while there is speech to stop: the control never promises more than it can do.
+                    if (st.phase == "speaking") CallControl(stringResource(R.string.voice_stop_speaking)) {
+                        FilledTonalIconButton(onClick = onStopSpeaking, modifier = Modifier.size(64.dp)) {
+                            Icon(Icons.Rounded.VolumeOff, stringResource(R.string.voice_stop_speaking))
+                        }
+                    }
                     CallControl(routeLabel(st.route)) {
                         FilledTonalIconButton(onClick = onRoute, enabled = st.route.isNotBlank(), modifier = Modifier.size(64.dp)) {
                             Icon(when (st.route) { "EARPIECE" -> Icons.Rounded.PhoneInTalk; "BLUETOOTH" -> Icons.Rounded.Bluetooth; "WIRED", "USB" -> Icons.Rounded.Headset; "HEARING_AID" -> Icons.Rounded.Hearing; else -> Icons.Rounded.Speaker },
@@ -243,7 +324,12 @@ fun CallScreen(name: String, st: CallState, onMute: () -> Unit, onEnd: () -> Uni
                         }
                     }
                 } else {
-                    val label = when { st.needsMic -> stringResource(R.string.voice_allow_mic); st.phase == "failed" || st.error.isNotBlank() -> stringResource(R.string.camera_try_again); else -> stringResource(R.string.voice_call_again) }
+                    val label = when {
+                        st.needsMic && recovery == MicRecoveryAction.SETTINGS -> stringResource(R.string.mic_recovery_open_settings)
+                        st.needsMic -> stringResource(R.string.voice_allow_mic)
+                        st.phase == "failed" || st.error.isNotBlank() -> stringResource(R.string.camera_try_again)
+                        else -> stringResource(R.string.voice_call_again)
+                    }
                     CallControl(label) {
                         FilledIconButton(onClick = again, modifier = Modifier.size(80.dp)) { Icon(if (st.needsMic) Icons.Rounded.Mic else Icons.Rounded.Call, label, Modifier.size(34.dp)) }
                     }
@@ -251,6 +337,10 @@ fun CallScreen(name: String, st: CallState, onMute: () -> Unit, onEnd: () -> Uni
             }
             Spacer(Modifier.height(8.dp))
         }
+        if (confirmBack) com.past9.phoneaos.ui.ConfirmSheet(
+            Icons.Rounded.CallEnd, stringResource(R.string.voice_end), stringResource(R.string.voice_end_confirm_title), stringResource(R.string.voice_end_confirm_line),
+            confirm = stringResource(R.string.voice_end), destructive = true,
+            onConfirm = { confirmBack = false; onEnd() }, onDismiss = { confirmBack = false })
     }
 }
 
@@ -281,6 +371,18 @@ private fun CallControl(label: String, button: @Composable () -> Unit) {
         Spacer(Modifier.height(4.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1)
     }
+}
+
+/**
+ * The activity behind a Compose Context (a dialog wrapper, a ContextWrapper), or null outside one (a screenshot test).
+ */
+internal fun android.content.Context.findActivity(): android.app.Activity? {
+    var c: android.content.Context? = this
+    while (c is android.content.ContextWrapper) {
+        if (c is android.app.Activity) return c
+        c = c.baseContext
+    }
+    return c as? android.app.Activity
 }
 
 /**
@@ -316,8 +418,9 @@ private fun CallApprovalCard(item: com.past9.phoneaos.data.ChatItem, onAnswer: (
     val action = parts.getOrElse(1) { "" }.trim().replaceFirstChar { it.uppercase() }
     val details = parts.getOrElse(2) { "" }.trim()
     val by = runCatching { org.json.JSONObject(item.meta).optString("whyBy") }.getOrDefault("")
+    var deciding by remember(item.id) { mutableStateOf(false) }
     com.past9.phoneaos.ui.AppCard(container = cs.tertiaryContainer) {
-        Text(if (by.isNotBlank()) stringResource(R.string.voice_by_needs_ok, by).uppercase() else stringResource(R.string.voice_needs_ok), style = Eyebrow, color = cs.onTertiaryContainer)
+        Text(if (by.isNotBlank()) stringResource(R.string.voice_by_needs_ok, by).uppercase(java.util.Locale.getDefault()) else stringResource(R.string.voice_needs_ok), style = Eyebrow, color = cs.onTertiaryContainer)
         Spacer(Modifier.height(6.dp))
         Text(action, style = MaterialTheme.typography.titleMedium, color = cs.onTertiaryContainer)
         if (details.isNotBlank()) {
@@ -328,11 +431,8 @@ private fun CallApprovalCard(item: com.past9.phoneaos.data.ChatItem, onAnswer: (
             }
         }
         Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { onAnswer(item.id, "Decline") }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.chat_decline), color = cs.onTertiaryContainer) }
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.weight(1f)) { HoldToApprove { onAnswer(item.id, "Approve") } }
-        }
+        // One tap each, equal widths: the call screen behaves exactly like the chat and the sheet (D9).
+        ApprovalDecisionButtons(enabled = !deciding, onDecide = { deciding = true; onAnswer(item.id, it) })
     }
 }
 
@@ -350,8 +450,10 @@ fun CallLogRow(item: com.past9.phoneaos.data.ChatItem, agentName: String, startO
     var open by remember { mutableStateOf(startOpen) }
     val live = meta.optString("kind") == com.past9.phoneaos.assist.LiveAssistCore.KIND || meta.optString("source") == com.past9.phoneaos.assist.LiveAssistCore.SOURCE
     val hands = remember(item.meta) { LiveCallParts.fromMeta(meta) }
-    val last = if (hands.isNotEmpty()) LiveCallParts.summary("", hands) else (lines.lastOrNull()?.second ?: item.text.trim())
-    Surface(onClick = { if (lines.isNotEmpty() || hands.isNotEmpty()) open = !open }, shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.md), color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    val last = if (hands.isNotEmpty()) LiveCallParts.summary("", hands) else (lines.lastOrNull()?.second ?: "")
+    val hasDetails = lines.isNotEmpty() || hands.isNotEmpty()
+    Surface(shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.md), color = cs.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (hasDetails) Modifier.clickable { open = !open } else Modifier)) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(28.dp).background(cs.primaryContainer, RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.sm)), contentAlignment = Alignment.Center) {
@@ -359,10 +461,11 @@ fun CallLogRow(item: com.past9.phoneaos.data.ChatItem, agentName: String, startO
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(LiveCallParts.title(com.past9.phoneaos.voice.CallCore.rowTitle(lines.size, 0L, meta.optLong("durationMs")), live, hands.size), style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
+                    Text(LiveCallParts.title(com.past9.phoneaos.voice.CallCore.callTitle(lines.size, 0L, meta.optLong("durationMs")), live, hands.size), style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
                     if (!open && last.isNotBlank()) Text(last, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    else if (!open && !hasDetails) Text(stringResource(R.string.chat_no_transcript), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
-                if (lines.isNotEmpty() || hands.isNotEmpty()) Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) stringResource(R.string.chat_hide_call) else stringResource(R.string.chat_show_call), tint = cs.onSurfaceVariant)
+                if (hasDetails) Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) stringResource(R.string.chat_hide_call) else stringResource(R.string.chat_show_call), tint = cs.onSurfaceVariant)
             }
             if (open) Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 lines.forEach { (who, text) ->

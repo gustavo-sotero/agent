@@ -1,4 +1,4 @@
-package com.past9.phoneaos
+﻿package com.past9.phoneaos
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -30,6 +30,7 @@ import com.past9.phoneaos.camera.CameraCard
 import com.past9.phoneaos.remote.Outgoing
 import com.past9.phoneaos.ui.ComposerBox
 import com.past9.phoneaos.ui.ComposerBoxes
+import com.past9.phoneaos.ui.ComposerFailure
 import com.past9.phoneaos.ui.ComposerTools
 import com.past9.phoneaos.ui.composerActionsFor
 import com.past9.phoneaos.ui.screens.MessageComposer
@@ -63,7 +64,9 @@ import java.io.File
 class CameraAttachmentsTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val scope = CoroutineScope(Dispatchers.Unconfined)
-    private val sendButton = "Send (swipe up for a voice reply)"
+    // These actions carry no voice reply, so the control is named plainly "Send" (the swipe-up hint only appears when a
+    // voice reply is actually offered).
+    private val sendButton = "Send"
 
     /** The activity's side of the camera button: records which box asked. */
     private class Tools : ComposerTools {
@@ -155,12 +158,12 @@ class CameraAttachmentsTest {
         box.addPhoto(a) // the same shot twice is still one
         assertEquals(listOf(a, b), box.attachments.toList())
         showComposer(box)
-        rule.onNodeWithContentDescription("Photo 1 to send", useUnmergedTree = true).assertExists()
-        rule.onNodeWithContentDescription("Photo 2 to send", useUnmergedTree = true).assertExists()
+        rule.onNodeWithContentDescription("Photo to send 1", useUnmergedTree = true).assertExists()
+        rule.onNodeWithContentDescription("Photo to send 2", useUnmergedTree = true).assertExists()
         rule.onAllNodesWithContentDescription("Remove photo 1", useUnmergedTree = true).onFirst().performClick()
         rule.waitForIdle()
         assertEquals(listOf(b), box.attachments.toList())
-        rule.onNodeWithContentDescription("Photo 2 to send", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithContentDescription("Photo to send 2", useUnmergedTree = true).assertDoesNotExist()
         assertTrue(sent.isEmpty())
     }
 
@@ -211,10 +214,11 @@ class CameraAttachmentsTest {
         assertTrue(sent.isEmpty())
         assertEquals("the photos are not lost", listOf(a, b), box.attachments.toList())
         assertNotNull(box.failed); assertNotNull(box.retry)
-        rule.onNodeWithContentDescription("Photo 1 did not send. Try again", useUnmergedTree = true).assertExists()
+        rule.onNodeWithContentDescription("Retry 1", useUnmergedTree = true).assertExists()
         down = false
-        // A tap on a photo that did not go tries again.
-        rule.onNodeWithContentDescription("Photo 1 did not send. Try again", useUnmergedTree = true).performClick()
+        // A tap on a photo that did not go tries again; invoke the tile's own action so the remove target in the
+        // corner cannot swallow the touch.
+        rule.onNodeWithTag("photo-retry-1").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         rule.waitForIdle()
         assertEquals(listOf(Sent("", listOf(a, b), emptyList())), sent)
         assertTrue(box.attachments.isEmpty()); assertNull(box.failed)
@@ -234,7 +238,7 @@ class CameraAttachmentsTest {
         val a = first(); val b = second()
         var dark by mutableStateOf(false)
         var words by mutableStateOf("")
-        var failed by mutableStateOf<String?>(null)
+        var failed by mutableStateOf<ComposerFailure?>(null)
         val box = ComposerBox(mutableStateOf("")); box.addPhoto(a); box.addPhoto(b)
         val acts = actsFor(box)
         rule.setContent { AppTheme(dark = dark) {
@@ -250,7 +254,7 @@ class CameraAttachmentsTest {
             dark = d
             words = ""; failed = null; cap("composer-two-photos-no-text")
             words = "Which of these two is the right cable?"; cap("composer-two-photos-with-text")
-            words = ""; failed = "Not connected to your computer. Your photos and files are still here."; cap("composer-two-photos-failed")
+            words = ""; failed = ComposerFailure(R.string.chat_failed_unknown, "Not connected to your computer. Your photos and files are still here."); cap("composer-two-photos-failed")
         }
     }
 

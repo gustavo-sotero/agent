@@ -305,4 +305,8 @@
     </plurals>
     <string name="share_pause">Tauko</string>
     <string name="share_play">Toista</string>
+    <string name="svc_reminder_rings">Soi %1$s s</string>
+    <string name="svc_reminder_every">%1$d min välein</string>
+    <string name="svc_reminder_dnd">Läpäisee Älä häiritse ja hiljaiset tunnit</string>
+    <string name="svc_reminder_stream_full">Toistetaan herätyskanavalla puhelimen suurimmalla äänenvoimakkuudella.</string>
 </resources>

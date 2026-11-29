@@ -306,4 +306,8 @@
     </plurals>
     <string name="share_pause">Duraklat</string>
     <string name="share_play">Oynat</string>
+    <string name="svc_reminder_rings">%1$s sn çalar</string>
+    <string name="svc_reminder_every">her %1$d dk</string>
+    <string name="svc_reminder_dnd">Rahatsız etme ve sessiz saatleri aşar</string>
+    <string name="svc_reminder_stream_full">Telefonun en yüksek ses düzeyinde alarm akışında çalar.</string>
 </resources>

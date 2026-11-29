@@ -19,6 +19,9 @@ data class ProjectDraft(val name: String = "", val description: String = "", val
 /** A chat to open: its id and the project it belongs to. */
 data class ProjectChatRef(val chat: String, val project: ProjectRow, val fresh: Boolean)
 
+/** The computer answered, but not with what was asked for: distinct from a broken link or no projects. */
+class ProjectsNoAnswer(message: String) : Exception(message)
+
 /**
  * Projects on the linked computer, from the phone (9 Nov 2026): list them, make one, start a chat in one. Everything
  * goes through the computer's own data calls (data.list, data.upsert, data.where, memory.newChat), the same ones its
@@ -28,7 +31,12 @@ data class ProjectChatRef(val chat: String, val project: ProjectRow, val fresh: 
 class ProjectsApi(private val call: suspend (method: String, args: List<Any?>) -> Any?) {
 
     /** The projects to show: hidden ones left out, the built-in archive last. */
-    suspend fun list(): List<ProjectRow> = listed(call("data.list", listOf("project")) as? JSONArray)
+    suspend fun list(): List<ProjectRow> {
+        // No answer is not "no projects": saying so keeps the section offering Retry instead of "Nothing yet".
+        val answer = call("data.list", listOf("project")) as? JSONArray
+            ?: throw ProjectsNoAnswer("The computer did not answer with its projects.")
+        return listed(answer)
+    }
 
     /** Make a project; the computer answers with the row and its id. */
     suspend fun create(draft: ProjectDraft): ProjectRow {
@@ -62,6 +70,7 @@ class ProjectsApi(private val call: suspend (method: String, args: List<Any?>) -
         val next = newId()
         val chats = project.chats + next
         call("data.upsert", listOf("project", JSONObject().put("id", project.id).put("chats", JSONArray(chats))))
+            as? JSONObject ?: throw ProjectsNoAnswer("The computer did not confirm the new chat.")
         if (from.isNotBlank() && from in project.chats) runCatching { call("memory.newChat", listOf(JSONObject().put("chat", next).put("from", from))) }
         return ProjectChatRef(next, project.copy(chats = chats), fresh = true)
     }

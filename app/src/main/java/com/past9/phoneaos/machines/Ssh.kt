@@ -18,7 +18,10 @@ import java.security.PublicKey
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
-class SshException(message: String) : Exception(message)
+/** Why a connection attempt failed, so the UI can say it in the user's language instead of echoing an exception. */
+enum class SshFailure { UNREACHABLE, AUTH, HOST_KEY_CHANGED, UNKNOWN }
+
+class SshException(message: String, val kind: SshFailure = SshFailure.UNKNOWN) : Exception(message)
 
 data class RunResult(val exit: Int?, val output: String, val timedOut: Boolean)
 
@@ -55,12 +58,12 @@ object Ssh {
                     override fun reqPassword(r: Resource<*>?) = pass.toCharArray(); override fun shouldRetry(r: Resource<*>?) = false } }
                 c.authPublickey(m.user, c.loadKeys(cr.privateKey.trim() + "\n", null, finder))
             } else {
-                val pw = cr.password ?: throw SshException("No password saved for ${m.name}.")
+                val pw = cr.password ?: throw SshException("No password saved for ${m.name}.", SshFailure.AUTH)
                 val finder = object : PasswordFinder { override fun reqPassword(r: Resource<*>?) = pw.toCharArray(); override fun shouldRetry(r: Resource<*>?) = false }
                 c.auth(m.user, AuthPassword(finder), AuthKeyboardInteractive(PasswordResponseProvider(finder)))
             }
         } catch (e: SshException) { throw e } catch (e: Exception) {
-            throw SshException("${m.name} refused the sign-in for ${m.user}. Check the username and ${if (cr.privateKey.isNullOrBlank()) "password" else "key"}. (${e.message})")
+            throw SshException("${m.name} refused the sign-in for ${m.user}. Check the username and ${if (cr.privateKey.isNullOrBlank()) "password" else "key"}. (${e.message})", SshFailure.AUTH)
         }
     }
 
@@ -92,8 +95,33 @@ object Ssh {
 
     private fun unreachable(m: Machine, pin: Pin, e: Exception): SshException =
         if (m.hostKey != null && pin.seen != null && pin.seen != m.hostKey)
-            SshException("${m.name}'s identity changed (expected ${m.hostKey}, got ${pin.seen}). That can mean someone is intercepting the connection, or the server was reinstalled. Not connecting. If you trust the change, forget and re-add the machine.")
-        else SshException("Couldn't reach ${m.name} at ${m.host}:${m.port} (${e.message ?: e.javaClass.simpleName}). Check the address, and that you're on a network that can reach it (VPN or Tailscale for machines at home or on campus).")
+            SshException("${m.name}'s identity changed (expected ${m.hostKey}, got ${pin.seen}). That can mean someone is intercepting the connection, or the server was reinstalled. Not connecting. If you trust the change, forget and re-add the machine.", SshFailure.HOST_KEY_CHANGED)
+        else SshException("Couldn't reach ${m.name} at ${m.host}:${m.port} (${e.message ?: e.javaClass.simpleName}). Check the address, and that you're on a network that can reach it (VPN or Tailscale for machines at home or on campus).", SshFailure.UNREACHABLE)
+
+    /**
+     * Parses a private key exactly as the connection would, without contacting anything. The machine is tested only
+     * after this passes, so a malformed or wrongly-passphrased key can never replace a working secret.
+     */
+    fun validatePrivateKey(privateKey: String, passphrase: String?): PrivateKeyValidation {
+        val text = privateKey.trim()
+        if (text.isEmpty()) return PrivateKeyValidation.Invalid(KeyImportError.EMPTY)
+        if (text.any { it == '\u0000' }) return PrivateKeyValidation.Invalid(KeyImportError.NUL)
+        return try {
+            val finder = passphrase?.takeIf { it.isNotEmpty() }?.let { pass -> object : PasswordFinder {
+                override fun reqPassword(r: Resource<*>?) = pass.toCharArray(); override fun shouldRetry(r: Resource<*>?) = false } }
+            SSHClient(DefaultConfig()).loadKeys(text + "\n", null, finder).let { provider ->
+                // sshj parses the envelope on load; asking for the keys forces a decrypt, so a wrong passphrase or a
+                // structurally broken body fails here instead of on the first connection.
+                provider.public
+                provider.private
+            }
+            PrivateKeyValidation.Valid
+        } catch (e: Exception) {
+            val message = (e.message ?: "").lowercase()
+            val passphraseProblem = listOf("passphrase", "decrypt", "mac", "bad password", "invalid password", "wrong").any { it in message }
+            PrivateKeyValidation.Invalid(if (passphraseProblem) KeyImportError.PASSPHRASE else KeyImportError.MALFORMED)
+        }
+    }
 
     /** Runs a command and returns its exit code and output (stdout and stderr together, the last [maxChars]). */
     suspend fun run(s: Session, command: String, timeoutSec: Long = 120, maxChars: Int = 12_000, stdin: String? = null): RunResult = withContext(Dispatchers.IO) {

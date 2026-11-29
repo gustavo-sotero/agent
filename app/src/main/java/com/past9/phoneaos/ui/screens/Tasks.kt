@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,28 +15,48 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.data.GoalRow
 import com.past9.phoneaos.data.ReminderStateRow
 import com.past9.phoneaos.data.TaskRow
+import com.past9.phoneaos.ui.ChoiceCard
+import com.past9.phoneaos.ui.ReminderAdjustSheet
+import com.past9.phoneaos.ui.ReminderRow
+import com.past9.phoneaos.ui.estimateStep
+import com.past9.phoneaos.ui.prereqChoices
+import com.past9.phoneaos.ui.TaskDraft
+import androidx.compose.ui.text.style.TextOverflow
 import com.past9.phoneaos.triggers.ReminderEscalation
+import com.past9.phoneaos.triggers.Reminders
 import com.past9.phoneaos.triggers.WakeClock
 import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.AppSheet
 import com.past9.phoneaos.ui.AppTextField
 import com.past9.phoneaos.ui.ChoiceChips
 import com.past9.phoneaos.ui.ConfirmSheet
+import com.past9.phoneaos.ui.DateTimeSheet
 import com.past9.phoneaos.ui.EmptyState
+import com.past9.phoneaos.ui.BreakThroughSwitch
+import com.past9.phoneaos.ui.ReminderContract
 import com.past9.phoneaos.ui.Lateness
+import com.past9.phoneaos.ui.Loads
+import com.past9.phoneaos.ui.MinTarget
 import com.past9.phoneaos.ui.NextStep
 import com.past9.phoneaos.ui.SectionHeader
 import com.past9.phoneaos.ui.SheetField
+import com.past9.phoneaos.ui.SnoozeSheet
 import com.past9.phoneaos.ui.StatusPill
 import com.past9.phoneaos.ui.SubField
 import com.past9.phoneaos.ui.SubScreen
 import com.past9.phoneaos.ui.TaskFilter
+import com.past9.phoneaos.ui.WhenRow
 import com.past9.phoneaos.ui.dueLabel as presentationDueLabel
 import com.past9.phoneaos.ui.filterTasks
 import com.past9.phoneaos.ui.lateness
@@ -43,9 +64,13 @@ import com.past9.phoneaos.ui.nextWindow
 import com.past9.phoneaos.ui.subFields
 import com.past9.phoneaos.ui.theme.Eyebrow
 import com.past9.phoneaos.ui.theme.LocalExtra
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.temporal.TemporalAdjusters
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import com.past9.phoneaos.R
@@ -55,8 +80,8 @@ data class TaskActions(
     val onToggle: (TaskRow) -> Unit = {},
     /** An edited row, saved through the same path as any other task write. */
     val onSave: (TaskRow) -> Unit = {},
-    /** title, due time (null = no date), reminder intensity */
-    val onAdd: (String, Long?, String) -> Unit = { _, _, _ -> },
+    /** A whole new row: creation and editing write the same fields, through the same one commit. */
+    val onAdd: (TaskRow) -> Unit = {},
     val onDelete: (TaskRow) -> Unit = {},
     val onAsk: (String) -> Unit = {},
     val onFocus: (TaskRow) -> Unit = {},
@@ -86,7 +111,7 @@ fun TasksScreen(goals: List<GoalRow>, tasks: List<TaskRow>, actions: TaskActions
     val mine = tasks.filter { it.owner == "user" }
     val agents = tasks.filter { it.owner == "agent" }
     val open = mine.count { it.status != "done" }
-    SubScreen(stringResource(R.string.tasks_title), if (tab == 0) (if (open == 0) stringResource(R.string.tasks_clear) else stringResource(R.string.tasks_open_count, open)) else goals.count { it.status == "open" }.let { pluralStringResource(R.plurals.tasks_goals_count, it, it) }, actions.onBack, topLevel = true,
+    SubScreen(stringResource(R.string.tasks_title), if (tab == 0) (if (open == 0) stringResource(R.string.tasks_clear) else stringResource(R.string.tasks_open_count, open)) else goals.count { it.status == "open" }.let { pluralStringResource(R.plurals.tasks_goals_count, it, it) }, actions.onBack,
         fab = { if (tab == 0) ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Rounded.Add, null) }, text = { Text(stringResource(R.string.tasks_add_todo)) }, modifier = Modifier.padding(bottom = (bottomPadding - 40.dp).coerceAtLeast(0.dp))) }) { pad ->
         Column(Modifier.padding(pad)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = com.past9.phoneaos.ui.sidePad(16.dp), vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
@@ -200,7 +225,7 @@ fun TasksScreen(goals: List<GoalRow>, tasks: List<TaskRow>, actions: TaskActions
         }
     }
     tasks.firstOrNull { it.id == openTask }?.let { t ->
-        TaskSheet(t, actions, states.firstOrNull { it.taskId == t.id }, onDelete = { confirmDelete = t; openTask = null }) { openTask = null }
+        TaskSheet(t, actions, states.firstOrNull { it.taskId == t.id }, others = tasks, onDelete = { confirmDelete = t; openTask = null }) { openTask = null }
     }
     confirmDelete?.let { t ->
         ConfirmSheet(
@@ -214,7 +239,7 @@ fun TasksScreen(goals: List<GoalRow>, tasks: List<TaskRow>, actions: TaskActions
             destructive = true,
         )
     }
-    if (adding) AddTaskSheet({ adding = false }, onAsk = { actions.onAsk(it); adding = false }) { t, due, intensity -> actions.onAdd(t, due, intensity); adding = false }
+    if (adding) AddTaskSheet({ adding = false }, onAsk = { actions.onAsk(it); adding = false }) { row -> actions.onAdd(row); adding = false }
 }
 
 /** One row of the list: the same [TodoLine] Home draws, on the list's own card. */
@@ -259,29 +284,24 @@ private fun GoalCard(g: GoalRow, tasks: List<TaskRow>, actions: TaskActions, tod
 
 /** One task, opened from Home or the list: what it is, what it waits on, the reminder, and how to change or delete it. */
 @Composable
-internal fun TaskSheet(t: TaskRow, actions: TaskActions, state: ReminderStateRow? = null, onDelete: () -> Unit = {}, onDismiss: () -> Unit) {
+internal fun TaskSheet(t: TaskRow, actions: TaskActions, state: ReminderStateRow? = null, others: List<TaskRow> = emptyList(), onDelete: () -> Unit = {}, onDismiss: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val done = t.status == "done"
     var editing by rememberSaveable(t.id) { mutableStateOf(false) }
     // Red only once the person has touched the title, never on a sheet that just opened.
     var titleTouched by rememberSaveable(t.id) { mutableStateOf(false) }
-    var title by rememberSaveable(t.id) { mutableStateOf(t.title) }
-    var notes by rememberSaveable(t.id) { mutableStateOf(t.notes) }
-    var due by rememberSaveable(t.id) { mutableStateOf(dueId(t.dueAt)) }
-    var estimate by rememberSaveable(t.id) { mutableStateOf(t.estimateMin?.toString().orEmpty()) }
-    var difficulty by rememberSaveable(t.id) { mutableStateOf(t.difficulty ?: "none") }
-    var prereq by rememberSaveable(t.id) { mutableStateOf(t.prereq) }
+    // Everything the sheet edits lives in one draft: rotation keeps the exact instant, and Save writes it once.
+    var draft by rememberSaveable(t.id, stateSaver = TaskDraft.Saver) { mutableStateOf(TaskDraft.from(t)) }
+    var snoozeAsk by rememberSaveable(t.id) { mutableStateOf(false) }
     AppSheet(Icons.Rounded.TaskAlt, if (t.owner == "user") stringResource(R.string.tasks_your_list) else stringResource(R.string.tasks_agent_step), t.title, onDismiss,
         primary = when {
             editing -> stringResource(R.string.chat_save)
             done -> stringResource(R.string.tasks_reopen)
             else -> stringResource(R.string.tasks_mark_done)
-        }, primaryEnabled = !editing || title.isNotBlank(), onPrimary = {
+        }, primaryEnabled = !editing || draft.canCommit, onPrimary = {
             if (editing) {
-                actions.onSave(t.copy(title = title.trim(), notes = notes.trim(), dueAt = dueChoice(due),
-                    estimateMin = estimate.trim().toIntOrNull()?.takeIf { it > 0 },
-                    difficulty = difficulty.takeIf { it != "none" }, prereq = prereq.trim(),
-                    updatedAt = System.currentTimeMillis()))
+                // One commit: the whole row the sheet showed, including the exact instant it showed.
+                actions.onSave(draft.applyTo(t))
                 onDismiss()
             } else {
                 actions.onToggle(t)
@@ -292,7 +312,7 @@ internal fun TaskSheet(t: TaskRow, actions: TaskActions, state: ReminderStateRow
         secondary = {
             // Focus starts the phone's own 25 minute block for this step (B12 sets the task to doing).
             if (!done && t.owner == "user") TextButton(onClick = { actions.onFocus(t); onDismiss() }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                Icon(Icons.Rounded.Timer, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.focus_title))
+                Icon(Icons.Rounded.Timer, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.tasks_start_focus, 25))
             }
             // The planner works around this step's own estimate; it only proposes.
             if (!done && t.owner == "user") TextButton(onClick = { actions.onPlan(); onDismiss() }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
@@ -311,27 +331,14 @@ internal fun TaskSheet(t: TaskRow, actions: TaskActions, state: ReminderStateRow
             }
         }) {
         if (editing) {
-            SheetField(title, { title = it; titleTouched = true }, stringResource(R.string.tasks_what), stringResource(R.string.tasks_what_hint), singleLine = true,
-                isError = titleTouched && title.isBlank(), supportingText = if (titleTouched && title.isBlank()) stringResource(R.string.tasks_what_hint) else null)
-            Spacer(Modifier.height(16.dp))
-            SheetField(notes, { notes = it }, stringResource(R.string.tasks_notes), "", minLines = 2)
-            Spacer(Modifier.height(20.dp))
-            ChoiceChips(listOf(
-                Triple("none", stringResource(R.string.tasks_no_date), Icons.Rounded.AllInclusive), Triple("today", stringResource(R.string.tasks_today), Icons.Rounded.WbTwilight),
-                Triple("tomorrow", stringResource(R.string.tasks_tomorrow), Icons.Rounded.WbSunny), Triple("weekend", stringResource(R.string.tasks_weekend), Icons.Rounded.Weekend),
-                Triple("nextweek", stringResource(R.string.tasks_next_week), Icons.Rounded.DateRange),
-            ), due, { due = it }, label = stringResource(R.string.tasks_when))
-            Spacer(Modifier.height(16.dp))
-            SheetField(estimate, { estimate = it.filter(Char::isDigit) }, stringResource(R.string.tasks_estimate), "15", singleLine = true,
-                keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
-            Spacer(Modifier.height(16.dp))
-            ChoiceChips(listOf(
-                Triple("easy", stringResource(R.string.tasks_easy), null), Triple("medium", stringResource(R.string.tasks_medium), null),
-                Triple("hard", stringResource(R.string.tasks_hard), null), Triple("none", stringResource(R.string.chat_field_none), Icons.Rounded.AllInclusive),
-            ), difficulty, { difficulty = it }, label = stringResource(R.string.tasks_difficulty))
-            Spacer(Modifier.height(16.dp))
-            // The title of an earlier step that must be done first; empty = no prerequisite.
-            SheetField(prereq, { prereq = it }, stringResource(R.string.tasks_prereq), "", singleLine = true)
+            TaskDraftFields(
+                draft = draft,
+                onChange = { draft = it },
+                others = others,
+                taskId = t.id,
+                titleTouched = titleTouched,
+                onTitleTouched = { titleTouched = true },
+            )
         } else {
             // The same sub-line Home and the list draw, from the same source, so one task never reads two ways.
             val zone = ZoneId.systemDefault()
@@ -354,90 +361,199 @@ internal fun TaskSheet(t: TaskRow, actions: TaskActions, state: ReminderStateRow
             if (lines.isEmpty()) Text(stringResource(R.string.tasks_no_date_notes), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
             lines.forEach { (line, color) -> Text(line, style = MaterialTheme.typography.bodyLarge, color = color, modifier = Modifier.padding(bottom = 8.dp)) }
         }
-        if (t.owner == "user") {
+        // Read-only here: the reminder is configured in the draft while editing, never written by a chip on sight.
+        if (t.owner == "user" && !editing) {
             Spacer(Modifier.height(8.dp))
-            ChoiceChips(listOf(
-                Triple(ReminderEscalation.OFF, stringResource(R.string.tasks_reminder_none), Icons.Rounded.NotificationsOff),
-                Triple(ReminderEscalation.GENTLE, stringResource(R.string.svc_reminder_intensity_gentle), Icons.Rounded.NotificationsNone),
-                Triple(ReminderEscalation.NORMAL, stringResource(R.string.svc_reminder_intensity_normal), Icons.Rounded.Notifications),
-                Triple(ReminderEscalation.INSISTENT, stringResource(R.string.svc_reminder_intensity_insistent), Icons.Rounded.Alarm),
-            ), t.reminder, { actions.onReminder(t, it, null) }, label = stringResource(R.string.tasks_reminder))
+            // What the saved row will actually do, from the stored values — not from an adjective.
+            Text(
+                ReminderContract.summary(t.reminder, t.reminderSound, t.reminderRepeatMin, t.reminderMaxTries, t.urgent, t.reminderRingMs),
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+            )
             val live = state?.takeIf { ReminderEscalation.active(it) && it.nextAt != null }
             if (live != null) {
-                val rule = ReminderEscalation.rule(t.reminder, t.reminderSound, t.reminderRepeatMin, t.reminderMaxTries, t.urgent)
+                val rule = ReminderEscalation.rule(t.reminder, t.reminderSound, t.reminderRepeatMin, t.reminderMaxTries, t.urgent, t.reminderRingMs)
                 Text(stringResource(R.string.svc_reminder_try, live.tries.coerceAtLeast(1), rule.maxTries) + " · " +
                     stringResource(R.string.svc_reminder_next, WakeClock.label(live.nextAt!!)),
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
             }
             if (t.reminder != ReminderEscalation.OFF) {
+                // A5: hear exactly the saved reminder — sound, duration, tries, gap and the DND exception.
+                val context = LocalContext.current
+                val scope = rememberCoroutineScope()
+                TextButton(
+                    onClick = { scope.launch { withContext(Loads.io) { Reminders.preview(context, t) } } },
+                    modifier = Modifier.heightIn(min = MinTarget),
+                ) { Text(stringResource(R.string.voice_hear)) }
                 Row(Modifier.fillMaxWidth()) {
-                    TextButton(onClick = { actions.onReminder(t, t.reminder, 60L) }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.svc_reminder_later)) }
+                    // Snooze asks how long, through the app's one snooze sheet, instead of the hidden fixed hour (D8).
+                    TextButton(onClick = { snoozeAsk = true }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.inbox_snooze)) }
                     TextButton(onClick = { actions.onReminder(t, ReminderEscalation.OFF, null) }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.tasks_reminder_stop)) }
                 }
             }
         }
     }
+    if (snoozeAsk) SnoozeSheet(
+        title = t.title,
+        onDismiss = { snoozeAsk = false },
+        onPick = { minutes -> snoozeAsk = false; actions.onReminder(t, t.reminder, minutes.toLong()) },
+    )
 }
 
-/** Which date chip a stored due time maps to, so the editor opens on the closest choice. */
-private fun dueId(ms: Long?): String {
-    if (ms == null) return "none"
-    val date = java.time.Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
-    val today = LocalDate.now()
-    return when {
-        date == today -> "today"
-        date == today.plusDays(1) -> "tomorrow"
-        date.dayOfWeek == java.time.DayOfWeek.SATURDAY || date.dayOfWeek == java.time.DayOfWeek.SUNDAY -> "weekend"
-        else -> "nextweek"
+/**
+ * The fields both task sheets edit: title, notes, the exact date and time, the planning numbers, and the reminder
+ * contract. One draft in, one draft out — there is no second place a value is read from or written to.
+ */
+@Composable
+private fun TaskDraftFields(
+    draft: TaskDraft,
+    onChange: (TaskDraft) -> Unit,
+    others: List<TaskRow>,
+    taskId: Long,
+    titleTouched: Boolean,
+    onTitleTouched: () -> Unit,
+    focusRequester: FocusRequester? = null,
+    bigTitle: Boolean = false,
+) {
+    val cs = MaterialTheme.colorScheme
+    var adjustOpen by rememberSaveable { mutableStateOf(false) }
+    val whenOpen = remember { mutableStateOf(false) }
+    var pickingPrereq by rememberSaveable { mutableStateOf(false) }
+    var prereqQuery by rememberSaveable { mutableStateOf("") }
+    SheetField(draft.title, { onChange(draft.copy(title = it)); onTitleTouched() }, stringResource(R.string.tasks_what), stringResource(R.string.tasks_what_hint),
+        singleLine = true, big = bigTitle, minLines = if (bigTitle) 2 else 1,
+        modifier = if (focusRequester == null) Modifier else Modifier.focusRequester(focusRequester),
+        isError = titleTouched && draft.title.isBlank(),
+        supportingText = if (titleTouched && draft.title.isBlank()) stringResource(R.string.tasks_what_hint) else null)
+    Spacer(Modifier.height(16.dp))
+    // A3: one date field, one control. Clearing it also turns the reminder off, because a reminder needs a time.
+    WhenRow(draft.dueAt, { onChange(draft.copy(dueAt = it, reminder = if (it == null) ReminderEscalation.OFF else draft.reminder)) }, whenOpen)
+    Spacer(Modifier.height(8.dp))
+    // E3: one required decision per row; the reminder's own sheet holds the intensities and their extras.
+    ReminderRow(draft.reminderConfig(), { onChange(draft.withReminder(it)) }, onOpenWhen = { whenOpen.value = true }, onOpenAdjust = { adjustOpen = true }, needsTime = draft.dueAt == null)
+    Spacer(Modifier.height(8.dp))
+    // Notes are optional, so they stay behind one row until this task has something to say.
+    var notesOpen by rememberSaveable { mutableStateOf(draft.notes.isNotBlank()) }
+    val notesFocus = remember { FocusRequester() }
+    LaunchedEffect(notesOpen) { if (notesOpen) runCatching { notesFocus.requestFocus() } }
+    if (notesOpen) {
+        SheetField(draft.notes, { onChange(draft.copy(notes = it)) }, stringResource(R.string.tasks_notes), "", minLines = 2,
+            modifier = Modifier.focusRequester(notesFocus))
+    } else {
+        ExpandableRow(stringResource(R.string.tasks_notes), "", expanded = false, icon = Icons.Rounded.Add) { notesOpen = true }
+    }
+    Spacer(Modifier.height(8.dp))
+    // Planning numbers matter on some tasks, never on all: one row states them when set and hides them otherwise.
+    var moreOpen by rememberSaveable {
+        mutableStateOf(draft.estimateMin != null || draft.difficulty != null || draft.prereq.isNotBlank())
+    }
+    val estimateLabel = draft.estimateMin?.let { stringResource(R.string.ui_span_min, it) }
+    val difficultyLabel = draft.difficulty?.let {
+        when (it) {
+            "easy" -> stringResource(R.string.tasks_easy)
+            "hard" -> stringResource(R.string.tasks_hard)
+            else -> stringResource(R.string.tasks_medium)
+        }
+    }
+    val extras = listOfNotNull(estimateLabel, difficultyLabel, draft.prereq.takeIf { it.isNotBlank() })
+    val firstTwo = if (extras.size >= 2) stringResource(R.string.tasks_more_summary, extras[0], extras[1]) else extras.firstOrNull().orEmpty()
+    val moreSummary = (listOf(firstTwo) + extras.drop(2)).filter { it.isNotBlank() }.joinToString(" · ")
+    ExpandableRow(stringResource(R.string.tasks_more_options), moreSummary, moreOpen, icon = Icons.Rounded.Tune) { moreOpen = !moreOpen }
+    if (moreOpen) {
+        Spacer(Modifier.height(16.dp))
+        // Bounded: five minutes to eight hours, in five-minute steps. Never a number the engine cannot hold.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.tasks_estimate), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            IconButton(onClick = { onChange(draft.copy(estimateMin = estimateStep(draft.estimateMin, up = false))) }, modifier = Modifier.size(MinTarget)) {
+                Icon(Icons.Rounded.Remove, contentDescription = stringResource(R.string.tasks_estimate_less), modifier = Modifier.size(20.dp))
+            }
+            Text(estimateLabel ?: "—", style = MaterialTheme.typography.titleMedium, modifier = Modifier.widthIn(min = 72.dp), textAlign = TextAlign.Center)
+            IconButton(onClick = { onChange(draft.copy(estimateMin = estimateStep(draft.estimateMin, up = true))) }, modifier = Modifier.size(MinTarget)) {
+                Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.tasks_estimate_more), modifier = Modifier.size(20.dp))
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        ChoiceChips(listOf(
+            Triple("easy", stringResource(R.string.tasks_easy), null), Triple("medium", stringResource(R.string.tasks_medium), null),
+            Triple("hard", stringResource(R.string.tasks_hard), null), Triple("none", stringResource(R.string.chat_field_none), Icons.Rounded.AllInclusive),
+        ), draft.difficulty ?: "none", { onChange(draft.copy(difficulty = it.takeIf { d -> d != "none" })) }, label = stringResource(R.string.tasks_difficulty))
+        Spacer(Modifier.height(16.dp))
+        // An earlier step that must be done first, chosen from the open ones instead of typed from memory.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(draft.prereq.ifBlank { stringResource(R.string.tasks_prereq_none) }, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { pickingPrereq = !pickingPrereq }, modifier = Modifier.heightIn(min = MinTarget)) { Text(stringResource(R.string.tasks_prereq)) }
+        }
+        // The open steps, searched as he types; the list is bounded and holds titles the engine can match.
+        if (pickingPrereq) {
+            SheetField(prereqQuery, { prereqQuery = it }, stringResource(R.string.tasks_prereq), "", singleLine = true)
+            if (draft.prereq.isNotBlank()) TextButton(onClick = { onChange(draft.copy(prereq = "")); pickingPrereq = false }, modifier = Modifier.heightIn(min = MinTarget)) {
+                Text(stringResource(R.string.tasks_prereq_none))
+            }
+            val choices = prereqChoices(others, taskId, prereqQuery)
+            if (choices.isEmpty()) {
+                Text(stringResource(R.string.chat_field_none), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            choices.forEach { c ->
+                TextButton(onClick = { onChange(draft.copy(prereq = c.title.trim())); pickingPrereq = false }, modifier = Modifier.fillMaxWidth().heightIn(min = MinTarget)) {
+                    Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+    if (adjustOpen) ReminderAdjustSheet(draft.reminderConfig(), { onChange(draft.withReminder(it)) }) { adjustOpen = false }
+}
+
+/** One optional section behind one row: a single button, with "show more/less" as its state, never a bare link. */
+@Composable
+private fun ExpandableRow(label: String, value: String, expanded: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val state = stringResource(if (expanded) R.string.ui_show_less else R.string.ui_show_more)
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.large,
+        color = cs.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().heightIn(min = MinTarget).semantics { role = Role.Button; stateDescription = state },
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (expanded) Icons.Rounded.ExpandLess else icon, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.bodyLarge)
+                if (value.isNotBlank()) Text(value, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            if (expanded) Icon(Icons.Rounded.ExpandLess, null, tint = cs.onSurfaceVariant)
+        }
     }
 }
 
-/** When a to-do is due, in plain choices. Times are local: 18:00 today, 09:00 otherwise. */
-internal fun dueChoice(id: String, now: ZonedDateTime = ZonedDateTime.now()): Long? {
-    val d = now.toLocalDate()
-    val at = when (id) {
-        "today" -> d.atTime(18, 0).let { if (it.isBefore(now.toLocalDateTime())) now.toLocalDateTime().plusHours(2).withMinute(0) else it }
-        "tomorrow" -> d.plusDays(1).atTime(9, 0)
-        "weekend" -> d.with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.SATURDAY)).atTime(9, 0)
-        "nextweek" -> d.with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY)).atTime(9, 0)
-        else -> return null
-    }
-    return at.atZone(now.zone).toInstant().toEpochMilli()
-}
+
+/** The Adjust sheet lives with the reminder row (ui/ReminderSheet.kt), so a routine gets the same one. */
 
 @Composable
-internal fun AddTaskSheet(onDismiss: () -> Unit, onAsk: (String) -> Unit, onAdd: (String, Long?, String) -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
+internal fun AddTaskSheet(onDismiss: () -> Unit, onAsk: (String) -> Unit, onAdd: (TaskRow) -> Unit) {
+    // A new task starts with no reminder: one only exists once the person sets a time and asks for it.
+    var draft by rememberSaveable(stateSaver = TaskDraft.Saver) { mutableStateOf(TaskDraft()) }
     // The hint under the field is the reason the primary is off, but only once the person has tried to write.
     var touched by rememberSaveable { mutableStateOf(false) }
-    var due by rememberSaveable { mutableStateOf("none") }
-    var intensity by rememberSaveable { mutableStateOf(ReminderEscalation.NORMAL) }
-    val dueAt = dueChoice(due)
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     AppSheet(Icons.Rounded.TaskAlt, stringResource(R.string.tasks_your_list), stringResource(R.string.tasks_new_todo), onDismiss,
-        primary = if (dueAt == null) stringResource(R.string.tasks_add_to_list) else stringResource(R.string.tasks_add_for, dueLabel(dueAt)), primaryEnabled = text.isNotBlank(), onPrimary = { onAdd(text.trim(), dueAt, intensity) },
+        primary = if (draft.dueAt == null) stringResource(R.string.tasks_add_to_list) else stringResource(R.string.tasks_add_for, dueLabel(draft.dueAt!!)),
+        primaryEnabled = draft.canCommit, onPrimary = { onAdd(draft.toNewRow()) },
         shape = MaterialShapes.Cookie7Sided,
         secondary = {
-            TextButton(onClick = { onAsk("Please take care of this for me: ${text.trim()}") }, enabled = text.isNotBlank(), modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            TextButton(onClick = { onAsk("Please take care of this for me: ${draft.title.trim()}") }, enabled = draft.title.isNotBlank(), modifier = Modifier.fillMaxWidth().height(52.dp)) {
                 Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.tasks_agent_instead))
             }
         }) {
-        SheetField(text, { text = it; touched = true }, stringResource(R.string.tasks_what), stringResource(R.string.tasks_what_hint), big = true, minLines = 2,
-            modifier = Modifier.focusRequester(focus), isError = touched && text.isBlank(),
-            supportingText = if (touched && text.isBlank()) stringResource(R.string.tasks_what_hint) else null)
-        Spacer(Modifier.height(20.dp))
-        ChoiceChips(listOf(
-            Triple("none", stringResource(R.string.tasks_no_date), Icons.Rounded.AllInclusive), Triple("today", stringResource(R.string.tasks_today), Icons.Rounded.WbTwilight),
-            Triple("tomorrow", stringResource(R.string.tasks_tomorrow), Icons.Rounded.WbSunny), Triple("weekend", stringResource(R.string.tasks_weekend), Icons.Rounded.Weekend),
-            Triple("nextweek", stringResource(R.string.tasks_next_week), Icons.Rounded.DateRange),
-        ), due, { due = it }, label = stringResource(R.string.tasks_when))
-        Spacer(Modifier.height(12.dp))
-        ChoiceChips(listOf(
-            Triple(ReminderEscalation.OFF, stringResource(R.string.tasks_reminder_none), Icons.Rounded.NotificationsOff),
-            Triple(ReminderEscalation.GENTLE, stringResource(R.string.svc_reminder_intensity_gentle), Icons.Rounded.NotificationsNone),
-            Triple(ReminderEscalation.NORMAL, stringResource(R.string.svc_reminder_intensity_normal), Icons.Rounded.Notifications),
-            Triple(ReminderEscalation.INSISTENT, stringResource(R.string.svc_reminder_intensity_insistent), Icons.Rounded.Alarm),
-        ), intensity, { intensity = it }, label = stringResource(R.string.tasks_reminder))
+        TaskDraftFields(
+            draft = draft,
+            onChange = { draft = it },
+            others = emptyList(),
+            taskId = 0,
+            titleTouched = touched,
+            onTitleTouched = { touched = true },
+            focusRequester = focus,
+            bigTitle = true,
+        )
     }
 }

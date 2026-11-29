@@ -1,4 +1,16 @@
 <resources>
+    <string name="habits_template_water">Kunywa maji</string>
+    <string name="habits_template_walk">Tembea</string>
+    <string name="habits_template_read">Soma</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Unda tabia</string>
+    <string name="habits_water_unit">glasi</string>
+    <string name="home_digest">Siku yako kwa nambari</string>
+    <string name="home_digest_tasks">Kazi</string>
+    <string name="home_digest_overdue">Zilizochelewa</string>
+    <string name="home_digest_habits">Tabia</string>
+    <string name="home_digest_next">Kikumbusho kijacho</string>
+    <string name="home_capture">Ongeza kazi</string>
     <string name="home_settings">Mipangilio</string>
     <string name="home_right_now">SASA HIVI</string>
     <string name="home_open_profile">Fungua wasifu</string>
@@ -63,7 +75,7 @@
     <string name="home_when_notif">Arifa inayolingana inapofika</string>
     <string name="home_overdue">Imechelewa</string>
     <string name="home_due">Inatakiwa %1$s</string>
-    <string name="home_tab_home">Mwanzo</string>
+    <string name="home_tab_home">Muhtasari</string>
     <string name="home_tab_tasks">Kazi</string>
     <string name="home_tab_memory">Kumbukumbu</string>
     <string name="home_tab_routines">Ratiba</string>
@@ -480,4 +492,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">Mahali hakuruhusiwi kila wakati, kwa hivyo maeneo hayawezi kukukumbusha.</string>
+    <string name="tasks_when_exact">Weka tarehe na saa</string>
+    <string name="habits_time_invalid">Tumia saa kama 07:30.</string>
+    <string name="tasks_other_date">Tarehe nyingine…</string>
+    <string name="tasks_more_options">Chaguo zaidi</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Lengo la siku</string>
+    <string name="habits_unit">Kipimo</string>
+    <string name="habits_window">Dirisha</string>
+    <string name="habits_every">Kila</string>
+    <string name="habits_preview">Leo: %1$s</string>
+    <string name="habits_target_suggested">Tumia %1$d</string>
+    <string name="habits_target_mismatch">Lengo ni kubwa kuliko vikumbusho ambavyo dirisha hili linaweza kutuma.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">kikumbusho 1</item>
+        <item quantity="other">%1$d vikumbusho</item>
+    </plurals>
+    <string name="habits_silence_today">Nyamazisha leo</string>
+    <string name="habits_progress">%1$d kati ya %2$d</string>
 </resources>

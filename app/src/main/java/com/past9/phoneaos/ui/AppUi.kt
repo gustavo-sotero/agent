@@ -27,7 +27,6 @@ import androidx.compose.material3.DrawerState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -41,7 +40,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -51,9 +49,9 @@ import com.past9.phoneaos.R
 import com.past9.phoneaos.ui.theme.Eyebrow
 import kotlinx.coroutines.launch
 
-data class NavCounts(val tasks: Int = 0, val memories: Int = 0, val routines: Int = 0, val apps: Int = 0)
+data class NavCounts(val tasks: Int = 0, val memories: Int = 0, val routines: Int = 0, val apps: Int = 0, val habits: Int = 0, val habitsTarget: Int = 0)
 
-/** The drawer, for a top-level screen that needs to open it. Null where the drawer is permanent. */
+/** The drawer, for the chat's bar, the one screen that opens it. Null where the drawer is permanent. */
 val LocalDrawer = staticCompositionLocalOf<DrawerState?> { null }
 
 /** The route the app calls the chat. `system/ChatOnScreen` compares this literal, and four features read it. */
@@ -169,7 +167,7 @@ fun AppDrawerContent(agentName: String, counts: NavCounts, current: String?, onG
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            stringResource(R.string.ui_drawer_your_agent),
+            stringResource(R.string.ui_drawer_your_day),
             style = Eyebrow,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -177,26 +175,19 @@ fun AppDrawerContent(agentName: String, counts: NavCounts, current: String?, onG
         Item(Icons.Rounded.ChatBubble, stringResource(R.string.ui_nav_chat), null, "chat", current, onGo)
         Item(Icons.Rounded.Home, stringResource(R.string.home_tab_home), null, "home", current, onGo)
         Item(Icons.Rounded.TaskAlt, stringResource(R.string.ui_nav_tasks), counts.tasks.takeIf { it > 0 }?.let { stringResource(R.string.ui_nav_tasks_open, it) }, "tasks", current, onGo)
-        Item(Icons.Rounded.Loop, stringResource(R.string.ui_nav_habits), null, "habits", current, onGo)
+        Item(Icons.Rounded.Loop, stringResource(R.string.ui_nav_habits), counts.habitsTarget.takeIf { it > 0 }?.let { stringResource(R.string.habits_day_count, counts.habits, it) }, "habits", current, onGo)
+        Text(
+            stringResource(R.string.ui_drawer_agent),
+            style = Eyebrow,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
         Item(Icons.Rounded.Psychology, stringResource(R.string.ui_nav_memory), counts.memories.takeIf { it > 0 }?.toString(), "memory", current, onGo)
         Item(Icons.Rounded.Schedule, stringResource(R.string.ui_nav_routines), counts.routines.takeIf { it > 0 }?.let { stringResource(R.string.ui_nav_routines_on, it) }, "routines", current, onGo)
         Item(Icons.Rounded.Language, stringResource(R.string.ui_nav_browser), null, "browser", current, onGo)
-        HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
         Item(Icons.Rounded.Apps, stringResource(R.string.ui_nav_connections), counts.apps.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.ui_nav_apps_count, it, it) }, "connections", current, onGo)
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
         Item(Icons.Rounded.Settings, stringResource(R.string.ui_nav_settings), null, "settings", current, onGo)
-    }
-}
-
-/**
- * The drawer's menu, for a top-level screen that draws its own bar instead of using [SubScreen]. Draws nothing
- * where the drawer is permanent: there the sheet is already on screen and the state is null.
- */
-@Composable
-fun DrawerMenuButton(tint: Color = LocalContentColor.current) {
-    val drawer = LocalDrawer.current ?: return
-    val scope = rememberCoroutineScope()
-    IconButton(onClick = { scope.launch { drawer.open() } }) {
-        Icon(Icons.Rounded.Menu, stringResource(R.string.ui_open_menu), tint = tint)
     }
 }
 

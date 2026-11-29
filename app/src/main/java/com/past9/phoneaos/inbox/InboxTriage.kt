@@ -25,17 +25,28 @@ object InboxTriage {
     suspend fun run(context: Context): Int {
         val g = App.graph(context)
         val db = g.db
-        val items = db.inbox().page("new", BATCH).filter { it.triagedAt == 0L }
+        val allowed = g.settings.state.value.notifApps
+        // The allowlist is checked again here: an app disabled after its items arrived must not send
+        // their content to the model. The query already bounds itself to untriaged rows, so triaged
+        // neighbours can never push older ones out of reach; the extra room absorbs disabled apps.
+        val items = db.inbox().untriaged(200)
+            .filter { item ->
+                val pkg = InboxRules.packageOf(item.sourceRef)
+                pkg == null || pkg in allowed
+            }
+            .take(BATCH)
         if (items.isEmpty()) return 0
 
+        // A failed or unusable answer writes nothing: every item stays untriaged and the next run retries it.
         val advice = runCatching {
             parse(g.runtime.runBackground("Inbox triage", prompt(items)))
-        }.getOrDefault(emptyMap())
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return 0
         val autoTask = g.settings.inboxAutoTask()
 
         var done = 0
         for (item in items) {
-            val a = advice[item.id]
+            // No verdict for this row: leave it new so the next batch asks again, instead of inventing "normal".
+            val a = advice[item.id] ?: continue
             val now = System.currentTimeMillis()
             db.withTransaction {
                 var taskId = item.taskId
@@ -54,8 +65,11 @@ object InboxTriage {
                 }
                 db.inbox().update(
                     item.copy(
-                        priority = a?.priority ?: "normal",
-                        why = a?.why.orEmpty(),
+                        priority = a.priority,
+                        // With auto-task off nothing is created, but the suggestion is not lost: the
+                        // card shows it after the reason. Schema 5 has no suggestion column, and the
+                        // arrow keeps this out of the 54 translation files.
+                        why = if (!autoTask && suggestion.isNotEmpty()) "${a.why} → $suggestion" else a.why,
                         triagedAt = now,
                         taskId = taskId,
                     )
@@ -94,11 +108,12 @@ object InboxTriage {
 
     private data class Advice(val priority: String, val why: String, val task: String)
 
-    private fun parse(raw: String?): Map<Long, Advice> {
-        if (raw.isNullOrBlank()) return emptyMap()
+    /** The model's verdicts, or null when the answer cannot be used at all (blank, no JSON, broken JSON). */
+    private fun parse(raw: String?): Map<Long, Advice>? {
+        if (raw.isNullOrBlank()) return null
         val from = raw.indexOf('[')
         val to = raw.lastIndexOf(']')
-        if (from < 0 || to <= from) return emptyMap()
+        if (from < 0 || to <= from) return null
         return runCatching {
             val array = JSONArray(raw.substring(from, to + 1))
             buildMap {
@@ -117,6 +132,6 @@ object InboxTriage {
                     )
                 }
             }
-        }.getOrDefault(emptyMap())
+        }.getOrNull()
     }
 }

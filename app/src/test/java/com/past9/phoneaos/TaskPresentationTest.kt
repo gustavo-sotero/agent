@@ -2,6 +2,7 @@ package com.past9.phoneaos
 
 import com.past9.phoneaos.data.TaskRow
 import com.past9.phoneaos.ui.Lateness
+import com.past9.phoneaos.ui.Snooze
 import com.past9.phoneaos.ui.SubField
 import com.past9.phoneaos.ui.TaskFilter
 import com.past9.phoneaos.ui.filterTasks
@@ -9,9 +10,13 @@ import com.past9.phoneaos.ui.lateness
 import com.past9.phoneaos.ui.nextWindow
 import com.past9.phoneaos.ui.subFields
 import com.past9.phoneaos.ui.undoCompletion
+import com.past9.phoneaos.ui.whenLabel
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The one place a task's lateness, sub-line and order are decided; every screen reads it. */
@@ -78,6 +83,25 @@ class TaskPresentationTest {
         assertEquals(45, nextWindow(45, 45))
     }
 
+    /** D8: the snooze the person chose is on the screen, and it lands on that exact minute. */
+    @Test
+    fun snoozeLabelShowsChosenTime() {
+        assertEquals("10 min", Snooze.label(10))
+        assertEquals("1 hour", Snooze.label(60))
+        assertEquals("2 hours", Snooze.label(120))
+        assertEquals("1 h 30 min", Snooze.label(90))
+        // The choice becomes one instant; nothing rounds it to the next hour.
+        assertEquals(now + 10 * 60_000L, Snooze.until(now, 10))
+        assertEquals(now + 60 * 60_000L, Snooze.until(now, 60))
+    }
+
+    @Test
+    fun aSnoozeIsBoundedToOneDay() {
+        assertEquals(1, Snooze.clamp(0))
+        assertEquals(Snooze.MAX_MINUTES, Snooze.clamp(10_000))
+        assertEquals(now + Snooze.MAX_MINUTES * 60_000L, Snooze.until(now, 10_000))
+    }
+
     /**
      * Undo puts the row back exactly as it was - a task that was in progress stays in progress - and only while the
      * task is still done, so a row the agent moved on keeps its newer state.
@@ -86,11 +110,26 @@ class TaskPresentationTest {
     fun undoRestoresThePreviousStatus() {
         val doing = TaskRow(id = 3, title = "Send the form", status = "doing")
         val done = doing.copy(status = "done")
-        assertEquals(doing, undoCompletion(doing, done))
-        assertEquals("doing", undoCompletion(doing, done)?.status)
-        assertEquals("blocked", undoCompletion(doing.copy(status = "blocked"), done)?.status)
-        assertEquals(null, undoCompletion(doing, doing))
-        assertEquals(null, undoCompletion(doing, null))
+        assertEquals(doing, undoCompletion(doing, done, done))
+        assertEquals("doing", undoCompletion(doing, done, done)?.status)
+        assertEquals("blocked", undoCompletion(doing.copy(status = "blocked"), done, done)?.status)
+        assertEquals(null, undoCompletion(doing, done, doing))
+        assertEquals(null, undoCompletion(doing, done, null))
+    }
+
+    /**
+     * A concurrent edit that leaves the task done is newer work, not the row this completion wrote: the undo must
+     * not fire and overwrite it.
+     */
+    @Test
+    fun undoRejectsAnyRowOtherThanTheOneCompletionWrote() {
+        val todo = TaskRow(id = 4, title = "Renew the passport", dueAt = 1_000L, status = "todo")
+        val done = todo.copy(status = "done", updatedAt = 10L)
+        assertNull(undoCompletion(todo, done, done.copy(title = "Renew the passport for Ana")))
+        assertNull(undoCompletion(todo, done, done.copy(dueAt = 2_000L)))
+        assertNull(undoCompletion(todo, done, done.copy(reminderRingMs = 20_000)))
+        assertNull(undoCompletion(todo, done, done.copy(updatedAt = 11L)))
+        assertEquals(todo, undoCompletion(todo, done, done))
     }
 
     /**
@@ -113,5 +152,18 @@ class TaskPresentationTest {
         assertEquals(listOf(SubField.LATE), home.second)
         // The late filter selects the same rows the colour marks, never a different set.
         assertEquals(listOf(9L), filterTasks(listOf(t), TaskFilter.LATE, "", now, zone).map { it.id })
+    }
+
+    /** A3: the one date row names today and tomorrow, keeps the hour, and never invents a preset. */
+    @Test
+    fun whenLabelNamesTheNearDaysAndKeepsTheHour() {
+        val at = ZonedDateTime.of(2026, 3, 2, 12, 0, 0, 0, zone)
+        assertEquals("No date", whenLabel(null, at))
+        assertTrue(whenLabel(today, at).startsWith("Today, "))
+        assertTrue(whenLabel(today, at).endsWith(", 09:00"))
+        assertTrue(whenLabel(tomorrow, at).startsWith("Tomorrow, "))
+        val other = whenLabel(later, at)
+        assertTrue("the day is the stored one", other.contains("5"))
+        assertTrue("a quarter-past style time survives", other.endsWith(", 09:00"))
     }
 }

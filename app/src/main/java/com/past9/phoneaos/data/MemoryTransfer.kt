@@ -2,6 +2,7 @@ package com.past9.phoneaos.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import androidx.room.withTransaction
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.Instant
@@ -30,13 +31,22 @@ object MemoryTransfer {
     const val UNSORTED = "unsorted"
 
     val KINDS = setOf("fact", "preference", "person", "decision", "how-to", "event", "place", "company", "project")
-    private const val MAX_FILE = 8 * 1024 * 1024
-    private const val MAX_TOTAL = 64 * 1024 * 1024
-    private const val MAX_ENTRIES = 20_000
-    private const val MAX_BODY = 30_000
+    /** Every bound the format enforces; the tests and the result card read them instead of copying numbers. */
+    const val MAX_FILE = 8 * 1024 * 1024
+    const val MAX_TOTAL = 64 * 1024 * 1024
+    const val MAX_ENTRIES = 20_000
+    const val MAX_PAGES = 20_000
+    const val MAX_BODY = 30_000
+    const val MAX_TITLE = 200
 
-    class Parsed(val pages: List<PageIn>, val own: Boolean, val ignored: Int)
-    data class Result(val added: Int = 0, val updated: Int = 0, val skipped: Int = 0, val pinnedDropped: Int = 0, val unsorted: Int = 0)
+    class Parsed(val pages: List<PageIn>, val own: Boolean, val ignored: Int, val dropped: Int = 0)
+    data class Result(
+        val added: Int = 0, val updated: Int = 0, val skipped: Int = 0, val pinnedDropped: Int = 0, val unsorted: Int = 0,
+        /** Titles and bodies longer than the stored bound: shortened, never silently. */
+        val truncatedTitles: Int = 0, val truncatedBodies: Int = 0,
+        /** Pages or archive entries past the 20k ceiling that were not written. */
+        val limitDropped: Int = 0,
+    )
 
     // ---- reading -------------------------------------------------------------------------------
 
@@ -45,11 +55,19 @@ object MemoryTransfer {
         val bin = input.buffered(); bin.mark(8)
         val head = ByteArray(4); val n = bin.read(head); bin.reset()
         val zipped = n == 4 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()
-        if (!zipped) return Parsed(pagesFrom(name, capped(bin, MAX_FILE) ?: return Parsed(emptyList(), false, 1)), false, 0)
+        if (!zipped) {
+            val bytes = capped(bin, MAX_FILE) ?: return Parsed(emptyList(), false, 1)
+            val pages = pagesFrom(name, bytes)
+            return Parsed(pages.take(MAX_PAGES), false, 0, (pages.size - MAX_PAGES).coerceAtLeast(0))
+        }
         val files = LinkedHashMap<String, ByteArray>(); var ignored = 0; var total = 0L
+        // Every entry counts, directories included: a zip of empty folders cannot walk past the ceiling.
+        var entries = 0; var dropped = 0
         ZipInputStream(bin).use { z ->
-            while (files.size + ignored < MAX_ENTRIES) {
+            while (true) {
                 val e = z.nextEntry ?: break
+                entries++
+                if (entries > MAX_ENTRIES) { dropped++; continue }
                 if (e.isDirectory) continue
                 val bytes = capped(z, MAX_FILE)
                 if (bytes == null || total + bytes.size > MAX_TOTAL) { ignored++; continue }
@@ -63,9 +81,13 @@ object MemoryTransfer {
         for ((entry, bytes) in files) {
             if (entry.substringAfterLast('/').equals("manifest.json", true)) continue
             val found = pagesFrom(entry, bytes)
-            if (found.isEmpty()) ignored++ else pages += found
+            if (found.isEmpty()) { ignored++; continue }
+            val room = MAX_PAGES - pages.size
+            if (room <= 0) { dropped += found.size; continue }
+            pages += found.take(room)
+            dropped += (found.size - room).coerceAtLeast(0)
         }
-        return Parsed(pages, own, ignored)
+        return Parsed(pages, own, ignored, dropped)
     }
 
     private fun capped(s: InputStream, max: Int): ByteArray? {
@@ -177,9 +199,13 @@ object MemoryTransfer {
     suspend fun write(pages: List<PageIn>, dao: MemoryDao, mark: String = MARK, suffix: String = "(imported)", own: Boolean = false,
                       tagAll: List<String> = emptyList(), tagUnsorted: Boolean = false): Result {
         var added = 0; var updated = 0; var skipped = 0; var dropped = 0; var unsorted = 0
+        var truncatedTitles = 0; var truncatedBodies = 0
         var pins = dao.pinned().size
         for (p in pages) {
-            val title = p.title.trim().take(200); val body = p.body.trim().take(MAX_BODY)
+            val rawTitle = p.title.trim(); val rawBody = p.body.trim()
+            if (rawTitle.length > MAX_TITLE) truncatedTitles++
+            if (rawBody.length > MAX_BODY) truncatedBodies++
+            val title = rawTitle.take(MAX_TITLE); val body = rawBody.take(MAX_BODY)
             if (title.isEmpty() || body.isEmpty()) continue
             val rawKind = p.kind?.lowercase()
             val kind = rawKind?.takeIf { it in KINDS || (own && it == "skill") } ?: "fact"
@@ -216,7 +242,7 @@ object MemoryTransfer {
                 }
             }
         }
-        return Result(added, updated, skipped, dropped, unsorted)
+        return Result(added, updated, skipped, dropped, unsorted, truncatedTitles, truncatedBodies)
     }
 
     /** What the user is told after an import from a file. */
@@ -227,14 +253,27 @@ object MemoryTransfer {
             append("Imported $pages page${if (pages == 1) "" else "s"}: ${result.added} new, ${result.updated} updated, ${result.skipped} already there.")
             if (result.unsorted > 0) append(" ${result.unsorted} came in unsorted: open Memory and tap Unsorted to classify them.")
             if (result.pinnedDropped > 0) append(" ${result.pinnedDropped} weren't pinned: only $MAX_PINNED pages can be pinned.")
+            if (result.truncatedTitles > 0) append(" ${result.truncatedTitles} title${if (result.truncatedTitles == 1) " was" else "s were"} shortened to $MAX_TITLE characters.")
+            if (result.truncatedBodies > 0) append(" ${result.truncatedBodies} page${if (result.truncatedBodies == 1) "" else "s"} were shortened to $MAX_BODY characters.")
+            if (result.limitDropped > 0) append(" ${result.limitDropped} page${if (result.limitDropped == 1) "" else "s"} were left out: $MAX_PAGES pages per import at most.")
             if (ignored > 0) append(" $ignored file${if (ignored == 1) "" else "s"} skipped.")
         }
+    }
+
+    /** Import a zip, JSON or markdown file the user picked, in one Room transaction: a failed parse writes nothing. */
+    suspend fun importFrom(name: String, input: InputStream, db: AppDb): Summary {
+        val parsed = read(name, input)
+        val r = db.withTransaction {
+            write(parsed.pages, db.memory(), own = parsed.own, tagAll = if (parsed.own) emptyList() else listOf(IMPORTED), tagUnsorted = !parsed.own)
+        }.copy(limitDropped = parsed.dropped)
+        return Summary(r, parsed.ignored, parsed.own)
     }
 
     /** Import a zip, JSON or markdown file the user picked. */
     suspend fun importFrom(name: String, input: InputStream, dao: MemoryDao): Summary {
         val parsed = read(name, input)
         val r = write(parsed.pages, dao, own = parsed.own, tagAll = if (parsed.own) emptyList() else listOf(IMPORTED), tagUnsorted = !parsed.own)
+            .copy(limitDropped = parsed.dropped)
         return Summary(r, parsed.ignored, parsed.own)
     }
 

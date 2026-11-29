@@ -148,14 +148,14 @@ class AlarmReceiver : BroadcastReceiver() {
 
 /** Re-arm every clock after a restart, an update, a clock or timezone change, or the exact-alarm permission changing. */
 object Rearm {
-    suspend fun all(context: Context) {
+    suspend fun all(context: Context, boot: Boolean = true) {
         runCatching { App.graph(context) }
         runCatching { com.past9.phoneaos.triggers.Routines.rescheduleAll(context) }
         runCatching { Reminders.syncAll(context, force = true) }
         runCatching { com.past9.phoneaos.people.PersonReminders.syncAll(context) }
         runCatching { Wakes.rearm(context) }
         runCatching { com.past9.phoneaos.triggers.HabitReminders.syncAll(context, force = true) }
-        runCatching { com.past9.phoneaos.triggers.FocusAlarms.rearm(context) }
+        runCatching { com.past9.phoneaos.triggers.FocusAlarms.rearm(context, boot) }
         runCatching { com.past9.phoneaos.places.Geofences.sync(context) }
         // Wake-ups: the booked ones ring from the saved snapshot even before the computer is reached again.
         runCatching { com.past9.phoneaos.wakeup.WakeHub.evaluate(context) }

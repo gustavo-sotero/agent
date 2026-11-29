@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">Твій день</string>
+    <string name="ui_drawer_agent">Агент</string>
     <string name="chat_earlier_messages">Попередні повідомлення</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d нове</item>
@@ -211,4 +213,11 @@
     <string name="openui_sent">Надіслано</string>
     <string name="openui_rated">Оцінка: %1$s з 5</string>
     <string name="openui_rated_reviews">Оцінка: %1$s з 5, відгуків: %2$s</string>
+    <string name="chat_sending">Надсилання</string>
+    <string name="chat_preparing_voice">Підготовка голосового повідомлення</string>
+    <string name="chat_photo_removed">Фото прибрано.</string>
+    <string name="chat_document_removed">Документ прибрано.</string>
+    <string name="chat_history_position">%1$d–%2$d з %3$d</string>
+    <string name="chat_history_beginning">Початок</string>
+    <string name="chat_history_later">Наступні повідомлення</string>
 </resources>

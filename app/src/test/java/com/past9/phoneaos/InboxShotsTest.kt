@@ -3,14 +3,19 @@ package com.past9.phoneaos
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.past9.phoneaos.data.InboxItemRow
 import com.past9.phoneaos.ui.screens.InboxActions
 import com.past9.phoneaos.ui.screens.InboxScreen
 import com.past9.phoneaos.ui.theme.AppTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -84,5 +89,49 @@ class InboxShotsTest(private val dark: Boolean) {
         shot("inbox-empty") {
             InboxScreen(items = emptyList(), actions = InboxActions())
         }
+    }
+
+    private fun one() = item(1, "pagar boleto", "Banco", "vencimento hoje")
+
+    /** D7: one primary action; Archive and Mute sit behind More instead of competing with it. */
+    @Test fun inboxHasOnePrimaryAction() {
+        RuntimeEnvironment.setQualifiers("w390dp-h844dp-xxhdpi")
+        rule.setContent {
+            AppTheme(dark = dark) {
+                Surface(Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(com.past9.phoneaos.ui.LocalSheetPreview provides true) {
+                        InboxScreen(listOf(one()), InboxActions())
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText("To task").assertHasClickAction()
+        rule.onNodeWithText("Archive").assertDoesNotExist()
+        rule.onNodeWithText("Mute app").assertDoesNotExist()
+        rule.onNodeWithText("More").performClick()
+        rule.onNodeWithText("Archive").assertExists()
+        rule.onNodeWithText("Mute app").assertExists()
+        rule.onNodeWithText("Snooze").assertExists()
+    }
+
+    /** D7: muting suppresses this app's current and future notifications, so it asks first. */
+    @Test fun muteRequiresConfirmation() {
+        var muted = 0
+        RuntimeEnvironment.setQualifiers("w390dp-h844dp-xxhdpi")
+        rule.setContent {
+            AppTheme(dark = dark) {
+                Surface(Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(com.past9.phoneaos.ui.LocalSheetPreview provides true) {
+                        InboxScreen(listOf(one()), InboxActions(onMute = { muted++ }))
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText("More").performClick()
+        rule.onNodeWithText("Mute app").performClick()
+        rule.onNodeWithText("Mute this app?").assertExists()
+        assertEquals("nothing happens before the confirmation", 0, muted)
+        rule.onNodeWithText("Mute app").performClick()
+        assertEquals(1, muted)
     }
 }

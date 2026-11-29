@@ -14,6 +14,7 @@ import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
+import kotlinx.coroutines.tasks.await
 import com.past9.phoneaos.App
 import com.past9.phoneaos.R
 import com.past9.phoneaos.data.GeofenceTriggerRow
@@ -31,7 +32,7 @@ import java.time.ZoneId
 /** Geofenced reminders: one fence per (place, event) in Play services, and the handling behind it. */
 object Geofences {
     const val BASE_ID = 500_000
-    private const val LATER_MIN = 10
+    private const val LATER_MIN = 60
 
     fun availableFrom(connectionResult: Int): Boolean = connectionResult == ConnectionResult.SUCCESS
 
@@ -44,10 +45,7 @@ object Geofences {
         if (!available(context)) return false
         val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
         if (fine != PackageManager.PERMISSION_GRANTED) return false
-        if (Build.VERSION.SDK_INT >= 29) {
-            val background = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-            if (background != PackageManager.PERMISSION_GRANTED) return false
-        }
+        if (!com.past9.phoneaos.tools.PhoneLocation.hasBackground(context)) return false
         return true
     }
 
@@ -57,7 +55,10 @@ object Geofences {
     data class FencePlan(val place: PlaceRow, val event: String, val triggers: List<GeofenceTriggerRow>)
 
     fun planFences(places: List<PlaceRow>, triggers: List<GeofenceTriggerRow>): List<FencePlan> {
-        val enabled = triggers.filter { it.enabled }
+        // The place cap is enforced here too, so a database written around the tool's check still
+        // cannot push Play services past its per-app fence limit.
+        val known = places.take(GeofencePlan.MAX_PLACES).map { it.id }.toSet()
+        val enabled = triggers.filter { it.enabled && it.placeId in known }
         return enabled
             .groupBy { it.placeId to it.event }
             .mapNotNull { (key, rows) ->
@@ -70,7 +71,7 @@ object Geofences {
     fun transitions(event: String): Int =
         if (event == "exit") Geofence.GEOFENCE_TRANSITION_EXIT else Geofence.GEOFENCE_TRANSITION_ENTER
 
-    /** Registers what Play services will accept, one fence per (place, event); removes the rest best effort. */
+    /** Registers what Play services will accept, one fence per (place, event); removes every stale fence first. */
     fun sync(context: Context): Int {
         if (!canEnable(context)) return 0
         val g = App.graph(context)
@@ -78,8 +79,15 @@ object Geofences {
             planFences(g.db.places().places(), g.db.places().triggers())
         }
         val client = LocationServices.getGeofencingClient(context)
-        val wanted = plans.map { GeofencePlan.fenceId(it.place.id, it.event) }
-        runCatching { client.removeGeofences(wanted) }
+        val pending = PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(context, GeofenceReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+        )
+        // All of this receiver's fences go, not only the ids still in the database: a deleted place or a
+        // removed trigger would otherwise keep waking the phone with nowhere to go.
+        runCatching { client.removeGeofences(pending) }
         if (plans.isEmpty()) return 0
         val fences = plans.map { plan ->
             Geofence.Builder()
@@ -93,14 +101,61 @@ object Geofences {
             .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER)
             .addGeofences(fences)
             .build()
+        val added = runCatching { client.addGeofences(request, pending) }.isSuccess
+        // A failed registration must not look like a successful one: the caller retries on the next sync.
+        return if (added) plans.size else 0
+    }
+
+    /** The same sync, off the main thread: UI and tools call this one. */
+    suspend fun syncNow(context: Context): Int = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sync(context) }
+
+    /** What a fence sync actually did: no Play services, no all-the-time permission, or a Play services task failure. */
+    sealed interface SyncResult {
+        data class Registered(val count: Int) : SyncResult
+        /** The phone cannot register fences at all; the rows stay and the screen offers the fix. */
+        data class Unavailable(val reason: String) : SyncResult
+        /** Registration was asked for and failed; the rows stay and the screen offers Retry. */
+        data object Failed : SyncResult
+    }
+
+    /**
+     * The awaited sync: Play services' add/remove tasks must finish before the caller calls it a success. A database
+     * write that succeeded and a fence update that did not are two different facts, and the screen says both.
+     */
+    suspend fun syncNowResult(context: Context): SyncResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (!available(context)) return@withContext SyncResult.Unavailable("play-services")
+        if (!canEnable(context)) return@withContext SyncResult.Unavailable("location")
+        val g = App.graph(context)
+        val plans = planFences(g.db.places().places(), g.db.places().triggers())
+        val client = LocationServices.getGeofencingClient(context)
         val pending = PendingIntent.getBroadcast(
             context,
             0,
             Intent(context, GeofenceReceiver::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
         )
-        runCatching { client.addGeofences(request, pending) }
-        return plans.size
+        try {
+            // Every fence of this receiver goes first: a deleted place must not keep waking the phone.
+            client.removeGeofences(pending).await()
+            if (plans.isEmpty()) return@withContext SyncResult.Registered(0)
+            val request = GeofencingRequest.Builder()
+                .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER)
+                .addGeofences(plans.map { plan ->
+                    Geofence.Builder()
+                        .setRequestId(GeofencePlan.fenceId(plan.place.id, plan.event))
+                        .setCircularRegion(plan.place.lat, plan.place.lng, GeofencePlan.clampRadius(plan.place.radiusM).toFloat())
+                        .setExpirationDuration(Geofence.NEVER_EXPIRE)
+                        .setTransitionTypes(transitions(plan.event))
+                        .build()
+                })
+                .build()
+            client.addGeofences(request, pending).await()
+            SyncResult.Registered(plans.size)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            SyncResult.Failed
+        }
     }
 
     /** A transition from Play services: validate, stamp the trigger, then act. Idempotent through the stamp. */
@@ -112,21 +167,21 @@ object Geofences {
         for (trigger in triggers) {
             val verdict = GeofencePlan.verdict(trigger, now = at, transition = event)
             if (verdict != Verdict.Fire) continue
-            val today = LocalDate.now(ZoneId.systemDefault()).toString()
+            val today = LocalDate.ofInstant(java.time.Instant.ofEpochMilli(at), ZoneId.systemDefault()).toString()
             val dayKey = GeofencePlan.dayKey(trigger.id, today)
             if (trigger.action == "task" && trigger.lastTaskDay == dayKey) continue
             // Written before acting, so a repeated broadcast cannot fire twice.
             g.db.places().updateTrigger(trigger.copy(lastFiredAt = at))
             when (trigger.action) {
                 "task" -> {
-                    val now = System.currentTimeMillis()
+                    // A place task is due when it appears: the spec wants it on today's list, not undated.
                     val id = g.db.tasks().insertTask(
-                        TaskRow(title = trigger.text, owner = "user", status = "todo", reminder = "none", createdAt = now, updatedAt = now)
+                        TaskRow(title = trigger.text, owner = "user", status = "todo", dueAt = at, reminder = "none", createdAt = at, updatedAt = at)
                     )
                     g.db.places().updateTrigger(trigger.copy(lastFiredAt = at, taskId = id, lastTaskDay = dayKey))
                 }
                 "wake" -> runCatching {
-                    Wakes.engine(context).schedule(Wake(reason = "place: ${place.name}", job = trigger.text, at = at, check = Check()), at)
+                    Wakes.engine(context).schedule(Wake(reason = "place", job = trigger.text, at = at, check = Check()), at)
                 }
                 else -> notify(context, place, trigger)
             }

@@ -224,6 +224,17 @@ object WatchPairing {
         waiter.await().also { if (it == null) PairLog.i("phone: datalayer road timed out with no accepted answer") }
     }
 
+    /**
+     * Whether the paired watch can be reached right now, for the live status line in Settings. [com.past9.phoneaos.ui.screens.WatchLink.UNKNOWN]
+     * when the phone cannot ask at all (Play services missing, or the query failed), so the sheet never says "away" about a watch it could not check.
+     */
+    suspend fun status(g: Graph): com.past9.phoneaos.ui.screens.WatchLink {
+        val node = bound(g) ?: return com.past9.phoneaos.ui.screens.WatchLink.UNKNOWN
+        val (nodes, asked) = connectedNodes(g)
+        if (!asked) return com.past9.phoneaos.ui.screens.WatchLink.UNKNOWN
+        return if (node in nodes) com.past9.phoneaos.ui.screens.WatchLink.CONNECTED else com.past9.phoneaos.ui.screens.WatchLink.AWAY
+    }
+
     /** He unpaired from the phone: the watch is told, and everything forgets it. */
     fun unpair(g: Graph) {
         val node = bound(g) ?: return

@@ -4,6 +4,7 @@ import com.past9.phoneaos.data.DraftFiles
 import com.past9.phoneaos.data.DraftStore
 import com.past9.phoneaos.data.QuietSaver
 import com.past9.phoneaos.ui.ComposerBox
+import com.past9.phoneaos.ui.ComposerFailure
 import com.past9.phoneaos.ui.ComposerBoxes
 import com.past9.phoneaos.ui.ReplyDrafts
 import com.past9.phoneaos.ui.composerActionsFor
@@ -121,14 +122,14 @@ class DraftSafeTest {
 
     @Test fun aFailedSendKeepsEverything() = runTest {
         val b = box("the whole message"); b.attachments.add("/p.jpg")
-        var told = ""
+        var told: ComposerFailure? = null
         val acts = composerActionsFor(b, null, false, backgroundScope, send = { _, _, _ -> throw java.io.IOException("Not connected") }, onFailed = { told = it })
         acts.onSend(b.draft)
         runCurrent()
         assertEquals("the whole message", b.draft)
         assertEquals(listOf("/p.jpg"), b.attachments.toList())
         assertFalse("he can press Send again", b.sending)
-        assertEquals("Not connected", told)
+        assertEquals("Not connected", told?.detail)
     }
 
     @Test fun aSecondTapWhileSendingDoesNotSendTwice() = runTest {
@@ -280,10 +281,12 @@ class DraftSafeTest {
         for (i in 10..15) { bareTape("old$i", 1); f.note("old$i", i.toLong(), 1000, "words $i", "done", "main") }
         bareTape("nowords", 1); File(dir, "nowords.wav").setLastModified(1)
         f.flush()
-        f.prune(keepAudio = 2)
+        // The explicit cleanup replaces the old silent prune: plan it, then apply only what was planned.
+        val plan = com.past9.phoneaos.voice.RecordingCleanupPlan(listOf("old10", "old11", "old12", "old13", "old14"), emptyList(), 0)
+        f.applyCleanup(plan)
         val after = DictationFolder(dir).list()
         assertTrue("all the words are still here", (10..15).all { i -> after.any { it.text == "words $i" } })
-        assertEquals("newest two, and the one that has no words yet", 3, after.count { it.audio != null })
+        assertEquals("the newest transcribed audio and the one with no words stay", 2, after.count { it.audio != null })
         assertNotNull(after.first { it.id == "nowords" }.audio)
     }
 
@@ -310,5 +313,152 @@ class DraftSafeTest {
         Dictations.push(root) { throw java.io.IOException("not available") }
         assertTrue(f.get("20261030-110000")!!.needsSync)
         f.forget("20261030-110000")
+    }
+
+    // ---- names, deletion scopes, retention and bounded storage (Appendix H) ----
+
+    private fun seeded(id: String, text: String = "words", seconds: Int = 1, state: String = "done"): DictationFolder {
+        bareTape(id, seconds)
+        val f = DictationFolder(dir, QuietSaver(delayMs = 10))
+        f.note(id, id.filter { it.isDigit() }.toLongOrNull() ?: 1L, seconds * 1000L, text, state, "main", flush = true)
+        return f
+    }
+
+    @Test fun renameSurvivesANewFolderAndChangesOnlyTheName() {
+        val f = seeded("r1")
+        val named = f.rename("r1", "Reunião de 15 min")
+        assertEquals("Reunião de 15 min", named.name)
+        val again = DictationFolder(dir).get("r1")!!
+        assertEquals("Reunião de 15 min", again.name)
+        assertEquals("r1", again.id)
+        assertEquals("words", again.text)
+        assertNotNull(again.audio)
+        assertTrue(again.audio!!.isFile)
+        // A later words update never drops the sidecar.
+        f.note("r1", 1, 1000, "words and more", "done", "main", flush = true)
+        assertEquals("Reunião de 15 min", DictationFolder(dir).get("r1")!!.name)
+    }
+
+    @Test fun invalidNamesAreRejectedAndNothingChanges() {
+        val f = seeded("r2")
+        val bad = listOf("", "   ", "a".repeat(81), "line\nbreak", "a/b", "a\\b")
+        bad.forEach { name ->
+            val failed = runCatching { f.rename("r2", name) }.isFailure
+            assertTrue("rejected: ${name.take(12)}", failed)
+        }
+        assertEquals("", f.get("r2")!!.name)
+        assertEquals("words", f.get("r2")!!.text)
+        assertEquals("eighty is allowed", 80, f.rename("r2", "é".repeat(80)).name.codePointCount(0, 80))
+    }
+
+    @Test fun deletingAudioKeepsTheWordsTheNameAndTheRow() {
+        val f = seeded("d1")
+        f.rename("d1", "Keep the words")
+        assertTrue(f.deleteAudio("d1"))
+        val d = DictationFolder(dir).get("d1")!!
+        assertNull(d.audio)
+        assertEquals("words", d.text)
+        assertEquals("Keep the words", d.name)
+        assertTrue(File(dir, "d1.json").isFile)
+        assertTrue(File(dir, "d1.name").isFile)
+        assertTrue("deleting it twice is still a success", f.deleteAudio("d1"))
+    }
+
+    @Test fun forgettingRemovesEverything() {
+        val f = seeded("d2")
+        f.rename("d2", "Gone")
+        assertTrue(f.forget("d2"))
+        assertNull(DictationFolder(dir).get("d2"))
+        assertFalse(File(dir, "d2.wav").exists())
+        assertFalse(File(dir, "d2.json").exists())
+        assertFalse(File(dir, "d2.name").exists())
+    }
+
+    @Test fun aDeletionThatFailsSaysSo() {
+        val f = DictationFolder(dir)
+        // A directory where the WAV should be cannot be deleted as a file: the caller must hear "no".
+        File(dir, "stuck.wav").mkdirs()
+        File(File(dir, "stuck.wav"), "child").writeText("x")
+        assertFalse(f.deleteAudio("stuck"))
+    }
+
+    @Test fun legacyRowsHaveNoName() {
+        seeded("old1")
+        assertEquals("", DictationFolder(dir).get("old1")!!.name)
+    }
+
+    @Test fun onlyASilentWordlessCancellationIsDiscarded() {
+        assertTrue(com.past9.phoneaos.voice.RecordingRetention.discardSilentCancellation("", false))
+        assertFalse(com.past9.phoneaos.voice.RecordingRetention.discardSilentCancellation("", true))
+        assertFalse(com.past9.phoneaos.voice.RecordingRetention.discardSilentCancellation("words", true))
+        assertFalse(com.past9.phoneaos.voice.RecordingRetention.discardSilentCancellation("words", false))
+    }
+
+    @Test fun fiftyAudioFilesPlanTheOldestTranscribedAndNeverABlankOne() {
+        for (i in 0 until 50) bareTape("a%02d".format(i), 1)
+        val f = DictationFolder(dir, QuietSaver(delayMs = 10))
+        for (i in 0 until 50) f.note("a%02d".format(i), 10_000L + i, 1000, if (i == 0) "" else "words $i", if (i == 0) "cancelled" else "done", "main")
+        f.flush(30_000)
+        val decision = f.preflight()
+        val plan = (decision as com.past9.phoneaos.voice.RecordingStorageDecision.NeedsCleanup).plan
+        assertFalse("the oldest blank audio is protected", "a00" in plan.audioIds)
+        assertEquals(listOf("a01"), plan.audioIds)
+    }
+
+    @Test fun fiveHundredAndOneNotesPlanAWholeRecording() {
+        val f = DictationFolder(dir, QuietSaver(delayMs = 10))
+        for (i in 0..500) f.note("n%03d".format(i), 1_000L + i, 1000, "words $i", "done", "main")
+        f.flush(30_000)
+        val decision = f.preflight()
+        val plan = (decision as com.past9.phoneaos.voice.RecordingStorageDecision.NeedsCleanup).plan
+        assertTrue(plan.recordingIds.isNotEmpty())
+        assertTrue("oldest first", plan.recordingIds.first() == "n000")
+    }
+
+    @Test fun theByteCeilingPlansEnoughOldTranscribedAudio() {
+        val f = DictationFolder(dir, QuietSaver(delayMs = 10))
+        bareTape("big", 1)
+        java.io.RandomAccessFile(File(dir, "big.wav"), "rw").use { it.setLength(com.past9.phoneaos.voice.DictationFolder.MAX_AUDIO_BYTES + 1) }
+        f.note("big", 1, 1000, "words", "done", "main", flush = true)
+        val decision = f.preflight()
+        val plan = (decision as com.past9.phoneaos.voice.RecordingStorageDecision.NeedsCleanup).plan
+        assertEquals(listOf("big"), plan.audioIds)
+    }
+
+    @Test fun atACapItIsNotReadyAndASoleProtectedBlankBlocks() {
+        val f = DictationFolder(dir, QuietSaver(delayMs = 10))
+        for (i in 0 until 50) { bareTape("p%02d".format(i), 1); f.note("p%02d".format(i), 1_000L + i, 1000, "", "cancelled", "main") }
+        f.flush(30_000)
+        val blocked = f.preflight()
+        assertEquals(com.past9.phoneaos.voice.RecordingStorageDecision.Blocked(com.past9.phoneaos.voice.RecordingStorageBlock.PROTECTED_AUDIO), blocked)
+        assertTrue(f.usage().audioCount == 50)
+    }
+
+    @Test fun aCleanupThatCannotDeleteThrowsAndNeverClaimsReady() {
+        val f = DictationFolder(dir)
+        File(dir, "bad.wav").mkdirs()
+        File(File(dir, "bad.wav"), "child").writeText("x")
+        val plan = com.past9.phoneaos.voice.RecordingCleanupPlan(listOf("bad"), emptyList(), 0)
+        val failed = runCatching { f.applyCleanup(plan) }
+        assertTrue(failed.isFailure)
+    }
+
+    @Test fun theTapeStopsAtItsCeilingWithAValidPartialWav() {
+        val f = File(dir, "capped.wav")
+        var limits = 0
+        val tape = DictationTape(f, maxDataBytes = 100) { limits++ }
+        tape.append(ByteArray(150) { 7 })
+        assertEquals("exactly the budget", 100L, tape.bytes)
+        assertEquals(DictationTape.HEADER + 100, f.length())
+        val head = f.readBytes()
+        assertEquals("RIFF", String(head, 0, 4))
+        assertEquals("WAVE", String(head, 8, 4))
+        val sized = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(36 + 100, sized.getInt(4))
+        assertEquals(100, sized.getInt(40))
+        tape.append(ByteArray(10))
+        assertEquals(100L, tape.bytes)
+        assertEquals("the limit is told once", 1, limits)
+        tape.close()
     }
 }

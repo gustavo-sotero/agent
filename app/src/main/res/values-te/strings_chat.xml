@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">మీ రోజు</string>
+    <string name="ui_drawer_agent">ఏజెంట్</string>
     <string name="chat_earlier_messages">మునుపటి సందేశాలు</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d కొత్తవి</item>
@@ -196,4 +198,11 @@
     <string name="openui_sent">పంపబడింది</string>
     <string name="openui_rated">5 లో %1$s రేటింగ్</string>
     <string name="openui_rated_reviews">5 లో %1$s రేటింగ్, %2$s సమీక్షలు</string>
+    <string name="chat_sending">పంపుతోంది</string>
+    <string name="chat_preparing_voice">మీ వాయిస్ సందేశం సిద్ధమవుతోంది</string>
+    <string name="chat_photo_removed">ఫోటో తీసివేయబడింది.</string>
+    <string name="chat_document_removed">పత్రం తీసివేయబడింది.</string>
+    <string name="chat_history_position">%3$dలో %1$d–%2$d</string>
+    <string name="chat_history_beginning">ప్రారంభం</string>
+    <string name="chat_history_later">తర్వాతి సందేశాలు</string>
 </resources>

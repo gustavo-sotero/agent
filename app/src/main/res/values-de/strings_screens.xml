@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">Wasser trinken</string>
+    <string name="habits_template_walk">Spazieren</string>
+    <string name="habits_template_read">Lesen</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Gewohnheit anlegen</string>
+    <string name="habits_water_unit">Gläser</string>
+    <string name="home_digest">Dein Tag in Zahlen</string>
+    <string name="home_digest_tasks">Aufgaben</string>
+    <string name="home_digest_overdue">Überfällig</string>
+    <string name="home_digest_habits">Gewohnheiten</string>
+    <string name="home_digest_next">Nächste Erinnerung</string>
+    <string name="home_capture">Aufgabe hinzufügen</string>
     <string name="home_settings">Einstellungen</string>
     <string name="home_right_now">GERADE JETZT</string>
     <string name="home_open_profile">Profil öffnen</string>
@@ -64,7 +76,7 @@
     <string name="home_when_notif">Wenn eine passende Benachrichtigung eintrifft</string>
     <string name="home_overdue">Überfällig</string>
     <string name="home_due">Fällig %1$s</string>
-    <string name="home_tab_home">Start</string>
+    <string name="home_tab_home">Übersicht</string>
     <string name="home_tab_tasks">Aufgaben</string>
     <string name="home_tab_memory">Gedächtnis</string>
     <string name="home_tab_routines">Routinen</string>
@@ -481,4 +493,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">Der Standort ist nicht immer erlaubt, daher können Orte dich nicht erinnern.</string>
+    <string name="tasks_when_exact">Datum und Uhrzeit festlegen</string>
+    <string name="habits_time_invalid">Verwende eine Uhrzeit wie 07:30.</string>
+    <string name="tasks_other_date">Anderes Datum…</string>
+    <string name="tasks_more_options">Weitere Optionen</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Tagesziel</string>
+    <string name="habits_unit">Einheit</string>
+    <string name="habits_window">Zeitfenster</string>
+    <string name="habits_every">Alle</string>
+    <string name="habits_preview">Heute: %1$s</string>
+    <string name="habits_target_suggested">%1$d verwenden</string>
+    <string name="habits_target_mismatch">Das Ziel liegt über den Erinnerungen, die dieses Zeitfenster senden kann.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 Erinnerung</item>
+        <item quantity="other">%1$d Erinnerungen</item>
+    </plurals>
+    <string name="habits_silence_today">Heute stumm</string>
+    <string name="habits_progress">%1$d von %2$d</string>
 </resources>

@@ -10,7 +10,7 @@ import java.io.RandomAccessFile
  * Also keeps the loudness of every 100 ms block, for finding speech and quiet places to cut.
  * Thread-safe: the mic thread appends, the engine reads ranges.
  */
-class DictationTape(val file: File) : Closeable {
+class DictationTape(val file: File, private val maxDataBytes: Long = Long.MAX_VALUE, private val onLimit: () -> Unit = {}) : Closeable {
     private val raf: RandomAccessFile
     @Volatile var bytes: Long = 0; private set
     private val levels = ArrayList<Float>()
@@ -18,6 +18,7 @@ class DictationTape(val file: File) : Closeable {
     private var accSamples = 0
     private var lastPatch = 0L
     private var closed = false
+    private val limitTold = java.util.concurrent.atomic.AtomicBoolean(false)
 
     init {
         file.parentFile?.mkdirs()
@@ -28,7 +29,11 @@ class DictationTape(val file: File) : Closeable {
 
     @Synchronized fun append(pcm: ByteArray, n: Int = pcm.size) {
         if (closed || isSealed || n <= 0) return
-        val len = n - (n % 2)
+        val asked = n - (n % 2)
+        val remaining = (maxDataBytes - bytes).coerceAtLeast(0)
+        val limited = remaining - (remaining % 2) < asked
+        val len = (if (limited) remaining - (remaining % 2) else asked.toLong()).toInt()
+        if (len <= 0) { if (limited) limitReached(); return }
         raf.seek(HEADER + bytes)
         raf.write(pcm, 0, len)
         bytes += len
@@ -45,6 +50,14 @@ class DictationTape(val file: File) : Closeable {
         }
         // A WAV that is valid at every moment: the sizes are written again about once a second.
         if (bytes - lastPatch >= BYTES_PER_SECOND) patch()
+        // The ceiling is hit on the append thread: seal the valid partial WAV and say so exactly once.
+        if (limited || bytes >= maxDataBytes) limitReached()
+    }
+
+    private fun limitReached() {
+        if (!limitTold.compareAndSet(false, true)) return
+        seal()
+        runCatching { onLimit() }
     }
 
     /** The audio between two byte offsets (clamped to what is there). */

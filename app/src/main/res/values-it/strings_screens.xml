@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">Bere acqua</string>
+    <string name="habits_template_walk">Cammina</string>
+    <string name="habits_template_read">Leggi</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Crea un\'abitudine</string>
+    <string name="habits_water_unit">bicchieri</string>
+    <string name="home_digest">La tua giornata in numeri</string>
+    <string name="home_digest_tasks">Attività</string>
+    <string name="home_digest_overdue">In ritardo</string>
+    <string name="home_digest_habits">Abitudini</string>
+    <string name="home_digest_next">Prossimo promemoria</string>
+    <string name="home_capture">Aggiungi un\'attività</string>
     <string name="home_settings">Impostazioni</string>
     <string name="home_right_now">ADESSO</string>
     <string name="home_open_profile">Apri profilo</string>
@@ -67,7 +79,7 @@
     <string name="home_when_notif">Quando arriva una notifica corrispondente</string>
     <string name="home_overdue">In ritardo</string>
     <string name="home_due">Scade %1$s</string>
-    <string name="home_tab_home">Home</string>
+    <string name="home_tab_home">Panoramica</string>
     <string name="home_tab_tasks">Attività</string>
     <string name="home_tab_memory">Memoria</string>
     <string name="home_tab_routines">Routine</string>
@@ -498,4 +510,23 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">La posizione non è consentita sempre, quindi i luoghi non possono ricordarti.</string>
+    <string name="tasks_when_exact">Imposta data e ora</string>
+    <string name="habits_time_invalid">Usa un orario come 07:30.</string>
+    <string name="tasks_other_date">Un\'altra data…</string>
+    <string name="tasks_more_options">Altre opzioni</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Obiettivo giornaliero</string>
+    <string name="habits_unit">Unità</string>
+    <string name="habits_window">Intervallo</string>
+    <string name="habits_every">Ogni</string>
+    <string name="habits_preview">Oggi: %1$s</string>
+    <string name="habits_target_suggested">Usa %1$d</string>
+    <string name="habits_target_mismatch">L\'obiettivo supera i promemoria che questo intervallo può inviare.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 promemoria</item>
+        <item quantity="many">%1$d promemoria</item>
+        <item quantity="other">%1$d promemoria</item>
+    </plurals>
+    <string name="habits_silence_today">Silenzia oggi</string>
+    <string name="habits_progress">%1$d di %2$d</string>
 </resources>

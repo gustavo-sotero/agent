@@ -58,16 +58,16 @@ class MemoryPackTest {
         val f = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, MemoryPack.FILE)
         f.writeText("""[{"title":"Panache Services","body":"Ayanda's consultancy.","kind":"fact","tags":"panache"}]""")
         assertEquals(1, MemoryPack.pending(ctx).size)
-        assertEquals(1, MemoryPack.importPending(ctx, db.memory()))
+        assertEquals(1, MemoryPack.importPending(ctx, db))
         assertTrue(MemoryPack.pending(ctx).isEmpty())
-        assertEquals(0, MemoryPack.importPending(ctx, db.memory()))
+        assertEquals(0, MemoryPack.importPending(ctx, db))
         assertNotNull(db.memory().byTitle("Panache Services"))
     }
 
     @Test fun brokenPackIsSetAsideNotRetried() = runBlocking {
         val db = AppDb.inMemory(ctx)
         File(ctx.filesDir, MemoryPack.FILE).writeText("{not json")
-        assertEquals(0, MemoryPack.importPending(ctx, db.memory()))
+        assertEquals(0, MemoryPack.importPending(ctx, db))
         assertTrue(MemoryPack.pending(ctx).isEmpty())
         assertTrue(ctx.filesDir.listFiles()!!.any { it.name.startsWith("memory-pack.json.failed") })
     }

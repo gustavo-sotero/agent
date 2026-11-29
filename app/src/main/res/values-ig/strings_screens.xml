@@ -1,5 +1,17 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">ṅụọ mmiri</string>
+    <string name="habits_template_walk">Gaa ije</string>
+    <string name="habits_template_read">Gụọ</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Mepụta àgwà</string>
+    <string name="habits_water_unit">iko</string>
+    <string name="home_digest">Ụbọchị gị n\'ọnụọgụ</string>
+    <string name="home_digest_tasks">Ọrụ</string>
+    <string name="home_digest_overdue">Gafere oge</string>
+    <string name="home_digest_habits">Àgwà</string>
+    <string name="home_digest_next">Ncheta na-esote</string>
+    <string name="home_capture">Tinye ọrụ</string>
     <string name="home_settings">Ntọala</string>
     <string name="home_right_now">UGBU A</string>
     <string name="home_open_profile">Meghe profaịlụ</string>
@@ -61,7 +73,7 @@
     <string name="home_when_notif">Mgbe ọkwa dabara adaba bịara</string>
     <string name="home_overdue">Oge agafeela</string>
     <string name="home_due">Kwesịrị ịmechi %1$s</string>
-    <string name="home_tab_home">Ụlọ</string>
+    <string name="home_tab_home">Nchịọkọa</string>
     <string name="home_tab_tasks">Ọrụ</string>
     <string name="home_tab_memory">Ncheta</string>
     <string name="home_tab_routines">Routine</string>
@@ -464,4 +476,21 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">Anabataghị ọnọdụ oge niile, yabụ ebe enweghị ike ichetara gị.</string>
+    <string name="tasks_when_exact">Tọọ ụbọchị na oge</string>
+    <string name="habits_time_invalid">Jiri oge dị ka 07:30.</string>
+    <string name="tasks_other_date">Ụbọchị ọzọ…</string>
+    <string name="tasks_more_options">Nhọrọ ndị ọzọ</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Ebumnuche kwa ụbọchị</string>
+    <string name="habits_unit">Nkeji</string>
+    <string name="habits_window">Windọ</string>
+    <string name="habits_every">Kwa</string>
+    <string name="habits_preview">Taa: %1$s</string>
+    <string name="habits_target_suggested">Jiri %1$d</string>
+    <string name="habits_target_mismatch">Ebumnuche karịrị ọkwa ncheta windo a nwere ike izipu.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="other">%1$d ncheta</item>
+    </plurals>
+    <string name="habits_silence_today">Mechie taa</string>
+    <string name="habits_progress">%1$d nke %2$d</string>
 </resources>

@@ -59,8 +59,11 @@ class InboxMuteTool(private val context: Context) : Tool {
         val app = input.optString("app").trim()
         if (app.isBlank()) return JSONObject().put("error", "app is required").toString()
         val g = App.graph(context)
-        val muted = g.settings.inboxMuted() + app
+        // The model sees labels ("Banco"), the mute list holds packages: resolve a label against the
+        // notification table, and take a package as it came.
+        val pkg = if (app.contains('.')) app else g.db.notifications().latestByLabel(app)?.pkg ?: app
+        val muted = g.settings.inboxMuted() + pkg
         g.settings.setInboxMuted(muted)
-        return JSONObject().put("muted", app).put("apps", JSONArray(muted.toList())).toString()
+        return JSONObject().put("muted", pkg).put("apps", JSONArray(muted.toList())).toString()
     }
 }

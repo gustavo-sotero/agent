@@ -74,6 +74,8 @@ accounts, its files and its bigger keys. It behaves like one agent, not two:
 
 **It waits for your yes.** Anything that spends money or sends something in your name stops at an approve button.
 
+**It keeps the day in one place.** **Hoje** shows four blocks only: what needs you, the next commitment, three to-dos, and the latest answer. A new conversation can be undone for ten seconds; on a paired phone the computer is asked first. A vague task is broken into 3 to 7 steps, with the first no longer than 15 minutes, before anything is written. A focus session runs 5 to 120 minutes, pauses cleanly and ends with a three-way check-in. The day plan fits tasks around meetings and work hours, and offers to replan when the day moves instead of rewriting it behind your back. A meeting arms three marks — get ready, leave, start — counted back from its start with your preparation and travel time, each spoken at most once and only inside quiet hours' limits; if you miss the one to leave, a single late notice follows. The notification inbox keeps 30 days, triages at most twenty items at a time, and mutes by package. Habits have a seven-dot week, a forgiving streak and four answers; a snooze stays on the reminder's own day. A place you save becomes a geofenced reminder that fires with the app closed, once per arrival and not again inside the cooldown; on a phone without Play Services the screen says so instead of pretending. See [docs/features.md](docs/features.md) and [docs/places.md](docs/places.md).
+
 ## What it is not
 
 - Not a product. No account, no subscription, nobody to pay.

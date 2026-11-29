@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">Hari anda</string>
+    <string name="ui_drawer_agent">Ejen</string>
     <string name="chat_earlier_messages">Mesej terdahulu</string>
     <plurals name="chat_new_count">
         <item quantity="other">%1$d baharu</item>
@@ -187,4 +189,11 @@
     <string name="openui_sent">Dihantar</string>
     <string name="openui_rated">Dinilai %1$s daripada 5</string>
     <string name="openui_rated_reviews">Dinilai %1$s daripada 5, %2$s ulasan</string>
+    <string name="chat_sending">Menghantar</string>
+    <string name="chat_preparing_voice">Menyediakan mesej suara anda</string>
+    <string name="chat_photo_removed">Foto dikeluarkan.</string>
+    <string name="chat_document_removed">Dokumen dikeluarkan.</string>
+    <string name="chat_history_position">%1$d–%2$d daripada %3$d</string>
+    <string name="chat_history_beginning">Permulaan</string>
+    <string name="chat_history_later">Mesej seterusnya</string>
 </resources>

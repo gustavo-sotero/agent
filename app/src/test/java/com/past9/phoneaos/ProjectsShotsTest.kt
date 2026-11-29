@@ -95,8 +95,8 @@ class ProjectsShotsTest(private val dark: Boolean) {
         cap("profile-top")
         scrollDown(330); cap("profile-projects")
         scrollDown(); cap("profile-goals")
-        // The profile is as it was: every open goal, no cap. Projects are one compact row with "All" for the rest.
-        rule.onNodeWithText("See all").assertDoesNotExist()
+        // Three open goals plus See all (the delivered helper's bound), and About shows its six-page cut.
+        rule.onNodeWithText("See all").assertExists()
     }
     @Test fun profileNotLinked() { start { ProfileScreen(home, mem, ProfileActions(), ProfileProjects()) }; scrollDown(330); cap("profile-not-linked") }
     @Test fun newChatChoice() { sheet { NewChatChoice(linked, ProfileActions(), {}) }; cap("new-chat-choice") }

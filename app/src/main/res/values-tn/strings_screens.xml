@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">Nwa metsi</string>
+    <string name="habits_template_walk">Tsamaya</string>
+    <string name="habits_template_read">Bala</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Dira mokgwa</string>
+    <string name="habits_water_unit">dikgopo</string>
+    <string name="home_digest">Letsatsi la gago ka dipalo</string>
+    <string name="home_digest_tasks">Ditiro</string>
+    <string name="home_digest_overdue">E fetileng nako</string>
+    <string name="home_digest_habits">Mekgwa</string>
+    <string name="home_digest_next">Kgakololo e e latelang</string>
+    <string name="home_capture">Tsenya tiro</string>
     <string name="home_settings">Ditlhophiso</string>
     <string name="home_right_now">JAANONG FELA</string>
     <string name="home_open_profile">Bula porofaele</string>
@@ -64,7 +76,7 @@
     <string name="home_when_notif">Fa kitsiso e e dumalanang e tla</string>
     <string name="home_overdue">E fetile nako</string>
     <string name="home_due">E tshwanetse go fela %1$s</string>
-    <string name="home_tab_home">Gae</string>
+    <string name="home_tab_home">Kakaretso</string>
     <string name="home_tab_tasks">Ditiro</string>
     <string name="home_tab_memory">Segopotso</string>
     <string name="home_tab_routines">Di-routine</string>
@@ -481,4 +493,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">Lefelo ga le a letlelelwa ka nako yotlhe, ka jalo mafelo ga a kgone go go gakolola.</string>
+    <string name="tasks_when_exact">Seta letsatsi le nako</string>
+    <string name="habits_time_invalid">Dirisa nako e e jaaka 07:30.</string>
+    <string name="tasks_other_date">Letsatsi lengwe…</string>
+    <string name="tasks_more_options">Dikgetho tse dingwe</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Maikaelelo a letsatsi</string>
+    <string name="habits_unit">Yuniti</string>
+    <string name="habits_window">Fensetere</string>
+    <string name="habits_every">Ka</string>
+    <string name="habits_preview">Gompieno: %1$s</string>
+    <string name="habits_target_suggested">Dirisa %1$d</string>
+    <string name="habits_target_mismatch">Maikaelelo a phahame go feta dikgakololo tse fensetere eno e ka di romelang.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">kgakololo e 1</item>
+        <item quantity="other">%1$d dikgakololo</item>
+    </plurals>
+    <string name="habits_silence_today">Didimala gompieno</string>
+    <string name="habits_progress">%1$d mo %2$d</string>
 </resources>

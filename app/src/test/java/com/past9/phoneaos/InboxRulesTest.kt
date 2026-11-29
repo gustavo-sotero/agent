@@ -21,4 +21,17 @@ class InboxRulesTest {
     @Test fun muteIsByPackageNotByLabel() {
         assertEquals(InboxVerdict.Keep(priority = "normal", why = ""), InboxRules.decide(bank("com.bradesco"), muted = setOf("bradesco")))
     }
+
+    /**
+     * A mute taken from an item whose raw notification row was already pruned stores the label; the
+     * same app must still be silenced when it posts again.
+     */
+    @Test fun aMuteStoredAsTheDisplayLabelStillDrops() {
+        assertEquals(InboxVerdict.Drop, InboxRules.decide(bank("com.bradesco"), muted = setOf("Bank")))
+    }
+
+    @Test fun theStoredReferenceKeepsThePackage() {
+        val n = bank("com.bradesco")
+        assertEquals("com.bradesco", InboxRules.packageOf(InboxRules.ref(n)))
+    }
 }

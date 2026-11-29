@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">Mu omi</string>
+    <string name="habits_template_walk">Rin</string>
+    <string name="habits_template_read">Ka</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Dá ìwà</string>
+    <string name="habits_water_unit">gilasi</string>
+    <string name="home_digest">Ọjọ́ rẹ nínú àwọn nọ́mbà</string>
+    <string name="home_digest_tasks">Àwọn iṣẹ́</string>
+    <string name="home_digest_overdue">Ti kọjá àkókò</string>
+    <string name="home_digest_habits">Àwọn ìwà</string>
+    <string name="home_digest_next">Ìránnilétí tó kàn</string>
+    <string name="home_capture">Fi iṣẹ́ kún</string>
     <string name="home_settings">Ètò</string>
     <string name="home_right_now">BÁYÌÍ GAN-AN</string>
     <string name="home_open_profile">Ṣí profaili</string>
@@ -61,7 +73,7 @@
     <string name="home_when_notif">Nígbà tí ìkìlọ̀ tó bá mu bá dé</string>
     <string name="home_overdue">Ó ti kọjá àkókò</string>
     <string name="home_due">Ó yẹ kí ó parí %1$s</string>
-    <string name="home_tab_home">Ilé</string>
+    <string name="home_tab_home">Àkópọ̀</string>
     <string name="home_tab_tasks">Àwọn iṣẹ́</string>
     <string name="home_tab_memory">Ìrántí</string>
     <string name="home_tab_routines">Àwọn routine</string>
@@ -464,4 +476,21 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">A ko gba ipo laaye ni gbogbo igba, nitorina awọn aaye ko le ran ọ leti.</string>
+    <string name="tasks_when_exact">Ṣeto ọjọ́ àti àkókò</string>
+    <string name="habits_time_invalid">Lo akoko bi 07:30.</string>
+    <string name="tasks_other_date">Ọjọ miiran…</string>
+    <string name="tasks_more_options">Awọn aṣayan miiran</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Àfojúsùn ọjọ́</string>
+    <string name="habits_unit">Ẹyọ</string>
+    <string name="habits_window">Ferese</string>
+    <string name="habits_every">Gbogbo</string>
+    <string name="habits_preview">Loni: %1$s</string>
+    <string name="habits_target_suggested">Lo %1$d</string>
+    <string name="habits_target_mismatch">Àfojúsùn ga ju àwọn ìránnilétí tí ferese yìí lè fi ránṣẹ́.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="other">ìránnilétí %1$d</item>
+    </plurals>
+    <string name="habits_silence_today">Dákẹ́ lónìí</string>
+    <string name="habits_progress">%1$d nínú %2$d</string>
 </resources>

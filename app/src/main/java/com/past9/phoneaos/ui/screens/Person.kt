@@ -10,6 +10,7 @@ import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,18 +51,34 @@ data class PersonActions(
     val onDelete: () -> Unit = {},
     /** Ask the agent about this person. */
     val onAsk: (String) -> Unit = {},
+    /** Optional contacts: validated at the repository boundary; the answer says what happened. */
+    val onSaveContact: (String?, String?, (com.past9.phoneaos.people.ContactValidation) -> Unit) -> Unit = { _, _, done -> done(com.past9.phoneaos.people.ContactValidation.Valid(null, null)) },
+    /** Implicit handoffs only: a dialer, an SMS app, a mail app. No call is ever placed from here. */
+    val onDial: (String) -> Unit = {},
+    val onSendMessage: (String) -> Unit = {},
+    val onEmail: (String) -> Unit = {},
+    val onFavorite: (Boolean) -> Unit = {},
+    /** One more 50-row page of the timeline. */
+    val onLoadMoreLogs: () -> Unit = {},
 )
 
 /** One person: log a call or a note in one tap, their dates, the present ideas, and everything you have logged. */
 @Composable
-fun PersonScreen(person: Person, logs: List<PersonLog>, actions: PersonActions, bottomPadding: Dp = 120.dp, now: Long = System.currentTimeMillis()) {
+fun PersonScreen(person: Person, logs: List<PersonLog>, actions: PersonActions, bottomPadding: Dp = 120.dp, now: Long = System.currentTimeMillis(), logCount: Int = logs.size) {
     val cs = MaterialTheme.colorScheme
     var logging by remember { mutableStateOf<String?>(null) }
     var addingDate by remember { mutableStateOf(false) }
     var addingGift by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
+    var editingContact by remember { mutableStateOf(false) }
+    var revealPhone by rememberSaveable(person.id) { mutableStateOf(false) }
+    var revealEmail by rememberSaveable(person.id) { mutableStateOf(false) }
     val today = java.time.Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
-    SubScreen(person.name, spokeLine(person.lastLogAt, now), actions.onBack, actions = {
+    SubScreen(person.name, spokeLineL(person.lastLogAt, now), actions.onBack, actions = {
+        IconToggleButton(checked = person.favorite, onCheckedChange = { actions.onFavorite(it) }, modifier = Modifier.size(48.dp)) {
+            Icon(if (person.favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, stringResource(if (person.favorite) R.string.people_unfavorite else R.string.people_favorite),
+                tint = if (person.favorite) cs.primary else cs.onSurfaceVariant)
+        }
         IconButton(onClick = { actions.onAsk("Tell me what I should remember about ${person.name}.") }) { Icon(Icons.Rounded.AutoAwesome, stringResource(R.string.person_ask)) }
     }) { pad ->
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(16.dp), end = com.past9.phoneaos.ui.sidePad(16.dp), top = 8.dp, bottom = bottomPadding),
@@ -79,11 +96,13 @@ fun PersonScreen(person: Person, logs: List<PersonLog>, actions: PersonActions, 
                         }
                     }
                     Spacer(Modifier.height(16.dp))
+                    // A call is logged by its own button; the contact buttons only open another app.
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         LogButton(stringResource(R.string.person_call), Icons.Rounded.Call, Modifier.weight(1f)) { logging = "call" }
                         LogButton(stringResource(R.string.person_message), Icons.AutoMirrored.Rounded.Chat, Modifier.weight(1f)) { logging = "message" }
                         LogButton(stringResource(R.string.person_note), Icons.Rounded.EditNote, Modifier.weight(1f)) { logging = "note" }
                     }
+                    ContactPanel(person, revealPhone, revealEmail, { revealPhone = !revealPhone }, { revealEmail = !revealEmail }, actions, onEdit = { editingContact = true })
                 }
             }
             item { SectionRow(stringResource(R.string.person_dates), stringResource(R.string.person_add_date), if (person.dates.isEmpty()) stringResource(R.string.person_dates_empty) else null) { addingDate = true } }
@@ -110,6 +129,9 @@ fun PersonScreen(person: Person, logs: List<PersonLog>, actions: PersonActions, 
                     logs.forEach { l -> LogLine(l) }
                 }
             }
+            if (logs.isNotEmpty() && logCount > logs.size) item {
+                TextButton(onClick = actions.onLoadMoreLogs, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.person_load_more)) }
+            }
             item {
                 Spacer(Modifier.height(8.dp))
                 TextButton(onClick = { removing = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.person_remove), color = cs.error) }
@@ -119,9 +141,78 @@ fun PersonScreen(person: Person, logs: List<PersonLog>, actions: PersonActions, 
     logging?.let { kind -> LogSheet(kind, person.name, onDismiss = { logging = null }) { text -> logging = null; actions.onLog(kind, text) } }
     if (addingDate) AddDateSheet(person.name, onDismiss = { addingDate = false }) { label, yearly, date, days -> addingDate = false; actions.onAddDate(label, yearly, date, days) }
     if (addingGift) AddGiftSheet(person.name, onDismiss = { addingGift = false }) { idea, occasion -> addingGift = false; actions.onAddGift(idea, occasion) }
+    if (editingContact) ContactSheet(person.phone, person.email, onDismiss = { editingContact = false }) { phone, email ->
+        actions.onSaveContact(phone, email) { result -> if (result is com.past9.phoneaos.people.ContactValidation.Valid) editingContact = false }
+    }
     if (removing) ConfirmSheet(Icons.Rounded.PersonRemove, stringResource(R.string.people_title), stringResource(R.string.person_remove_title, person.name),
         stringResource(R.string.person_remove_line), stringResource(R.string.person_remove), onConfirm = { removing = false; actions.onDelete() },
         onDismiss = { removing = false }, cancel = stringResource(R.string.person_cancel), destructive = true)
+}
+
+/**
+ * The optional phone and email: masked until Reveal, each with the one app it can open, and an edit action. Nothing
+ * here is ever logged or copied; the buttons only hand a URI to a dialer, an SMS app or a mail app.
+ */
+@Composable
+private fun ContactPanel(person: Person, revealPhone: Boolean, revealEmail: Boolean, onRevealPhone: () -> Unit, onRevealEmail: () -> Unit,
+                         actions: PersonActions, onEdit: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val phone = person.phone
+    val email = person.email
+    if (phone == null && email == null) {
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.person_no_contacts), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
+            TextButton(onClick = onEdit, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.person_add_contacts)) }
+        }
+        return
+    }
+    Spacer(Modifier.height(12.dp))
+    if (phone != null) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Phone, null, Modifier.size(18.dp), tint = cs.primary)
+            Spacer(Modifier.width(10.dp))
+            Text(if (revealPhone) phone else com.past9.phoneaos.people.PersonContacts.maskPhone(phone).orEmpty(), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            TextButton(onClick = onRevealPhone, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(if (revealPhone) R.string.person_hide else R.string.person_reveal)) }
+            IconButton(onClick = { actions.onDial(phone) }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Call, stringResource(R.string.person_dial)) }
+            IconButton(onClick = { actions.onSendMessage(phone) }, modifier = Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Rounded.Chat, stringResource(R.string.person_sms)) }
+        }
+    }
+    if (email != null) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.MailOutline, null, Modifier.size(18.dp), tint = cs.primary)
+            Spacer(Modifier.width(10.dp))
+            Text(if (revealEmail) email else com.past9.phoneaos.people.PersonContacts.maskEmail(email).orEmpty(), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton(onClick = onRevealEmail, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(if (revealEmail) R.string.person_hide else R.string.person_reveal)) }
+            IconButton(onClick = { actions.onEmail(email) }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.MailOutline, stringResource(R.string.person_email)) }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = onEdit, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.person_edit_contacts)) }
+    }
+}
+
+/** Edit the optional contacts. Save stays disabled while a field cannot be read, with the reason under it. */
+@Composable
+internal fun ContactSheet(phone: String?, email: String?, onDismiss: () -> Unit, onSave: (String?, String?) -> Unit) {
+    var phoneText by remember { mutableStateOf(phone.orEmpty()) }
+    var emailText by remember { mutableStateOf(email.orEmpty()) }
+    val valid = com.past9.phoneaos.people.PersonContacts.validate(phoneText, emailText)
+    val phoneBad = valid is com.past9.phoneaos.people.ContactValidation.InvalidPhone
+    val emailBad = valid is com.past9.phoneaos.people.ContactValidation.InvalidEmail
+    AppSheet(Icons.Rounded.ContactPhone, stringResource(R.string.people_title), stringResource(R.string.person_contacts_title), onDismiss,
+        primary = stringResource(R.string.person_contacts_save), primaryEnabled = valid is com.past9.phoneaos.people.ContactValidation.Valid,
+        onPrimary = { if (valid is com.past9.phoneaos.people.ContactValidation.Valid) onSave(valid.phone, valid.email) },
+        shape = MaterialShapes.Cookie7Sided) {
+        SheetField(phoneText, { phoneText = it }, stringResource(R.string.person_phone_label), stringResource(R.string.person_phone_hint), singleLine = true,
+            isError = phoneBad, supportingText = if (phoneBad) stringResource(R.string.person_phone_bad) else null,
+            keyboard = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone))
+        Spacer(Modifier.height(18.dp))
+        SheetField(emailText, { emailText = it }, stringResource(R.string.person_email_label), stringResource(R.string.person_email_hint), singleLine = true,
+            isError = emailBad, supportingText = if (emailBad) stringResource(R.string.person_email_bad) else null,
+            keyboard = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email))
+        Spacer(Modifier.height(14.dp))
+        Text(stringResource(R.string.person_contacts_line), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /** A section line with its own add button, level with the eyebrow rather than floating above it. */
@@ -183,10 +274,20 @@ private fun LogLine(l: PersonLog) {
             null, Modifier.size(18.dp).padding(top = 2.dp), tint = cs.primary)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text("${PersonLog.label(l.kind)} · ${addDateLabel(l.at)}", style = Eyebrow, color = cs.onSurfaceVariant)
+            Text("${logLabel(l.kind)} · ${addDateLabel(l.at)}", style = Eyebrow, color = cs.onSurfaceVariant)
             if (l.text.isNotBlank()) Text(l.text, style = MaterialTheme.typography.bodyMedium)
         }
     }
+}
+
+/** A timeline entry's kind in the reader's language (the model's own labels stay English in its tools). */
+@Composable
+private fun logLabel(kind: String): String = when (kind) {
+    "call" -> stringResource(R.string.person_logged_call)
+    "message" -> stringResource(R.string.person_logged_message)
+    "met" -> stringResource(R.string.person_logged_met)
+    "note" -> stringResource(R.string.person_logged_note)
+    else -> stringResource(R.string.person_logged_other)
 }
 
 /** Log a call or a message: a few words now, or just the fact of it. */
@@ -209,6 +310,7 @@ internal fun AddDateSheet(name: String, onDismiss: () -> Unit, onAdd: (String, B
     var kind by remember { mutableStateOf("birthday") }
     var custom by remember { mutableStateOf("") }
     var date by remember { mutableStateOf("") }
+    var picking by remember { mutableStateOf(false) }
     var days by remember { mutableIntStateOf(3) }
     val parsed = parsePersonDate(date)
     val label = when (kind) {
@@ -230,6 +332,12 @@ internal fun AddDateSheet(name: String, onDismiss: () -> Unit, onAdd: (String, B
         }
         Spacer(Modifier.height(18.dp))
         SheetField(date, { date = it }, stringResource(R.string.person_date_when), stringResource(R.string.person_date_hint), singleLine = true)
+        // Typing and pasting stay possible; the picker is the reliable way, and the error above never disappears
+        // while the words do not name a real day.
+        Spacer(Modifier.height(4.dp))
+        OutlinedButton(onClick = { picking = true }, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) {
+            Text(stringResource(R.string.person_date_pick))
+        }
         if (date.isNotBlank() && parsed == null) {
             Spacer(Modifier.height(8.dp))
             Text(stringResource(R.string.person_date_bad), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -243,6 +351,11 @@ internal fun AddDateSheet(name: String, onDismiss: () -> Unit, onAdd: (String, B
             Triple("14", stringResource(R.string.person_days_14), null),
         ), days.toString(), { days = it.toIntOrNull() ?: 3 }, label = stringResource(R.string.person_days_before))
     }
+    if (picking) com.past9.phoneaos.ui.DateSheet(
+        title = stringResource(R.string.person_date_when),
+        initial = parsed,
+        onDismiss = { picking = false },
+    ) { picked -> date = picked.toString(); picking = false }
 }
 
 @Composable

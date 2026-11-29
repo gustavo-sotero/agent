@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">Letsatsi la hao</string>
+    <string name="ui_drawer_agent">Moemeli</string>
     <string name="chat_earlier_messages">Melaetsa ea pele</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d e ncha</item>
@@ -196,4 +198,11 @@
     <string name="openui_sent">Ho romelloe</string>
     <string name="openui_rated">E hlahlobiloe ka %1$s ho 5</string>
     <string name="openui_rated_reviews">E hlahlobiloe ka %1$s ho 5, lihlahlobo tse %2$s</string>
+    <string name="chat_sending">Ea romelloa</string>
+    <string name="chat_preparing_voice">Ho lokisetsa molaetsa wa lentsoe</string>
+    <string name="chat_photo_removed">Setshwantsho se tlositswe.</string>
+    <string name="chat_document_removed">Tokomane e tlositswe.</string>
+    <string name="chat_history_position">%1$d–%2$d ho %3$d</string>
+    <string name="chat_history_beginning">Qalong</string>
+    <string name="chat_history_later">Melaetsa e latelang</string>
 </resources>

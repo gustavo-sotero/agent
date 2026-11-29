@@ -328,4 +328,8 @@
     </plurals>
     <string name="share_pause">Pauza</string>
     <string name="share_play">Odtwórz</string>
+    <string name="svc_reminder_rings">Dzwoni %1$s s</string>
+    <string name="svc_reminder_every">co %1$d min</string>
+    <string name="svc_reminder_dnd">Przechodzi przez Nie przeszkadzać i ciche godziny</string>
+    <string name="svc_reminder_stream_full">Odtwarzane na strumieniu budzika przy maksymalnej głośności telefonu.</string>
 </resources>

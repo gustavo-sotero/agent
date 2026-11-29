@@ -14,10 +14,24 @@ object FocusPlan {
     const val MIN_MINUTES = 5
     const val MAX_MINUTES = 120
 
+    /** One tap on +5; the engine's own step, so a block can land on any minute size (H3). */
+    const val EXTEND_STEP = 5
+
     /** Preset sizes as (focus min, break min); the break is shown, never scheduled. */
     val presets = listOf(25 to 5, 50 to 10)
 
     fun clamp(minutes: Int): Int = minutes.coerceIn(MIN_MINUTES, MAX_MINUTES)
+
+    /** When this block ends, from the row alone: the one time the screen, the notification and the alarm share. */
+    fun endAt(s: FocusSessionRow): Long = s.startedAt + s.plannedMin * 60_000L
+
+    /** At 120 there is no room left: the screen and the notification say so instead of stopping silently. */
+    fun canExtend(s: FocusSessionRow, step: Int = EXTEND_STEP): Boolean =
+        s.state != "done" && s.state != "abandoned" && s.plannedMin + step <= MAX_MINUTES
+
+    /** A longer block; paused time still does not count, because the resume shifts [startedAt] (B11). */
+    fun extend(s: FocusSessionRow, step: Int = EXTEND_STEP): FocusSessionRow =
+        if (!canExtend(s, step)) s else s.copy(plannedMin = clamp(s.plannedMin + step))
 
     fun start(label: String, minutes: Int, at: Long, taskId: Long? = null): FocusSessionRow =
         FocusSessionRow(
@@ -58,14 +72,17 @@ object FocusPlan {
         )
     }
 
-    /** The end alarm fires: the session is done, whatever was left of the planned block counts. */
+    /**
+     * The end alarm fires: the session is done. A running block counts its planned minutes; one that
+     * was left paused counts only what it worked, because paused time never counts (B11).
+     */
     fun expire(s: FocusSessionRow, at: Long): FocusSessionRow {
         if (s.state == "done" || s.state == "abandoned") return s
         return s.copy(
             state = "done",
             endedAt = at,
             pausedAt = null,
-            completedMin = s.plannedMin,
+            completedMin = if (s.state == "paused") elapsedMin(s, at) else s.plannedMin,
         )
     }
 

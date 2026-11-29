@@ -3,6 +3,7 @@ package com.past9.phoneaos.voice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import com.past9.phoneaos.R
 
 data class CallState(
     val active: Boolean = false,
@@ -21,7 +22,12 @@ data class CallState(
     val needsMic: Boolean = false,
     /** Where the sound comes out (an [AudioRoute.Kind] name), or "" before the audio is open. */
     val route: String = "",
-)
+    /** When the call screen began connecting. Kept after the call ends, reset by the next begin. */
+    val startedAt: Long = 0,
+) {
+    /** How long the call has run, including connecting: from [startedAt] to [now]. */
+    fun elapsedMs(now: Long): Long = if (startedAt <= 0) 0 else (now - startedAt).coerceAtLeast(0)
+}
 
 /**
  * The call's own state machine, apart from Android, sockets and audio, so every path can be tested: one call at a
@@ -34,10 +40,10 @@ class CallCore(private val release: () -> Unit) {
     @Volatile private var gen = 0
 
     /** A new call: its number, or null when one is already connecting or live (a second tap changes nothing). */
-    @Synchronized fun begin(): Int? {
+    @Synchronized fun begin(now: Long = System.currentTimeMillis()): Int? {
         if (_state.value.active) return null
         gen++
-        _state.value = CallState(active = true, phase = CONNECTING)
+        _state.value = CallState(active = true, phase = CONNECTING, startedAt = now)
         return gen
     }
 
@@ -112,25 +118,32 @@ class CallCore(private val release: () -> Unit) {
             else (lines + (who to text.trimStart())).takeLast(keep)
         }
 
-        /** A socket or audio error in plain words. */
-        fun plainError(raw: String): String {
+        /** A socket or audio error in plain words, in the reader's language when a Context is given. */
+        fun plainError(raw: String, context: android.content.Context? = null): String {
+            fun t(id: Int, en: String) = context?.getString(id) ?: en
             val e = raw.lowercase()
-            return when {
+            val known = when {
                 e.isBlank() -> ""
-                "unable to resolve host" in e || "no address associated" in e || "unreachable" in e || "failed to connect" in e || "timeout" in e || "timed out" in e || "connection reset" in e || "connection abort" in e || "broken pipe" in e -> NO_NETWORK
-                "401" in e || "403" in e || "api key" in e || "api_key" in e || "unauthenticated" in e -> "The Google key was refused. Check it in Settings, Voice, then call again."
-                "429" in e || "quota" in e || "resource_exhausted" in e -> "The Google key is out of quota for now. Try again in a while."
-                "microphone" in e -> "The microphone is busy or blocked. Close other apps that use it, then try again."
-                "speaker" in e -> "The phone's sound could not start. Try again."
+                raw == NO_MIC -> t(R.string.voice_err_no_mic, NO_MIC)
+                raw == NO_NETWORK -> t(R.string.voice_err_no_network, NO_NETWORK)
+                raw == TIMED_OUT -> t(R.string.voice_err_timed_out, TIMED_OUT)
+                raw == CUT_OFF -> t(R.string.voice_err_cut_off, CUT_OFF)
+                raw == LOST -> t(R.string.voice_err_lost, LOST)
+                raw == NOT_STARTED -> t(R.string.voice_err_not_started, NOT_STARTED)
+                "unable to resolve host" in e || "no address associated" in e || "unreachable" in e || "failed to connect" in e || "timeout" in e || "timed out" in e || "connection reset" in e || "connection abort" in e || "broken pipe" in e -> t(R.string.voice_err_no_network, NO_NETWORK)
+                "401" in e || "403" in e || "api key" in e || "api_key" in e || "unauthenticated" in e -> t(R.string.voice_err_key_refused, "The Google key was refused. Check it in Settings, Voice, then call again.")
+                "429" in e || "quota" in e || "resource_exhausted" in e -> t(R.string.voice_err_quota, "The Google key is out of quota for now. Try again in a while.")
+                "microphone" in e -> t(R.string.voice_err_mic_busy, "The microphone is busy or blocked. Close other apps that use it, then try again.")
+                "speaker" in e -> t(R.string.voice_err_speaker, "The phone's sound could not start. Try again.")
                 else -> raw.take(200)
             }
+            return known.take(200)
         }
 
-        /** The chat's one line for a call: "Voice call · 3 min · 12 messages". */
-        fun rowTitle(messages: Int, firstAt: Long, lastAt: Long): String {
-            val secs = ((lastAt - firstAt) / 1000).coerceAtLeast(0)
-            val took = when { secs < 5 -> ""; secs < 60 -> "$secs sec"; else -> "${(secs + 30) / 60} min" }
-            return listOf("Voice call", took, if (messages <= 0) "" else "$messages message${if (messages == 1) "" else "s"}").filter { it.isNotEmpty() }.joinToString(" · ")
-        }
+        fun callTitle(messages: Int, firstAt: Long, lastAt: Long): CallTitle =
+            CallTitle(((lastAt - firstAt) / 1000).coerceAtLeast(0), messages)
     }
 }
+
+/** What a call row is made of: how long it ran and how many messages went by. The screen words the rest. */
+data class CallTitle(val seconds: Long, val messages: Int)

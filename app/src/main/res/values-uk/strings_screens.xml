@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">Пити воду</string>
+    <string name="habits_template_walk">Прогулянка</string>
+    <string name="habits_template_read">Читати</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Створити звичку</string>
+    <string name="habits_water_unit">склянки</string>
+    <string name="home_digest">Твій день у цифрах</string>
+    <string name="home_digest_tasks">Завдання</string>
+    <string name="home_digest_overdue">Прострочено</string>
+    <string name="home_digest_habits">Звички</string>
+    <string name="home_digest_next">Наступне нагадування</string>
+    <string name="home_capture">Додати завдання</string>
     <string name="home_settings">Налаштування</string>
     <string name="home_right_now">ЗАРАЗ</string>
     <string name="home_open_profile">Відкрити профіль</string>
@@ -70,7 +82,7 @@
     <string name="home_when_notif">Коли надійде відповідне сповіщення</string>
     <string name="home_overdue">Прострочено</string>
     <string name="home_due">Термін: %1$s</string>
-    <string name="home_tab_home">Головна</string>
+    <string name="home_tab_home">Огляд</string>
     <string name="home_tab_tasks">Завдання</string>
     <string name="home_tab_memory">Пам’ять</string>
     <string name="home_tab_routines">Рутини</string>
@@ -515,4 +527,24 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">Місцеположення дозволено не завжди, тому місця не можуть нагадувати.</string>
+    <string name="tasks_when_exact">Встановити дату й час</string>
+    <string name="habits_time_invalid">Вкажіть час, наприклад 07:30.</string>
+    <string name="tasks_other_date">Інша дата…</string>
+    <string name="tasks_more_options">Більше параметрів</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Ціль на день</string>
+    <string name="habits_unit">Одиниця</string>
+    <string name="habits_window">Вікно</string>
+    <string name="habits_every">Кожні</string>
+    <string name="habits_preview">Сьогодні: %1$s</string>
+    <string name="habits_target_suggested">Використати %1$d</string>
+    <string name="habits_target_mismatch">Ціль більша за кількість нагадувань, які може надіслати цей інтервал.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 нагадування</item>
+        <item quantity="few">%1$d нагадувань</item>
+        <item quantity="many">%1$d нагадувань</item>
+        <item quantity="other">%1$d нагадувань</item>
+    </plurals>
+    <string name="habits_silence_today">Тихо сьогодні</string>
+    <string name="habits_progress">%1$d з %2$d</string>
 </resources>

@@ -37,20 +37,50 @@ data class Take(
     val attempts: Int = 0,
 )
 
+/** The admission answer for one more take. Numeric, explicit and checked before any PCM or JSON write. */
+enum class TakeAdmission { ALLOWED, TOO_LARGE, COUNT_LIMIT, BYTE_LIMIT }
+
+/** How much the instant-send queue holds right now: active and failed takes only. */
+data class TakeQueueUsage(val pendingCount: Int, val pendingBytes: Long, val oldestPendingAgeMs: Long)
+
+/** What one tidy pass did; [failedIds] are the records whose files could not be deleted and stay for the next try. */
+data class TakeTidyResult(val removedMetadata: Int, val removedAudio: Int, val failedIds: List<String>)
+
 /** The takes on disk: `<id>.json` and `<id>.pcm` in [dir]. The audio is written first, the record is the commit. */
-class TakeQueue(private val dir: File) {
+class TakeQueue(private val dir: File, private val delete: (File) -> Boolean = { it.delete() }) {
     init { dir.mkdirs() }
 
     private fun json(id: String) = File(dir, "$id.json")
     private fun pcmFile(id: String) = File(dir, "$id.pcm")
 
-    /** False when this id is already there (a second tap of the same take never queues it twice). */
+    private fun del(f: File): Boolean = if (!f.exists()) true else delete(f) || !f.exists()
+
+    private fun active(t: Take) = t.state == "queued" || t.state == "running" || t.state == "failed"
+
+    /** False when this id is already there (a second tap of the same take never queues it twice) or admission refuses it. */
     @Synchronized fun add(id: String, chat: String?, live: String, pcm: ByteArray, now: Long = System.currentTimeMillis()): Boolean {
         require(ID.matches(id)) { "not a recording id: $id" }
         if (json(id).exists()) return false
+        if (admission(pcm.size.toLong()) != TakeAdmission.ALLOWED) return false
         pcmFile(id).writeBytes(pcm)
         save(Take(id, chat, live, "queued", (pcm.size / 32_000), acceptedAt = now))
         return true
+    }
+
+    /** Whether one more take of [pcmBytes] may be admitted, without writing anything. */
+    @Synchronized fun admission(pcmBytes: Long): TakeAdmission {
+        if (pcmBytes > MAX_TAKE_BYTES) return TakeAdmission.TOO_LARGE
+        val active = all().filter(::active)
+        if (active.size + 1 > MAX_PENDING_TAKES) return TakeAdmission.COUNT_LIMIT
+        val bytes = active.sumOf { pcmFile(it.id).length() }
+        if (bytes + pcmBytes > MAX_QUEUE_BYTES) return TakeAdmission.BYTE_LIMIT
+        return TakeAdmission.ALLOWED
+    }
+
+    @Synchronized fun usage(now: Long = System.currentTimeMillis()): TakeQueueUsage {
+        val active = all().filter(::active)
+        return TakeQueueUsage(active.size, active.sumOf { pcmFile(it.id).length() },
+            active.minOfOrNull { (now - it.acceptedAt).coerceAtLeast(0) } ?: 0)
     }
 
     @Synchronized fun get(id: String): Take? = runCatching { parse(json(id).readText()) }.getOrNull()
@@ -66,22 +96,48 @@ class TakeQueue(private val dir: File) {
         return next
     }
 
-    /** Finished takes lose their audio at once; their small record stays a day for the marker, then goes. */
-    @Synchronized fun tidy(now: Long = System.currentTimeMillis(), keepMs: Long = 24 * 3_600_000L) {
+    /** The audio of a finished take is no longer needed; the small record stays for the marker. */
+    @Synchronized fun dropAudio(id: String): Boolean = del(pcmFile(id))
+
+    /**
+     * Ages records on disk. Done/handed audio goes at once. All terminal records (done, handed, failed) lose their JSON
+     * after [keepMs]; failed audio is kept until then so Retry still has it. A queued or running take older than
+     * [maxActiveAgeMs] becomes failed with a fresh retention window and keeps its PCM.
+     */
+    @Synchronized fun tidy(now: Long = System.currentTimeMillis(), keepMs: Long = MAX_PENDING_AGE_MS, maxActiveAgeMs: Long = MAX_PENDING_AGE_MS): TakeTidyResult {
+        var removedMetadata = 0
+        var removedAudio = 0
+        val failed = ArrayList<String>()
         for (t in all()) {
-            if (t.state == "done" || t.state == "handed") pcmFile(t.id).delete()
-            if ((t.state == "done" || t.state == "failed") && now - t.acceptedAt > keepMs) { json(t.id).delete(); pcmFile(t.id).delete() }
+            val terminal = t.state == "done" || t.state == "handed" || t.state == "failed"
+            val staleActive = (t.state == "queued" || t.state == "running") && now - t.acceptedAt > maxActiveAgeMs
+            if (staleActive) {
+                runCatching { update(t.id) { it.copy(state = "failed", error = STALE_REASON, acceptedAt = now) } }
+                continue
+            }
+            if ((t.state == "done" || t.state == "handed") && pcmFile(t.id).exists()) {
+                if (del(pcmFile(t.id))) removedAudio++ else failed += t.id
+            }
+            if (terminal && now - t.acceptedAt > keepMs) {
+                val audio = pcmFile(t.id).exists()
+                if (del(json(t.id))) removedMetadata++ else failed += t.id
+                if (audio) { if (del(pcmFile(t.id))) removedAudio++ else failed += t.id }
+            }
         }
+        return TakeTidyResult(removedMetadata, removedAudio, failed.distinct())
     }
 
-    @Synchronized fun drop(id: String) { json(id).delete(); pcmFile(id).delete() }
+    @Synchronized fun drop(id: String) { del(json(id)); del(pcmFile(id)) }
 
     private fun save(t: Take) {
         val o = JSONObject().put("id", t.id).put("live", t.live).put("state", t.state).put("seconds", t.seconds).put("error", t.error)
             .put("text", t.text).put("acceptedAt", t.acceptedAt).put("attempts", t.attempts)
         t.chat?.let { o.put("chat", it) }
         val tmp = File(dir, "${t.id}.json.tmp")
-        tmp.writeText(o.toString()); tmp.renameTo(json(t.id))
+        tmp.writeText(o.toString())
+        // A record is replaced in place: renameTo refuses an existing target on Windows, which would leave the old state.
+        runCatching { java.nio.file.Files.move(tmp.toPath(), json(t.id).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
+            .onFailure { json(t.id).delete(); if (!tmp.renameTo(json(t.id))) tmp.copyTo(json(t.id), overwrite = true); tmp.delete() }
     }
 
     private fun parse(s: String): Take {
@@ -90,7 +146,14 @@ class TakeQueue(private val dir: File) {
             o.optString("error"), o.optString("text"), o.optLong("acceptedAt"), o.optInt("attempts"))
     }
 
-    companion object { val ID = Regex("^[\\w:-]{1,64}$") }
+    companion object {
+        val ID = Regex("^[\\w:-]{1,64}$")
+        const val MAX_TAKE_BYTES = 64L * 1024 * 1024
+        const val MAX_QUEUE_BYTES = 256L * 1024 * 1024
+        const val MAX_PENDING_TAKES = 20
+        const val MAX_PENDING_AGE_MS = 24L * 3_600_000
+        const val STALE_REASON = "waited too long; retry to finish it"
+    }
 }
 
 /** What the agent's turn gets for a take: the words to use and, when they are not the clean ones, the note to tell it. */
@@ -118,11 +181,21 @@ class TakeFlow(private val queue: TakeQueue, private val scope: CoroutineScope, 
     /** Every take on this phone by id, for the Refining marker and its Retry. */
     val states: StateFlow<Map<String, Take>> = _states
 
+    private val _tidyProblems = MutableStateFlow<List<String>>(emptyList())
+    /** Take records whose files could not be deleted on the last tidy; the screen offers Retry. */
+    val tidyProblems: StateFlow<List<String>> = _tidyProblems
+
     init { publish() }
 
     private fun publish() { _states.value = queue.all().associateBy { it.id } }
 
-    /** Writes [pcm] down as a take. False when it was there already (nothing happens twice). */
+    /** Whether one more take of [pcmBytes] may be queued, without writing anything. */
+    fun admission(pcmBytes: Long): TakeAdmission = queue.admission(pcmBytes)
+
+    /** What the queue holds now, for the recordings screen. */
+    fun usage(): TakeQueueUsage = queue.usage(now())
+
+    /** Writes [pcm] down as a take. False when it was there already (nothing happens twice) or admission refuses it. */
     fun enqueue(id: String, chat: String?, live: String, pcm: ByteArray): Boolean = queue.add(id, chat, live, pcm, now()).also { publish() }
 
     /** The take is on its way to whoever finishes it. [chat] is where the message went. Safe to call again. */
@@ -134,10 +207,17 @@ class TakeFlow(private val queue: TakeQueue, private val scope: CoroutineScope, 
         running[id] = scope.launch { run(id) }
     }
 
-    /** At start and whenever a link comes up: every take that was waiting or running carries on. */
+    /** At start and whenever a link comes up: stale active takes are cancelled, the queue is aged, then work carries on. */
     fun resume() {
-        for (t in queue.all()) if (t.state == "queued" || t.state == "running") submit(t.id)
-        queue.tidy(now()); publish()
+        val at = now()
+        // A hung job from a previous process would otherwise overwrite the failed row after tidy has aged it.
+        for (t in queue.all()) if ((t.state == "queued" || t.state == "running") && at - t.acceptedAt > TakeQueue.MAX_PENDING_AGE_MS) {
+            running.remove(t.id)?.cancel()
+        }
+        val tidied = queue.tidy(at)
+        _tidyProblems.value = tidied.failedIds
+        for (t in queue.all()) if (t.state == "queued") submit(t.id)
+        publish()
     }
 
     /** His Retry under a message that was not refined. */
@@ -182,12 +262,13 @@ class TakeFlow(private val queue: TakeQueue, private val scope: CoroutineScope, 
             if (env.linked()) {
                 if (!env.handOver(take, pcm)) { queue.update(id) { it.copy(state = "queued") }; publish(); return }
                 // The computer has it and answers for it (replaces the message, holds the agent's turn).
-                queue.update(id) { it.copy(state = "handed") }; publish(); release(id, TakeText(id, take.live, false, null)); return
+                queue.update(id) { it.copy(state = "handed") }; queue.dropAudio(id); publish(); release(id, TakeText(id, take.live, false, null)); return
             }
             val text = env.writeHere(pcm)
             if (text == null) { fail(id, "No way to write this take down on this phone."); return }
             if (text.isBlank()) { fail(id, "The whole take came back empty."); return }
             take = queue.update(id) { it.copy(state = "done", text = text.trim()) } ?: return
+            queue.dropAudio(id)
             publish()
             env.replaceHere(take, take.text)
             release(id, TakeText(id, take.text, true, null))

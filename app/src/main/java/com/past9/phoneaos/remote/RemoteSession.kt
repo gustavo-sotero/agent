@@ -88,6 +88,16 @@ internal fun linkReason(problem: LinkProblem, name: String): String = when (prob
 }
 
 /** The phone's link to its brains. One per link; [RemoteHub] owns it. */
+/** The outcome of answering a project card: sent, refused because someone else already decided, or a transport failure. */
+sealed interface CardReplyResult {
+    data object Sent : CardReplyResult
+    data class Conflict(val text: String, val answer: String) : CardReplyResult
+    data class Failed(val detail: String?) : CardReplyResult
+}
+
+/** Pictures of a project row: the local copies, how many failed, and how many wait for a tap on mobile data. */
+data class PictureFetch(val local: List<String>, val failed: Int, val deferred: Int)
+
 class RemoteSession(private val app: Context, link: Link, val db: AppDb) : RemoteSink {
     @Volatile var link: Link = link
         private set
@@ -643,9 +653,10 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             val item = db.chat().get(itemId)
             item?.let { db.chat().update(it.copy(meta = JSONObject(it.meta).put("answer", option).apply { remove("decideFailed"); remove("decideNote") }.toString())) }
             runCatching {
-                val approval = item?.kind == "approval" || item?.let { runCatching { JSONObject(it.meta).optString("remoteKind") }.getOrNull() } == "approval"
-                if (approval) call("chat.decide", listOf(rid, if (isYes(option)) "approve" else "decline"))
-                else call("chat.answer", listOf(rid, option))
+                val kind = item?.let { runCatching { JSONObject(it.meta).optString("remoteKind") }.getOrNull() }
+                    ?: item?.kind.orEmpty()
+                val reply = RemoteRows.replyCall(if (kind == "approval") "approval" else "question", option)
+                call(reply.method, listOf(rid, reply.value))
             }.onFailure { e ->
                 // It did not reach the computer: the card waits again with its buttons, and says so (ui/screens/ApprovalCard.kt).
                 // Someone else decided this card first: not a failure. The card shows the winning answer and the computer's sentence.
@@ -687,7 +698,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         runCatching { App.graph(app).phone.notify(title, body, lid, if (approval) listOf("Approve", "Decline") else opts) }
     }
 
-    private fun isYes(o: String): Boolean = o.trim().lowercase().let { s -> listOf("approve", "yes", "allow", "ok", "go", "send", "do it", "confirm").any { s.startsWith(it) } }
+    private fun isYes(o: String): Boolean = RemoteRows.isYes(o)
 
     override fun stop() { scope.launch { runCatching { call("chat.stop", listOf()) } } }
 
@@ -1026,7 +1037,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
 
     /** A project chat's newest messages, oldest first (data.where by chat: a few rows, never the whole chat table). */
     suspend fun chatRows(chat: String, limit: Int = 40): List<JSONObject> {
-        val where = JSONObject().put("chat", chat).put("kinds", JSONArray(listOf("user", "agent", "notice"))).put("limit", limit).put("newestFirst", true)
+        val where = Mentions.previewWhere(chat, limit)
         val a = call("data.where", listOf("chat_item", where), 30_000) as? JSONArray ?: return emptyList()
         val rows = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
         return RemoteRows.openIn(rows, chat).sortedBy { it.optLong("createdAt") }
@@ -1122,20 +1133,38 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
      * The pictures of a row of another chat (a project chat the phone only looks into): each fetched once into the
      * same cache the main chat uses, path on the computer -> path here. On mobile data only when [force] (he tapped).
      */
-    suspend fun picturesOf(meta: JSONObject, force: Boolean): Map<String, String> {
+    suspend fun picturesOf(meta: JSONObject, force: Boolean): PictureFetch {
         val paths = RemoteRows.mediaPaths(meta)
-        if (paths.isEmpty()) return emptyMap()
+        if (paths.isEmpty()) return PictureFetch(emptyList(), 0, 0)
         val dir = File(app.cacheDir, "linked-media").apply { mkdirs() }
-        val out = LinkedHashMap<String, String>()
-        val (api, url) = downloader() ?: return emptyMap()
+        val local = ArrayList<String>()
+        var failed = 0
+        var deferred = 0
+        val (api, url) = downloader() ?: return PictureFetch(emptyList(), paths.size, 0)
         for (p in paths) {
             val ext = p.substringAfterLast('.', "jpg").take(5).lowercase()
             val f = File(dir, Integer.toHexString(p.hashCode()) + "-" + p.length + "." + ext)
-            if (f.exists() && f.length() > 0L) { out[p] = f.absolutePath; continue }
-            if (metered && !force) continue
-            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { api.download(url, p, pass) { input, _ -> f.outputStream().use { input.copyTo(it) } } }; out[p] = f.absolutePath }
+            if (f.exists() && f.length() > 0L) { local += f.absolutePath; continue }
+            if (metered && !force) { deferred++; continue }
+            val ok = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { api.download(url, p, pass) { input, _ -> f.outputStream().use { input.copyTo(it) } } } }.isSuccess
+            if (ok && f.length() > 0L) local += f.absolutePath else failed++
         }
-        return out
+        return PictureFetch(local, failed, deferred)
+    }
+
+    /**
+     * A project card's answer, without touching the phone's DB (project rows are not mirrored here). Uses the same
+     * conflict parser as the main chat, so a card already decided elsewhere shows the winner instead of a failure.
+     */
+    suspend fun replyToChatCard(remoteId: String, remoteKind: String, option: String): CardReplyResult {
+        val reply = RemoteRows.replyCall(remoteKind, option)
+        return try {
+            call(reply.method, listOf(remoteId, reply.value), 15_000)
+            CardReplyResult.Sent
+        } catch (e: Exception) {
+            val conflict = com.past9.phoneaos.ui.screens.CardConflict.parse(e)
+            if (conflict != null) CardReplyResult.Conflict(conflict.text, conflict.answer) else CardReplyResult.Failed(e.message)
+        }
     }
 
     // ---- the small way to sync (protocol v2) ------------------------------------------------------------------------
@@ -1335,7 +1364,10 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     suspend fun connectApp(app: String, profileId: String): String {
         val v = call("apps.connectLink", listOf(app, profileId), 60_000) as? JSONObject ?: throw RpcException("The computer didn't answer.")
         if (!v.optBoolean("ok")) throw RpcException(v.optString("message").ifBlank { "The computer could not start the sign-in." })
-        return v.optString("link")
+        val link = v.optString("link")
+        // Never open a malformed or insecure link, even when the computer sent one.
+        if (!com.past9.phoneaos.connections.PendingAuthStore.isValidHttpsUrl(link)) throw RpcException("The computer sent an invalid sign-in link.")
+        return link
     }
 
     /** The apps connected on the computer (Settings > Connections of the linked computer), read when the screen opens. */
@@ -1611,7 +1643,7 @@ object RemoteHub {
     @Volatile private var loaded = false
 
     private fun linkedDb(app: Context): AppDb = db ?: synchronized(this) {
-        db ?: androidx.room.Room.databaseBuilder(app, AppDb::class.java, "linked.db").fallbackToDestructiveMigration(true).build().also { db = it }
+        db ?: androidx.room.Room.databaseBuilder(app, AppDb::class.java, "linked.db").addMigrations(AppDb.MIGRATION_5_6).fallbackToDestructiveMigration(true).build().also { db = it }
     }
 
     @Synchronized

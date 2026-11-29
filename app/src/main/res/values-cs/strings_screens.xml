@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">Pij vodu</string>
+    <string name="habits_template_walk">Procházka</string>
+    <string name="habits_template_read">Čti</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Vytvořit návyk</string>
+    <string name="habits_water_unit">sklenice</string>
+    <string name="home_digest">Tvůj den v číslech</string>
+    <string name="home_digest_tasks">Úkoly</string>
+    <string name="home_digest_overdue">Po termínu</string>
+    <string name="home_digest_habits">Návyky</string>
+    <string name="home_digest_next">Další připomínka</string>
+    <string name="home_capture">Přidat úkol</string>
     <string name="home_settings">Nastavení</string>
     <string name="home_right_now">TEĎ</string>
     <string name="home_open_profile">Otevřít profil</string>
@@ -70,7 +82,7 @@
     <string name="home_when_notif">Když přijde odpovídající oznámení</string>
     <string name="home_overdue">Po termínu</string>
     <string name="home_due">Termín: %1$s</string>
-    <string name="home_tab_home">Domů</string>
+    <string name="home_tab_home">Přehled</string>
     <string name="home_tab_tasks">Úkoly</string>
     <string name="home_tab_memory">Paměť</string>
     <string name="home_tab_routines">Rutiny</string>
@@ -515,4 +527,24 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">Poloha není povolena po celou dobu, takže místa vám nemohou připomínat.</string>
+    <string name="tasks_when_exact">Nastavit datum a čas</string>
+    <string name="habits_time_invalid">Použijte čas jako 07:30.</string>
+    <string name="tasks_other_date">Jiné datum…</string>
+    <string name="tasks_more_options">Další možnosti</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Denní cíl</string>
+    <string name="habits_unit">Jednotka</string>
+    <string name="habits_window">Okno</string>
+    <string name="habits_every">Každých</string>
+    <string name="habits_preview">Dnes: %1$s</string>
+    <string name="habits_target_suggested">Použít %1$d</string>
+    <string name="habits_target_mismatch">Cíl je vyšší než počet připomenutí, která toto okno může poslat.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 připomenutí</item>
+        <item quantity="few">%1$d připomenutí</item>
+        <item quantity="many">%1$d připomenutí</item>
+        <item quantity="other">%1$d připomenutí</item>
+    </plurals>
+    <string name="habits_silence_today">Dnes ztlumit</string>
+    <string name="habits_progress">%1$d z %2$d</string>
 </resources>

@@ -69,6 +69,9 @@ object Screens {
     /** Apps the person added to the blocked list: one package (or pattern) per line, with the app's name after a bar. */
     const val BLOCKED = "screen_blocked"
     const val RECORD = "screen_record"
+    /** The recording's chosen sharpness and length, picked before it starts (W2). */
+    const val RECORD_QUALITY = "screen_rec_quality"
+    const val RECORD_MINUTES = "screen_rec_minutes"
     /** The whole feature's switch. Off by default: with it off there are no screen tools, no service and no setup prompts. */
     const val ON = "screen_on"
 
@@ -159,8 +162,11 @@ object Screens {
         val w = minOf(720, realW) / 2 * 2
         val h = (realH.toLong() * w / realW).toInt() / 2 * 2
         val added = blockAdded(context)
+        val quality = ScreenRecording.quality(s.extra(RECORD_QUALITY))
+        val minutes = ScreenRecording.minutes(s.extra(RECORD_MINUTES))
         return ScreenConfig(ScreenRules.parse(s.extra(RULES)), ScreenRules.extraWords(s.extra(WORDS)), s.extra(LOCKED) == "1", w, h, (m.densityDpi.toLong() * w / realW).toInt().coerceIn(120, 640),
-            ScreenBlocklist(builtInBlocklist(context), added), added, s.extra(RECORD) != "0")
+            ScreenBlocklist(builtInBlocklist(context), added), added, s.extra(RECORD) != "0",
+            ScreenRecording.jpeg(quality), ScreenRecording.width(quality), minutes)
     }
 
     fun session(context: Context): ScreenSession = made ?: synchronized(this) {

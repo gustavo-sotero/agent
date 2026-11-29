@@ -91,8 +91,8 @@ open class LiveShotsTest(private val dark: Boolean) {
     @Test fun approvalCardInTheSheet() {
         var answered: Pair<Long, String>? = null
         val item = row(12, "question", "APPROVAL|Send a WhatsApp message to Sam|Running ten minutes late, start without me.", JSONObject().put("options", JSONArray(listOf("Approve", "Decline"))))
-        sheet("05-approval", LiveView(LivePhase.NEEDS_YOU, you = "Tell Sam I'm late", agent = "I need your OK to message Sam. Hold the button to approve.", card = item), actions = LiveActions(onAnswer = { id, o -> answered = id to o })) {
-            rule.onNodeWithText("Hold to approve").assertIsDisplayed()
+        sheet("05-approval", LiveView(LivePhase.NEEDS_YOU, you = "Tell Sam I'm late", agent = "I need your OK to message Sam. Approve?", card = item), actions = LiveActions(onAnswer = { id, o -> answered = id to o })) {
+            rule.onNodeWithText("Approve").assertIsDisplayed()
             rule.onNodeWithText("Decline").performClick()
         }
         assertEquals(12L to "Decline", answered)

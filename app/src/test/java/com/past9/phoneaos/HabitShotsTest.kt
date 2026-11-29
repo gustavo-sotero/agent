@@ -49,14 +49,14 @@ class HabitShotsTest(private val dark: Boolean) {
     private val habits = listOf(reading, water, run)
     private val marks: HabitMarks = mapOf(
         1L to mapOf(
-            today.minusDays(1) to "done",
-            today to "done",
-            today.minusDays(2) to "partial",
-            today.minusDays(3) to "done",
-            today.minusDays(4) to "paused",
+            today.minusDays(1) to com.past9.phoneaos.habits.HabitMark("done", 1),
+            today to com.past9.phoneaos.habits.HabitMark("done", 1),
+            today.minusDays(2) to com.past9.phoneaos.habits.HabitMark("partial", 1),
+            today.minusDays(3) to com.past9.phoneaos.habits.HabitMark("done", 1),
+            today.minusDays(4) to com.past9.phoneaos.habits.HabitMark("paused", 1),
         ),
-        2L to mapOf(today to "done", today.minusDays(1) to "done", today.minusDays(2) to "done"),
-        3L to mapOf(today.minusDays(2) to "done", today.minusDays(4) to "done"),
+        2L to mapOf(today to com.past9.phoneaos.habits.HabitMark("done", 1), today.minusDays(1) to com.past9.phoneaos.habits.HabitMark("done", 1), today.minusDays(2) to com.past9.phoneaos.habits.HabitMark("done", 1)),
+        3L to mapOf(today.minusDays(2) to com.past9.phoneaos.habits.HabitMark("done", 1), today.minusDays(4) to com.past9.phoneaos.habits.HabitMark("done", 1)),
     )
 
     @Test fun todayList() = shot("habits-today") {

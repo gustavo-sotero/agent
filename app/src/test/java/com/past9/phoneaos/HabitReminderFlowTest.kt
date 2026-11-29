@@ -11,7 +11,9 @@ import com.past9.phoneaos.triggers.HabitReminders
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -20,6 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -67,6 +70,7 @@ class HabitReminderFlowTest {
         perWeek: Int = 0,
         preferred: String = "08:00",
         active: Boolean = true,
+        urgent: Boolean = false,
     ): Long = db.habits().insert(
         HabitRow(
             title = "Stretch",
@@ -75,6 +79,7 @@ class HabitReminderFlowTest {
             perWeek = perWeek,
             preferredTime = preferred,
             reminderIntensity = intensity,
+            urgent = urgent,
             active = active,
             createdAt = System.currentTimeMillis(),
         ),
@@ -113,6 +118,24 @@ class HabitReminderFlowTest {
         assertEquals(0, alarms(id).size)
     }
 
+    @Test fun anIgnoredReminderStillRingsTomorrow() = runBlocking {
+        val id = habit(preferred = "08:00")
+        val today8 = LocalDate.now(zone).atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+        HabitReminders.fire(ctx, id, today8)
+        // Nobody tapped: the chain must continue on the next applicable day instead of ending today.
+        val tomorrow = LocalDate.now(zone).plusDays(1).atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+        assertTrue(alarms(id).any { it.triggerAtTime == tomorrow })
+    }
+
+    @Test fun aTapAfterMidnightStaysOnTheRemindersDay() = runBlocking {
+        val id = habit()
+        val yesterday = LocalDate.now(zone).minusDays(1)
+        HabitReminders.ack(ctx, id, "done", date = yesterday.toString())
+        val marks = db.habits().checkinsSince("0000-01-01").filter { it.habitId == id }
+        assertEquals(listOf(yesterday.toString()), marks.map { it.date })
+        assertTrue(alarms(id).isNotEmpty())
+    }
+
     @Test fun insistentHasItsOwnChannelWithSound() = runBlocking {
         val id = habit(intensity = "insistent")
         HabitReminders.fire(ctx, id, System.currentTimeMillis())
@@ -120,5 +143,132 @@ class HabitReminderFlowTest {
         assertNotNull(channel)
         assertTrue(channel!!.id.startsWith("habits_insistent_"))
         assertNotNull(channel.sound)
+    }
+
+    /** B2/rule 13: the body counts against the target and names the unit; a target of one with a unit says the same. */
+    @Test fun theBodyCountsAgainstTheTargetAndNamesTheUnit() = runBlocking {
+        nm.cancelAll()
+        val water = db.habits().insert(HabitRow(title = "Água", frequency = "daily", preferredTime = "08:00",
+            windowEnd = "22:00", everyMin = 120, dailyTarget = 8, unit = "copos", createdAt = 1))
+        val pages = db.habits().insert(HabitRow(title = "Ler", frequency = "daily", preferredTime = "08:00",
+            dailyTarget = 1, unit = "páginas", createdAt = 2))
+        HabitReminders.fire(ctx, water, todayAt(8))
+        HabitReminders.fire(ctx, pages, todayAt(8))
+        val waterText = shadowOf(nm).getNotification(HabitReminders.notificationId(water))!!
+            .extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString()
+        val pagesText = shadowOf(nm).getNotification(HabitReminders.notificationId(pages))!!
+            .extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString()
+        assertEquals(ctx.getString(R.string.habits_progress, 0, 8) + " · copos", waterText)
+        assertEquals(ctx.getString(R.string.habits_progress, 0, 1) + " · páginas", pagesText)
+    }
+
+    private fun todayAt(hour: Int, minute: Int = 0): Long =
+        LocalDate.now(zone).atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+
+    /** B2: every slot of the window is its own alert, and the alert carries the day's progress. */
+    @Test fun aWindowPostsAtEachSlotWithProgress() = runBlocking {
+        nm.cancelAll()
+        val id = db.habits().insert(HabitRow(title = "Água", frequency = "daily", preferredTime = "08:00",
+            windowEnd = "22:00", everyMin = 120, dailyTarget = 8, unit = "copos", createdAt = 1))
+        HabitReminders.fire(ctx, id, todayAt(8))
+        val first = shadowOf(nm).getNotification(HabitReminders.notificationId(id))
+        assertNotNull(first)
+        assertEquals(8, first.extras.getInt(android.app.Notification.EXTRA_PROGRESS_MAX))
+        assertEquals(0, first.extras.getInt(android.app.Notification.EXTRA_PROGRESS))
+        HabitReminders.ack(ctx, id, "partial", LocalDate.now(zone).toString(), delta = 1)
+        HabitReminders.fire(ctx, id, todayAt(10))
+        val second = shadowOf(nm).getNotification(HabitReminders.notificationId(id))
+        assertNotNull(second)
+        assertEquals(1, second.extras.getInt(android.app.Notification.EXTRA_PROGRESS))
+    }
+
+    /** B2: a day whose target is already met posts nothing, even when its next slot fires. */
+    @Test fun aReachedDayPostsNothing() = runBlocking {
+        val id = habit(preferred = "08:00")
+        val day = LocalDate.now(zone)
+        db.habits().upsertCheckin(com.past9.phoneaos.data.HabitCheckinRow(habitId = id, date = day.toString(),
+            state = "done", count = 1, at = 1))
+        nm.cancelAll()
+        HabitReminders.fire(ctx, id, todayAt(10))
+        assertTrue(shadowOf(nm).allNotifications.isEmpty())
+    }
+
+    /** B2: two ignored slots stretch the gap; one answer puts the cadence back. */
+    @Test fun ignoredSlotsDoubleTheGapAndAnAnswerResetsIt() = runBlocking {
+        val id = db.habits().insert(HabitRow(title = "Água", frequency = "daily", preferredTime = "08:00",
+            windowEnd = "22:00", everyMin = 120, dailyTarget = 8, createdAt = 1))
+        HabitReminders.fire(ctx, id, todayAt(8))
+        HabitReminders.fire(ctx, id, todayAt(10))
+        HabitReminders.fire(ctx, id, todayAt(12))
+        // Two in a row unanswered: after 12, skip 14 and ring at 16.
+        assertTrue(alarms(id).map { it.triggerAtTime }.toString(), alarms(id).any { it.triggerAtTime == todayAt(16) })
+        HabitReminders.ack(ctx, id, "partial", LocalDate.now(zone).toString(), delta = 1)
+        val row = db.habits().habit(id)!!
+        val expected = com.past9.phoneaos.habits.HabitSchedule.nextSlot(
+            row, java.time.ZonedDateTime.now(zone), LocalDate.now(zone),
+            com.past9.phoneaos.habits.HabitMark("partial", 1), com.past9.phoneaos.triggers.QuietHours(),
+        )!!.toInstant().toEpochMilli()
+        assertTrue(alarms(id).any { it.triggerAtTime == expected })
+    }
+
+    /** B2: snooze is one exact instant, not the next grid slot. */
+    @Test fun snoozeArmsTheInstantItPromises() = runBlocking {
+        val id = habit(preferred = "08:00")
+        HabitReminders.snooze(ctx, id, minutes = 30)
+        val armed = alarms(id).single().triggerAtTime
+        val expected = System.currentTimeMillis() + 30 * 60_000L
+        assertTrue(kotlin.math.abs(armed - expected) < 5_000L)
+    }
+
+    /** B2: "Silence today" leaves no alarm for the rest of the day. */
+    @Test fun silenceTodayClearsTheRestOfTheDay() = runBlocking {
+        val id = habit(preferred = "08:00")
+        HabitReminders.syncAll(ctx, force = true)
+        HabitReminders.silence(ctx, id)
+        assertTrue(alarms(id).isEmpty())
+        HabitReminders.syncAll(ctx, force = true)
+        // Re-arming after a silence skips today and points at tomorrow.
+        val tomorrow = LocalDate.now(zone).plusDays(1).atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+        assertTrue(alarms(id).any { it.triggerAtTime == tomorrow })
+    }
+
+    /** The urgent promise: an insistent habit under Do Not Disturb gets the twin channel that pierces it. */
+    @Test fun anUrgentInsistentHabitBypassesDndWhenPolicyAccessIsGranted() = runBlocking {
+        shadowOf(nm).setNotificationPolicyAccessGranted(true)
+        val id = habit(intensity = "insistent", urgent = true)
+        HabitReminders.fire(ctx, id, System.currentTimeMillis())
+        val channel = nm.getNotificationChannel("habits_insistent_default_dnd")
+        assertNotNull(channel)
+        assertTrue(channel!!.canBypassDnd())
+    }
+
+    /** Without the policy grant the system would ignore the flag, so the plain channel stays the honest answer. */
+    @Test fun anUrgentHabitWithoutPolicyAccessKeepsThePlainChannel() = runBlocking {
+        val id = habit(intensity = "insistent", urgent = true)
+        HabitReminders.fire(ctx, id, System.currentTimeMillis())
+        assertNull(nm.getNotificationChannel("habits_insistent_default_dnd"))
+        val plain = nm.getNotificationChannel("habits_insistent_default")
+        assertNotNull(plain)
+        assertFalse(plain!!.canBypassDnd())
+    }
+
+    /** Urgency is a promise only the insistent profile can keep; a normal habit honors quiet hours. */
+    @Test fun urgencyNeverEscapesANonInsistentHabit() = runBlocking {
+        shadowOf(nm).setNotificationPolicyAccessGranted(true)
+        val id = habit(intensity = "normal", urgent = true)
+        HabitReminders.fire(ctx, id, System.currentTimeMillis())
+        assertNull(nm.getNotificationChannel("habits_insistent_default_dnd"))
+    }
+
+    /** A reminder inside quiet hours is armed only when the habit promised to break through them. */
+    @Test fun anUrgentHabitArmsTheQuietSlotOthersSkip() = runBlocking {
+        // Spelled out rather than inherited: the point of the test is this window, not the default one.
+        App.graph(ctx).settings.setExtraNow("quiet_hours", "23:00-07:00")
+        val urgent = habit(intensity = "insistent", preferred = "06:00", urgent = true)
+        val plain = habit(intensity = "insistent", preferred = "06:00")
+        HabitReminders.syncAll(ctx, force = true)
+        val at = alarms(urgent).single().triggerAtTime
+        assertEquals(6, Instant.ofEpochMilli(at).atZone(zone).hour)
+        assertEquals(0, alarms(plain).size)
     }
 }

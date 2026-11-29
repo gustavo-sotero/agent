@@ -20,6 +20,9 @@ class NotificationReader : NotificationListenerService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     companion object {
+        /** Notifications are kept for this many days; every retention line is derived from it. */
+        const val RETENTION_DAYS = 7
+
         /** The listener while the system has it bound: how a notification's own buttons are reached. */
         @Volatile var live: NotificationReader? = null
     }
@@ -55,7 +58,7 @@ class NotificationReader : NotificationListenerService() {
             val row = NotificationRow(pkg = sbn.packageName, app = app, title = title, text = text, postedAt = sbn.postTime)
             val id = dao.insert(row)
             com.past9.phoneaos.inbox.InboxCollect.ingest(applicationContext, listOf(row.copy(id = id)))
-            dao.prune(System.currentTimeMillis() - 7 * 86_400_000L)
+            dao.prune(System.currentTimeMillis() - RETENTION_DAYS * 86_400_000L)
             if (!live) return@launch
             g.db.triggers().list().filter { it.enabled && it.kind == "notification" }.forEach { t ->
                 val (pkg, word) = t.spec.split("|", limit = 2).let { it[0] to it.getOrElse(1) { "" } }

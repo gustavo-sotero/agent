@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">വെള്ളം കുടിക്കുക</string>
+    <string name="habits_template_walk">നടക്കുക</string>
+    <string name="habits_template_read">വായിക്കുക</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">ശീലം സൃഷ്ടിക്കുക</string>
+    <string name="habits_water_unit">ഗ്ലാസ്</string>
+    <string name="home_digest">അക്കങ്ങളിൽ നിങ്ങളുടെ ദിവസം</string>
+    <string name="home_digest_tasks">ജോലികൾ</string>
+    <string name="home_digest_overdue">കാലഹരണപ്പെട്ടത്</string>
+    <string name="home_digest_habits">ശീലങ്ങൾ</string>
+    <string name="home_digest_next">അടുത്ത ഓർമ്മപ്പെടുത്തൽ</string>
+    <string name="home_capture">ജോലി ചേർക്കുക</string>
     <string name="home_settings">ക്രമീകരണങ്ങൾ</string>
     <string name="home_right_now">ഇപ്പോൾ</string>
     <string name="home_open_profile">പ്രൊഫൈൽ തുറക്കുക</string>
@@ -64,7 +76,7 @@
     <string name="home_when_notif">പൊരുത്തപ്പെടുന്ന അറിയിപ്പ് വരുമ്പോൾ</string>
     <string name="home_overdue">കാലാവധി കഴിഞ്ഞു</string>
     <string name="home_due">സമയപരിധി %1$s</string>
-    <string name="home_tab_home">ഹോം</string>
+    <string name="home_tab_home">അവലോകനം</string>
     <string name="home_tab_tasks">ടാസ്‌ക്കുകൾ</string>
     <string name="home_tab_memory">ഓർമ്മ</string>
     <string name="home_tab_routines">ദിനചര്യകൾ</string>
@@ -481,4 +493,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">സ്ഥാനം എപ്പോഴും അനുവദിച്ചിട്ടില്ല, അതിനാൽ സ്ഥലങ്ങൾക്ക് ഓർമ്മിപ്പിക്കാനാവില്ല.</string>
+    <string name="tasks_when_exact">തീയതിയും സമയവും സജ്ജമാക്കുക</string>
+    <string name="habits_time_invalid">07:30 പോലെയുള്ള സമയം ഉപയോഗിക്കുക.</string>
+    <string name="tasks_other_date">മറ്റൊരു തീയതി…</string>
+    <string name="tasks_more_options">കൂടുതൽ ഓപ്ഷനുകൾ</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">ദൈനംദിന ലക്ഷ്യം</string>
+    <string name="habits_unit">യൂണിറ്റ്</string>
+    <string name="habits_window">സമയവ്യാപ്തി</string>
+    <string name="habits_every">ഓരോ</string>
+    <string name="habits_preview">ഇന്ന്: %1$s</string>
+    <string name="habits_target_suggested">%1$d ഉപയോഗിക്കുക</string>
+    <string name="habits_target_mismatch">ഈ സമയവ്യാപ്തിക്ക് അയക്കാവുന്ന ഓർമ്മപ്പെടുത്തലുകളേക്കാൾ ലക്ഷ്യം കൂടുതലാണ്.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 ഓർമ്മപ്പെടുത്തൽ</item>
+        <item quantity="other">%1$d ഓർമ്മപ്പെടുത്തലുകൾ</item>
+    </plurals>
+    <string name="habits_silence_today">ഇന്ന് നിശബ്ദമാക്കുക</string>
+    <string name="habits_progress">%2$d ൽ %1$d</string>
 </resources>

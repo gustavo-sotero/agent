@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">Beu aigua</string>
+    <string name="habits_template_walk">Camina</string>
+    <string name="habits_template_read">Llegeix</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Crea un hàbit</string>
+    <string name="habits_water_unit">gots</string>
+    <string name="home_digest">El teu dia en xifres</string>
+    <string name="home_digest_tasks">Tasques</string>
+    <string name="home_digest_overdue">Endarrerides</string>
+    <string name="home_digest_habits">Hàbits</string>
+    <string name="home_digest_next">Proper recordatori</string>
+    <string name="home_capture">Afegeix una tasca</string>
     <string name="home_settings">Configuració</string>
     <string name="home_right_now">ARA MATEIX</string>
     <string name="home_open_profile">Obre el perfil</string>
@@ -67,7 +79,7 @@
     <string name="home_when_notif">Quan arribi una notificació que coincideixi</string>
     <string name="home_overdue">Endarrerida</string>
     <string name="home_due">Per al %1$s</string>
-    <string name="home_tab_home">Inici</string>
+    <string name="home_tab_home">Visió general</string>
     <string name="home_tab_tasks">Tasques</string>
     <string name="home_tab_memory">Memòria</string>
     <string name="home_tab_routines">Rutines</string>
@@ -498,4 +510,23 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">La ubicació no està permesa sempre, així que els llocs no et poden recordar.</string>
+    <string name="tasks_when_exact">Defineix la data i l\'hora</string>
+    <string name="habits_time_invalid">Fes servir una hora com ara les 07:30.</string>
+    <string name="tasks_other_date">Una altra data…</string>
+    <string name="tasks_more_options">Més opcions</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Objectiu diari</string>
+    <string name="habits_unit">Unitat</string>
+    <string name="habits_window">Finestra</string>
+    <string name="habits_every">Cada</string>
+    <string name="habits_preview">Avui: %1$s</string>
+    <string name="habits_target_suggested">Usa %1$d</string>
+    <string name="habits_target_mismatch">L\'objectiu supera els recordatoris que aquesta finestra pot enviar.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 recordatori</item>
+        <item quantity="many">%1$d recordatoris</item>
+        <item quantity="other">%1$d recordatoris</item>
+    </plurals>
+    <string name="habits_silence_today">Silencia avui</string>
+    <string name="habits_progress">%1$d de %2$d</string>
 </resources>

@@ -8,7 +8,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -36,6 +39,7 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import kotlinx.coroutines.runBlocking
 
 /**
  * Settings > Model routing (issue #64): a row each for Chat, Routines and Watchers, a slide-up sheet (never a pop-up) with
@@ -81,13 +85,15 @@ open class ModelRoutingUiTest(private val dark: Boolean) {
         rule.mainClock.advanceTimeBy(1200)
     }
 
-    private fun tap(tag: String, scroll: Boolean = false) { rule.onNodeWithTag(tag).apply { if (scroll) performScrollTo() }.performClick(); rule.waitForIdle() }
+    private fun scrollToTag(tag: String) { rule.onNode(hasScrollAction()).performScrollToNode(hasTestTag(tag)) }
+    private fun tap(tag: String, scroll: Boolean = false) { if (scroll) scrollToTag(tag); rule.onNodeWithTag(tag).performClick(); rule.waitForIdle() }
 
     private fun shot(name: String) = rule.onRoot().captureRoboImage(File("build/design/model-routing-$name-$width-${if (dark) "dark" else "light"}.png").path)
 
     @Test fun nothingIsChosenUntilTheUserChoosesSoEveryRowSaysSameAsDefault() {
         showSettings(settings(), actions(Calls()))
-        rule.onNodeWithTag("routing-row-CHAT").performScrollTo().assertIsDisplayed()
+        scrollToTag("routing-row-CHAT")
+        rule.onNodeWithTag("routing-row-CHAT").assertIsDisplayed()
         assertEquals(3, rule.onAllNodesWithText("Same as default").fetchSemanticsNodes().size)
         rule.onNodeWithText("Model routing", ignoreCase = true).assertExists()
         rule.onNodeWithText("Watchers").assertExists()
@@ -95,11 +101,11 @@ open class ModelRoutingUiTest(private val dark: Boolean) {
 
     @Test fun aRowShowsTheChosenAccountAndModel() {
         showSettings(settings(mapOf(ModelRoute.CHAT to RouteChoice(Provider.OPENAI, "gpt-small"), ModelRoute.WATCHER to RouteChoice(Provider.OPENROUTER, "vendor/some-model"))), actions(Calls()))
-        rule.onNodeWithTag("routing-row-CHAT").performScrollTo()
+        scrollToTag("routing-row-CHAT")
         rule.onNodeWithText("OpenAI · gpt-small").assertExists()
         rule.onNodeWithText("OpenRouter · some-model").assertExists()
         assertEquals(1, rule.onAllNodesWithText("Same as default").fetchSemanticsNodes().size)
-        rule.onNodeWithTag("routing-row-WATCHER").performScrollTo()
+        scrollToTag("routing-row-WATCHER")
         shot("section")
     }
 
@@ -140,6 +146,59 @@ open class ModelRoutingUiTest(private val dark: Boolean) {
         showSettings(settings(), actions(Calls(), accounts = emptyList()))
         tap("routing-row-CHAT", scroll = true)
         rule.onNodeWithText("Save an API key for a provider first, then it shows up here.").assertExists()
+    }
+
+    @Test fun noAccountsOffersAddKey() {
+        var added = 0
+        rule.setContent {
+            AppTheme(dark = dark) {
+                CompositionLocalProvider(LocalSheetPreview provides true) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                        ModelRoutingSheet(ModelRoute.CHAT, null, RoutingActions(accounts = { emptyList() }, onAddKey = { added++ })) {}
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(900)
+        rule.onNodeWithTag("routing-add-key").performClick()
+        assertEquals(1, added)
+    }
+
+    @Test fun retryUsesTheExplicitRetryOperation() {
+        var initial = 0
+        var retried = 0
+        val actions = RoutingActions(
+            accounts = { listOf(Provider.OPENAI) },
+            models = { initial++; throw IllegalStateException("offline") },
+            retry = { retried++; listOf(ModelInfo("gpt-5", "GPT 5", true, "2026-11-01")) },
+        )
+        rule.setContent {
+            AppTheme(dark = dark) {
+                CompositionLocalProvider(LocalSheetPreview provides true) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { ModelRoutingSheet(ModelRoute.CHAT, null, actions) {} }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(900)
+        rule.onNodeWithTag("routing-retry").performClick()
+        rule.mainClock.advanceTimeBy(900)
+        rule.onNodeWithTag("routing-model-gpt-5").assertExists()
+        assertEquals(1, initial); assertEquals(1, retried)
+    }
+
+    @Test fun aFailedInitialLoadNeverSetsARoute() {
+        val c = Calls()
+        rule.setContent {
+            AppTheme(dark = dark) {
+                CompositionLocalProvider(LocalSheetPreview provides true) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                        ModelRoutingSheet(ModelRoute.CHAT, null, RoutingActions(accounts = { listOf(Provider.OPENAI) }, models = { throw IllegalStateException("offline") }, set = { r, p, m -> c.set += Triple(r, p, m) })) {}
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(900)
+        assertTrue(c.set.isEmpty())
     }
 
     @Test fun theSheetOnItsOwnAtThisWidth() {

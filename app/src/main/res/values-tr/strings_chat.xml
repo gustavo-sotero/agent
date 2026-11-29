@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">Günün</string>
+    <string name="ui_drawer_agent">Ajan</string>
     <string name="chat_earlier_messages">Önceki mesajlar</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d yeni</item>
@@ -195,4 +197,11 @@
     <string name="openui_sent">Gönderildi</string>
     <string name="openui_rated">5 üzerinden %1$s puan</string>
     <string name="openui_rated_reviews">5 üzerinden %1$s puan, %2$s yorum</string>
+    <string name="chat_sending">Gönderiliyor</string>
+    <string name="chat_preparing_voice">Sesli mesajın hazırlanıyor</string>
+    <string name="chat_photo_removed">Fotoğraf kaldırıldı.</string>
+    <string name="chat_document_removed">Belge kaldırıldı.</string>
+    <string name="chat_history_position">%3$d içinde %1$d–%2$d</string>
+    <string name="chat_history_beginning">Başlangıç</string>
+    <string name="chat_history_later">Sonraki mesajlar</string>
 </resources>

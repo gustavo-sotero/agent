@@ -3,6 +3,8 @@ package com.past9.phoneaos.people
 import com.past9.phoneaos.data.PeopleDao
 import com.past9.phoneaos.data.PersonLogRow
 import com.past9.phoneaos.data.PersonRow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -54,7 +56,93 @@ data class Person(
     val lastLogAt: Long? = null,
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
-)
+    /** Optional, sealed with the rest of the row, masked by default and never sent to tools or reminders. */
+    val phone: String? = null,
+    val email: String? = null,
+    val favorite: Boolean = false,
+) {
+    /** Never let a contact value reach a log, crash report or console through a data-class toString. */
+    override fun toString(): String =
+        "Person(id=$id, name=$name, favorite=$favorite, dates=${dates.size}, gifts=${gifts.size}, hasPhone=${phone != null}, hasEmail=${email != null})"
+}
+
+/** Every row a People read could open, plus the ids it could not: unreadable rows are reported, never dropped. */
+data class PeopleReadResult(val people: List<Person>, val corruptIds: List<Long>, val totalCount: Int, val scanCapped: Boolean)
+
+/** One person by id: a row that is gone is different from a row that will not open. */
+sealed interface PersonLookup {
+    data class Found(val person: Person) : PersonLookup
+    data object Missing : PersonLookup
+    data class Corrupt(val id: Long) : PersonLookup
+}
+
+/** A validated phone/email pair; a blank value means "not set", never an empty string in the row. */
+sealed interface ContactValidation {
+    data class Valid(val phone: String?, val email: String?) : ContactValidation
+    data object InvalidPhone : ContactValidation
+    data object InvalidEmail : ContactValidation
+}
+
+/** What adding a person did. A duplicate carries the person already there, so the sheet can offer it. */
+sealed interface PersonWriteResult {
+    data class Added(val person: Person) : PersonWriteResult
+    data class Duplicate(val existing: Person) : PersonWriteResult
+    data object Invalid : PersonWriteResult
+}
+
+/** What reading the phone's contacts did: denial and a provider failure are not "nobody new". */
+sealed interface ContactsImportResult {
+    data class Added(val count: Int) : ContactsImportResult
+    data object Denied : ContactsImportResult
+    data object Failed : ContactsImportResult
+}
+
+/** Thrown by a direct repository write so a caller cannot silently double a name. */
+class DuplicatePersonException(val existing: Person) : Exception("A person called ${existing.name} is already there")
+
+/**
+ * Phone and email are personal data: optional, bounded, structurally checked, and masked until asked for. The rules
+ * are the app's own (no libphonenumber, no server): a leading + then digits with ordinary punctuation, 3-20 digits.
+ */
+object PersonContacts {
+    const val MAX_PHONE = 64
+    const val MAX_EMAIL = 254
+    const val MAX_LOCAL = 64
+
+    fun validate(rawPhone: String?, rawEmail: String?): ContactValidation {
+        val phone = rawPhone?.trim().orEmpty().ifBlank { null }
+        if (phone != null) {
+            if (phone.length > MAX_PHONE) return ContactValidation.InvalidPhone
+            val body = phone.removePrefix("+")
+            if ('+' in body) return ContactValidation.InvalidPhone
+            if (body.any { it !in "0123456789 ()-." }) return ContactValidation.InvalidPhone
+            if (body.count { it.isDigit() } !in 3..20) return ContactValidation.InvalidPhone
+        }
+        val email = rawEmail?.trim().orEmpty().ifBlank { null }
+        if (email != null) {
+            if (email.length > MAX_EMAIL) return ContactValidation.InvalidEmail
+            if (email.any { it.isWhitespace() || it.isISOControl() }) return ContactValidation.InvalidEmail
+            val at = email.indexOf('@')
+            if (at <= 0 || at != email.lastIndexOf('@') || at == email.length - 1) return ContactValidation.InvalidEmail
+            val local = email.substring(0, at)
+            val domain = email.substring(at + 1)
+            if (local.length > MAX_LOCAL) return ContactValidation.InvalidEmail
+            val labels = domain.split('.')
+            if (labels.size < 2) return ContactValidation.InvalidEmail
+            if (labels.any { it.isEmpty() || it.length > 63 }) return ContactValidation.InvalidEmail
+            if (labels.any { l -> l.any { c -> !(c.isLetterOrDigit() || c == '-') } }) return ContactValidation.InvalidEmail
+            if (labels.any { it.startsWith('-') || it.endsWith('-') }) return ContactValidation.InvalidEmail
+        }
+        return ContactValidation.Valid(phone, email)
+    }
+
+    /** Shown until the person taps Reveal: the last two digits, or the shape of the address. */
+    fun maskPhone(phone: String?): String? = phone?.let { p -> val s = p.filter { it.isDigit() }; if (s.length <= 2) "•••" else "••• " + s.takeLast(2) }
+    fun maskEmail(email: String?): String? = email?.let { e ->
+        val at = e.indexOf('@')
+        if (at <= 0) "•••" else e.take(1) + "•••" + e.substring(at)
+    }
+}
 
 /** One entry on a person's timeline. */
 data class PersonLog(val id: Long, val personId: Long, val kind: String, val text: String, val at: Long) {
@@ -83,9 +171,29 @@ class PeopleRepository(
     private val clock: () -> Long = System::currentTimeMillis,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
 ) {
-    suspend fun people(): List<Person> = dao.list().mapNotNull { runCatching { open(it) }.getOrNull() }
+    /** One write at a time: a name check and the insert that follows it can never interleave. */
+    private val writeLock = Mutex()
 
-    suspend fun person(id: Long): Person? = dao.person(id)?.let { runCatching { open(it) }.getOrNull() }
+    suspend fun people(): List<Person> = load(SCAN_LIMIT).people
+
+    /** Bounded read: at most [limit] sealed rows, with the ids that would not open reported beside the valid ones. */
+    suspend fun load(limit: Int = SCAN_LIMIT): PeopleReadResult {
+        val capped = limit.coerceIn(1, SCAN_LIMIT)
+        val total = dao.count()
+        val rows = dao.page(0L, capped)
+        val valid = ArrayList<Person>(rows.size)
+        val corrupt = ArrayList<Long>()
+        for (row in rows) runCatching { open(row) }.fold({ valid += it }, { corrupt += row.id })
+        return PeopleReadResult(valid, corrupt, total, total > rows.size)
+    }
+
+    /** [PersonLookup.Missing] and [PersonLookup.Corrupt] are different answers: a row that will not open is not gone. */
+    suspend fun personLookup(id: Long): PersonLookup {
+        val row = dao.person(id) ?: return PersonLookup.Missing
+        return runCatching { open(row) }.fold({ PersonLookup.Found(it) }, { PersonLookup.Corrupt(id) })
+    }
+
+    suspend fun person(id: Long): Person? = (personLookup(id) as? PersonLookup.Found)?.person
 
     /** A person by id, or by name (exact first, then any page whose name contains what was said). */
     suspend fun find(idOrName: String): Person? {
@@ -98,20 +206,75 @@ class PeopleRepository(
             ?: all.firstOrNull { it.name.contains(want, true) }
     }
 
-    suspend fun logs(personId: Long): List<PersonLog> = dao.logs(personId).mapNotNull { row ->
-        runCatching {
-            val o = JSONObject(cipher.open(row.sealed))
-            PersonLog(row.id, row.personId, PersonLog.normalise(o.optString("kind")), o.optString("text"), row.at)
-        }.getOrNull()
+    suspend fun logs(personId: Long): List<PersonLog> = dao.logs(personId).mapNotNull(::logOf)
+
+    /** A 50-row keyset page of a timeline: pass null for the first page. */
+    suspend fun logsPage(personId: Long, after: PersonLog?, limit: Int = 50): List<PersonLog> {
+        val rows = dao.logsPage(personId, after?.at ?: Long.MAX_VALUE, after?.id ?: Long.MAX_VALUE, limit.coerceIn(1, 50))
+        return rows.mapNotNull(::logOf)
     }
 
-    /** Add a person. Returns the id; a name that already exists is refused (see [find]) rather than doubled. */
-    suspend fun add(name: String, note: String = ""): Long {
+    suspend fun logCount(personId: Long): Int = dao.logCount(personId)
+
+    private fun logOf(row: PersonLogRow): PersonLog? = runCatching {
+        val o = JSONObject(cipher.open(row.sealed))
+        PersonLog(row.id, row.personId, PersonLog.normalise(o.optString("kind")), o.optString("text"), row.at)
+    }.getOrNull()
+
+    /**
+     * Add a person. A name that is already there (trimmed, case-insensitive) is refused with the existing person
+     * rather than doubled; the UI turns that into Open existing / Edit name.
+     */
+    suspend fun add(name: String, note: String = "", phone: String? = null, email: String? = null, favorite: Boolean = false): Long {
         val clean = name.trim().ifBlank { "Someone" }
-        val now = clock()
-        val sealed = cipher.seal(body(person = null, name = clean, note = note))
-        return dao.insertPerson(PersonRow(sealed = sealed, createdAt = now, updatedAt = now))
+        val contacts = PersonContacts.validate(phone, email)
+        val p = contacts as? ContactValidation.Valid ?: throw IllegalArgumentException("invalid contact")
+        return writeLock.withLock {
+            existingNamed(clean, exceptId = null)?.let { throw DuplicatePersonException(it) }
+            val now = clock()
+            val sealed = cipher.seal(body(person = null, name = clean, note = note, phone = p.phone, email = p.email, favorite = favorite))
+            dao.insertPerson(PersonRow(sealed = sealed, createdAt = now, updatedAt = now))
+        }
     }
+
+    /** The UI's add: a duplicate is a result, never an exception escaping the route. */
+    suspend fun tryAdd(name: String, note: String = "", phone: String? = null, email: String? = null): PersonWriteResult = try {
+        val id = add(name, note, phone, email)
+        val p = person(id)
+        if (p == null) PersonWriteResult.Invalid else PersonWriteResult.Added(p)
+    } catch (e: DuplicatePersonException) {
+        PersonWriteResult.Duplicate(e.existing)
+    } catch (e: IllegalArgumentException) {
+        PersonWriteResult.Invalid
+    }
+
+    /** Replace a person's optional contacts. Invalid input writes nothing; blank clears the field. */
+    suspend fun saveContact(personId: Long, phone: String?, email: String?, favorite: Boolean? = null): ContactValidation {
+        val valid = PersonContacts.validate(phone, email)
+        if (valid !is ContactValidation.Valid) return valid
+        writeLock.withLock {
+            edit(personId) { p -> p.copy(phone = valid.phone, email = valid.email, favorite = favorite ?: p.favorite) to null }
+        }
+        return valid
+    }
+
+    suspend fun setFavorite(personId: Long, on: Boolean) = writeLock.withLock {
+        edit(personId) { p -> p.copy(favorite = on) to null }
+    }
+
+    /** Delete only the exact ids the user saw and that still refuse to open. Anything readable is kept. */
+    suspend fun deleteCorrupt(ids: List<Long>): Int = writeLock.withLock {
+        var deleted = 0
+        for (id in ids.distinct()) {
+            val row = dao.person(id) ?: continue
+            if (runCatching { open(row) }.isFailure) { dao.deleteLogs(id); dao.deletePerson(id); deleted++ }
+        }
+        deleted
+    }
+
+    /** The people whose trimmed name equals [name] case-insensitively, ignoring [exceptId]. */
+    private suspend fun existingNamed(name: String, exceptId: Long?): Person? =
+        load(SCAN_LIMIT).people.firstOrNull { it.id != exceptId && it.name.trim().equals(name.trim(), true) }
 
     suspend fun log(personId: Long, kind: String, text: String, at: Long = clock()): Long {
         val row = JSONObject().put("kind", PersonLog.normalise(kind)).put("text", text.trim())
@@ -136,7 +299,11 @@ class PeopleRepository(
     suspend fun removeDate(personId: Long, key: String) { edit(personId) { p -> p.copy(dates = p.dates.filterNot { it.key == key }) to null } }
     suspend fun removeGift(personId: Long, key: String) { edit(personId) { p -> p.copy(gifts = p.gifts.filterNot { it.key == key }) to null } }
 
-    suspend fun rename(personId: Long, name: String) { edit(personId) { p -> p.copy(name = name.trim().ifBlank { p.name }) to null } }
+    suspend fun rename(personId: Long, name: String) = writeLock.withLock {
+        val clean = name.trim().ifBlank { "Someone" }
+        existingNamed(clean, exceptId = personId)?.let { throw DuplicatePersonException(it) }
+        edit(personId) { p -> p.copy(name = clean) to null }
+    }
 
     suspend fun delete(personId: Long) { dao.deleteLogs(personId); dao.deletePerson(personId) }
     suspend fun deleteLog(id: Long) = dao.deleteLog(id)
@@ -165,7 +332,7 @@ class PeopleRepository(
         val current = open(row)
         val (next, key) = change(current)
         val now = clock()
-        dao.updatePerson(row.copy(sealed = cipher.seal(body(next, next.name, next.note)), updatedAt = now))
+        dao.updatePerson(row.copy(sealed = cipher.seal(body(next, next.name, next.note, next.phone, next.email, next.favorite)), updatedAt = now))
         return key
     }
 
@@ -179,16 +346,28 @@ class PeopleRepository(
             val g = a.optJSONObject(i) ?: return@mapNotNull null
             GiftIdea(g.optString("key"), g.optString("text"), g.optString("occasion"), g.optBoolean("given"))
         } }.orEmpty()
-        return Person(row.id, o.optString("name"), o.optString("note"), dates, gifts, row.lastLogAt, row.createdAt, row.updatedAt)
+        // Old rows carry no contacts: they open as null/null/false and keep working.
+        return Person(row.id, o.optString("name"), o.optString("note"), dates, gifts, row.lastLogAt, row.createdAt, row.updatedAt,
+            o.optString("phone").takeIf { it.isNotBlank() },
+            o.optString("email").takeIf { it.isNotBlank() },
+            o.optBoolean("favorite", false))
     }
 
-    private fun body(person: Person?, name: String, note: String): String {
+    private fun body(person: Person?, name: String, note: String, phone: String? = null, email: String? = null, favorite: Boolean = false): String {
         val o = JSONObject().put("name", name).put("note", note)
+        phone?.takeIf { it.isNotBlank() }?.let { o.put("phone", it) }
+        email?.takeIf { it.isNotBlank() }?.let { o.put("email", it) }
+        o.put("favorite", favorite)
         o.put("dates", JSONArray().apply { person?.dates?.forEach { d ->
             put(JSONObject().put("key", d.key).put("label", d.label).put("date", d.date.toString()).put("yearly", d.yearly).put("daysBefore", d.daysBefore)) } })
         o.put("gifts", JSONArray().apply { person?.gifts?.forEach { g ->
             put(JSONObject().put("key", g.key).put("text", g.text).put("occasion", g.occasion).put("given", g.given)) } })
         return o.toString()
+    }
+
+    companion object {
+        /** The audit's read ceiling: at most 5,000 sealed rows opened per load. */
+        const val SCAN_LIMIT = 5_000
     }
 }
 
@@ -235,23 +414,29 @@ fun parsePersonDate(text: String, today: LocalDate = LocalDate.now()): LocalDate
     val t = text.trim().replace(",", " ").replace(Regex("\\s+"), " ")
     if (t.isEmpty()) return null
     val month = { name: String -> Month.entries.firstOrNull { it.name.lowercase().startsWith(name.take(3).lowercase()) } }
-    runCatching { LocalDate.parse(t) }.getOrNull()?.let { return it }
+    runCatching { LocalDate.parse(t) }.getOrNull()?.let { return it.takeIf { d -> d.year == 0 || d.year.isPersonYear() } }
     Regex("""^(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?$""").find(t)?.let { m ->
         val d = m.groupValues[1].toInt(); val mo = m.groupValues[2].toInt(); val y = m.groupValues[3].ifBlank { "0" }.toInt()
-        return runCatching { LocalDate.of(y, mo, d) }.getOrNull()
+        return runCatching { LocalDate.of(y, mo, d) }.getOrNull()?.takeIf { it.year.isPersonYear() }
     }
     Regex("""^(\d{1,2})[\s-]+([A-Za-z]+)(?:[\s-]+(\d{4}))?$""").find(t)?.let { m ->
         val d = m.groupValues[1].toInt(); val mo = month(m.groupValues[2]) ?: return null
         val y = m.groupValues[3].ifBlank { "0" }.toInt()
-        return runCatching { LocalDate.of(y, mo, d) }.getOrNull()
+        return runCatching { LocalDate.of(y, mo, d) }.getOrNull()?.takeIf { it.year.isPersonYear() }
     }
     Regex("""^([A-Za-z]+)[\s-]+(\d{1,2})(?:[\s-]+(\d{4}))?$""").find(t)?.let { m ->
         val mo = month(m.groupValues[1]) ?: return null
         val d = m.groupValues[2].toInt(); val y = m.groupValues[3].ifBlank { "0" }.toInt()
-        return runCatching { LocalDate.of(y, mo, d) }.getOrNull()
+        return runCatching { LocalDate.of(y, mo, d) }.getOrNull()?.takeIf { it.year.isPersonYear() }
     }
     return null
 }
+
+/**
+ * The years a person can mean on a birthday or an anniversary: none at all (0, a date whose year he never knew), or
+ * one a person could have lived through. A pasted 1850 or 3000 is a typo, not a date, and the field says so.
+ */
+private fun Int.isPersonYear(): Boolean = this == 0 || this in 1900..2100
 
 /** A calendar day in words: "8 Nov", or "8 Nov 2025" when it is not this year. */
 fun addDateLabel(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String {

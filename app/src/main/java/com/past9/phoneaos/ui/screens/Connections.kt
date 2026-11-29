@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.toShape
 import androidx.compose.ui.Alignment
@@ -28,6 +29,10 @@ import com.past9.phoneaos.ui.SectionHeader
 import com.past9.phoneaos.ui.StatusPill
 import com.past9.phoneaos.ui.SubScreen
 import com.past9.phoneaos.ui.theme.LocalExtra
+import com.past9.phoneaos.connections.PendingAuth
+import com.past9.phoneaos.connections.ConnectionCheckResult
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.launch
 
 data class ConnectionsState(
     val hasKey: Boolean = false,
@@ -63,6 +68,8 @@ data class ConnectionsState(
     val devices: List<com.past9.phoneaos.remote.MeshDevice> = emptyList(),
     /** His mini-apps (made on the computer), for the Apps line. */
     val miniApps: List<com.past9.phoneaos.miniapps.MiniAppInfo> = emptyList(),
+    /** OAuth attempts still waiting for the person, bounded and self-pruning. */
+    val pendingAuth: List<PendingAuth> = emptyList(),
 )
 
 data class ConnectionsActions(
@@ -96,6 +103,10 @@ data class ConnectionsActions(
     val onMiniApps: () -> Unit = {},
     /** Linked devices: order, roles, add another (Settings > Linked devices). */
     val onLinkedDevices: () -> Unit = {},
+    /** A read-only status read: never connect, disconnect or change a rule. */
+    val onCheck: suspend (Connection) -> ConnectionCheckResult = { ConnectionCheckResult.Failed(null) },
+    /** Reopen a stored, still-valid local HTTPS link; it never starts another OAuth attempt. */
+    val onResumePending: (PendingAuth) -> Unit = {},
 )
 
 /**
@@ -103,8 +114,13 @@ data class ConnectionsActions(
  * one app that are the same sign-in (same email or name, or the app names nobody) are one row; second is how many
  * connections it stands for.
  */
-fun accountRows(connected: List<Connection>): List<Pair<Connection, Int>> =
-    connected.filter { it.status == "ACTIVE" }.distinctBy { it.id }.groupBy { it.toolkit to identityOf(it).lowercase() }.values.map { it.first() to it.size }
+fun accountRows(connected: List<Connection>): List<Pair<Connection, Int>> {
+    val seen = HashSet<String>()
+    val active = connected.filter { it.status == "ACTIVE" && seen.add(it.id) }.groupBy { it.toolkit to identityOf(it).lowercase() }.values.map { it.first() to it.size }
+    // Pending, failed and expired accounts stay visible as their own truthful rows, never folded into duplicates.
+    val others = connected.filter { it.status != "ACTIVE" && seen.add(it.id) }.map { it to 1 }
+    return active + others
+}
 
 /**
  * The computer's profiles as sheet choices, General first. General holds none of his accounts, which is exactly what
@@ -130,24 +146,53 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
     var appsOpen by remember { mutableStateOf(initialAppsOpen) }
     // Machines: "list", "new", or a machine id being edited.
     var sheet by remember { mutableStateOf(initialSheet) }
+    // Three actions here cannot be taken back: they ask first, in a sheet above whatever was open.
+    var keepAsk by remember { mutableStateOf<Triple<String, Connection, List<Connection>>?>(null) }
+    var removeKeyAsk by remember { mutableStateOf(false) }
+    var disconnectAsk by remember { mutableStateOf<Connection?>(null) }
+    // Both catalogues stop at their cap; "Show all" widens this screen's list (D11-style disclosure) without raising the cap.
+    var allRemote by rememberSaveable { mutableStateOf(false) }
+    var allLocal by rememberSaveable { mutableStateOf(false) }
     val logos = state.toolkits.associate { it.slug to it.logo }
     when (val sh = sheet) {
         null -> {}
-        "profile:new" -> ProfileSheet(null, state.connected.map { it.ref() }, logos, state.browserProfiles, actions.profile) { sheet = null }
-        else -> if (sh.startsWith("profile:")) ProfileSheet(state.profiles.firstOrNull { it.id == sh.removePrefix("profile:") }, state.connected.map { it.ref() }, logos, state.browserProfiles, actions.profile) { sheet = null }
+        "profile:new" -> ProfileSheet(null, state.connected.map { it.ref() }, logos, state.browserProfiles, actions.profile, { sheet = null }, profileCount = state.profiles.size)
+        else -> if (sh.startsWith("profile:")) ProfileSheet(state.profiles.firstOrNull { it.id == sh.removePrefix("profile:") }, state.connected.map { it.ref() }, logos, state.browserProfiles, actions.profile, { sheet = null }, profileCount = state.profiles.size)
             else if (sh.startsWith("account:")) state.connected.firstOrNull { it.id == sh.removePrefix("account:") }?.let { c ->
                 AccountSheet(c.ref(), logos[c.toolkit].orEmpty(), state.rules[c.id] ?: com.past9.phoneaos.data.AccountRules.DEFAULT, state.profiles, actions.profile,
-                    onDisconnect = { actions.onDisconnect(c) }) { sheet = null }
+                    onDisconnect = { sheet = null; disconnectAsk = c }) { sheet = null }
+            }
+            else if (sh.startsWith("detail:")) state.connected.firstOrNull { it.id == sh.removePrefix("detail:") }?.let { c ->
+                ConnectionDetailSheet(c, state.toolkits.firstOrNull { it.slug == c.toolkit }?.name ?: prettySlug(c.toolkit),
+                    logos[c.toolkit].orEmpty(), state.remote, actions.onCheck) { sheet = null }
             }
     }
     when (val sh = sheet) {
         null -> {}
-        else -> if (sh.startsWith("profile:") || sh.startsWith("account:")) {} else when (sh) {
+        else -> if (sh.startsWith("profile:") || sh.startsWith("account:") || sh.startsWith("detail:")) {} else when (sh) {
         "learned" -> LearnedSheet(state.learned, actions, onDismiss = { sheet = null }, remote = state.remote)
         "list" -> MachinesSheet(state.machines, actions.machine, onDismiss = { sheet = null }, onOpen = { sheet = it ?: "new" })
         else -> MachineSheet(state.machines.firstOrNull { it.id == sh }, state.machines, actions.machine.copy(onDelete = { actions.machine.onDelete(it); sheet = "list" }),
             onDismiss = { sheet = "list" }, onDone = { sheet = "list" })
     } }
+    // Irreversible actions: each replaces whatever sheet was open with one explicit yes or no.
+    keepAsk?.let { (name, keep, remove) ->
+        com.past9.phoneaos.ui.ConfirmSheet(Icons.Rounded.ContentCopy, stringResource(R.string.conn_keep_one),
+            stringResource(R.string.conn_keep_one_confirm_title, name), stringResource(R.string.conn_keep_one_confirm_line, remove.size),
+            confirm = stringResource(R.string.conn_keep_one),
+            onConfirm = { keepAsk = null; actions.onKeepOne(keep, remove) }, onDismiss = { keepAsk = null }, destructive = true)
+    }
+    if (removeKeyAsk) com.past9.phoneaos.ui.ConfirmSheet(Icons.Rounded.KeyOff, stringResource(R.string.conn_remove_key),
+        stringResource(R.string.conn_remove_key_confirm_title), stringResource(R.string.conn_remove_key_confirm_line),
+        confirm = stringResource(R.string.conn_remove_key),
+        onConfirm = { removeKeyAsk = false; actions.onRemoveKey() }, onDismiss = { removeKeyAsk = false }, destructive = true)
+    disconnectAsk?.let { c ->
+        val name = state.toolkits.firstOrNull { it.slug == c.toolkit }?.name ?: prettySlug(c.toolkit)
+        com.past9.phoneaos.ui.ConfirmSheet(Icons.Rounded.LinkOff, name,
+            stringResource(R.string.conn_disconnect_confirm_title, name), stringResource(R.string.conn_disconnect_confirm_line),
+            confirm = stringResource(R.string.profiles_disconnect),
+            onConfirm = { disconnectAsk = null; actions.onDisconnect(c) }, onDismiss = { disconnectAsk = null }, destructive = true)
+    }
     // Derived once per state, never inside an items() lambda: the account list, the copies and the add list.
     val activeByToolkit = remember(state.connected) { state.connected.filter { it.status == "ACTIVE" }.groupBy { it.toolkit } }
     val dupes = remember(state.connected) { duplicateGroups(state.connected) }
@@ -158,10 +203,13 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
         if (!appsOpen) emptyList() else state.toolkits.filter { query.isBlank() || it.name.contains(query, true) || it.slug.contains(query, true) || (state.searched == query.trim() && it.slug in state.hits) }
     }
     // Each account once (the computer can list one account per profile it is in).
-    val activeCount = accountList.size
-    SubScreen(stringResource(R.string.conn_title), if (state.hasKey) pluralStringResource(R.plurals.conn_apps_connected, activeCount, activeCount) else stringResource(R.string.conn_connect_your_apps), actions.onBack, topLevel = true,
+    val activeCount = accountList.count { it.first.status == "ACTIVE" }
+    val subtitle = if (!state.hasKey) stringResource(R.string.conn_connect_your_apps)
+        else pluralStringResource(R.plurals.conn_accounts_connected, activeCount, activeCount) +
+            (if (state.pendingAuth.isNotEmpty()) " \u00b7 " + pluralStringResource(R.plurals.conn_pending_sign_ins, state.pendingAuth.size, state.pendingAuth.size) else "")
+    SubScreen(stringResource(R.string.conn_title), subtitle, actions.onBack,
         actions = { if (state.hasKey) IconButton(onClick = actions.onRefresh) { Icon(Icons.Rounded.Refresh, stringResource(R.string.conn_refresh)) } }) { pad ->
-        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(16.dp), end = com.past9.phoneaos.ui.sidePad(16.dp), bottom = bottomPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.padding(pad).testTag("connections-list"), contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(16.dp), end = com.past9.phoneaos.ui.sidePad(16.dp), bottom = bottomPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { SectionHeader(stringResource(R.string.conn_built_in), stringResource(R.string.conn_built_in_sub), Modifier.padding(start = 4.dp, top = 4.dp)) }
             item {
                 AppCard(padding = PaddingValues(vertical = 4.dp)) {
@@ -181,17 +229,22 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
             }
             // Linked: his machines are the computers, servers and phones on the link, shown with their state.
             if (state.remote) item { LinkedMachines(state.devices, state.machines, onDevices = actions.onLinkedDevices, onAdd = { sheet = "list" }) }
-            if (state.remote) { if (state.remoteProfiles.isNotEmpty()) item { ProfilesSection(state.remoteProfiles, logos, readOnly = true) { } } }
-            else if (state.hasKey) item { ProfilesSection(state.profiles, logos) { id -> sheet = "profile:" + (id ?: "new") } }
+            if (state.remote) { if (state.remoteProfiles.isNotEmpty()) item { ProfilesSection(state.remoteProfiles, logos, readOnly = true, onOpen = { }) } }
+            else if (state.hasKey) item { ProfilesSection(state.profiles, logos, actions = actions.profile) { id -> sheet = "profile:" + (id ?: "new") } }
             item { SectionHeader(stringResource(R.string.conn_your_apps), if (state.remote) stringResource(R.string.conn_your_apps_remote) else if (state.consumer) stringResource(R.string.conn_your_apps_consumer) else stringResource(R.string.conn_your_apps_key), Modifier.padding(start = 4.dp, top = 16.dp)) }
             if (state.remote) {
                 if (state.error != null) item { Text(state.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(4.dp)) }
                 if (state.loading) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
                 item { AppsSummary(accountList.map { it.first }, logos, appsOpen) { appsOpen = !appsOpen; if (appsOpen) actions.onLoadCatalog() } }
+                if (state.pendingAuth.isNotEmpty()) item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.pendingAuth.forEach { p -> PendingLine(p, state.toolkits.firstOrNull { it.slug == p.toolkit }?.name ?: prettySlug(p.toolkit), remote = true, onResume = {}, onStartAgain = { actions.onConnect(p.toolkit) }) }
+                    }
+                }
                 if (appsOpen && state.connected.isNotEmpty()) item {
                     AppCard(padding = PaddingValues(vertical = 4.dp)) {
                         accountList.forEach { (c, n) -> val tk = state.toolkits.firstOrNull { it.slug == c.toolkit }
-                            ConnectedLine(c, tk?.name ?: prettySlug(c.toolkit), actions, tk?.logo.orEmpty(), state.remoteProfiles.filter { it.has(c.id) }.map { it.name }, com.past9.phoneaos.data.AccountRules.DEFAULT, copies = n) { } }
+                            ConnectedLine(c, tk?.name ?: prettySlug(c.toolkit), actions, tk?.logo.orEmpty(), state.remoteProfiles.filter { it.has(c.id) }.map { it.name }, com.past9.phoneaos.data.AccountRules.DEFAULT, copies = n, remote = true) { sheet = "detail:" + c.id } }
                     }
                 }
                 if (appsOpen) item {
@@ -199,7 +252,13 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
                         singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), shape = MaterialTheme.shapes.extraLarge)
                 }
                 val rlist = toolkitList
-                items(rlist.take(80), key = { "add-" + it.slug }) { t ->
+                if (appsOpen && rlist.size > REMOTE_CATALOG_CAP) item {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.conn_catalog_limit, if (allRemote) rlist.size else REMOTE_CATALOG_CAP, rlist.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(8.dp).testTag("catalog-limit"))
+                        TextButton(onClick = { allRemote = !allRemote }, modifier = Modifier.testTag("catalog-show-all")) { Text(stringResource(if (allRemote) R.string.home_show_fewer else R.string.home_show_all)) }
+                    }
+                }
+                items(if (allRemote) rlist else rlist.take(REMOTE_CATALOG_CAP), key = { "add-" + it.slug }) { t ->
                     val mine = activeByToolkit[t.slug].orEmpty()
                     ToolkitLine(t, mine.isNotEmpty(), canAddAnother = mine.isNotEmpty()) { actions.onConnect(t.slug) } }
                 if (appsOpen && query.isNotBlank() && state.searched != query.trim()) item {
@@ -210,6 +269,12 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
             } else {
                 if (state.error != null) item { Text(state.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(4.dp)) }
                 item { AppsSummary(state.connected, logos, appsOpen) { appsOpen = !appsOpen } }
+                if (state.pendingAuth.isNotEmpty()) item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.pendingAuth.forEach { p -> PendingLine(p, state.toolkits.firstOrNull { it.slug == p.toolkit }?.name ?: prettySlug(p.toolkit), remote = false,
+                            onResume = { actions.onResumePending(p) }, onStartAgain = { actions.onConnect(p.toolkit) }) }
+                    }
+                }
                 if (appsOpen && dupes.isNotEmpty()) items(dupes, key = { "dupe-" + it.first().id }) { g ->
                     val name = state.toolkits.firstOrNull { it.slug == g.first().toolkit }?.name ?: prettySlug(g.first().toolkit)
                     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
@@ -220,7 +285,7 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
                                 Text(stringResource(R.string.conn_dupe_title, name, g.size), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
                                 Text(identityOf(g.first()).ifBlank { stringResource(R.string.conn_same_sign_in) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
                             }
-                            FilledTonalButton(onClick = { actions.onKeepOne(g.first(), g.drop(1)) }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.conn_keep_one)) }
+                            FilledTonalButton(onClick = { keepAsk = Triple(name, g.first(), g.drop(1)) }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.conn_keep_one)) }
                         }
                     }
                 }
@@ -238,7 +303,13 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
                 }
                 if (state.loading && appsOpen) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
                 val list = toolkitList
-                items(list.take(150), key = { it.slug }) { t ->
+                if (appsOpen && list.size > LOCAL_CATALOG_CAP) item {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.conn_catalog_limit, if (allLocal) list.size else LOCAL_CATALOG_CAP, list.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(8.dp).testTag("catalog-limit"))
+                        TextButton(onClick = { allLocal = !allLocal }, modifier = Modifier.testTag("catalog-show-all")) { Text(stringResource(if (allLocal) R.string.home_show_fewer else R.string.home_show_all)) }
+                    }
+                }
+                items(if (allLocal) list else list.take(LOCAL_CATALOG_CAP), key = { it.slug }) { t ->
                     val mine = activeByToolkit[t.slug].orEmpty()
                     // Another account only makes sense where the app says who each one is (two Gmails); otherwise one is enough.
                     ToolkitLine(t, mine.isNotEmpty(), canAddAnother = mine.isNotEmpty() && mine.all { identityOf(it).isNotBlank() }) { actions.onConnect(t.slug) } }
@@ -258,7 +329,7 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
                 if (appsOpen && state.consumer && query.isNotBlank() && state.searched == query.trim() && list.isEmpty()) item {
                     Text(stringResource(R.string.conn_no_app, query.trim()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
                 }
-                if (appsOpen) item { TextButton(onClick = actions.onRemoveKey, modifier = Modifier.padding(top = 12.dp)) { Text(stringResource(R.string.conn_remove_key), color = MaterialTheme.colorScheme.error) } }
+                if (appsOpen) item { TextButton(onClick = { removeKeyAsk = true }, modifier = Modifier.padding(top = 12.dp)) { Text(stringResource(R.string.conn_remove_key), color = MaterialTheme.colorScheme.error) } }
             }
         }
     }
@@ -297,13 +368,13 @@ fun AppLogo(name: String, logo: String, size: androidx.compose.ui.unit.Dp = 40.d
 @Composable
 private fun InitialBox(name: String, size: androidx.compose.ui.unit.Dp = 40.dp, shape: androidx.compose.ui.graphics.Shape = MaterialTheme.shapes.small) {
     Box(Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-        Text(name.take(1).uppercase(), style = if (size > 44.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        Text(name.take(1).uppercase(java.util.Locale.getDefault()), style = if (size > 44.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
     }
 }
 
 @Composable
 private fun ConnectedLine(c: Connection, name: String, actions: ConnectionsActions, logo: String = "", profiles: List<String> = emptyList(),
-                          rules: com.past9.phoneaos.data.AccountRules = com.past9.phoneaos.data.AccountRules.DEFAULT, copies: Int = 1, onOpen: () -> Unit = {}) {
+                          rules: com.past9.phoneaos.data.AccountRules = com.past9.phoneaos.data.AccountRules.DEFAULT, copies: Int = 1, remote: Boolean = false, onOpen: () -> Unit = {}) {
     Surface(onClick = onOpen, color = androidx.compose.ui.graphics.Color.Transparent) {
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Initial(name, logo)
@@ -311,15 +382,22 @@ private fun ConnectedLine(c: Connection, name: String, actions: ConnectionsActio
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.titleSmall)
             Text(identityOf(c).ifBlank { if (c.status == "ACTIVE") stringResource(R.string.conn_connected) else stringResource(R.string.conn_sign_in_unfinished) } + (if (copies > 1) " \u00b7 " + stringResource(R.string.conn_copies_on_computer, copies) else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (c.status == "ACTIVE") Text(stringResource(if (remote) R.string.conn_remote_about else R.string.conn_connected_about), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             ProfileTags(profiles, rules)
         }
         val extra = LocalExtra.current
         when (c.status) {
             "ACTIVE" -> StatusPill(stringResource(R.string.conn_connected), extra.successContainer, extra.success)
             "INITIATED", "INITIALIZING" -> StatusPill(stringResource(R.string.conn_finish_sign_in), MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
-            else -> StatusPill(c.status.lowercase().replaceFirstChar { it.uppercase() }, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+            else -> StatusPill(stringResource(when (c.status) {
+                "FAILED" -> R.string.conn_status_failed
+                "EXPIRED" -> R.string.conn_status_expired
+                else -> R.string.conn_status_unknown
+            }), MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
         }
-        Icon(com.past9.phoneaos.ui.ChevronEnd, stringResource(R.string.conn_rules_for, c.toolkit), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
+        Box(Modifier.size(48.dp).clickable(onClick = onOpen).testTag("connection-details-${c.id}"), contentAlignment = Alignment.Center) {
+            Icon(com.past9.phoneaos.ui.ChevronEnd, stringResource(R.string.conn_rules_for, c.toolkit), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
     }
 }
@@ -346,6 +424,78 @@ private fun ToolkitLine(t: Toolkit, connected: Boolean, canAddAnother: Boolean =
 private val known = mapOf("googlecalendar" to "Google Calendar", "googledrive" to "Google Drive", "googledocs" to "Google Docs", "googlesheets" to "Google Sheets", "github" to "GitHub", "linkedin" to "LinkedIn", "whatsapp" to "WhatsApp", "microsoft_teams" to "Microsoft Teams", "outlook" to "Outlook", "one_drive" to "OneDrive", "sharepoint" to "SharePoint")
 fun prettySlug(slug: String) = known[slug] ?: slug.removePrefix("custom_").replace('_', ' ').replaceFirstChar { it.uppercase() }
 
+
+/** The catalogue display caps stay bounded; the screen says how many of how many it shows. */
+const val REMOTE_CATALOG_CAP = 80
+const val LOCAL_CATALOG_CAP = 150
+
+/** An unfinished sign-in: resume only a valid unexpired local link; expired or remote says what to do instead. */
+@Composable
+private fun PendingLine(p: PendingAuth, name: String, remote: Boolean, onResume: () -> Unit, onStartAgain: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val expired = p.expiresAt <= System.currentTimeMillis()
+    Surface(shape = MaterialTheme.shapes.medium, color = cs.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp)) {
+            Text(name, style = MaterialTheme.typography.titleSmall, color = cs.onTertiaryContainer)
+            Text(if (remote) stringResource(R.string.conn_finish_on_computer_body) else if (expired) stringResource(R.string.conn_sign_in_expired) else stringResource(R.string.conn_pending_expires_at,
+                android.text.format.DateFormat.getTimeFormat(androidx.compose.ui.platform.LocalContext.current).format(java.util.Date(p.expiresAt))),
+                style = MaterialTheme.typography.bodySmall, color = cs.onTertiaryContainer)
+            if (remote) {
+                Text(stringResource(R.string.conn_finish_on_computer), style = MaterialTheme.typography.labelLarge, color = cs.onTertiaryContainer, modifier = Modifier.padding(top = 6.dp))
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (expired) TextButton(onClick = onStartAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.conn_start_again)) }
+                    else TextButton(onClick = onResume, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.conn_resume_sign_in)) }
+                    TextButton(onClick = onStartAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.conn_start_again)) }
+                }
+            }
+        }
+    }
+}
+
+/** A remote account has no local rules to edit: read-only facts and a check that only reads status. */
+@Composable
+private fun ConnectionDetailSheet(c: Connection, name: String, logo: String, remote: Boolean, check: suspend (Connection) -> ConnectionCheckResult, onDismiss: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var checking by remember(c.id) { mutableStateOf(false) }
+    var clicked by remember(c.id) { mutableStateOf(false) }
+    var result by remember(c.id) { mutableStateOf<ConnectionCheckResult?>(null) }
+    LaunchedEffect(clicked) {
+        if (clicked) { checking = true; result = check(c); checking = false; clicked = false }
+    }
+    com.past9.phoneaos.ui.AgentSheet(onDismiss) {
+      Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
+        com.past9.phoneaos.ui.SheetHead(Icons.Rounded.Info, stringResource(R.string.conn_details_title), name)
+        Spacer(Modifier.height(18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AppLogo(name, logo, 44.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.titleMedium)
+                Text(identityOf(c).ifBlank { stringResource(if (remote) R.string.conn_remote_about else R.string.conn_connected_about) }, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(stringResource(if (remote) R.string.conn_remote_about else R.string.conn_connected_about), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+        Spacer(Modifier.height(14.dp))
+        when (val r = result) {
+            is ConnectionCheckResult.Active -> Text(stringResource(R.string.conn_check_ok, name), style = MaterialTheme.typography.bodyMedium, color = cs.primary)
+            ConnectionCheckResult.Pending -> Text(stringResource(R.string.conn_check_pending, name), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+            is ConnectionCheckResult.Failed -> Column {
+                Text(stringResource(R.string.conn_check_failed_title), style = MaterialTheme.typography.titleSmall, color = cs.error)
+                r.detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
+            }
+            null -> Unit
+        }
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = { clicked = true }, enabled = !checking,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("connection-check-${c.id}")) {
+            Text(if (checking) stringResource(R.string.conn_checking) else stringResource(R.string.conn_check_connection))
+        }
+      }
+    }
+}
 
 /** Your apps, folded: how many are connected, a few of their logos (each app once), open to manage or add. */
 @Composable
@@ -522,8 +672,8 @@ internal fun LinkedMachines(devices: List<com.past9.phoneaos.remote.MeshDevice>,
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(d.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(d.line, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(d.name.ifBlank { stringResource(deviceKind(d.kind)) }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(deviceLine(d), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     val extra = LocalExtra.current
                     when (d.state) {
@@ -545,4 +695,34 @@ internal fun LinkedMachines(devices: List<com.past9.phoneaos.remote.MeshDevice>,
             TextButton(onClick = onDevices) { Text(stringResource(R.string.conn_linked_devices)) }
         }
     }
+}
+
+/** The kind of one device on the link, as the row names it when the computer sent no name. */
+@androidx.annotation.StringRes
+private fun deviceKind(kind: String): Int = when (kind) {
+    "phone" -> R.string.conn_device_phone
+    "tablet" -> R.string.conn_device_tablet
+    "server" -> R.string.conn_device_server
+    else -> R.string.conn_device_computer
+}
+
+/**
+ * The sub-line of a device: what it is, what it does for him, and - when it is away - how long ago it last answered.
+ * Built here from the device's own fields so every language reads its own words instead of a sentence baked into
+ * the link's parser.
+ */
+@Composable
+private fun deviceLine(d: com.past9.phoneaos.remote.MeshDevice): String {
+    val does = when {
+        d.state == com.past9.phoneaos.remote.MeshDevice.State.SELF -> stringResource(R.string.conn_device_self)
+        "brain" in d.roles -> stringResource(R.string.conn_device_answers)
+        "hands" in d.roles -> stringResource(R.string.conn_device_tools)
+        else -> stringResource(R.string.conn_device_window)
+    }
+    val tail = when {
+        d.state != com.past9.phoneaos.remote.MeshDevice.State.AWAY -> does
+        d.lastSeen > 0 -> stringResource(R.string.conn_device_last_seen, com.past9.phoneaos.ui.relativeTimeL(d.lastSeen))
+        else -> stringResource(R.string.conn_device_not_seen)
+    }
+    return stringResource(deviceKind(d.kind)) + " \u00b7 " + tail
 }

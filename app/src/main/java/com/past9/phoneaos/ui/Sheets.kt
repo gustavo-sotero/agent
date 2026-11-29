@@ -21,13 +21,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import com.past9.phoneaos.ui.theme.Eyebrow
+import androidx.compose.ui.zIndex
 
 /**
  * One look for every sheet that slides up: a morphing shape carrying the icon (the one expressive
@@ -87,7 +92,7 @@ fun SheetHandle(modifier: Modifier = Modifier) {
 fun AgentSheet(onDismiss: () -> Unit, shape: androidx.compose.ui.graphics.Shape = SheetShape, content: @Composable ColumnScope.() -> Unit) {
     val cs = MaterialTheme.colorScheme
     // Screenshot tests can't capture a popup window, so they render the sheet in place.
-    if (LocalSheetPreview.current) Surface(color = cs.surfaceContainerLow, contentColor = cs.onSurface, shape = shape, modifier = Modifier.fillMaxSize().padding(top = 48.dp)) {
+    if (LocalSheetPreview.current) Surface(color = cs.surfaceContainerLow, contentColor = cs.onSurface, shape = shape, modifier = Modifier.fillMaxSize().padding(top = 48.dp).zIndex(10f)) {
         Column { SheetHandle(Modifier.align(Alignment.CenterHorizontally)); content() }
     } else ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = cs.surfaceContainerLow, contentColor = cs.onSurface, scrimColor = cs.scrim.copy(alpha = 0.32f), shape = shape,
@@ -165,11 +170,15 @@ fun ChoiceRow(c: SheetChoice, onClick: () -> Unit) {
  * [destructive] paints the action in the error colour.
  */
 @Composable
-fun ConfirmSheet(icon: ImageVector, eyebrow: String, title: String, line: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit, cancel: String = stringResource(R.string.onb_not_now), destructive: Boolean = false) {
+fun ConfirmSheet(icon: ImageVector, eyebrow: String, title: String, line: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit, cancel: String = stringResource(R.string.onb_not_now), destructive: Boolean = false, error: String? = null) {
     val cs = MaterialTheme.colorScheme
     AgentSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 20.dp).navigationBarsPadding()) {
             SheetHead(icon, eyebrow, title, line)
+            if (error != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(error, style = MaterialTheme.typography.bodySmall, color = cs.error)
+            }
             Spacer(Modifier.height(24.dp))
             Button(onClick = onConfirm, modifier = Modifier.fillMaxWidth().height(64.dp), shapes = ButtonDefaults.shapes(),
                 colors = if (destructive) ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError) else ButtonDefaults.buttonColors()) {
@@ -239,15 +248,28 @@ object AppNotice {
         current.value = Notice(nextId.incrementAndGet(), text, action, onAction, durationMs)
     }
 
-    /** Clears only the notice it names, so a timer never eats a newer line. */
-    fun dismiss(id: Long) {
-        if (current.value?.id == id) current.value = null
+    /**
+     * Clears only the notice it names, so a timer never eats a newer line. Returns whether that notice was the one
+     * showing: a click or a timer that arrives after the line was replaced clears nothing and reports false.
+     */
+    fun dismiss(id: Long): Boolean {
+        while (true) {
+            val showing = current.value ?: return false
+            if (showing.id != id) return false
+            if (current.compareAndSet(showing, null)) return true
+        }
     }
 }
 
+/**
+ * Draws the one line in the air. TalkBack hears it politely (it does not interrupt what is being read), the line
+ * clears before its action runs so a replaced or expired notice can never fire the wrong undo, and an action that
+ * throws becomes a plain "that didn't work" line instead of a crash.
+ */
 @Composable
 fun AppNoticeHost(modifier: Modifier = Modifier) {
     val notice by AppNotice.current.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(notice?.id) {
         val shown = notice ?: return@LaunchedEffect
         kotlinx.coroutines.delay(shown.durationMs)
@@ -258,10 +280,22 @@ fun AppNoticeHost(modifier: Modifier = Modifier) {
         val cs = MaterialTheme.colorScheme
         val shown = notice
         Surface(onClick = { shown?.let { AppNotice.dismiss(it.id) } }, shape = MaterialTheme.shapes.medium, color = cs.inverseSurface, contentColor = cs.inverseOnSurface, shadowElevation = 6.dp,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth()) {
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth()
+                .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }) {
             Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(shown?.text.orEmpty(), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(vertical = 12.dp))
-                if (shown?.action != null) TextButton(onClick = { shown.onAction?.invoke(); AppNotice.dismiss(shown.id) }) {
+                if (shown?.action != null) TextButton(onClick = {
+                    val line = shown ?: return@TextButton
+                    // Dismiss first: if this click arrives after the line expired or was replaced, nothing runs.
+                    if (!AppNotice.dismiss(line.id)) return@TextButton
+                    try {
+                        line.onAction?.invoke()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AppNotice.say(context.getString(R.string.ui_action_failed))
+                    }
+                }) {
                     Text(shown.action!!, style = MaterialTheme.typography.labelLarge, color = cs.inversePrimary)
                 }
             }
@@ -321,13 +355,26 @@ fun ChoiceChips(options: List<Triple<String, String, ImageVector?>>, selected: S
     }
 }
 
-/** A bigger choice with a line explaining it: used where the options need words (when a routine runs). */
+/**
+ * A bigger choice with a line explaining it: used where the options need words (when a routine runs).
+ *
+ * It reads to TalkBack as one button that says whether it is the chosen one, and its target is at least 48dp, so a
+ * screen that offers "soft / normal / insistent" is usable without sight.
+ */
 @Composable
 fun ChoiceCard(icon: ImageVector, title: String, line: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val bg by animateColorAsState(if (selected) cs.primaryContainer else cs.surfaceContainerHigh, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "choice")
     val corner by animateFloatAsState(if (selected) 28f else 16f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "corner")
-    Surface(onClick = onClick, shape = RoundedCornerShape(corner.dp), color = bg, modifier = modifier) {
+    Surface(
+        onClick = onClick, shape = RoundedCornerShape(corner.dp), color = bg,
+        modifier = modifier
+            .heightIn(min = MinTarget)
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                this.selected = selected
+            },
+    ) {
         Column(Modifier.padding(14.dp)) {
             Icon(icon, null, tint = if (selected) cs.onPrimaryContainer else cs.primary, modifier = Modifier.size(22.dp))
             Spacer(Modifier.height(10.dp))

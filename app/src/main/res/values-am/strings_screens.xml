@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">ውሃ ጠጣ</string>
+    <string name="habits_template_walk">ተራመድ</string>
+    <string name="habits_template_read">አንብብ</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">ልማድ ፍጠር</string>
+    <string name="habits_water_unit">ብርጭቆዎች</string>
+    <string name="home_digest">ቀንዎ በቁጥር</string>
+    <string name="home_digest_tasks">ተግባራት</string>
+    <string name="home_digest_overdue">ዘግይቷል</string>
+    <string name="home_digest_habits">ልማዶች</string>
+    <string name="home_digest_next">ቀጣይ ማስታወሻ</string>
+    <string name="home_capture">ተግባር ጨምር</string>
     <string name="home_settings">ቅንብሮች</string>
     <string name="home_right_now">አሁን</string>
     <string name="home_open_profile">መገለጫ ክፈት</string>
@@ -64,7 +76,7 @@
     <string name="home_when_notif">የሚመሳሰል ማሳወቂያ ሲመጣ</string>
     <string name="home_overdue">ዘግይቷል</string>
     <string name="home_due">የሚደርሰው %1$s</string>
-    <string name="home_tab_home">መነሻ</string>
+    <string name="home_tab_home">አጠቃላይ ዕይታ</string>
     <string name="home_tab_tasks">ተግባሮች</string>
     <string name="home_tab_memory">ትውስታ</string>
     <string name="home_tab_routines">ሥርዓቶች</string>
@@ -481,4 +493,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">አካባቢ ሁልጊዜ አልተፈቀደም፣ ስለዚህ ቦታዎች ሊያስታውሱዎት አይችሉም።</string>
+    <string name="tasks_when_exact">ቀን እና ሰዓት ያዘጋጁ</string>
+    <string name="habits_time_invalid">እንደ 07:30 ያለ ሰዓት ይጠቀሙ።</string>
+    <string name="tasks_other_date">ሌላ ቀን…</string>
+    <string name="tasks_more_options">ተጨማሪ አማራጮች</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">የቀን ግብ</string>
+    <string name="habits_unit">መለኪያ</string>
+    <string name="habits_window">መስኮት</string>
+    <string name="habits_every">በየ</string>
+    <string name="habits_preview">ዛሬ፡ %1$s</string>
+    <string name="habits_target_suggested">%1$d ይጠቀሙ</string>
+    <string name="habits_target_mismatch">ግቡ ይህ መስኮት ሊልካቸው ከሚችላቸው ማሳወቂያዎች ይበልጣል።</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">%1$d ማሳወቂያ</item>
+        <item quantity="other">%1$d ማሳወቂያዎች</item>
+    </plurals>
+    <string name="habits_silence_today">ዛሬ ዝም አድርግ</string>
+    <string name="habits_progress">%1$d ከ %2$d</string>
 </resources>

@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">Water drinken</string>
+    <string name="habits_template_walk">Wandelen</string>
+    <string name="habits_template_read">Lezen</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Gewoonte maken</string>
+    <string name="habits_water_unit">glazen</string>
+    <string name="home_digest">Je dag in cijfers</string>
+    <string name="home_digest_tasks">Taken</string>
+    <string name="home_digest_overdue">Achterstallig</string>
+    <string name="home_digest_habits">Gewoonten</string>
+    <string name="home_digest_next">Volgende herinnering</string>
+    <string name="home_capture">Taak toevoegen</string>
     <string name="home_settings">Instellingen</string>
     <string name="home_right_now">NU</string>
     <string name="home_open_profile">Profiel openen</string>
@@ -64,7 +76,7 @@
     <string name="home_when_notif">Wanneer een passende melding binnenkomt</string>
     <string name="home_overdue">Te laat</string>
     <string name="home_due">Voor %1$s</string>
-    <string name="home_tab_home">Start</string>
+    <string name="home_tab_home">Overzicht</string>
     <string name="home_tab_tasks">Taken</string>
     <string name="home_tab_memory">Geheugen</string>
     <string name="home_tab_routines">Routines</string>
@@ -481,4 +493,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">Locatie is niet altijd toegestaan, dus plaatsen kunnen je niet herinneren.</string>
+    <string name="tasks_when_exact">Datum en tijd instellen</string>
+    <string name="habits_time_invalid">Gebruik een tijd zoals 07:30.</string>
+    <string name="tasks_other_date">Andere datum…</string>
+    <string name="tasks_more_options">Meer opties</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Dagdoel</string>
+    <string name="habits_unit">Eenheid</string>
+    <string name="habits_window">Venster</string>
+    <string name="habits_every">Elke</string>
+    <string name="habits_preview">Vandaag: %1$s</string>
+    <string name="habits_target_suggested">Gebruik %1$d</string>
+    <string name="habits_target_mismatch">Het doel is hoger dan de herinneringen die dit venster kan sturen.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 herinnering</item>
+        <item quantity="other">%1$d herinneringen</item>
+    </plurals>
+    <string name="habits_silence_today">Vandaag stil</string>
+    <string name="habits_progress">%1$d van %2$d</string>
 </resources>

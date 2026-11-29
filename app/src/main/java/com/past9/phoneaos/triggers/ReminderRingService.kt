@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import com.past9.phoneaos.data.DEFAULT_RING_MS
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -53,9 +54,10 @@ class ReminderRingService : Service() {
         val body = intent?.getStringExtra(EXTRA_BODY) ?: ""
         val sound = intent?.getStringExtra(EXTRA_SOUND) ?: ReminderEscalation.SOUND_DEFAULT
         val urgent = intent?.getBooleanExtra(EXTRA_URGENT, false) == true
+        val ringAsked = intent?.getIntExtra(EXTRA_RING_MS, DEFAULT_RING_MS) ?: DEFAULT_RING_MS
         scheduledAt = intent?.getLongExtra(EXTRA_AT, 0L) ?: 0L
         taskId = id
-        val rule = ReminderEscalation.Rule(ReminderEscalation.INSISTENT, sound, ReminderEscalation.INSISTENT_REPEAT_MIN, maxTries, urgent)
+        val rule = ReminderEscalation.Rule(ReminderEscalation.INSISTENT, sound, ReminderEscalation.INSISTENT_REPEAT_MIN, maxTries, urgent, ringAsked)
 
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
         val ok = ForegroundGuard.enter(this, Reminders.notificationId(id), type) {
@@ -230,6 +232,7 @@ class ReminderRingService : Service() {
         const val EXTRA_SOUND = "sound"
         const val EXTRA_URGENT = "urgent"
         const val EXTRA_AT = "at"
+        const val EXTRA_RING_MS = "ring_ms"
 
         private const val TEST_KEY = "dnd_test"
         private const val TAG = "Reminders"
@@ -248,6 +251,7 @@ class ReminderRingService : Service() {
             sound: String = ReminderEscalation.SOUND_DEFAULT,
             urgent: Boolean = false,
             at: Long = 0L,
+            ringMs: Int = DEFAULT_RING_MS,
         ): Boolean {
             val i = Intent(context, ReminderRingService::class.java)
                 .putExtra(EXTRA_TASK, taskId)
@@ -258,6 +262,7 @@ class ReminderRingService : Service() {
                 .putExtra(EXTRA_SOUND, sound)
                 .putExtra(EXTRA_URGENT, urgent)
                 .putExtra(EXTRA_AT, at)
+                .putExtra(EXTRA_RING_MS, ringMs.coerceIn(1, ReminderEscalation.RING_CAP))
             // One ring at a time: while the service is up, a second reminder keeps its plain shape and
             // waits for its next attempt, instead of stealing the Stop action of the ring that plays.
             if (ForegroundGuard.isUp(ReminderRingService::class.java)) return false

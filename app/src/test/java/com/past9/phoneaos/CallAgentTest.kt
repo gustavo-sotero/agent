@@ -12,6 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /**
  * 22 Oct 2026: on a linked call the voice said it couldn't delegate, talk to anyone or send anything, and the
@@ -132,7 +133,9 @@ class CallAgentTest {
             assertEquals("ended", r.st.phase); assertEquals(1, r.released)
             val g2 = r.core.begin()!!
             assertTrue(g2 != g)
-            assertEquals(CallState(active = true, phase = "connecting"), r.st)
+            // The duration starts at connecting, so a new call carries a fresh nonzero start time.
+            assertTrue("$phase: the next call records when it began connecting", r.st.startedAt > 0)
+            assertEquals(CallState(active = true, phase = "connecting", startedAt = r.st.startedAt), r.st)
         }
     }
 
@@ -191,8 +194,8 @@ class CallAgentTest {
         r.core.speaking(g, true)
         assertEquals("Talking, you're muted", com.past9.phoneaos.ui.screens.callStatusLabel(r.st))
         assertEquals("Connecting", com.past9.phoneaos.ui.screens.callStatusLabel(CallState()))
-        assertEquals("Voice call · 3 min · 12 messages", CallCore.rowTitle(12, 1_000L, 181_000L))
-        assertEquals("Voice call · 1 message", CallCore.rowTitle(1, 5_000L, 5_000L))
+        assertEquals(com.past9.phoneaos.voice.CallTitle(180, 12), CallCore.callTitle(12, 1_000L, 181_000L))
+        assertEquals(com.past9.phoneaos.voice.CallTitle(0, 1), CallCore.callTitle(1, 5_000L, 5_000L))
     }
 
     @Test
@@ -230,5 +233,15 @@ class CallAgentTest {
         assertEquals("Back to the earphones", null, next("EARPIECE", true, true))
         assertEquals(com.past9.phoneaos.voice.AudioRoute.TYPE_BUILTIN_SPEAKER, next("EARPIECE", false, true))
         assertEquals("A tablet with no earpiece stays on the speaker", null, next("SPEAKER", false, false))
+    }
+
+    /** D9: one action has one accessible behaviour everywhere: no 900 ms hold is left in the app. */
+    @Test
+    fun approvalsAreOneTapEverywhere() {
+        val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
+        val holds = root.walkTopDown().filter { it.isFile && it.extension == "kt" }.flatMap { f ->
+            f.readLines().mapIndexedNotNull { i, line -> if (line.contains("HoldToApprove")) "${f.name}:${i + 1}" else null }.asSequence()
+        }.toList()
+        assertTrue("a press-and-hold approval is still reachable: $holds", holds.isEmpty())
     }
 }
