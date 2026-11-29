@@ -385,3 +385,15 @@ Blast radius: the merge touches the app's compile surface broadly (490 files our
 - [ ] Our convention files byte-identical to before the merge
 - [ ] Docs updated (`docs/upstream.md`, `CORE.md`, `AGENTS.md`, plan outcome)
 - [ ] Nothing from the 585-entry working tree lost: every path present in `wip/local-2026-11-29`
+
+## Outcome
+
+Done on 2026-11-29. The 593-entry working tree became `a1702f6` on `wip/local-2026-11-29` (fast-forwarded into `feat/smart-insistent-reminders`), and `refs/wip/20261129T201122Z` holds the tree without a branch; all four were pushed to `origin`. Upstream `d74798c` merged as `166087f` on `integrate/upstream-20261129`: exactly the six files and eleven hunks the dry run predicted, every one resolved by keeping both sides. Three things the merge needed beyond the hunks, all found by running the gates instead of reading the diff:
+
+1. `MeshDevice.line` — the fork had dropped the field to keep its rows localized, but upstream's `RemoteSession.meshDevices()` sets it for the answering device (answer-order sentence plus the node's availability warning). It came back as `val line: String? = null`, filled only for the answering device, so the banner works and every other row still draws from `deviceKind`/`deviceLine`.
+2. The seven `answer_order_*` strings upstream shipped in `values-es` only; the other 53 locales got `strings_answer_order.xml`, and the gate went from 54 folders failing to `0 problem(s)`.
+3. `RemoteSession`'s first read leaked an `RpcException` when the link closed mid-read, which surfaced as `ProductRowTest` failing in a later test. `connectSync`/`readRunState`/`pushDictations` are now `runCatching`, like the resend beside them.
+
+`assembleDebug` passed and `tools/upstream-sync.sh verify` exited 0 on the merged tree: 17 failing tests, all inside the 18-line baseline, translations clean, Room still `version = 9` with 5→9 wired, tool registry carrying `receive_file`, `phone_logs` and the four fork groups. `versionCode 185` / `versionName 0.15.82` came from upstream. `tools/upstream-sync.sh status` afterwards reports `behind: 0`.
+
+Rulings made while executing, each a deviation from the plan's letter: `snapshot` builds its ref from a temporary index (`git write-tree` + `commit-tree`) because `git stash create` silently drops untracked files, of which there were 146; `status` predicts conflicts against a throwaway snapshot of the working tree when the tree is dirty, which is what made the six-file prediction match the real merge; the self-test's owned-path case asserts exit 10, per the exit-code table, not the 0 the test table said; and the Connection row keeps the fork's localized `deviceLine` over upstream's English `MeshDevice.line`.

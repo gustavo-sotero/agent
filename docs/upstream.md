@@ -98,7 +98,7 @@ tools/upstream-sync.sh verify
 
 | Date | Base | Upstream tip | Conflicts | Resolution | Gates | Merge commit |
 |---|---|---|---|---|---|---|
-| 2026-11-29 | `72ab230` | `d74798c` (53 commits) | 6 files, 11 hunks | keep both sides | `testDebugUnitTest` at baseline, translations ok, `assembleDebug` ok | `166087f` |
+| 2026-11-29 | `72ab230` | `d74798c` (53 commits) | 6 files, 11 hunks | keep both sides | `testDebugUnitTest` at baseline, translations ok, Room 9, `assembleDebug` ok | `166087f`, landed on `main` as `cae96d8` |
 
 Three things the merge needed beyond the six hunks, all found by running the gates rather than reading the diff:
 
