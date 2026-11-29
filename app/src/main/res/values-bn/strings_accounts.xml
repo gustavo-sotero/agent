@@ -314,4 +314,8 @@
     </plurals>
     <string name="share_pause">থামান</string>
     <string name="share_play">চালান</string>
+    <string name="svc_reminder_rings">%1$s সেকেন্ড বাজে</string>
+    <string name="svc_reminder_every">প্রতি %1$d মিনিটে</string>
+    <string name="svc_reminder_dnd">বিজ্ঞপ্তি বন্ধ ও নীরব সময় ভেদ করে</string>
+    <string name="svc_reminder_stream_full">ফোনের সর্বোচ্চ ভলিউমে অ্যালার্ম স্ট্রিমে বাজবে।</string>
 </resources>

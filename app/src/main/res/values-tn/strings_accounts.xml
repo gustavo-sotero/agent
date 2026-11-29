@@ -314,4 +314,8 @@
     </plurals>
     <string name="share_pause">Ema</string>
     <string name="share_play">Tshameka</string>
+    <string name="svc_reminder_rings">E lla %1$s s</string>
+    <string name="svc_reminder_every">morago ga %1$d min</string>
+    <string name="svc_reminder_dnd">E feta ho se tshwenyese le dinako tse didu</string>
+    <string name="svc_reminder_stream_full">E tshameka mo mokgweng wa alamo ka modumo o mogolo wa fono.</string>
 </resources>

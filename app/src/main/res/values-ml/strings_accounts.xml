@@ -314,4 +314,8 @@
     </plurals>
     <string name="share_pause">താൽക്കാലികമായി നിർത്തുക</string>
     <string name="share_play">പ്ലേ ചെയ്യുക</string>
+    <string name="svc_reminder_rings">%1$s സെക്കൻഡ് മുഴങ്ങുന്നു</string>
+    <string name="svc_reminder_every">ഓരോ %1$d മിനിറ്റിലും</string>
+    <string name="svc_reminder_dnd">ശല്യപ്പെടുത്തരുത്, നിശ്ശബ്ദ സമയങ്ങൾ കടക്കുന്നു</string>
+    <string name="svc_reminder_stream_full">ഫോണിന്റെ പരമാവധി വോളിയത്തിൽ അലാറം സ്ട്രീമിൽ കേൾക്കും.</string>
 </resources>

@@ -42,6 +42,9 @@ data class PersonLogRow(
 interface PeopleDao {
     @Query("SELECT * FROM people ORDER BY COALESCE(lastLogAt, 0) ASC, updatedAt DESC") fun all(): Flow<List<PersonRow>>
     @Query("SELECT * FROM people ORDER BY COALESCE(lastLogAt, 0) ASC, updatedAt DESC") suspend fun list(): List<PersonRow>
+    /** A 5,000-row ceiling read (or a smaller page) in id order: bounded decryption, never the whole table. */
+    @Query("SELECT * FROM people WHERE id > :afterId ORDER BY id LIMIT :limit") suspend fun page(afterId: Long = 0L, limit: Int = 50): List<PersonRow>
+    @Query("SELECT COUNT(*) FROM people") suspend fun count(): Int
     @Query("SELECT * FROM people WHERE id = :id") suspend fun person(id: Long): PersonRow?
     @Insert suspend fun insertPerson(p: PersonRow): Long
     @Update suspend fun updatePerson(p: PersonRow)
@@ -49,6 +52,10 @@ interface PeopleDao {
     @Query("UPDATE people SET lastLogAt = :at, updatedAt = :at WHERE id = :id AND (lastLogAt IS NULL OR lastLogAt < :at)") suspend fun touch(id: Long, at: Long)
 
     @Query("SELECT * FROM person_logs WHERE personId = :personId ORDER BY at DESC, id DESC") suspend fun logs(personId: Long): List<PersonLogRow>
+    /** 50-row keyset page of a timeline; pass Long.MAX_VALUE for the first page. */
+    @Query("SELECT * FROM person_logs WHERE personId = :personId AND (at < :afterAt OR (at = :afterAt AND id < :afterId)) ORDER BY at DESC, id DESC LIMIT :limit")
+    suspend fun logsPage(personId: Long, afterAt: Long, afterId: Long, limit: Int = 50): List<PersonLogRow>
+    @Query("SELECT COUNT(*) FROM person_logs WHERE personId = :personId") suspend fun logCount(personId: Long): Int
     @Query("SELECT * FROM person_logs WHERE personId = :personId ORDER BY at DESC, id DESC LIMIT 1") suspend fun lastLog(personId: Long): PersonLogRow?
     @Insert suspend fun insertLog(l: PersonLogRow): Long
     @Query("DELETE FROM person_logs WHERE personId = :personId") suspend fun deleteLogs(personId: Long)

@@ -31,6 +31,8 @@ object Background {
         /** Android's standby bucket (10 active ... 40 rare, 45 restricted), -1 unknown. */
         val bucket: Int,
         val samsung: Boolean,
+        /** "Allow all the time": geofenced reminders cannot wake the app without it. */
+        val backgroundLocation: Boolean = false,
     )
 
     fun check(context: Context): Health {
@@ -45,12 +47,14 @@ object Background {
             calendar = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED,
             bucket = runCatching { usm?.appStandbyBucket ?: -1 }.getOrDefault(-1),
             samsung = Build.MANUFACTURER.equals("samsung", ignoreCase = true),
+            backgroundLocation = Build.VERSION.SDK_INT < 29 || ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED,
         )
     }
 
     /** Plain lines for what is wrong, worst first. Pure, for the tests. Calendar is optional, so it is not a problem. */
-    fun problems(h: Health, context: Context? = null): List<String> = buildList {
+    fun problems(h: Health, context: Context? = null, hasPlaces: Boolean = false): List<String> = buildList {
         fun t(id: Int, en: String) = context?.getString(id) ?: en
+        if (hasPlaces && !h.backgroundLocation) add(t(com.past9.phoneaos.R.string.bg_no_location, "location isn't allowed all the time, so places can't remind you"))
         if (!h.notifications) add(t(com.past9.phoneaos.R.string.bg_notifications_off, "notifications are off for the app, so nothing can reach you"))
         if (h.restricted) add(t(com.past9.phoneaos.R.string.bg_restricted, "battery is set to Restricted, so it can't run in the background"))
         else if (!h.batteryUnrestricted) add(if (h.samsung) t(com.past9.phoneaos.R.string.bg_optimised_samsung, "battery optimisation is on, so Samsung puts it to sleep and reminders arrive late")

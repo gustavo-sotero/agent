@@ -71,6 +71,17 @@ data class MacroCall(
     }
 }
 
+/** A typed problem on one line of an Automation allowlist. The sheet maps it to localized text. */
+sealed interface RuleProblem {
+    val line: Int
+
+    data class Macro(override val line: Int, val reason: MacroRuleError) : RuleProblem
+    data class Intent(override val line: Int, val reason: IntentRuleError) : RuleProblem
+}
+
+enum class MacroRuleError { TOO_LONG, CONTROL }
+enum class IntentRuleError { EMPTY_ACTION, INVALID_ACTION, UNKNOWN_ACTION, INVALID_PACKAGE, UNKNOWN_PACKAGE }
+
 object MacroRules {
     const val ACTION = "com.past9.phoneaos.MACRO"
     const val EXTRA_MACRO = "macro"
@@ -88,6 +99,23 @@ object MacroRules {
     /** The allowlist as the user typed it: one macro per line or comma, trimmed, blanks and repeats dropped. */
     fun parseAllowlist(text: String?): List<String> = text.orEmpty().split('\n', ',')
         .map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+
+    /**
+     * The strict editor gate. [parseAllowlist] stays the tolerant reader for text that is already stored; this reports
+     * every line the user may not save, with the source line (1-based). Blank tokens and a trailing newline are fine.
+     */
+    fun problems(text: String?): List<RuleProblem.Macro> {
+        val out = mutableListOf<RuleProblem.Macro>()
+        text.orEmpty().lines().forEachIndexed { index, source ->
+            source.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { name ->
+                when {
+                    name.length > MAX_NAME -> out += RuleProblem.Macro(index + 1, MacroRuleError.TOO_LONG)
+                    name.any { it.isISOControl() } -> out += RuleProblem.Macro(index + 1, MacroRuleError.CONTROL)
+                }
+            }
+        }
+        return out
+    }
 
     /** Whether this macro runs without asking: it is on the list, by name, ignoring case and outer spaces. */
     fun allowed(macro: String, allowlist: List<String>): Boolean =

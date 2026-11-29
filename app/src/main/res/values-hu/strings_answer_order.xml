@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Egyetlen eszköz sem válaszol.</string>
+    <string name="answer_order_first">első a sorrendben</string>
+    <string name="answer_order_finishing">befejezi ezt a kört, majd visszaadja a(z) %1$s eszköznek</string>
+    <string name="answer_order_handback">%1$s készen áll; visszaadás a válaszsorrend szerint</string>
+    <string name="answer_order_unavailable">%1$s nem válaszolt a telefon legutóbbi ellenőrzésére; a következő eszköz használatos</string>
+    <string name="answer_order_answering">%1$s válaszol: %2$s.</string>
+    <string name="answer_order_tied">A sorrendben holtverseny van; a párosítási sorrend, majd az eszközazonosító dönt.</string>
+</resources>

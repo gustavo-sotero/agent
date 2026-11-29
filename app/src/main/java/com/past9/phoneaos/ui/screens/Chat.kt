@@ -38,21 +38,27 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.pluralStringResource
@@ -60,9 +66,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.R
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
+import com.past9.phoneaos.ui.ChatWindow
+import com.past9.phoneaos.ui.chatHistoryPosition
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import com.past9.phoneaos.agent.AgentStatus
 import com.past9.phoneaos.data.ChatItem
 import com.past9.phoneaos.ui.AgentAvatar
@@ -73,6 +83,8 @@ import com.past9.phoneaos.ui.StatusPill
 import com.past9.phoneaos.ui.theme.Eyebrow
 import com.past9.phoneaos.ui.theme.LocalExtra
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -88,6 +100,8 @@ data class ChatActions(
     val onStop: () -> Unit = {},
     val onAnswer: (Long, String) -> Unit = { _, _ -> },
     val onMenu: () -> Unit = {},
+    /** Start a new conversation (the overflow's only item); null hides the overflow. */
+    val onNewConversation: (() -> Unit)? = null,
     val onBrowser: () -> Unit = {},
     val onMic: () -> Unit = {},
     val onProfile: () -> Unit = {},
@@ -115,9 +129,15 @@ data class ChatActions(
     /** The send is waiting for the dictation to be written down from the saved audio (ui/Composer.kt). */
     val waiting: () -> Boolean = { false },
     /** The last send that did not get through, shown above the box with Retry beside it (its words are still there). */
-    val composerFailed: String? = null,
+    val composerFailed: com.past9.phoneaos.ui.ComposerFailure? = null,
     val onComposerRetry: (() -> Unit)? = null,
     val onRecordings: (() -> Unit)? = null,
+    /** A suggestion chip: fills the box and focuses it, never sends by itself. */
+    val onSuggest: (String) -> Unit = {},
+    val onCopyResponse: ((ChatItem) -> Unit)? = null,
+    val onShareResponse: ((ChatItem) -> Unit)? = null,
+    val onRegenerateResponse: ((ChatItem) -> Unit)? = null,
+    val onRetryTurn: ((ChatItem) -> Unit)? = null,
 ) {
     /** The message box's part: the same [com.past9.phoneaos.ui.ComposerActions] every chat's box takes. */
     fun composer() = com.past9.phoneaos.ui.ComposerActions(onSend = composerSend ?: onSend, onSendVoice = composerVoice ?: onSendVoice, onStop = onStop, onAttach = onAttach, onAttachDoc = onAttachDoc,
@@ -149,6 +169,8 @@ sealed interface Row_ { val key: String
     data class NewMarker(val count: Int) : Row_ { override val key = "new" }
     /** Top of a long history that is only partly loaded. */
     data object Earlier : Row_ { override val key = "earlier" }
+    /** Position plus Beginning/Earlier/Later for a history that is only partly loaded. */
+    data object History : Row_ { override val key = "history" }
 }
 
 /** How much of the history is drawn at once, and how much each "Earlier messages" tap adds. */
@@ -229,7 +251,14 @@ fun ChatScreen(
     listening: Boolean = false,
     /** A linked computer's helper and project agent cards; null when the phone runs its own agent or the computer has none to give. */
     live: com.past9.phoneaos.remote.LiveCardsUi? = null,
+    /** Where a tapped suggestion puts the cursor: the message box, never a send. */
+    composerFocus: FocusRequester? = null,
+    /** Whether a usable setup exists: null while the off-main readiness read runs, false shows Finish setup. */
+    setupReady: Boolean? = null,
+    onFinishSetup: () -> Unit = {},
 ) {
+    val ctx = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val byId = remember(items) { items.associateBy { it.id } }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -241,24 +270,46 @@ fun ChatScreen(
     val positioned = phase == 2
     var markerId by remember { mutableStateOf<Long?>(null) }
     var markerCount by remember { mutableIntStateOf(0) }
-    var window by remember { mutableIntStateOf(CHAT_PAGE) }
-    // A window onto the history: a very long chat is not all composed at once. The unread divider's message is always inside it.
-    val firstShown = remember(items.size, window, markerId) {
-        val byWindow = (items.size - window).coerceAtLeast(0)
-        val byUnread = markerId?.let { u -> items.indexOfFirst { it.id == u }.let { i -> if (i < 0) byWindow else (i - 8).coerceAtLeast(0) } } ?: byWindow
-        minOf(byWindow, byUnread)
+    // A window onto the history: a very long chat is not all composed at once. `pinnedStart` is null while the
+    // window follows the newest page; Beginning/Earlier/Later pin one, and reaching the tail follows again.
+    var pinnedStart by remember { mutableStateOf<Int?>(null) }
+    // The response sheet of one agent message, the history search, and the error rows he hid. Keyed by message id so
+    // they follow the message rather than a position, and the hidden errors survive a rotation.
+    var responseFor by remember { mutableStateOf<Long?>(null) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchHits by remember { mutableStateOf<List<ChatItem>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var dismissedErrors by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var focusTick by remember { mutableIntStateOf(0) }
+    val shown = remember(items.size, pinnedStart, markerId) {
+        val total = items.size
+        val pinned = pinnedStart
+        if (pinned != null) ChatWindow(pinned.coerceIn(0, (total - 1).coerceAtLeast(0)), (pinned + CHAT_PAGE).coerceAtMost(total))
+        else {
+            val anchor = markerId?.let { u -> items.indexOfFirst { it.id == u }.takeIf { i -> i >= 0 } }
+            if (anchor != null) ChatWindow.around((anchor - 8).coerceAtLeast(0), total, CHAT_PAGE)
+            else ChatWindow(0, 0).latest(total, CHAT_PAGE)
+        }
     }
+    val firstShown = shown.start
     val hideHelpers = live != null
-    val rows = remember(items, firstShown, markerId, markerCount, hideHelpers) {
-        val g = withMarker(group(items.drop(firstShown), hideHelpers), markerId, markerCount)
-        if (firstShown > 0) listOf<Row_>(Row_.Earlier) + g else g
+    val hidden = remember(dismissedErrors) { dismissedErrors.split(',').filter { it.isNotBlank() }.toSet() }
+    val rows = remember(items, shown, markerId, markerCount, hideHelpers, hidden) {
+        val visible = items.drop(firstShown).take(shown.size).filterNot { isTurnError(it) && it.id.toString() in hidden }
+        val g = withMarker(group(visible, hideHelpers), markerId, markerCount)
+        if (shown.start > 0 || shown.endExclusive < items.size) listOf<Row_>(Row_.History) + g else g
     }
-    /** Tap a quote: jump to the message it quotes (loading earlier history first if it is not on screen). */
+    /** Tap a quote: jump to the message it quotes (loading the page it lives on first if it is not on screen). */
     val jumpTo: (Long) -> Unit = { id ->
         val idx = items.indexOfFirst { it.id == id }
-        if (idx in 0 until firstShown) window = items.size - idx + 20
-        scope.launch {
-            snapshotFlow { rows.indexOfFirst { it.key == "i$id" } }.let { f -> kotlinx.coroutines.withTimeoutOrNull(1500) { f.first { it >= 0 } } }?.let { list.animateScrollToItem(it) }
+        if (idx < 0) com.past9.phoneaos.ui.AppNotice.say(ctx.getString(R.string.chat_message_not_loaded))
+        else {
+            if (idx < shown.start || idx >= shown.endExclusive) pinnedStart = (idx - CHAT_PAGE / 2).coerceAtLeast(0)
+            scope.launch {
+                val at = kotlinx.coroutines.withTimeoutOrNull(1500) { snapshotFlow { rows.indexOfFirst { it.key == "i$id" } }.first { it >= 0 } }
+                if (at != null) list.animateScrollToItem(at) else com.past9.phoneaos.ui.AppNotice.say(ctx.getString(R.string.chat_message_not_loaded))
+            }
         }
     }
     val atBottom by remember { derivedStateOf { val li = list.layoutInfo; li.totalItemsCount == 0 || (li.visibleItemsInfo.lastOrNull()?.index ?: -1) >= li.totalItemsCount - 1 } }
@@ -325,6 +376,19 @@ fun ChatScreen(
     val newSince = remember(items, seenIds) { com.past9.phoneaos.ui.NewBelow.countNewMessages(items, seenIds) }
     val waitingOnYou = items.any { it.kind == "question" && !JSONObject(it.meta).has("answer") }
 
+    // History search is bounded and cheap for the main thread: a 150 ms pause, then the match runs off it.
+    LaunchedEffect(searchOpen, searchQuery, items.size) {
+        if (!searchOpen || searchQuery.isBlank()) { searchHits = emptyList(); searching = false; return@LaunchedEffect }
+        searching = true
+        delay(150)
+        searchHits = withContext(Dispatchers.Default) { com.past9.phoneaos.ui.chatSearchMatches(items, searchQuery) }
+        searching = false
+    }
+    // A tapped suggestion writes into the box and puts the cursor there: it is never sent for him.
+    LaunchedEffect(focusTick) {
+        if (focusTick > 0) { composerFocus?.requestFocus(); keyboard?.show() }
+    }
+
     val rs = com.past9.phoneaos.remote.RemoteHub.session.collectAsStateWithLifecycle().value
     val earlierMore = rs?.earlierMore?.collectAsStateWithLifecycle()?.value == true
     val earlierLoading = rs?.earlierLoading?.collectAsStateWithLifecycle()?.value == true
@@ -332,7 +396,8 @@ fun ChatScreen(
     androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.openui.LocalOpenUiSend provides actions.onSend, com.past9.phoneaos.ui.openui.LocalOpenUiAct provides actions.onAct) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
-        topBar = { ChatTopBar(if (agentName == "Your agent") stringResource(R.string.chat_your_agent) else agentName, status, browserLive, waitingOnYou, openCount, actions, modelLabel) },
+        topBar = { ChatTopBar(if (agentName == "Your agent") stringResource(R.string.chat_your_agent) else agentName, status, browserLive, waitingOnYou, openCount, actions,
+            onSearchHistory = if (items.isNotEmpty()) ({ searchOpen = true }) else null) },
         bottomBar = { Box(Modifier.fillMaxWidth().padding(horizontal = com.past9.phoneaos.ui.sidePad(0.dp, com.past9.phoneaos.ui.Readable.CHAT + 32.dp))) { Column {
             if (live != null && agentsFolded && morning == null) Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = 16.dp, end = 16.dp, top = 6.dp)) {
                 com.past9.phoneaos.remote.AgentsPill(live, onOpen = {
@@ -342,32 +407,92 @@ fun ChatScreen(
                 })
             }
             MessageComposer(draft, onDraft, status.working, actions.composer(), attachments, docs, listening, dictationOwner = "main",
-                sending = actions.sending(), waiting = actions.waiting(), failed = actions.composerFailed, onRetry = actions.onComposerRetry) } } },
+                sending = actions.sending(), waiting = actions.waiting(), failed = actions.composerFailed, onRetry = actions.onComposerRetry,
+                modelLabel = modelLabel, onModel = actions.onModel, focusRequest = composerFocus) } } },
     ) { pad ->
-        if (items.isEmpty() || morning != null) Welcome(userName, Modifier.padding(pad), actions.onSend, morning, hasChat = items.isNotEmpty())
+        if (searchOpen) ChatSearchResults(
+            query = searchQuery, onQuery = { searchQuery = it }, hits = searchHits, searching = searching,
+            modifier = Modifier.fillMaxSize().padding(pad),
+            onClose = { searchOpen = false; searchQuery = ""; searchHits = emptyList() },
+            onPick = { hit -> searchOpen = false; searchQuery = ""; searchHits = emptyList(); stick = false; jumpTo(hit.id) },
+        )
+        else if (items.isEmpty() || morning != null) Column(Modifier.padding(pad)) {
+            if (setupReady == false) SetupBanner(onFinishSetup)
+            Welcome(userName, Modifier, actions.onSend, morning, hasChat = items.isNotEmpty(),
+                onSuggest = { text -> actions.onSuggest(text); focusTick++ })
+        }
         else LazyColumn(
             state = list, modifier = Modifier.fillMaxSize().padding(pad),
             contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(16.dp, com.past9.phoneaos.ui.Readable.CHAT), end = com.past9.phoneaos.ui.sidePad(16.dp, com.past9.phoneaos.ui.Readable.CHAT), top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (setupReady == false) item(key = "finish-setup") { SetupBanner(onFinishSetup) }
+            item(key = "answered-for-you") { AnsweredForYou(items, agentName) }
             if (earlierMore) item(key = "remote-earlier") {
                 TextButton(onClick = { rs?.loadEarlier() }, enabled = !earlierLoading, modifier = Modifier.fillMaxWidth()) { Text(if (earlierLoading) stringResource(R.string.chat_loading) else stringResource(R.string.chat_load_earlier)) }
             }
             items(rows, key = { it.key }) { r ->
                 when (r) {
-                    is Row_.Earlier -> TextButton(onClick = { window += CHAT_PAGE }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.chat_earlier_messages)) }
+                    is Row_.History -> {
+                // The reader always knows which slice is on screen, and can walk it in both directions.
+                val pos = chatHistoryPosition(items.size, shown)
+                Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(R.string.chat_history_position, pos.first, pos.last, pos.total),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("history-position"))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (shown.start > 0) {
+                            TextButton(onClick = { pinnedStart = 0 }, modifier = Modifier.heightIn(min = 48.dp).testTag("history-beginning")) {
+                                Text(stringResource(R.string.chat_history_beginning), style = MaterialTheme.typography.labelLarge)
+                            }
+                            TextButton(onClick = { pinnedStart = (shown.start - CHAT_PAGE).coerceAtLeast(0) },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("history-earlier")) {
+                                Text(stringResource(R.string.chat_earlier_messages), style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                        if (shown.endExclusive < items.size) {
+                            TextButton(onClick = {
+                                // The last step glides back into following the newest page.
+                                pinnedStart = if (shown.endExclusive + CHAT_PAGE >= items.size) null else shown.endExclusive
+                            }, modifier = Modifier.heightIn(min = 48.dp).testTag("history-later")) {
+                                Text(stringResource(R.string.chat_history_later), style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+            }
+                    is Row_.Earlier -> Unit
                     is Row_.NewMarker -> NewMarker(r.count)
                     is Row_.Steps -> StepsRow(r.items)
                     is Row_.Call -> CallRow(r.items, if (agentName == "Your agent") stringResource(R.string.chat_your_agent) else agentName)
                     is Row_.Single -> when (r.item.kind) {
                         "user" -> UserBubble(r.item)
-                        "agent" -> AgentMessage(r.item, quotedFor(r.item, items, byId), jumpTo)
+                        "agent" -> AgentMessage(r.item, quotedFor(r.item, items, byId), jumpTo,
+                            onActions = if (actions.onCopyResponse != null || actions.onShareResponse != null || actions.onRegenerateResponse != null) ({ responseFor = r.item.id }) else null)
                         "report" -> { val path = JSONObject(r.item.meta).optString("path")
                             Column { quotedFor(r.item, items, byId)?.let { ReplyQuote(it) { jumpTo(it.id) }; Spacer(Modifier.height(8.dp)) }; ReportCard(r.item) { actions.onReport(path) } } }
                         "question" -> when {
-                            r.item.text.startsWith("APPROVAL|") -> ApprovalCard(r.item, actions.onAnswer)
+                            Approval.isApproval(r.item) -> ApprovalCard(r.item, actions.onAnswer, agentName)
                             r.item.text.startsWith(com.past9.phoneaos.tools.ConnectRequest.PREFIX) -> ConnectCard(r.item, actions.onAnswer)
                             else -> QuestionCard(r.item, actions.onAnswer, actions.onBrowser)
+                        }
+                        "proposal" -> {
+                            val meta = JSONObject(r.item.meta)
+                            val steps = meta.optJSONArray("steps")?.let { a ->
+                                (0 until a.length()).mapNotNull { i ->
+                                    a.optJSONObject(i)?.let { s ->
+                                        com.past9.phoneaos.tools.breakdown.ProposedStep(
+                                            s.optString("title"),
+                                            s.optInt("estimate_min", 25),
+                                            s.optString("difficulty", "medium"),
+                                            s.optString("prereq"),
+                                        )
+                                    }
+                                }
+                            }.orEmpty()
+                            if (steps.isNotEmpty()) com.past9.phoneaos.ui.cards.StepProposalCard(
+                                r.item.text, steps, actions.onSend, goalId = meta.optLong("goal_id", 0L).takeIf { it > 0L },
+                            ) else Notice(r.item)
                         }
                         "voice" -> VoiceBubble(r.item)
                         // A call held through the computer: one tidy row (duration, last thing said, tap for the words).
@@ -383,6 +508,10 @@ fun ChatScreen(
                             when {
                                 sent != null -> MentionSent(sent) { actions.onOpenChat(sent.chat, sent.name) }
                                 answer != null -> MentionReplyCard(r.item, answer) { actions.onOpenChat(answer.chat, answer.name) }
+                                // A turn that failed is recoverable: retry it, read the detail, or put it away without
+                                // losing the history behind it.
+                                isTurnError(r.item) -> TurnError(r.item, actions.onRetryTurn,
+                                    onDismiss = { dismissedErrors = (hidden + r.item.id.toString()).joinToString(",") })
                                 else -> Notice(r.item)
                             } }
                     }
@@ -399,6 +528,127 @@ fun ChatScreen(
         }
     }
     }
+
+    // What he can do with an answer he has just read. Only the actions wired for this screen are offered, and the
+    // question is keyed by the message id so a new message never inherits an open sheet.
+    val answered = responseFor?.let { id -> items.firstOrNull { it.id == id } }
+    if (answered != null) {
+        val copy = actions.onCopyResponse
+        val share = actions.onShareResponse
+        val regen = actions.onRegenerateResponse?.takeIf { com.past9.phoneaos.ui.regenerationPrompt(answered, items) != null }
+        val choices = buildList {
+            if (copy != null) add(com.past9.phoneaos.ui.SheetChoice("copy", stringResource(R.string.settings_copy), icon = androidx.compose.material.icons.Icons.Rounded.ContentCopy))
+            if (share != null) add(com.past9.phoneaos.ui.SheetChoice("share", stringResource(R.string.report_share), icon = androidx.compose.material.icons.Icons.Rounded.Share))
+            if (regen != null) add(com.past9.phoneaos.ui.SheetChoice("regen", stringResource(R.string.chat_regenerate), icon = androidx.compose.material.icons.Icons.Rounded.Refresh))
+        }
+        if (choices.isNotEmpty()) com.past9.phoneaos.ui.ChoiceSheet(
+            icon = androidx.compose.material.icons.Icons.Rounded.MoreHoriz,
+            eyebrow = stringResource(R.string.chat_response_actions),
+            title = stringResource(R.string.chat_response_actions),
+            choices = choices,
+            onPick = { c ->
+                responseFor = null
+                when (c.id) {
+                    "copy" -> copy?.invoke(answered)
+                    "share" -> share?.invoke(answered)
+                    "regen" -> regen?.invoke(answered)
+                }
+            },
+            onDismiss = { responseFor = null },
+        )
+    }
+}
+
+/** A stored turn error: `notice` rows the runtime wrote with `error` in their meta. */
+private fun isTurnError(item: ChatItem): Boolean =
+    item.kind == "notice" && runCatching { JSONObject(item.meta).optBoolean("error") }.getOrDefault(false)
+
+/**
+ * A turn that failed, drawn as a recoverable state instead of a dead line of text: what happened, the detail on
+ * request, Retry, and a Dismiss that hides this one row only - the row itself is never deleted.
+ */
+@Composable
+private fun TurnError(item: ChatItem, onRetry: ((ChatItem) -> Unit)?, onDismiss: () -> Unit) {
+    val detail = runCatching { JSONObject(item.meta).optString("detail") }.getOrDefault("")
+    com.past9.phoneaos.ui.ErrorState(
+        title = stringResource(R.string.chat_turn_failed),
+        line = item.text,
+        detail = detail.takeIf { it.isNotBlank() },
+        onRetry = onRetry?.let { r -> { r(item) } },
+        onDismiss = onDismiss,
+    )
+}
+
+/** "9:41 AM" today, "25 Nov 2026, 9:41 AM" for anything older, in the reader's own zone. */
+internal fun messageTimeText(context: android.content.Context, ms: Long, now: Long = System.currentTimeMillis()): String =
+    runCatching {
+        val zone = java.time.ZoneId.systemDefault()
+        val day = java.time.Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+        val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val date = java.util.Date(ms)
+        if (day == today) android.text.format.DateFormat.getTimeFormat(context).format(date)
+        else android.text.format.DateFormat.getMediumDateFormat(context).format(date) + ", " + android.text.format.DateFormat.getTimeFormat(context).format(date)
+    }.getOrDefault("")
+
+/** When a message was said: visible text, plus a spoken description that says what the text is. */
+@Composable
+private fun MessageTime(ms: Long) {
+    val ctx = LocalContext.current
+    val text = remember(ms) { messageTimeText(ctx, ms) }
+    if (text.isEmpty()) return
+    Text(
+        text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 2.dp).semantics { contentDescription = ctx.getString(R.string.ui_message_time, text) },
+    )
+}
+
+/**
+ * History search over what is loaded, drawn in place of the conversation while it is open. The match runs off the
+ * main thread after a pause, returns at most 50 rows, and says so when it stopped at the cap.
+ */
+@Composable
+private fun ChatSearchResults(
+    query: String, onQuery: (String) -> Unit, hits: List<ChatItem>, searching: Boolean, modifier: Modifier,
+    onClose: () -> Unit, onPick: (ChatItem) -> Unit,
+) {
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Column(modifier) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            com.past9.phoneaos.ui.AppTextField(
+                value = query, onValueChange = onQuery,
+                placeholder = { Text(stringResource(R.string.chat_search_history)) },
+                singleLine = true,
+                modifier = Modifier.weight(1f).focusRequester(focus).testTag("chat-search-field"),
+            )
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
+                Icon(androidx.compose.material.icons.Icons.Rounded.Close, contentDescription = stringResource(R.string.ui_close))
+            }
+        }
+        when {
+            query.isBlank() -> Unit
+            searching && hits.isEmpty() -> Text(stringResource(R.string.chat_loading), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+            hits.isEmpty() -> Text(stringResource(R.string.chat_search_empty), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> LazyColumn(Modifier.fillMaxSize().testTag("chat-search-results")) {
+                items(hits, key = { "search-${it.id}" }) { hit ->
+                    Surface(onClick = { onPick(hit) }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("search-result-${hit.id}")) {
+                        Column(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Text(if (hit.kind == "user") stringResource(R.string.chat_you) else stringResource(R.string.chat_your_agent),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(hit.text, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                            runCatching { messageTimeText(LocalContext.current, hit.createdAt) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let {
+                                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+                if (hits.size >= 50) item(key = "search-more") {
+                    Text(stringResource(R.string.chat_search_more), Modifier.fillMaxWidth().padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
 }
 
 /** The line above the first message he has not read yet. */
@@ -412,10 +662,27 @@ private fun NewMarker(count: Int) {
 }
 
 @Composable
-private fun ChatTopBar(agentName: String, status: AgentStatus, browserLive: Boolean, needsYou: Boolean, openCount: Int, actions: ChatActions, modelLabel: String = "") {
+private fun SetupBanner(onFinishSetup: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Surface(shape = MaterialTheme.shapes.large, color = cs.tertiaryContainer, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("main-finish-setup")) {
+        Column(Modifier.padding(16.dp)) {
+            Text(stringResource(R.string.main_finish_setup), style = MaterialTheme.typography.titleMedium, color = cs.onTertiaryContainer)
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(R.string.main_finish_setup_body), style = MaterialTheme.typography.bodySmall, color = cs.onTertiaryContainer)
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = onFinishSetup, modifier = Modifier.heightIn(min = 48.dp).testTag("main-finish-setup-action")) { Text(stringResource(R.string.main_finish_setup)) }
+        }
+    }
+}
+
+@Composable
+private fun ChatTopBar(agentName: String, status: AgentStatus, browserLive: Boolean, needsYou: Boolean, openCount: Int, actions: ChatActions,
+                       onSearchHistory: (() -> Unit)? = null) {
     Surface(color = MaterialTheme.colorScheme.surface) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = com.past9.phoneaos.ui.sidePad(16.dp, com.past9.phoneaos.ui.Readable.CHAT) - 8.dp, end = com.past9.phoneaos.ui.sidePad(16.dp, com.past9.phoneaos.ui.Readable.CHAT) - 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = actions.onMenu) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.chat_back_to_home)) }
+            // The chat is the app's home, so this is the drawer's menu, not an arrow to somewhere else. Where the
+            // drawer is permanent the local is null and the sheet is already on screen: no button, nothing dead.
+            if (com.past9.phoneaos.ui.LocalDrawer.current != null) IconButton(onClick = actions.onMenu) { Icon(Icons.Rounded.Menu, stringResource(R.string.ui_open_menu)) }
             Row(Modifier.weight(1f).clip(MaterialTheme.shapes.medium).clickable(onClick = actions.onProfile).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             AgentAvatar(working = status.working, needsYou = needsYou, size = 36.dp)
             Spacer(Modifier.width(12.dp))
@@ -428,15 +695,10 @@ private fun ChatTopBar(agentName: String, status: AgentStatus, browserLive: Bool
                     else -> stringResource(R.string.chat_ready)
                 }
                 AnimatedContent(line, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) }, label = "status") {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = if (needsYou) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = if (needsYou) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            }
-            if (modelLabel.isNotBlank()) Surface(onClick = actions.onModel, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.padding(end = 6.dp)) {
-                Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(modelLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 110.dp))
-                    Icon(Icons.Rounded.ArrowDropDown, stringResource(R.string.chat_switch_model), Modifier.size(20.dp))
-                }
             }
             if (actions.onStopSpeaking != null) FilledTonalIconButton(onClick = actions.onStopSpeaking) { Icon(Icons.Rounded.VolumeOff, stringResource(R.string.chat_stop_reading_aloud)) }
             if (actions.onCall != null) IconButton(onClick = actions.onCall) {
@@ -445,6 +707,22 @@ private fun ChatTopBar(agentName: String, status: AgentStatus, browserLive: Bool
             }
             AnimatedVisibility(browserLive, enter = scaleIn(spring(0.6f, 800f)) + fadeIn(), exit = scaleOut() + fadeOut()) {
                 FilledTonalIconButton(onClick = actions.onBrowser) { Icon(Icons.Rounded.Language, stringResource(R.string.chat_watch_browser)) }
+            }
+            if (actions.onNewConversation != null || onSearchHistory != null) {
+                Box {
+                    var open by remember { mutableStateOf(false) }
+                    IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.home_more_label)) }
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        actions.onNewConversation?.let { onNew ->
+                            DropdownMenuItem(text = { Text(stringResource(R.string.chat_new_conversation)) },
+                                onClick = { open = false; onNew() })
+                        }
+                        onSearchHistory?.let { search ->
+                            DropdownMenuItem(text = { Text(stringResource(R.string.chat_search_history)) },
+                                onClick = { open = false; search() })
+                        }
+                    }
+                }
             }
         }
     }
@@ -466,7 +744,8 @@ private fun ideaIcon(kind: String) = when (kind) {
 }
 
 @Composable
-private fun Welcome(userName: String, modifier: Modifier, onSend: (String) -> Unit, morning: MorningUi?, hasChat: Boolean) {
+private fun Welcome(userName: String, modifier: Modifier, onSend: (String) -> Unit, morning: MorningUi?, hasChat: Boolean,
+                    onSuggest: (String) -> Unit = onSend) {
     val greeting = morning?.greeting?.ifBlank { null } ?: if (userName.isNotBlank()) stringResource(R.string.chat_hi_name, userName) else stringResource(R.string.chat_hi_there)
     val line = morning?.line?.ifBlank { null } ?: stringResource(R.string.chat_welcome_line)
     val body = morning?.body?.ifBlank { null } ?: stringResource(R.string.chat_welcome_body)
@@ -490,7 +769,7 @@ private fun Welcome(userName: String, modifier: Modifier, onSend: (String) -> Un
         Spacer(Modifier.height(8.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ideas.forEach { (icon, text) ->
-                Surface(onClick = { onSend(text) }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                Surface(onClick = { onSuggest(text) }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(14.dp))
@@ -511,11 +790,13 @@ private fun Welcome(userName: String, modifier: Modifier, onSend: (String) -> Un
 
 /** A voice note: play it, or tap "Read it" to scan the words instead. */
 @Composable
-private fun VoiceBubble(item: ChatItem) {
+internal fun VoiceBubble(item: ChatItem) {
     val cs = MaterialTheme.colorScheme
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val meta = JSONObject(item.meta)
-    var playing by remember { mutableStateOf(false) }
+    val meta = remember(item.meta) { JSONObject(item.meta) }
+    val notes = remember(ctx) { com.past9.phoneaos.App.graph(ctx).voiceNotes }
+    val playback = remember(item.id) { notes.get(item.id) }
+    val playing = playback.playing
     var playError by remember { mutableStateOf<String?>(null) }
     // A note from the computer is read LIVE from the link (on its way, here, on the computer, failed), never from the
     // row's stored "audio": 29 Oct 2026, on mobile data a note stored "loading" spun forever and could not be tapped.
@@ -528,21 +809,28 @@ private fun VoiceBubble(item: ChatItem) {
         null -> meta.optString("path")
         else -> ""
     }
-    val hasAudio = path.isNotBlank() && java.io.File(path).exists()
+    val hasAudio = remember(path, tick, item.meta) { path.isNotBlank() && java.io.File(path).exists() }
     val loading = state is com.past9.phoneaos.remote.RemoteRows.NoteState.Fetching
     val onComputer = state is com.past9.phoneaos.remote.RemoteRows.NoteState.OnComputer
     val failedWhy = (state as? com.past9.phoneaos.remote.RemoteRows.NoteState.Failed)?.why
     // One tap: get it from the computer (Wi-Fi or mobile data), then it plays by itself the moment it lands.
     var wantPlay by remember { mutableStateOf(false) }
     val canGet = rs != null && (onComputer || failedWhy != null)
-    fun play(f: String) {
+    fun play() {
         playError = null
-        runCatching { com.past9.phoneaos.voice.Tts.play(java.io.File(f)) { playing = false } }
-            .onSuccess { playing = true }.onFailure { playError = ctx.getString(R.string.chat_audio_cant_play) }
+        notes.play(item.id, path) { playError = ctx.getString(R.string.chat_audio_cant_play) }
     }
-    LaunchedEffect(hasAudio, wantPlay) { if (hasAudio && wantPlay) { wantPlay = false; play(path) } }
+    DisposableEffect(playback) {
+        notes.attach(item.id)
+        onDispose { notes.detach(item.id) }
+    }
+    LaunchedEffect(playback, path, hasAudio) {
+        if (hasAudio) runCatching { notes.prepare(item.id, path) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; playError = ctx.getString(R.string.chat_audio_cant_play) }
+    }
+    LaunchedEffect(hasAudio, wantPlay) { if (hasAudio && wantPlay) { wantPlay = false; play() } }
     LaunchedEffect(failedWhy) { if (failedWhy != null) wantPlay = false }
-    val why = playError ?: when {
+    val why = playError ?: if (playback.error || playback.focusBlocked) stringResource(R.string.chat_audio_cant_play) else when {
         hasAudio || loading || onComputer -> null
         failedWhy != null -> failedWhy
         state is com.past9.phoneaos.remote.RemoteRows.NoteState.NoAudio -> state.why
@@ -551,25 +839,18 @@ private fun VoiceBubble(item: ChatItem) {
     val spinning = !hasAudio && (loading || wantPlay)
     val tappable = hasAudio || canGet
     var showText by remember { mutableStateOf(false) }
-    val t = rememberInfiniteTransition(label = "voice")
-    val wave by t.animateFloat(0f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "wave")
     Column(Modifier.fillMaxWidth().padding(end = 48.dp)) {
-        Surface(shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg), color = cs.primaryContainer) {
+        if (hasAudio) VoiceNoteControls(playing, playback.duration, { playback.position }, playback.started, showText,
+            onPlay = { if (playing) playback.pause() else play() }, onSeek = playback::seek, onRead = { showText = !showText }, failed = playback.error)
+        else Surface(shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg), color = cs.primaryContainer) {
             Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 MorphIconButton(onClick = {
-                    if (playing) { com.past9.phoneaos.voice.Tts.stop(); playing = false }
-                    else if (hasAudio) play(path)
-                    else if (canGet) { playError = null; wantPlay = true; rs?.getNote(item.id) }
+                    if (canGet) { playError = null; wantPlay = true; rs?.getNote(item.id) }
                 }, size = 48.dp, container = if (tappable) cs.primary else cs.surfaceContainerHigh, enabled = tappable && !spinning) {
                     if (spinning) LoadingIndicator(Modifier.size(24.dp))
-                    else Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) stringResource(R.string.chat_pause) else if (tappable) stringResource(R.string.chat_play) else stringResource(R.string.chat_audio_unavailable), tint = if (tappable) cs.onPrimary else cs.onSurfaceVariant) }
+                    else Icon(Icons.Rounded.PlayArrow, if (tappable) stringResource(R.string.note_play) else stringResource(R.string.chat_audio_unavailable), tint = if (tappable) cs.onPrimary else cs.onSurfaceVariant) }
                 Spacer(Modifier.width(10.dp))
-                if (hasAudio) Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    repeat(18) { i ->
-                        val h = (8 + ((i * 37) % 17)) * (if (playing) 0.6f + 0.6f * ((wave + i * 0.13f) % 1f) else 1f)
-                        Box(Modifier.width(3.dp).height(h.dp).clip(RoundedCornerShape(50)).background(cs.onPrimaryContainer.copy(alpha = if (playing) 0.9f else 0.5f)))
-                    }
-                } else if (spinning) Text(stringResource(R.string.chat_getting_audio), style = MaterialTheme.typography.labelLarge, color = cs.onPrimaryContainer)
+                if (spinning) Text(stringResource(R.string.chat_getting_audio), style = MaterialTheme.typography.labelLarge, color = cs.onPrimaryContainer)
                 else if (onComputer) Text(com.past9.phoneaos.remote.RemoteRows.noteSizeLabel(meta).let { if (it.isBlank()) stringResource(R.string.chat_tap_to_play) else stringResource(R.string.chat_tap_to_play_size, it) }, style = MaterialTheme.typography.labelLarge, color = cs.onPrimaryContainer)
                 else Text(stringResource(R.string.chat_audio_unavailable), style = MaterialTheme.typography.labelLarge, color = cs.error)
                 Spacer(Modifier.width(10.dp))
@@ -587,20 +868,20 @@ private fun VoiceBubble(item: ChatItem) {
 }
 
 @Composable
-private fun UserBubble(item: ChatItem) {
+internal fun UserBubble(item: ChatItem) {
     val text = item.text
     // Not his: a project, the main agent, a call or a helper wrote it (meta.via, as the computer marks it). It says who,
     // in a neutral bubble, never his own colour (22 Oct 2026: other agents' messages showed as if he sent them).
-    val sender = com.past9.phoneaos.remote.Sender.of(item.meta)
-    if (sender != null) Row(Modifier.fillMaxWidth().padding(start = 48.dp, bottom = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-        Icon(senderIcon(sender), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(6.dp))
-        Text(sender.line, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val sender = com.past9.phoneaos.remote.Sender.of(item.meta, item.text)
+    if (sender != null) {
+        AgentSenderCard(sender, com.past9.phoneaos.remote.Sender.body(text))
     }
-    val images = JSONObject(item.meta).optJSONArray("images")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+    val rowMeta = runCatching { JSONObject(item.meta) }.getOrDefault(JSONObject())
+    val images = rowMeta.optJSONArray("images")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
     if (images.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(start = 64.dp, bottom = 6.dp), contentAlignment = Alignment.CenterEnd) {
         com.past9.phoneaos.ui.ImageStrip(images.map { com.past9.phoneaos.ui.ChatImage(java.io.File(it).toURI().toString(), stringResource(R.string.chat_your_photo)) })
     }
-    val files = JSONObject(item.meta).optJSONArray("files")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+    val files = rowMeta.optJSONArray("files")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
     if (files.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(start = 48.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
         files.forEach { f ->
             Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -611,15 +892,57 @@ private fun UserBubble(item: ChatItem) {
             }
         }
     }
+    if (sender != null) return
     // Photos or files sent with no words are the whole message: no bubble, and no words put in his mouth.
-    if (text.substringBefore("\n\n[Attached document:").substringBefore("\n\n[Shared with you").substringBefore(com.past9.phoneaos.assist.AssistMessage.MARK).isBlank() && (images.isNotEmpty() || files.isNotEmpty())) return
+    if (text.substringBefore("\n\n[Attached document:").substringBefore("\n\n[Shared with you").substringBefore(com.past9.phoneaos.assist.AssistMessage.MARK).isBlank() && (images.isNotEmpty() || files.isNotEmpty())) {
+        Row(Modifier.fillMaxWidth().padding(end = 6.dp), horizontalArrangement = Arrangement.End) { MessageTime(item.createdAt) }
+        return
+    }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        Surface(color = if (sender == null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg, com.past9.phoneaos.ui.theme.Radius.lg, com.past9.phoneaos.ui.theme.Radius.xs, com.past9.phoneaos.ui.theme.Radius.lg), modifier = Modifier.widthIn(max = 320.dp).padding(start = 48.dp)) {
+        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg, com.past9.phoneaos.ui.theme.Radius.lg, com.past9.phoneaos.ui.theme.Radius.xs, com.past9.phoneaos.ui.theme.Radius.lg), modifier = Modifier.widthIn(max = 320.dp).padding(start = 48.dp).testTag("own-message-bubble")) {
             Text(text.substringBefore("\n\n[Attached document:").substringBefore("\n\n[Shared with you").substringBefore(com.past9.phoneaos.assist.AssistMessage.MARK).ifBlank { stringResource(R.string.chat_heres_a_document) }, Modifier.padding(horizontal = 16.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyLarge,
-                color = if (sender == null) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                color = MaterialTheme.colorScheme.onPrimaryContainer)
         }
     }
     TakeMarkRow(item)
+    Row(Modifier.fillMaxWidth().padding(end = 6.dp), horizontalArrangement = Arrangement.End) { MessageTime(item.createdAt) }
+}
+
+/** Agent-to-agent messages have their own left-aligned card, distinct from the person's bubble. */
+@Composable
+internal fun AgentSenderCard(sender: com.past9.phoneaos.remote.Sender, text: String) {
+    // Folded by default (27 Nov 2026): the card shows who sent it and the first two lines; a tap opens the whole message.
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(end = 16.dp).testTag("agent-sender-card"),
+        color = cs.surfaceContainerLow,
+        shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg),
+        border = androidx.compose.foundation.BorderStroke(1.dp, cs.outlineVariant),
+    ) {
+        Column(
+            Modifier
+                .clickable(onClickLabel = if (open) "Collapse" else "Expand") { open = !open }
+                .animateContentSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (sender.glyph.isNotBlank()) com.past9.phoneaos.ui.ProjectIconTile(sender.name, sender.glyph, sender.color, "", 22.dp)
+                else Icon(senderIcon(sender), null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+                Spacer(Modifier.width(6.dp))
+                Text(sender.line, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(
+                    if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null,
+                    Modifier.padding(start = 4.dp).size(20.dp).testTag("agent-sender-chevron"), tint = cs.onSurfaceVariant,
+                )
+            }
+            Text(
+                text, Modifier.testTag("agent-sender-body"), style = MaterialTheme.typography.bodyLarge, color = cs.onSurface,
+                maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 /**
@@ -669,7 +992,7 @@ private fun senderIcon(s: com.past9.phoneaos.remote.Sender): ImageVector = when 
 }
 
 @Composable
-private fun AgentMessage(item: ChatItem, quoted: ChatItem? = null, onQuote: (Long) -> Unit = {}) {
+private fun AgentMessage(item: ChatItem, quoted: ChatItem? = null, onQuote: (Long) -> Unit = {}, onActions: (() -> Unit)? = null) {
     val routine = JSONObject(item.meta).optString("routine")
     Column(Modifier.fillMaxWidth().padding(end = 12.dp, top = 2.dp)) {
         if (quoted != null) { ReplyQuote(quoted) { onQuote(quoted.id) }; Spacer(Modifier.height(8.dp)) }
@@ -677,12 +1000,21 @@ private fun AgentMessage(item: ChatItem, quoted: ChatItem? = null, onQuote: (Lon
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
                 Icon(Icons.Rounded.Schedule, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.chat_routine_eyebrow, routine.uppercase()), style = Eyebrow, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.chat_routine_eyebrow, routine.uppercase(java.util.Locale.getDefault())), style = Eyebrow, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Markdown(com.past9.phoneaos.voice.Tts.stripEmoji(item.text))
         // A reply that links a mini-app (agent://miniapp/<id>, from miniapp_open): a card that opens it on this phone.
         com.past9.phoneaos.miniapps.MiniAppRules.linksIn(item.text).forEach { id -> Spacer(Modifier.height(8.dp)); com.past9.phoneaos.miniapps.MiniAppCard(id) }
+        // What can be done with the answer once it is read: when it was said, and copy/share/ask-again behind one 48dp
+        // button (never a row of three icon buttons under every reply).
+        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            MessageTime(item.createdAt)
+            Spacer(Modifier.weight(1f))
+            if (onActions != null) IconButton(onClick = onActions, modifier = Modifier.size(48.dp).testTag("response-${item.id}")) {
+                Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.chat_response_actions), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
@@ -696,7 +1028,7 @@ fun ReplyQuote(quoted: ChatItem, onClick: () -> Unit) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.AutoMirrored.Rounded.Reply, null, Modifier.size(14.dp), tint = cs.primary); Spacer(Modifier.width(4.dp))
-                    Text(com.past9.phoneaos.remote.Sender.of(quoted.meta)?.let { stringResource(R.string.chat_replying_to, it.line.removePrefix("From ")) } ?: stringResource(R.string.chat_replying_to_you), style = MaterialTheme.typography.labelMedium, color = cs.primary)
+                    Text(com.past9.phoneaos.remote.Sender.of(quoted.meta, quoted.text)?.let { stringResource(R.string.chat_replying_to, it.line.removePrefix("From ")) } ?: stringResource(R.string.chat_replying_to_you), style = MaterialTheme.typography.labelMedium, color = cs.primary)
                 }
                 Text(quoted.text.substringBefore("\n\n[Attached document:").trim().ifBlank { stringResource(R.string.chat_photo_or_document) }, style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -754,7 +1086,7 @@ internal fun CallRow(items: List<ChatItem>, agentName: String, startOpen: Boolea
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(LiveCallParts.title(com.past9.phoneaos.voice.CallCore.rowTitle(items.size, items.first().createdAt, items.last().createdAt), live, hands.size), style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
+                    Text(LiveCallParts.title(com.past9.phoneaos.voice.CallCore.callTitle(items.size, items.first().createdAt, items.last().createdAt), live, hands.size), style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
                     if (!open) Text(LiveCallParts.summary(items.last().text, hands), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) stringResource(R.string.chat_hide_call) else stringResource(R.string.chat_show_call), tint = cs.onSurfaceVariant)
@@ -778,7 +1110,11 @@ internal fun CallRow(items: List<ChatItem>, agentName: String, startOpen: Boolea
 private fun StepsRow(items: List<ChatItem>) {
     var open by remember { mutableStateOf(false) }
     val last = items.last()
-    Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { open = !open }.padding(vertical = 4.dp)) {
+    // One row, one button: TalkBack hears what it does and whether it is open, and the whole row is a 48dp target.
+    val toggleLabel = stringResource(if (open) R.string.chat_hide_steps else R.string.chat_show_steps)
+    Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
+        .semantics { role = androidx.compose.ui.semantics.Role.Button; stateDescription = toggleLabel }
+        .clickable(onClickLabel = toggleLabel) { open = !open }.padding(vertical = 4.dp).testTag("chat-steps")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(28.dp).clip(RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.sm)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
                 Icon(iconFor(JSONObject(last.meta).optString("tool")), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
@@ -801,11 +1137,29 @@ private fun StepsRow(items: List<ChatItem>) {
                         val by = JSONObject(a.meta).optString("by").takeIf { it.isNotBlank() && it != "main" }
                         Text((by?.let { "$it: " } ?: "") + a.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    // A command on a machine: its last lines of output, terminal style.
+                    // A command on a machine: its last lines of output, terminal style. The tail is what fits without
+                    // asking; the whole output is one tap away, and Copy takes it as it is.
                     JSONObject(a.meta).optString("result").takeIf { it.isNotBlank() && JSONObject(a.meta).optString("tool") == "machine" }?.let { out ->
+                        val lines = out.trim().lines()
+                        var whole by remember(a) { mutableStateOf(false) }
+                        val ctx = LocalContext.current
                         Surface(shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.sm), color = com.past9.phoneaos.ui.theme.Media.terminal, modifier = Modifier.fillMaxWidth().padding(start = 22.dp)) {
-                            Text(out.trim().lines().takeLast(8).joinToString("\n"), Modifier.horizontalScroll(rememberScrollState()).padding(10.dp),
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = com.past9.phoneaos.ui.theme.Media.onTerminal)
+                            Column(Modifier.padding(10.dp)) {
+                                Text((if (whole) lines else lines.takeLast(8)).joinToString("\n"), Modifier.horizontalScroll(rememberScrollState()),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = com.past9.phoneaos.ui.theme.Media.onTerminal)
+                                if (lines.size > 8) Row {
+                                    TextButton(onClick = { whole = !whole }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                        Text(stringResource(if (whole) R.string.ui_show_less else R.string.ui_show_more), style = MaterialTheme.typography.labelMedium, color = com.past9.phoneaos.ui.theme.Media.onTerminal)
+                                    }
+                                    TextButton(onClick = {
+                                        (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                                            .setPrimaryClip(android.content.ClipData.newPlainText(ctx.getString(R.string.settings_copy), out.trim()))
+                                        com.past9.phoneaos.ui.AppNotice.say(ctx.getString(R.string.machines_copied))
+                                    }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                        Text(stringResource(R.string.settings_copy), style = MaterialTheme.typography.labelMedium, color = com.past9.phoneaos.ui.theme.Media.onTerminal)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -817,16 +1171,51 @@ private fun StepsRow(items: List<ChatItem>) {
 @Composable
 private fun ImageActivity(item: ChatItem) {
     val path = JSONObject(item.meta).optString("image")
-    val bmp = remember(path) { runCatching { android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() }
-    AppCard(padding = PaddingValues(10.dp)) {
-        Text(item.text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp, top = 2.dp))
-        if (bmp != null) androidx.compose.foundation.Image(bmp, item.text, Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
-        else {
-            Text(stringResource(R.string.chat_screenshot_gone), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(6.dp))
-            val rs = com.past9.phoneaos.remote.RemoteHub.session.value
-            if (rs != null && rs.metered) TextButton(onClick = { rs.fetchMediaFor(item.id) }) { Text(stringResource(R.string.chat_load_picture)) }
+    val ctx = LocalContext.current
+    // Decoding a tall screenshot takes real time: it happens off the main thread, and while it runs the card says so
+    // instead of claiming the picture is gone.
+    val load by produceState<ScreenshotLoad>(ScreenshotLoad.Loading, path) {
+        value = if (path.isBlank() || !java.io.File(path).exists()) ScreenshotLoad.Failed
+        else withContext(Dispatchers.IO) {
+            runCatching { android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()?.let { ScreenshotLoad.Ready(it) } ?: ScreenshotLoad.Failed
         }
     }
+    var full by remember { mutableStateOf(false) }
+    AppCard(padding = PaddingValues(10.dp)) {
+        Text(item.text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp, top = 2.dp))
+        when (val s = load) {
+            // Fit, never cropped: a screenshot is read whole, and the full view is there for the small print.
+            is ScreenshotLoad.Ready -> Box {
+                androidx.compose.foundation.Image(s.bitmap, item.text, Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Fit, alignment = Alignment.TopCenter)
+                Surface(onClick = { full = true }, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
+                    Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.ZoomIn, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.chat_view_full), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            ScreenshotLoad.Loading -> Row(Modifier.fillMaxWidth().heightIn(min = 96.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(R.string.chat_loading), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            ScreenshotLoad.Failed -> {
+                Text(stringResource(R.string.chat_screenshot_gone), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(6.dp))
+                val rs = com.past9.phoneaos.remote.RemoteHub.session.value
+                if (rs != null && rs.metered) TextButton(onClick = { rs.fetchMediaFor(item.id) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.chat_load_picture)) }
+            }
+        }
+    }
+    if (full) com.past9.phoneaos.ui.FullImage(com.past9.phoneaos.ui.ChatImage(java.io.File(path).toURI().toString(), item.text)) { full = false }
+}
+
+/** A screenshot being read from disk: pending, decoded, or not there. */
+private sealed interface ScreenshotLoad {
+    data object Loading : ScreenshotLoad
+    data class Ready(val bitmap: androidx.compose.ui.graphics.ImageBitmap) : ScreenshotLoad
+    data object Failed : ScreenshotLoad
 }
 
 /** A helper agent: one calm row in the chat; tap it for the full sheet (brief, live step, steps, result). */
@@ -1068,6 +1457,16 @@ private fun FileCard(item: ChatItem) {
                 }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
                     Icon(com.past9.phoneaos.ui.OpenInNewIcon, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.chat_open))
                 }
+                // Sending the file on (mail, a chat, drive) is as reachable as opening it: one 48dp target, same uri grant.
+                IconButton(onClick = {
+                    runCatching {
+                        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
+                        ctx.startActivity(shareFileChooser(uri, mime, file.name)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }.onFailure { saved = ctx.getString(R.string.report_share_failed, it.message ?: file.name) }
+                }, modifier = Modifier.size(48.dp).testTag("file-share")) {
+                    Icon(Icons.Rounded.Share, stringResource(R.string.report_share), Modifier.size(20.dp))
+                }
             }
             saved?.takeIf { it != savedMsg }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.error, modifier = Modifier.padding(top = 8.dp)) }
         }
@@ -1076,32 +1475,21 @@ private fun FileCard(item: ChatItem) {
 
 private fun humanSize(b: Long) = when { b >= 1L shl 30 -> "%.1f GB".format(b / 1073741824.0); b >= 1L shl 20 -> "%.1f MB".format(b / 1048576.0); b >= 1024 -> "${b / 1024} KB"; else -> "$b B" }
 
+/**
+ * The chooser a file's Share button starts. One place, so the intent it hands to another app is checkable
+ * without the file provider (which a JVM test on Windows cannot resolve).
+ */
+internal fun shareFileChooser(uri: android.net.Uri, mime: String, name: String): android.content.Intent =
+    android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType(mime)
+        .putExtra(android.content.Intent.EXTRA_STREAM, uri).putExtra(android.content.Intent.EXTRA_TITLE, name)
+        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION), name)
+
 private fun saveToDownloads(ctx: android.content.Context, file: java.io.File, mime: String) {
     val values = android.content.ContentValues().apply {
         put(android.provider.MediaStore.Downloads.DISPLAY_NAME, file.name); put(android.provider.MediaStore.Downloads.MIME_TYPE, mime)
     }
     val uri = ctx.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("no Downloads folder")
     ctx.contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
-}
-
-@Composable
-fun HoldToApprove(onDone: () -> Unit) {
-    var holding by remember { mutableStateOf(false) }
-    val p by animateFloatAsState(if (holding) 1f else 0f, if (holding) tween(900) else spring(1f, 1600f), label = "hold")
-    LaunchedEffect(holding) { if (holding) { delay(900); if (holding) { holding = false; onDone() } } }
-    val fill = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.22f)
-    val approveLabel = stringResource(R.string.chat_approve)
-    Surface(
-        color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(50),
-        // A screen reader or a switch cannot press and hold: for them it is a button that approves (audit C-12).
-        modifier = Modifier.fillMaxWidth().height(56.dp).graphicsLayer { val s = 1f - 0.03f * p; scaleX = s; scaleY = s }
-            .semantics(mergeDescendants = true) { role = androidx.compose.ui.semantics.Role.Button; onClick(approveLabel) { onDone(); true } }
-            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(); holding = true; waitForUpOrCancellation(); holding = false } },
-    ) {
-        Box(Modifier.fillMaxSize().drawBehind { drawRect(fill, size = size.copy(width = size.width * p)) }, contentAlignment = Alignment.Center) {
-            Text(if (holding) stringResource(R.string.chat_keep_holding) else stringResource(R.string.chat_hold_to_approve), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimary)
-        }
-    }
 }
 
 @Composable
@@ -1119,13 +1507,13 @@ fun MentionSent(sent: com.past9.phoneaos.remote.MentionNotice, onOpen: () -> Uni
     val project = com.past9.phoneaos.remote.RemoteHub.session.collectAsStateWithLifecycle().value?.mentions?.collectAsStateWithLifecycle()?.value?.firstOrNull { it.id == sent.project }
     val sentTo = if (sent.fresh) stringResource(R.string.chat_sent_to_new, sent.name) else stringResource(R.string.share_sent_to, sent.name)
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Surface(onClick = onOpen, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.heightIn(min = 40.dp)) {
+        Surface(onClick = onOpen, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.heightIn(min = 48.dp).testTag("mention-open")) {
             Row(Modifier.padding(start = 8.dp, end = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (project != null) com.past9.phoneaos.ui.ProjectIconTile(project.name, project.glyph, project.color, project.image, 24.dp)
                 else Icon(Icons.Rounded.ChatBubble, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(8.dp))
                 Text(buildString { append(sentTo); if (sent.said.isNotBlank()) { append(": "); append(sent.said) } }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.chat_open_chat), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
@@ -1153,6 +1541,7 @@ fun MentionReplyCard(item: ChatItem, reply: com.past9.phoneaos.remote.MentionRep
     val scope = rememberCoroutineScope()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val long = item.text.length > 600
+    var whole by remember(item.id) { mutableStateOf(false) }
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1165,7 +1554,11 @@ fun MentionReplyCard(item: ChatItem, reply: com.past9.phoneaos.remote.MentionRep
                 Text(stringResource(R.string.chat_replied), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(8.dp))
-            Markdown(if (long) item.text.take(600).trimEnd() + "…" else item.text, style = MaterialTheme.typography.bodyMedium)
+            Markdown(if (long && !whole) item.text.take(600).trimEnd() + "…" else item.text, style = MaterialTheme.typography.bodyMedium)
+            // The preview is a preview: the rest is one tap away, never silently cut.
+            if (long) TextButton(onClick = { whole = !whole }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(if (whole) R.string.ui_show_less else R.string.ui_show_more), style = MaterialTheme.typography.labelMedium)
+            }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = onOpen, modifier = Modifier.heightIn(min = 44.dp)) { Text(stringResource(R.string.chat_open_named_chat, reply.name), maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -1179,7 +1572,7 @@ fun MentionReplyCard(item: ChatItem, reply: com.past9.phoneaos.remote.MentionRep
                     problem = ""
                     s.replyTo(reply.chat, text, pics, files)
                     drafts.sent(draftKey)
-                }, onFailed = { problem = ctx.getString(R.string.chat_send_failed, it) })
+                }, onFailed = { problem = ctx.getString(R.string.chat_send_failed, it) }, context = ctx)
                 MessageComposer(box.draft, { box.draft = it }, false, acts, box.attachments, box.docs.keys.toList(), tools?.listening(box) == true,
                     placeholder = stringResource(R.string.chat_reply_to, reply.name), inset = false, dictationOwner = box, sending = box.sending, waiting = box.finishing,
                     failed = box.failed, onRetry = box.retry)
@@ -1207,12 +1600,13 @@ fun MentionChip(p: com.past9.phoneaos.remote.MentionProject, onRemove: () -> Uni
     val (bg, fg) = profileTones(p.color)
     val goesTo = stringResource(R.string.chat_goes_to, p.name); val dontSend = stringResource(R.string.chat_dont_send_to, p.name)
     Surface(shape = RoundedCornerShape(50), color = bg,
-        modifier = Modifier.height(32.dp).widthIn(max = 200.dp).semantics { contentDescription = goesTo }) {
+        modifier = Modifier.heightIn(min = 48.dp).widthIn(max = 200.dp).semantics { contentDescription = goesTo }) {
         Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             com.past9.phoneaos.ui.ProjectIconTile(p.name, p.glyph, p.color, p.image, 24.dp)
             Spacer(Modifier.width(8.dp))
             Text(p.name, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Box(Modifier.size(32.dp).clip(CircleShape).clickable(onClickLabel = dontSend, onClick = onRemove), contentAlignment = Alignment.Center) {
+            // Taking the project off the message is a real action, so its target is a full 48dp even in a short chip.
+            Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = dontSend, onClick = onRemove).testTag("mention-remove"), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Close, dontSend, Modifier.size(18.dp), tint = fg)
             }
         }
@@ -1263,13 +1657,22 @@ private fun WorkingRow(status: AgentStatus) {
 @Composable
 fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, actions: com.past9.phoneaos.ui.ComposerActions, attachments: List<String>, docs: List<String> = emptyList(),
                     listening: Boolean = false, placeholder: String? = null, inset: Boolean = true, dictationOwner: Any? = null, sending: Boolean = false, waiting: Boolean = false,
-                    failed: String? = null, onRetry: (() -> Unit)? = null) {
+                    failed: com.past9.phoneaos.ui.ComposerFailure? = null, onRetry: (() -> Unit)? = null,
+                    /** The model this chat runs on (blank when a linked computer runs it): a chip above the words, only while the box is in use. */
+                    modelLabel: String = "", onModel: (() -> Unit)? = null,
+                    /** A prefilled suggestion focuses the words and opens the keyboard; it never sends by itself. */
+                    focusRequest: androidx.compose.ui.focus.FocusRequester? = null) {
     var attachMenu by remember { mutableStateOf(false) }
+    // Where the camera card grows from: the attach button it was picked under (the camera used to have its own button here).
+    var attachBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    // The model chip follows the caret: it appears when he starts a message, not on an idle box.
+    var focused by remember { mutableStateOf(false) }
     if (attachMenu) com.past9.phoneaos.ui.ChoiceSheet(Icons.Rounded.AttachFile, stringResource(R.string.chat_attach_title), stringResource(R.string.chat_attach_sub), listOfNotNull(
         com.past9.phoneaos.ui.SheetChoice("photo", stringResource(R.string.chat_attach_photo), stringResource(R.string.chat_attach_photo_sub), Icons.Rounded.Image),
-        com.past9.phoneaos.ui.SheetChoice("doc", stringResource(R.string.chat_attach_document), stringResource(R.string.chat_attach_document_sub), Icons.Rounded.Description),
+        com.past9.phoneaos.ui.SheetChoice("cam", stringResource(R.string.chat_take_photo), "", Icons.Rounded.PhotoCamera),
+        com.past9.phoneaos.ui.SheetChoice("doc", stringResource(R.string.chat_attach_document), stringResource(R.string.chat_attach_document_sub) + " " + stringResource(R.string.chat_doc_cap), Icons.Rounded.Description),
         actions.onRecordings?.let { com.past9.phoneaos.ui.SheetChoice("rec", stringResource(R.string.chat_recordings), stringResource(R.string.chat_recordings_sub), Icons.Rounded.Mic) }),
-        onPick = { c -> attachMenu = false; when (c.id) { "photo" -> actions.onAttach(); "doc" -> actions.onAttachDoc(); else -> actions.onRecordings?.invoke() } }, onDismiss = { attachMenu = false })
+        onPick = { c -> attachMenu = false; when (c.id) { "photo" -> actions.onAttach(); "cam" -> actions.onCamera(attachBounds); "doc" -> actions.onAttachDoc(); else -> actions.onRecordings?.invoke() } }, onDismiss = { attachMenu = false })
     // The box keeps its caret here, so the '@' word at the caret can be found and replaced (an outside change to the
     // draft, a dictation or a send, puts the caret at the end).
     // '@' offers the computer's projects (remote/Mentions.kt); only while linked to a computer, which routes the message.
@@ -1324,13 +1727,16 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
             android.util.Log.i("Mentions", "picked ${p.name}")
         }
         // A send that did not get through: said plainly, with the words still in the box and one tap to try again.
-        if (!failed.isNullOrBlank()) Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg),
+        if (failed != null) Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg),
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp)) {
             Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(failed, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.weight(1f))
+                Text(failed.text(androidx.compose.ui.platform.LocalContext.current), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.weight(1f))
                 if (onRetry != null) TextButton(onClick = onRetry) { Text(stringResource(R.string.ui_retry), style = MaterialTheme.typography.labelLarge) }
             }
         }
+        // While a send is in flight the composer says when it gives up, so a long wait is never a silent one.
+        if (sending && failed == null) Text(stringResource(R.string.chat_send_deadline), style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp))
         if (docs.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             docs.forEach { name ->
                 InputChip(selected = false, onClick = { actions.onRemoveDoc(name) }, label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp)) },
@@ -1338,15 +1744,16 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
             }
         }
         // The photos to send (camera, gallery), each with an X; a send that failed shows on them with a tap to try again.
-        com.past9.phoneaos.ui.ComposerPhotos(attachments, actions.onRemoveAttachment, failed = !failed.isNullOrBlank(), onRetry = onRetry)
+        com.past9.phoneaos.ui.ComposerPhotos(attachments, actions.onRemoveAttachment, failed = failed != null, onRetry = onRetry)
         // While he dictates into this box: listening, reconnecting, paused, writing down the rest, or Retry.
         com.past9.phoneaos.ui.DictationStatus(dictationOwner)
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
-            Surface(shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, end = 4.dp)) {
-                    IconButton(onClick = { attachMenu = true }) { Icon(Icons.Rounded.AttachFile, stringResource(R.string.chat_attach), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    var camBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-                    IconButton(onClick = { actions.onCamera(camBounds) }, modifier = Modifier.onGloballyPositioned { camBounds = it.boundsInRoot() }) { Icon(Icons.Rounded.PhotoCamera, stringResource(R.string.chat_take_photo), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        // One surface for the whole box: attach, the words, the mic and Send. Send used to sit beside the box as a
+        // separate circle and the model used to sit in the header; both are decisions made while typing, so here.
+        Surface(shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp).heightIn(min = 56.dp)) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, end = 6.dp)) {
+                    IconButton(onClick = { attachMenu = true }, modifier = Modifier.onGloballyPositioned { attachBounds = it.boundsInRoot() }) { Icon(Icons.Rounded.AttachFile, stringResource(R.string.chat_attach), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     // The chip sits on its own line above the words, so the words keep the full width of the box.
                     Column(Modifier.weight(1f).padding(vertical = if (chip != null) 8.dp else 16.dp)) {
                         if (chip != null) {
@@ -1357,60 +1764,111 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
                             if (draft.isEmpty()) Text(placeholder ?: if (session != null) stringResource(R.string.chat_ask_or_mention) else stringResource(R.string.chat_ask_for_anything), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             // While the mic is on, what is in the box is only the live caption: faint and slanted until the whole take replaces it.
                             BasicTextField(shown, onField, textStyle = MaterialTheme.typography.bodyLarge.copy(color = if (listening) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, fontStyle = if (listening) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal),
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 6, modifier = Modifier.fillMaxWidth())
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 6,
+                                modifier = Modifier.fillMaxWidth().then(if (focusRequest != null) Modifier.focusRequester(focusRequest) else Modifier).onFocusChanged { focused = it.isFocused })
                         }
                     }
                     IconButton(onClick = actions.onMic) { Icon(if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic, if (listening) stringResource(R.string.chat_stop_listening) else stringResource(R.string.chat_speak), tint = if (listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            // The words stay in the box until the send is accepted; the caller empties it then (ui/Composer.kt).
-            // His message going out is never a reason he cannot send the next one: only the Send button's own progress moves.
-            val canSend = draft.isNotBlank() || attachments.isNotEmpty() || docs.isNotEmpty()
-            // Swipe up on Send = "answer me with a voice note" (for walking). A tap sends as usual.
-            var lift by remember { mutableFloatStateOf(0f) }
-            val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-            val density = androidx.compose.ui.platform.LocalDensity.current
-            val threshold = with(density) { 56.dp.toPx() }
-            val voiceMode = canSend && lift > threshold && actions.onSendVoice != null
-            LaunchedEffect(voiceMode) { if (voiceMode) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
-            // The button never moves (moving it clipped it against the composer); it grows a little and
-            // turns into headphones once the swipe is far enough.
-            Box(Modifier.graphicsLayer { val sc = 1f + 0.12f * (lift / threshold).coerceIn(0f, 1f); scaleX = sc; scaleY = sc }
-                .pointerInput(canSend, working, draft) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        var dy = 0f; lift = 0f
-                        try {
-                            while (true) {
-                                val e = awaitPointerEvent()
-                                val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!c.pressed) break
-                                dy = down.position.y - c.position.y; lift = dy.coerceAtLeast(0f)
-                                if (dy > 8f) c.consume()
-                            }
-                        } finally { lift = 0f }
-                        val wasVoice = canSend && dy > threshold && actions.onSendVoice != null
+                    // The words stay in the box until the send is accepted; the caller empties it then (ui/Composer.kt).
+                    // His message going out is never a reason he cannot send the next one: only the Send button's own progress moves.
+                    val canSend = draft.isNotBlank() || attachments.isNotEmpty() || docs.isNotEmpty()
+                    // Swipe up on Send = "answer me with a voice note" (for walking). A tap sends as usual.
+                    var lift by remember { mutableFloatStateOf(0f) }
+                    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    val threshold = with(density) { 56.dp.toPx() }
+                    val voiceMode = canSend && lift > threshold && actions.onSendVoice != null
+                    val liftHint = canSend && lift > with(density) { 8.dp.toPx() } && actions.onSendVoice != null
+                    LaunchedEffect(voiceMode) { if (voiceMode) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
+                    // One control, one state, one normal tap. TalkBack reads this same state, and an accessibility click
+                    // takes this same path: it can never turn into a hidden voice reply.
+                    val stopNow = working && !canSend && !sending && !waiting
+                    // A dictation still being written down, and a message already on its way, are not pressable at all:
+                    // the box shows what it is waiting for, and no tap can send the wrong thing.
+                    val sendEnabled = !waiting && !sending && (canSend || stopNow)
+                    val sendName = when {
+                        voiceMode -> stringResource(R.string.chat_send_voice)
+                        waiting -> stringResource(R.string.chat_preparing_voice)
+                        sending -> stringResource(R.string.chat_sending)
+                        // The swipe-up hint is only part of the name when a voice reply is really offered.
+                        canSend -> if (actions.onSendVoice != null) stringResource(R.string.chat_send) else stringResource(R.string.share_send)
+                        stopNow -> stringResource(R.string.chat_stop)
+                        else -> if (actions.onSendVoice != null) stringResource(R.string.chat_send) else stringResource(R.string.share_send)
+                    }
+                    val normalTap: () -> Unit = {
                         when {
-                            wasVoice -> (actions.onSendVoice ?: actions.onSend)(draft)
-                            dy < 24f && working && !canSend && !sending -> actions.onStop()
-                            dy < 24f && canSend -> actions.onSend(draft)
+                            waiting || sending -> Unit
+                            canSend -> actions.onSend(draft)
+                            stopNow -> actions.onStop()
+                            else -> Unit
                         }
                     }
-                }) {
-                val bg = if (voiceMode) MaterialTheme.colorScheme.tertiary else if (canSend || working || sending) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
-                val tint = if (voiceMode) MaterialTheme.colorScheme.onTertiary else if (canSend || working || sending) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                Box(Modifier.size(56.dp).clip(if (working && !canSend && sending.not()) RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.sm) else CircleShape).background(bg), contentAlignment = Alignment.Center) {
-                    when {
-                        voiceMode -> Icon(Icons.Rounded.Headphones, stringResource(R.string.chat_send_voice), tint = tint)
-                        // Words in the box: Send, always, even while the agent is busy or another message is on its way.
-                        // His words are being written down from the whole recording: the message goes the moment they are.
-                        waiting -> androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), color = tint, strokeWidth = 2.dp)
-                        canSend -> Icon(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.chat_send), tint = tint)
-                        // Nothing to send: a send still on its way shows here, and Stop while the agent works.
-                        sending -> androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), color = tint, strokeWidth = 2.dp)
-                        working -> Icon(Icons.Rounded.Stop, stringResource(R.string.chat_stop), tint = tint)
-                        else -> Icon(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.chat_send), tint = tint)
+                    // While the finger lifts the Send control: what letting go now would do.
+                    if (liftHint) Text(stringResource(R.string.chat_send_voice), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 6.dp))
+                    // The button never moves (moving it clipped it against the composer); it grows a little and
+                    // turns into headphones once the swipe is far enough. Its target is a full 48dp even though the
+                    // drawing is 44dp, and the visual is not enlarged to fill it.
+                    Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .graphicsLayer { val sc = 1f + 0.12f * (lift / threshold).coerceIn(0f, 1f); scaleX = sc; scaleY = sc }
+                        .semantics { contentDescription = sendName }
+                        .clickable(enabled = sendEnabled, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = sendName, onClick = normalTap)
+                        .pointerInput(canSend, working, sending, waiting, actions.onSendVoice != null) {
+                            // Swipe-up only: the tap belongs to the clickable above, so touch and TalkBack share it.
+                            if (actions.onSendVoice == null) return@pointerInput
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                var dy = 0f
+                                try {
+                                    while (true) {
+                                        val e = awaitPointerEvent()
+                                        val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!c.pressed) break
+                                        dy = down.position.y - c.position.y; lift = dy.coerceAtLeast(0f)
+                                        if (dy > 8f) c.consume()
+                                    }
+                                } finally { lift = 0f }
+                                val voice = actions.onSendVoice
+                                if (canSend && dy > threshold && voice != null) voice(draft)
+                            }
+                        },
+                        contentAlignment = Alignment.Center) {
+                        val bg = if (voiceMode) MaterialTheme.colorScheme.tertiary else if (canSend || working || sending) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest
+                        val tint = if (voiceMode) MaterialTheme.colorScheme.onTertiary else if (canSend || working || sending) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                        Box(Modifier.size(44.dp).clip(if (working && !canSend && sending.not()) RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.sm) else CircleShape).background(bg), contentAlignment = Alignment.Center) {
+                            when {
+                                voiceMode -> Icon(Icons.Rounded.Headphones, null, tint = tint, modifier = Modifier.size(20.dp))
+                                // Words in the box: Send, always, even while the agent is busy or another message is on its way.
+                                // His words are being written down from the whole recording: the message goes the moment they are.
+                                waiting -> androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), color = tint, strokeWidth = 2.dp)
+                                canSend -> Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = tint, modifier = Modifier.size(20.dp))
+                                // Nothing to send: a send still on its way shows here, and Stop while the agent works.
+                                sending -> androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), color = tint, strokeWidth = 2.dp)
+                                working -> Icon(Icons.Rounded.Stop, null, tint = tint, modifier = Modifier.size(20.dp))
+                                else -> Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = tint, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+                // The model is a typing-time choice, so it rides under the words: shown only while the box is in
+                // use, and as a thin band so it adds no air above and below it. Not a clickable Surface: that one
+                // reserves a 48dp touch target, which drew 12dp of empty pill above and below a 26dp chip.
+                val showModel = onModel != null && modelLabel.isNotBlank() && (focused || draft.isNotEmpty())
+                AnimatedVisibility(showModel, enter = fadeIn(tween(150)) + expandVertically(tween(150)), exit = fadeOut(tween(100)) + shrinkVertically(tween(100))) {
+                    Row(Modifier.fillMaxWidth().padding(start = 10.dp, bottom = 8.dp)) {
+                        // The pill stays a thin 32dp band under the words; the node that takes the tap — and is named
+                        // for TalkBack — is a full 48dp target, so it is reachable without making the band taller.
+                        Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { onModel?.invoke() },
+                            contentAlignment = Alignment.CenterStart) {
+                            Row(Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(6.dp))
+                                Text(modelLabel, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
+                                Spacer(Modifier.width(2.dp))
+                                Icon(Icons.Rounded.ArrowDropDown, stringResource(R.string.chat_switch_model), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
             }

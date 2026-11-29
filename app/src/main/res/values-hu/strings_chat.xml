@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">A napod</string>
+    <string name="ui_drawer_agent">Ügynök</string>
     <string name="chat_earlier_messages">Korábbi üzenetek</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d új</item>
@@ -101,6 +103,9 @@
     <string name="chat_send">Küldés (húzd felfelé hangos válaszért)</string>
     <string name="ui_card_didnt_refresh">Nem frissült</string>
     <string name="ui_open">Megnyitás</string>
+    <string name="ui_open_menu">Menü megnyitása</string>
+    <string name="ui_undo">Visszavonás</string>
+    <string name="chat_new_conversation">Új beszélgetés</string>
     <string name="ui_card_updated">Frissítve: %1$s</string>
     <string name="ui_card_eyebrow">KÁRTYA</string>
     <string name="ui_card_deleted">Ezt a kártyát törölték</string>
@@ -192,4 +197,11 @@
     <string name="openui_sent">Elküldve</string>
     <string name="openui_rated">Értékelés: %1$s az 5-ből</string>
     <string name="openui_rated_reviews">Értékelés: %1$s az 5-ből, %2$s vélemény</string>
+    <string name="chat_sending">Küldés</string>
+    <string name="chat_preparing_voice">Hangüzenet előkészítése</string>
+    <string name="chat_photo_removed">Fotó eltávolítva.</string>
+    <string name="chat_document_removed">Dokumentum eltávolítva.</string>
+    <string name="chat_history_position">%1$d–%2$d / %3$d</string>
+    <string name="chat_history_beginning">Eleje</string>
+    <string name="chat_history_later">Későbbi üzenetek</string>
 </resources>

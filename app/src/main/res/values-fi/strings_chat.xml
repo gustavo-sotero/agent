@@ -1,4 +1,6 @@
 <resources>
+    <string name="ui_drawer_your_day">Päiväsi</string>
+    <string name="ui_drawer_agent">Agentti</string>
     <string name="chat_earlier_messages">Aiemmat viestit</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d uusi</item>
@@ -100,6 +102,9 @@
     <string name="chat_send">Lähetä (pyyhkäise ylös äänivastausta varten)</string>
     <string name="ui_card_didnt_refresh">Ei päivittynyt</string>
     <string name="ui_open">Avaa</string>
+    <string name="ui_open_menu">Avaa valikko</string>
+    <string name="ui_undo">Kumoa</string>
+    <string name="chat_new_conversation">Uusi keskustelu</string>
     <string name="ui_card_updated">Päivitetty %1$s</string>
     <string name="ui_card_eyebrow">KORTTI</string>
     <string name="ui_card_deleted">Tämä kortti on poistettu</string>
@@ -191,4 +196,11 @@
     <string name="openui_sent">Lähetetty</string>
     <string name="openui_rated">Arvosana %1$s / 5</string>
     <string name="openui_rated_reviews">Arvosana %1$s / 5, %2$s arvostelua</string>
+    <string name="chat_sending">Lähetetään</string>
+    <string name="chat_preparing_voice">Valmistellaan ääniviestiä</string>
+    <string name="chat_photo_removed">Kuva poistettu.</string>
+    <string name="chat_document_removed">Asiakirja poistettu.</string>
+    <string name="chat_history_position">%1$d–%2$d / %3$d</string>
+    <string name="chat_history_beginning">Alku</string>
+    <string name="chat_history_later">Myöhemmät viestit</string>
 </resources>

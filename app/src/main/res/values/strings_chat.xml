@@ -101,6 +101,9 @@
     <string name="chat_send">Send (swipe up for a voice reply)</string>
     <string name="ui_card_didnt_refresh">Didn\'t refresh</string>
     <string name="ui_open">Open</string>
+    <string name="ui_open_menu">Open menu</string>
+    <string name="ui_undo">Undo</string>
+    <string name="chat_new_conversation">New conversation</string>
     <string name="ui_card_updated">Updated %1$s</string>
     <string name="ui_card_eyebrow">CARD</string>
     <string name="ui_card_deleted">This card was deleted</string>
@@ -145,6 +148,8 @@
     <string name="ui_no_steps_logged">It didn\'t log any steps</string>
     <string name="ui_steps_so_far">%1$d so far, oldest first</string>
     <string name="ui_drawer_sub">Everything it keeps for you</string>
+    <string name="ui_drawer_your_day">YOUR DAY</string>
+    <string name="ui_drawer_agent">THE AGENT</string>
     <string name="ui_drawer_your_agent">YOUR AGENT</string>
     <string name="ui_nav_chat">Chat</string>
     <string name="ui_nav_tasks">Tasks</string>
@@ -193,4 +198,11 @@
     <string name="openui_sent">Sent</string>
     <string name="openui_rated">Rated %1$s out of 5</string>
     <string name="openui_rated_reviews">Rated %1$s out of 5, %2$s reviews</string>
+    <string name="chat_sending">Sending</string>
+    <string name="chat_preparing_voice">Preparing your voice message</string>
+    <string name="chat_photo_removed">Photo removed.</string>
+    <string name="chat_document_removed">Document removed.</string>
+    <string name="chat_history_position">%1$d–%2$d of %3$d</string>
+    <string name="chat_history_beginning">Beginning</string>
+    <string name="chat_history_later">Later messages</string>
 </resources>

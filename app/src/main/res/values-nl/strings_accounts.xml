@@ -306,4 +306,8 @@
     </plurals>
     <string name="share_pause">Pauze</string>
     <string name="share_play">Afspelen</string>
+    <string name="svc_reminder_rings">Rinkelt %1$s s</string>
+    <string name="svc_reminder_every">elke %1$d min</string>
+    <string name="svc_reminder_dnd">Gaat door Niet storen en stille uren</string>
+    <string name="svc_reminder_stream_full">Speelt op de alarmstream op het maximale volume van de telefoon.</string>
 </resources>

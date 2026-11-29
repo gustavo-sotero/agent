@@ -128,5 +128,112 @@ class TakesTest {
         assertEquals("the computer says it failed", TakeMark.Kind.FAILED, TakeMark.of("""{"dictation":{"id":"t1","state":"failed"}}""", "caption", mapOf("t1" to take), 2_000).kind)
     }
 
+    // ---- explicit queue bounds and the 24-hour age (Appendix H) ----
+
+    private fun grow(id: String, bytes: Long) {
+        java.io.RandomAccessFile(File(dir, "$id.pcm"), "rw").use { it.setLength(bytes) }
+    }
+
+    @Test fun theSizeBoundariesAreExact() {
+        val q = TakeQueue(dir)
+        assertEquals(com.past9.phoneaos.voice.TakeAdmission.ALLOWED, q.admission(64L * 1024 * 1024))
+        assertEquals(com.past9.phoneaos.voice.TakeAdmission.TOO_LARGE, q.admission(64L * 1024 * 1024 + 1))
+        // Project 256 MiB of active PCM without writing it: sparse files report their length.
+        for (i in 0 until 4) { assertTrue(q.add("s$i", null, "c", ByteArray(2))); grow("s$i", 64L * 1024 * 1024) }
+        assertEquals(com.past9.phoneaos.voice.TakeAdmission.ALLOWED, q.admission(0))
+        assertEquals(com.past9.phoneaos.voice.TakeAdmission.BYTE_LIMIT, q.admission(1))
+    }
+
+    @Test fun theTwentyFirstPendingRecordIsRefusedButADuplicateIsNot() {
+        val q = TakeQueue(dir)
+        for (i in 0 until 20) assertTrue(q.add("t$i", null, "c", ByteArray(2)))
+        assertEquals(com.past9.phoneaos.voice.TakeAdmission.COUNT_LIMIT, q.admission(2))
+        assertFalse("the 21st is never written", q.add("t20", null, "c", ByteArray(2)))
+        assertFalse("and a duplicate is still idempotent", q.add("t0", null, "c", ByteArray(2)))
+    }
+
+    @Test fun doneAndHandedAudioGoAtOnceWhileFailedAudioWaitsForRetry() {
+        val q = TakeQueue(dir)
+        q.add("done", null, "c", pcm); q.add("handed", null, "c", pcm); q.add("failed", null, "c", pcm)
+        q.update("done") { it.copy(state = "done") }
+        q.update("handed") { it.copy(state = "handed") }
+        q.update("failed") { it.copy(state = "failed") }
+        val result = q.tidy(now = 2_000, keepMs = TakeQueue.MAX_PENDING_AGE_MS)
+        assertEquals(2, result.removedAudio)
+        assertFalse(q.pcm("done") != null)
+        assertFalse(q.pcm("handed") != null)
+        assertNotNull("Retry still has its audio", q.pcm("failed"))
+    }
+
+    @Test fun terminalRecordsAgeAtExactlyTwentyFourHours() {
+        val q = TakeQueue(dir)
+        q.add("done", null, "c", pcm, now = 1_000); q.add("handed", null, "c", pcm, now = 1_000); q.add("failed", null, "c", pcm, now = 1_000)
+        q.update("done") { it.copy(state = "done") }; q.update("handed") { it.copy(state = "handed") }; q.update("failed") { it.copy(state = "failed") }
+        val exactly = 1_000 + TakeQueue.MAX_PENDING_AGE_MS
+        q.tidy(now = exactly)
+        assertNotNull(q.get("done")); assertNotNull(q.get("handed")); assertNotNull(q.get("failed"))
+        q.tidy(now = exactly + 1)
+        assertNull(q.get("done")); assertNull(q.get("handed")); assertNull(q.get("failed"))
+        assertFalse("failed PCM went with its record", File(dir, "failed.pcm").exists())
+    }
+
+    @Test fun youngActiveTakesAreUntouchedAndStaleOnesBecomeRetryableFailed() {
+        val q = TakeQueue(dir)
+        q.add("young", null, "c", pcm, now = 1_000)
+        q.add("stale", null, "c", pcm, now = 1_000)
+        q.update("stale") { it.copy(state = "running") }
+        val day = TakeQueue.MAX_PENDING_AGE_MS
+        q.tidy(now = 1_000 + day)
+        assertEquals("queued", q.get("young")!!.state)
+        assertEquals("running", q.get("stale")!!.state)
+        val at = 1_000 + day + 1
+        q.update("young") { it.copy(acceptedAt = at) } // queued since then: not stale
+        q.tidy(now = at)
+        assertEquals("queued", q.get("young")!!.state)
+        assertEquals("failed", q.get("stale")!!.state)
+        assertEquals(at, q.get("stale")!!.acceptedAt)
+        assertNotNull("its audio is kept for Retry", q.pcm("stale"))
+    }
+
+    @Test fun aHungJobIsCancelledBeforeTheStaleRowIsAgedAndCannotOverwriteIt() = runTest {
+        val env = Env(linkedNow = false, key = true).apply { hang = true }
+        val q = TakeQueue(dir)
+        q.add("t1", null, "caption", pcm, now = 0)
+        var clock = 0L
+        val f = TakeFlow(q, backgroundScope, env) { clock }
+        f.submit("t1"); runCurrent()
+        assertEquals("running", q.get("t1")!!.state)
+        clock = TakeQueue.MAX_PENDING_AGE_MS + 1
+        f.resume(); runCurrent()
+        assertEquals("failed", q.get("t1")!!.state)
+        assertEquals(clock, q.get("t1")!!.acceptedAt)
+        advanceTimeBy(30_000); runCurrent()
+        assertEquals("the cancelled job never overwrote it", "failed", q.get("t1")!!.state)
+    }
+
+    @Test fun aDeleteFailureIsReportedInsteadOfPretendingTheQueueWasTidied() {
+        val q = TakeQueue(dir, delete = { false })
+        q.add("done", null, "c", pcm, now = 1_000)
+        q.update("done") { it.copy(state = "done") }
+        val tidy = q.tidy(now = 1_000 + TakeQueue.MAX_PENDING_AGE_MS + 1)
+        assertTrue("done" in tidy.failedIds)
+        val flow = TakeFlow(q, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), Env()) { 1_000 + TakeQueue.MAX_PENDING_AGE_MS + 1 }
+        flow.resume()
+        assertTrue("done" in flow.tidyProblems.value)
+        assertNotNull("the record was not falsely aged away", q.get("done"))
+    }
+
+    @Test fun retryRefreshesTheRetentionClock() = runTest {
+        val env = Env(linkedNow = false, key = true).apply { failures = 10 }
+        val f = flow(env)
+        f.enqueue("t1", null, "caption", pcm); f.submit("t1")
+        advanceTimeBy(30_000); runCurrent()
+        val failedAt = TakeQueue(dir).get("t1")!!.acceptedAt
+        advanceTimeBy(5_000)
+        env.failures = 0
+        assertTrue(f.retry("t1")); runCurrent()
+        assertTrue(TakeQueue(dir).get("t1")!!.acceptedAt > failedAt)
+    }
+
     private fun kotlinx.coroutines.CoroutineScope.launch2(block: suspend () -> Unit) { launch { block() } }
 }

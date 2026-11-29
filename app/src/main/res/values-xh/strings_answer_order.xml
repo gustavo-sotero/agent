@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Akukho sixhobo siphendulayo.</string>
+    <string name="answer_order_first">eyokuqala ngokulandelelana</string>
+    <string name="answer_order_finishing">igqibezela eli xesha phambi kokubuyisela ku-%1$s</string>
+    <string name="answer_order_handback">%1$s silungile; sibuyiselwa ngokulandelelana kweempendulo</string>
+    <string name="answer_order_unavailable">%1$s asiphendulanga uhlolo lwamva nje oluvela kule fowuni; kusetyenziswa isixhobo esilandelayo</string>
+    <string name="answer_order_answering">%1$s siyaphendula: %2$s.</string>
+    <string name="answer_order_tied">Ulandelelwano lunendawo ezilinganayo; kusetyenziswa ulandelelwano lokumatanisa, emva koko i-id yesixhobo.</string>
+</resources>

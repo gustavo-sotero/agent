@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Neodpovídá žádné zařízení.</string>
+    <string name="answer_order_first">první v pořadí</string>
+    <string name="answer_order_finishing">dokončuje tento tah, než ho vrátí zařízení %1$s</string>
+    <string name="answer_order_handback">%1$s je připraveno; vrací se podle pořadí odpovědí</string>
+    <string name="answer_order_unavailable">%1$s neodpovědělo na poslední kontrolu z tohoto telefonu; použije se další zařízení</string>
+    <string name="answer_order_answering">%1$s odpovídá: %2$s.</string>
+    <string name="answer_order_tied">Pořadí má shodné pozice; použije se pořadí spárování a potom id zařízení.</string>
+</resources>

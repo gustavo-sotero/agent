@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Cap dispositiu no està responent.</string>
+    <string name="answer_order_first">primer en l\'ordre</string>
+    <string name="answer_order_finishing">acaba aquest torn abans de tornar-lo a %1$s</string>
+    <string name="answer_order_handback">%1$s està a punt; es torna a l\'ordre de resposta</string>
+    <string name="answer_order_unavailable">%1$s no ha respost la darrera comprovació d\'aquest telèfon; s\'usa el dispositiu següent</string>
+    <string name="answer_order_answering">%1$s està responent: %2$s.</string>
+    <string name="answer_order_tied">L\'ordre té posicions empatades; s\'usa l\'ordre d\'aparellament i després l\'id del dispositiu.</string>
+</resources>

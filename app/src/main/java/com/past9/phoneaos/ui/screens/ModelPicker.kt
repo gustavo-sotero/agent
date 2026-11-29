@@ -24,10 +24,10 @@ import java.time.LocalDate
 
 /** Slide-up model switcher: the models this account can use right now, newest first. */
 @Composable
-fun ModelPickerSheet(title: String, models: List<ModelInfo>?, current: String, error: String?, onPick: (ModelInfo) -> Unit, onDismiss: () -> Unit, subtitle: String? = null) {
+fun ModelPickerSheet(title: String, models: List<ModelInfo>?, current: String, error: String?, onPick: (ModelInfo) -> Unit, onDismiss: () -> Unit, subtitle: String? = null, onRetry: () -> Unit = {}) {
     var q by remember { mutableStateOf("") }
     val cs = MaterialTheme.colorScheme
-    val recent = LocalDate.now().minusDays(150).toString()
+    val today = LocalDate.now()
     com.past9.phoneaos.ui.AgentSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
             Text(stringResource(R.string.models_eyebrow), style = Eyebrow, color = cs.primary)
@@ -38,9 +38,17 @@ fun ModelPickerSheet(title: String, models: List<ModelInfo>?, current: String, e
                 modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge)
         }
         when {
-            error != null -> Text(error, Modifier.padding(20.dp), color = cs.error)
+            error != null -> com.past9.phoneaos.ui.ErrorState(
+                title = stringResource(R.string.routing_load_failed),
+                line = error,
+                onRetry = onRetry,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
             models == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
-            models.isEmpty() -> Text(stringResource(R.string.models_no_models), Modifier.padding(20.dp), color = cs.onSurfaceVariant)
+            models.isEmpty() -> Column(Modifier.padding(20.dp)) {
+                Text(stringResource(R.string.models_no_models), color = cs.onSurfaceVariant)
+                TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_retry)) }
+            }
             else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 32.dp)) {
                 items(models.filter { q.isBlank() || it.name.contains(q, true) || it.id.contains(q, true) }, key = { it.id.ifBlank { "default" } }) { m ->
                     val sel = m.id == current
@@ -51,7 +59,7 @@ fun ModelPickerSheet(title: String, models: List<ModelInfo>?, current: String, e
                                 val sub = listOfNotNull(m.note.takeIf { it.isNotBlank() }, m.id.takeIf { it.isNotBlank() && it != m.name }, m.released.takeIf { it.isNotBlank() }).joinToString(" · ")
                                 if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = if (sel) cs.onPrimaryContainer else cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
-                            if (m.released >= recent && m.released.isNotBlank()) StatusPill(stringResource(R.string.models_new), cs.tertiaryContainer, cs.onTertiaryContainer, Modifier.padding(start = 6.dp))
+                            if (isRecent(m.released, today)) StatusPill(stringResource(R.string.models_new), cs.tertiaryContainer, cs.onTertiaryContainer, Modifier.padding(start = 6.dp))
                             if (m.vision) Icon(Icons.Rounded.Image, stringResource(R.string.models_sees_images), Modifier.padding(start = 8.dp).size(18.dp), tint = if (sel) cs.onPrimaryContainer else cs.onSurfaceVariant)
                             if (sel) Icon(Icons.Rounded.Check, stringResource(R.string.models_selected), Modifier.padding(start = 8.dp), tint = cs.onPrimaryContainer)
                         }
@@ -60,4 +68,10 @@ fun ModelPickerSheet(title: String, models: List<ModelInfo>?, current: String, e
             }
         }
     }
+}
+
+/** "New" only for a parseable release date in [today - 150 days, today]; malformed, blank and future dates are not new. */
+fun isRecent(released: String, today: LocalDate = LocalDate.now()): Boolean {
+    val d = runCatching { LocalDate.parse(released.trim()) }.getOrNull() ?: return false
+    return !d.isBefore(today.minusDays(150)) && !d.isAfter(today)
 }

@@ -159,10 +159,29 @@ class BrowserHandoffTool(c: Context) : BrowserTool(c) {
     override val spec = ToolSpec("browser_handoff", "When a page needs a human (sign-in, captcha, 2FA code, consent), hand the browser to the user and wait until they say they are done.",
         schema(listOf("reason"), "reason" to str("What they need to do, one line")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-        engine(ctx)
-        // No notification of its own: a helper's handoff reaches the user only if the main agent forwards it (and that notifies).
-        val a = ctx.ask("${input.optString("reason")} Open the browser, do it, then tap Done.", listOf("Open browser", "Done", "Skip"))
-        return when (a) { null -> "No one is around to help right now."; "Skip" -> "The user skipped it."; AskOptions.NO -> AskOptions.TURNED_DOWN; else -> "The user says they are done. Read the page to check." }
+        // Only an already-open, exact owner/profile browser can be handed over: never create one, never fall back.
+        val owner = ctx.agentLabel
+        val profile = profiles().firstOrNull { it.equals(lastProfile[owner], true) } ?: profiles().firstOrNull() ?: "Personal"
+        val e = BrowserService.existing(owner, profile) ?: return "failed: no browser is open for $owner/$profile. Open the page with browser_open first."
+        val url = e.page.value.url
+        val parsed = com.past9.phoneaos.browser.BrowserUrl.parse(url)
+        if (parsed !is com.past9.phoneaos.browser.BrowserUrl.Ok) return "failed: the browser is not on an http(s) page yet. Open the page first."
+        val host = runCatching { java.net.URI(parsed.url).host }.getOrNull()?.lowercase()
+        if (host.isNullOrBlank()) return "failed: the page address has no host to hand over."
+        val reason = input.optString("reason").trim().ifBlank { "This page needs you." }
+        val question = "$reason Open the browser, do it, then tap Done."
+        val target = com.past9.phoneaos.browser.BrowserHandoffTarget(
+            engineKey = com.past9.phoneaos.browser.BrowserHandoffNav.engineKey(owner, profile),
+            owner = owner, profile = profile, url = parsed.url, host = host, question = question,
+        )
+        if (!com.past9.phoneaos.browser.BrowserHandoffNav.shared.claim(target)) return "failed: another browser handoff is already open. Finish that one first."
+        try {
+            // No notification of its own: a helper's handoff reaches the user only if the main agent forwards it (and that notifies).
+            val a = ctx.ask(question, com.past9.phoneaos.browser.BrowserHandoffNav.HANDOFF_OPTIONS)
+            return when (a) { null -> "No one is around to help right now."; "Skip" -> "The user skipped it."; AskOptions.NO -> AskOptions.TURNED_DOWN; else -> "The user says they are done. Read the page to check." }
+        } finally {
+            com.past9.phoneaos.browser.BrowserHandoffNav.shared.clear(target)
+        }
     }
 }
 

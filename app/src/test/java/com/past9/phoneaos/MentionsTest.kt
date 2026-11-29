@@ -125,6 +125,19 @@ class MentionsTest {
     }
 
     @Test
+    fun projectCardsUseAnswerAndDecide() {
+        val full = Mentions.pageWhere("pc1", 20)
+        val kinds = full.getJSONArray("kinds").let { a -> (0 until a.length()).map { a.getString(it) } }
+        assertEquals(listOf("user", "agent", "notice", "question", "approval"), kinds)
+        assertEquals(20, full.getInt("limit"))
+        assertEquals(com.past9.phoneaos.remote.RemoteRows.CardReply("chat.decide", "approve"), com.past9.phoneaos.remote.RemoteRows.replyCall("approval", "Approve"))
+        assertEquals(com.past9.phoneaos.remote.RemoteRows.CardReply("chat.decide", "decline"), com.past9.phoneaos.remote.RemoteRows.replyCall("approval", "Decline"))
+        assertEquals(com.past9.phoneaos.remote.RemoteRows.CardReply("chat.answer", "Blue"), com.past9.phoneaos.remote.RemoteRows.replyCall("question", " Blue "))
+        assertEquals(listOf("user", "agent", "notice"),
+            Mentions.previewWhere("pc1", 40).getJSONArray("kinds").let { a -> (0 until a.length()).map { a.getString(it) } })
+    }
+
+    @Test
     fun aProjectChatIsRead20AtATime() {
         val first = Mentions.pageWhere("pc1", 20)
         assertEquals(20, first.optInt("limit")); assertTrue(first.optBoolean("newestFirst")); assertFalse(first.has("before")); assertEquals("pc1", first.optString("chat"))

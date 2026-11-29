@@ -1,4 +1,4 @@
-package com.past9.phoneaos
+﻿package com.past9.phoneaos
 
 import com.past9.phoneaos.remote.CardTap
 import com.past9.phoneaos.remote.LiveCard
@@ -73,13 +73,15 @@ class RunningListTest {
     }
 
     @Test
-    fun theSessionDropsCardsFromAComputerItNoLongerHearsAndSwipesCallDismiss() {
+    fun theSessionDropsCardsFromAComputerItNoLongerHearsAndAsksBeforeDismissing() {
         val src = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
         val session = File(src, "com/past9/phoneaos/remote/RemoteSession.kt").readText()
         assertTrue("swipe goes to helpers.dismiss", session.contains("call(\"helpers.dismiss\""))
         assertTrue("stale cards are dropped when the link stays down", session.contains("STALE_CARDS_MS") && session.contains("publishCards(emptyList())"))
         val ui = File(src, "com/past9/phoneaos/remote/LiveCardsUi.kt").readText()
-        assertTrue("each card swipes", ui.contains("SwipeToDismissBox"))
+        // The swipe is gone: a stray touch must not stop work. A visible action asks first instead.
+        assertTrue("cards no longer swipe away", !ui.contains("SwipeToDismissBox"))
+        assertTrue("each card has a visible action that confirms first", ui.contains("profile_helper_stop_confirm_title") && ui.contains("com.past9.phoneaos.ui.ConfirmSheet"))
         assertTrue("the sheet has Go to chat", File(src, "com/past9/phoneaos/ui/Helpers.kt").readText().let { it.contains("Text(\"Go to chat\")") || it.contains("Text(stringResource(R.string.ui_go_to_chat))") })
         val pchat = File(src, "com/past9/phoneaos/ui/screens/ProjectChat.kt").readText()
         assertTrue("a project chat folds its list into the same bubbles as the main chat", pchat.contains("AgentsPill(live") && pchat.contains("LiveCardList(mine, onCollapse") && pchat.contains("rememberAgentsFold()"))
@@ -201,7 +203,7 @@ class RunningListTest {
         assertEquals(listOf(1, 3, 1, 1, 0, 0), rows.map { it.running })
         // No projects at all: just the main chat, marked.
         assertEquals(listOf(SwitchRow("main", "Main chat", "main", null, 0, true)), RunningList.switcher(emptyList(), emptyList()))
-        assertEquals("2 min ago · Fixed the gate", com.past9.phoneaos.ui.switcherLine("## Fixed the gate\nand more", 1_000_000L, 1_000_000L + 125_000L))
+        assertEquals("2 min ago · Fixed the gate", com.past9.phoneaos.ui.switcherLine("## Fixed the gate\nand more", "2 min ago"))
     }
 
     @Test

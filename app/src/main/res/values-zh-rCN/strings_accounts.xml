@@ -295,4 +295,8 @@
     </plurals>
     <string name="share_pause">暂停</string>
     <string name="share_play">播放</string>
+    <string name="svc_reminder_rings">响铃 %1$s 秒</string>
+    <string name="svc_reminder_every">每 %1$d 分钟</string>
+    <string name="svc_reminder_dnd">可穿透勿扰模式和安静时段</string>
+    <string name="svc_reminder_stream_full">以手机最高音量在闹钟声道播放。</string>
 </resources>

@@ -212,7 +212,7 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 // Starting the process resumes helpers that were cut off; then every clock is armed again
                 // (alarms do not survive a reboot, an update, or a clock change).
-                Rearm.all(context)
+                Rearm.all(context, boot = intent.action == Intent.ACTION_BOOT_COMPLETED)
             } finally { pending.finish() }
         }
     }

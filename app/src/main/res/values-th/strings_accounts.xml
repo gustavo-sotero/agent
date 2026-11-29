@@ -295,4 +295,8 @@
     </plurals>
     <string name="share_pause">หยุดชั่วคราว</string>
     <string name="share_play">เล่น</string>
+    <string name="svc_reminder_rings">ดัง %1$s วินาที</string>
+    <string name="svc_reminder_every">ทุก %1$d นาที</string>
+    <string name="svc_reminder_dnd">ทะลุห้ามรบกวนและช่วงเวลาเงียบ</string>
+    <string name="svc_reminder_stream_full">เล่นบนสตรีมปลุกด้วยระดับเสียงสูงสุดของโทรศัพท์</string>
 </resources>

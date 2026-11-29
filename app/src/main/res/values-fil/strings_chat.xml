@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">Ang iyong araw</string>
+    <string name="ui_drawer_agent">Ahente</string>
     <string name="chat_earlier_messages">Mga naunang mensahe</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d bago</item>
@@ -101,6 +103,9 @@
     <string name="chat_send">Ipadala (mag-swipe pataas para sa voice reply)</string>
     <string name="ui_card_didnt_refresh">Hindi nag-refresh</string>
     <string name="ui_open">Buksan</string>
+    <string name="ui_open_menu">Buksan ang menu</string>
+    <string name="ui_undo">I-undo</string>
+    <string name="chat_new_conversation">Bagong usapan</string>
     <string name="ui_card_updated">Na-update %1$s</string>
     <string name="ui_card_eyebrow">CARD</string>
     <string name="ui_card_deleted">Nabura ang card na ito</string>
@@ -192,4 +197,11 @@
     <string name="openui_sent">Naipadala</string>
     <string name="openui_rated">May rating na %1$s sa 5</string>
     <string name="openui_rated_reviews">May rating na %1$s sa 5, %2$s na review</string>
+    <string name="chat_sending">Ipinapadala</string>
+    <string name="chat_preparing_voice">Inihahanda ang iyong mensaheng boses</string>
+    <string name="chat_photo_removed">Naalis ang larawan.</string>
+    <string name="chat_document_removed">Naalis ang dokumento.</string>
+    <string name="chat_history_position">%1$d–%2$d ng %3$d</string>
+    <string name="chat_history_beginning">Simula</string>
+    <string name="chat_history_later">Mga susunod na mensahe</string>
 </resources>

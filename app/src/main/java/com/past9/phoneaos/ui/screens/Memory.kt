@@ -1,11 +1,13 @@
 package com.past9.phoneaos.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -13,32 +15,91 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.past9.phoneaos.R
+import com.past9.phoneaos.data.MemoryCursor
+import com.past9.phoneaos.data.MemoryDeleteResult
+import com.past9.phoneaos.data.MemoryFailure
+import com.past9.phoneaos.data.MemoryFilter
+import com.past9.phoneaos.data.MemoryLimits
+import com.past9.phoneaos.data.MemoryQueryStore
 import com.past9.phoneaos.data.MemoryRow
-import com.past9.phoneaos.tools.Recall
+import com.past9.phoneaos.data.MemorySaveResult
 import com.past9.phoneaos.tools.linksIn
 import com.past9.phoneaos.ui.EmptyState
+import com.past9.phoneaos.ui.Loads
 import com.past9.phoneaos.ui.Markdown
 import com.past9.phoneaos.ui.SectionHeader
 import com.past9.phoneaos.ui.SubScreen
-import com.past9.phoneaos.ui.relativeTime
 import com.past9.phoneaos.ui.relativeTimeL
 import com.past9.phoneaos.ui.theme.Eyebrow
 import android.content.Context
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.pluralStringResource
-import com.past9.phoneaos.R
+
+/** What the route is asking for: the filter, the search words and how many rows to show. */
+data class MemoryQueryState(
+    val query: String = "",
+    val kind: String? = null,
+    val unsortedOnly: Boolean = false,
+    val limit: Int = MemoryLimits.PAGE,
+)
+
+/** One immutable read of the Memory route: rows, exact totals, and whether a search hit its disclosed ceiling. */
+data class MemoryListState(
+    val rows: List<MemoryRow> = emptyList(),
+    val total: Int = 0,
+    val next: MemoryCursor? = null,
+    val matchCount: Int? = null,
+    val scannedCount: Int = 0,
+    val capped: Boolean = false,
+    val hasMore: Boolean = false,
+    val searching: Boolean = false,
+)
+
+/** One read of either a list page or a ranked search. Runs off the main thread; the caller shows the last value meanwhile. */
+suspend fun loadMemoryList(store: MemoryQueryStore, query: MemoryQueryState): MemoryListState {
+    val filter = MemoryFilter(query.kind, query.unsortedOnly, query.query)
+    return if (query.query.isBlank()) {
+        val page = store.page(filter, null, query.limit)
+        MemoryListState(rows = page.rows, total = page.total, next = page.next, hasMore = page.next != null)
+    } else {
+        val found = store.search(filter, 0, query.limit)
+        MemoryListState(rows = found.rows, total = found.totalCount, matchCount = found.matchCount, scannedCount = found.scannedCount,
+            capped = found.capped, hasMore = found.hasMore, searching = true)
+    }
+}
+
+/** Loads a page/search whenever the query changes, keeping the previous rows on screen until the new read lands. */
+@Composable
+fun rememberMemoryList(store: MemoryQueryStore, query: MemoryQueryState): MemoryListState? {
+    var state by remember(store) { mutableStateOf<MemoryListState?>(null) }
+    LaunchedEffect(store, query) {
+        val next = kotlinx.coroutines.withContext(Loads.io) { loadMemoryList(store, query) }
+        state = next
+    }
+    return state
+}
 
 data class MemoryActions(
     val onBack: () -> Unit = {},
     val onOpen: (MemoryRow) -> Unit = {},
-    val onSave: (MemoryRow) -> Unit = {},
-    val onDelete: (MemoryRow) -> Unit = {},
+    /** Save (allowDuplicate=false asks first), and answer exactly once with what happened. */
+    val onSave: (MemoryRow, Boolean, (MemorySaveResult) -> Unit) -> Unit = { _, _, done -> done(MemorySaveResult.Saved(MemoryRow(title = "", body = ""))) },
+    /** Delete these exact rows (the caller decides local undo vs linked confirmation) and answer exactly once. */
+    val onDelete: (List<MemoryRow>, (MemoryDeleteResult) -> Unit) -> Unit = { _, done -> done(MemoryDeleteResult.Permanent(0)) },
     /** Write every page into this zip (the file the user just named). Calls back with what happened. */
     val onExport: (android.net.Uri, (TransferNote) -> Unit) -> Unit = { _, _ -> },
     /** Read pages from the zip, JSON or markdown file the user picked. Calls back with what happened. */
@@ -60,7 +121,9 @@ fun TransferNote.Companion.imported(s: com.past9.phoneaos.data.MemoryTransfer.Su
         else ctx.memQty(R.plurals.memory_import_imported, s.pages, "${s.pages} page${if (s.pages == 1) "" else "s"} imported", s.pages)
     return TransferNote(headline, ctx.memStr(R.string.memory_import_sub, "Your agent can search them now.") + unsortedLine,
         listOf(ctx.memStr(R.string.memory_row_new, "New") to r.added, ctx.memStr(R.string.memory_row_updated, "Updated") to r.updated, ctx.memStr(R.string.memory_row_skipped, "Already there") to r.skipped,
-            ctx.memStr(R.string.memory_row_unsorted, "Unsorted") to r.unsorted, ctx.memStr(R.string.memory_row_not_pinned, "Not pinned") to r.pinnedDropped).filterIndexed { i, (_, n) -> n > 0 || i == 0 }, r.unsorted,
+            ctx.memStr(R.string.memory_row_unsorted, "Unsorted") to r.unsorted, ctx.memStr(R.string.memory_row_not_pinned, "Not pinned") to r.pinnedDropped,
+            ctx.memStr(R.string.memory_row_shortened_titles, "Titles shortened") to r.truncatedTitles, ctx.memStr(R.string.memory_row_shortened_pages, "Pages shortened") to r.truncatedBodies,
+            ctx.memStr(R.string.memory_row_left_out, "Left out") to r.limitDropped).filterIndexed { i, (_, n) -> n > 0 || i == 0 }, r.unsorted,
         if (r.pinnedDropped > 0) ctx.memStr(R.string.memory_import_pinned_dropped, "Only ${com.past9.phoneaos.data.MemoryTransfer.MAX_PINNED} pages can be pinned, so ${r.pinnedDropped} came in unpinned.", com.past9.phoneaos.data.MemoryTransfer.MAX_PINNED, r.pinnedDropped) else null)
 }
 fun TransferNote.Companion.exported(n: Int, ctx: Context? = null) = TransferNote(ctx.memQty(R.plurals.memory_exported, n, "$n page${if (n == 1) "" else "s"} saved", n), ctx.memStr(R.string.memory_exported_sub, "One zip file. Import memories brings every page back."))
@@ -80,73 +143,183 @@ private fun kindLabel(k: String): String = when (k) {
     else -> k.replaceFirstChar { it.uppercase() }
 }
 
+/** Where a page came from. An unknown value is said as Unknown, never guessed into one of the four. */
+@Composable
+fun memorySourceLabel(source: String): String = when (source.trim().lowercase()) {
+    "user" -> stringResource(R.string.memory_source_you)
+    "agent" -> stringResource(R.string.memory_source_agent)
+    "import", "imported" -> stringResource(R.string.memory_source_imported)
+    else -> stringResource(R.string.memory_source_unknown)
+}
+
+/** Why a page could not be saved or deleted, in the reader's language. */
+@Composable
+private fun memoryFailureLine(reason: MemoryFailure): String = when (reason) {
+    MemoryFailure.LOCAL_WRITE -> stringResource(R.string.memory_error_local)
+    MemoryFailure.REMOTE_WRITE -> stringResource(R.string.memory_error_remote)
+    MemoryFailure.NO_REMOTE_ID -> stringResource(R.string.memory_error_no_id)
+    MemoryFailure.CONFLICT -> stringResource(R.string.memory_error_conflict)
+}
+
 /** First readable line of a page, without markdown or link brackets. */
 fun summaryOf(body: String) = body.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") }.orEmpty()
     .replace(Regex("""\[\[([^\]|]+)(?:\|([^\]]*))?]]""")) { it.groupValues[2].ifBlank { it.groupValues[1] } }.replace(Regex("[*_`]"), "").removePrefix("- ")
 
+/** The Memory list from a route-held read model. The count line is exact, and a search past its ceiling says so. */
 @Composable
-fun MemoryScreen(memories: List<MemoryRow>, actions: MemoryActions, bottomPadding: androidx.compose.ui.unit.Dp = 120.dp, initialNote: TransferNote? = null) {
-    var query by remember { mutableStateOf("") }
-    var kind by remember { mutableStateOf<String?>(null) }
-    var adding by remember { mutableStateOf(false) }
-    var unsortedOnly by remember { mutableStateOf(false) }
+fun MemoryScreen(
+    state: MemoryListState,
+    query: MemoryQueryState,
+    onQuery: (MemoryQueryState) -> Unit,
+    actions: MemoryActions,
+    bottomPadding: Dp = 120.dp,
+    initialNote: TransferNote? = null,
+    /** A linked computer's memory: import and bulk changes are off, and single deletes confirm. */
+    linked: Boolean = false,
+) {
     var note by remember { mutableStateOf(initialNote) }
     var busy by remember { mutableStateOf<String?>(null) }
-    val kinds = remember(memories) { memories.map { it.kind }.distinct().sorted() }
-    val unsorted = remember(memories) { memories.count { isUnsorted(it) } }
-    val shown = remember(memories, query, kind, unsortedOnly) {
-        val k = memories.filter { (kind == null || it.kind == kind) && (!unsortedOnly || isUnsorted(it)) }
-        if (query.isBlank()) k else Recall.rank(query, k, 200)
+    var adding by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    var deleteError by remember { mutableStateOf<String?>(null) }
+    var pendingPermanent by remember { mutableStateOf<List<MemoryRow>?>(null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val failureText = mapOf(
+        MemoryFailure.LOCAL_WRITE to stringResource(R.string.memory_error_local),
+        MemoryFailure.REMOTE_WRITE to stringResource(R.string.memory_error_remote),
+        MemoryFailure.NO_REMOTE_ID to stringResource(R.string.memory_error_no_id),
+        MemoryFailure.CONFLICT to stringResource(R.string.memory_error_conflict),
+    )
+    val linkedBulkText = stringResource(R.string.memory_linked_bulk)
+    val selected = rememberSaveable(saver = listSaver(save = { it.toList() }, restore = { mutableStateListOf<Long>().apply { addAll(it) } })) { mutableStateListOf<Long>() }
+    // A selection may only name rows the current filter has loaded: changing the filter clears it.
+    LaunchedEffect(state.rows, query.query, query.kind, query.unsortedOnly) {
+        val loaded = state.rows.map { it.id }.toSet()
+        selected.retainAll { it in loaded }
     }
+    val kinds = remember(state.rows, query.kind) { (state.rows.map { it.kind } + listOfNotNull(query.kind)).distinct().sorted() }
+    val unsorted = remember(state.rows) { state.rows.count { isUnsorted(it) } }
+    val (pinned, rest) = remember(state.rows, query.query) { state.rows.partition { it.pinned } }
     // Back up or bring back memory as one zip: the system file picker chooses where it goes and what comes in.
     val savingLabel = stringResource(R.string.memory_busy_saving); val importingLabel = stringResource(R.string.memory_busy_importing)
     val exportTo = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")) { uri -> if (uri != null) { busy = savingLabel; note = null; actions.onExport(uri) { busy = null; note = it } } }
     val importFrom = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) { busy = importingLabel; note = null; actions.onImport(uri) { busy = null; note = it } } }
     val pickFile = { importFrom.launch(arrayOf("application/zip", "application/json", "text/*", "application/octet-stream", "application/x-zip-compressed")) }
     val saveFile = { exportTo.launch("agent-memories-${java.time.LocalDate.now()}.zip") }
-    SubScreen(stringResource(R.string.memory_title), pluralStringResource(R.plurals.memory_sub, memories.size, memories.size), actions.onBack,
-        fab = { ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Rounded.Add, null) }, text = { Text(stringResource(R.string.memory_new_page)) }, modifier = Modifier.padding(bottom = (bottomPadding - 40.dp).coerceAtLeast(0.dp))) }) { pad ->
-        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(16.dp), end = com.past9.phoneaos.ui.sidePad(16.dp), bottom = bottomPadding + 60.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val shownCount = countLine(state, query)
+    fun deleteRows(rows: List<MemoryRow>) {
+        if (rows.isEmpty()) return
+        deleteError = null
+        actions.onDelete(rows) { result ->
+            when (result) {
+                is MemoryDeleteResult.Deleted, is MemoryDeleteResult.Permanent -> { selected.clear(); selecting = false }
+                is MemoryDeleteResult.StaleSelection -> {
+                    selected.retainAll { id -> id in state.rows.map { it.id } }
+                    deleteError = ctx.getString(R.string.memory_stale_selection, rows.size, result.actual)
+                }
+                is MemoryDeleteResult.UnsupportedLinked -> deleteError = linkedBulkText
+                is MemoryDeleteResult.Failed -> deleteError = failureText[result.reason].orEmpty()
+            }
+        }
+    }
+    SubScreen(stringResource(R.string.memory_title), shownCount ?: pluralStringResource(R.plurals.memory_sub, state.total, state.total), actions.onBack,
+        actions = {
+            if (selecting) TextButton(onClick = { selecting = false; selected.clear() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_cancel)) }
+            else IconButton(onClick = { selecting = true }, enabled = state.rows.isNotEmpty(), modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Checklist, stringResource(R.string.memory_select)) }
+        },
+        fab = {
+            ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Rounded.Add, null) }, text = { Text(stringResource(R.string.memory_new_page)) }, modifier = Modifier.padding(bottom = (bottomPadding - 40.dp).coerceAtLeast(0.dp)))
+        }) { pad ->
+        LazyColumn(Modifier.padding(pad).testTag("memory-list"), contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(16.dp), end = com.past9.phoneaos.ui.sidePad(16.dp), bottom = bottomPadding + 60.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (selecting) item(key = "select-bar") { SelectionBar(selected.size, linked) { if (selected.size <= MemoryLimits.UNDO_MAX) deleteRows(state.rows.filter { it.id in selected }) else pendingPermanent = state.rows.filter { it.id in selected } } }
+            if (linked) item(key = "linked-note") { Text(stringResource(R.string.memory_linked_import), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             item {
-                com.past9.phoneaos.ui.AppTextField(query, { query = it }, placeholder = { Text(stringResource(R.string.memory_search)) }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, singleLine = true,
+                com.past9.phoneaos.ui.AppTextField(query.query, { onQuery(query.copy(query = it, limit = MemoryLimits.PAGE)) }, placeholder = { Text(stringResource(R.string.memory_search)) }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge)
             }
             // What an import or export just did, or that it is working: a card in the list, never a pop-up.
             busy?.let { b -> item(key = "transfer-busy") { TransferBusy(b) } }
-            note?.let { n -> item(key = "transfer-note") { TransferCard(n) { pick -> if (pick == "unsorted") unsortedOnly = true; note = null } } }
+            note?.let { n -> item(key = "transfer-note") { TransferCard(n) { pick -> if (pick == "unsorted") onQuery(query.copy(unsortedOnly = true, limit = MemoryLimits.PAGE)); note = null } } }
+            deleteError?.let { e -> item(key = "delete-error") { LocalErrorCard(e) { deleteError = null } } }
             // With nothing in memory yet (a fresh install, or after a wipe) bringing it back is the first thing to offer.
-            if (memories.isEmpty() && busy == null && note == null) item(key = "transfer-first") { TransferSection(pickFile, saveFile, canExport = false, modifier = Modifier.padding(top = 12.dp)) }
+            if (state.total == 0 && busy == null && note == null && query.query.isBlank()) item(key = "transfer-first") { TransferSection(pickFile, saveFile, canExport = false, canImport = !linked, modifier = Modifier.padding(top = 12.dp)) }
             if (kinds.size > 1 || unsorted > 0) item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item { FilterChip(kind == null && !unsortedOnly, { kind = null; unsortedOnly = false }, label = { Text(stringResource(R.string.memory_all)) }, shape = RoundedCornerShape(50)) }
-                    if (unsorted > 0) item { FilterChip(unsortedOnly, { unsortedOnly = !unsortedOnly }, label = { Text(stringResource(R.string.memory_unsorted_chip, unsorted)) }, leadingIcon = { Icon(Icons.Rounded.Inbox, null, Modifier.size(16.dp)) }, shape = RoundedCornerShape(50)) }
-                    items(kinds) { k -> FilterChip(kind == k, { kind = if (kind == k) null else k }, label = { Text(kindLabel(k)) }, leadingIcon = { Icon(pageIcon(k), null, Modifier.size(16.dp)) }, shape = RoundedCornerShape(50)) }
+                    item { FilterChip(query.kind == null && !query.unsortedOnly, { onQuery(query.copy(kind = null, unsortedOnly = false, limit = MemoryLimits.PAGE)) }, label = { Text(stringResource(R.string.memory_all)) }, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp)) }
+                    if (unsorted > 0) item { FilterChip(query.unsortedOnly, { onQuery(query.copy(unsortedOnly = !query.unsortedOnly, limit = MemoryLimits.PAGE)) }, label = { Text(stringResource(R.string.memory_unsorted_chip, unsorted)) }, leadingIcon = { Icon(Icons.Rounded.Inbox, null, Modifier.size(16.dp)) }, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp)) }
+                    items(kinds, key = { "k$it" }) { k -> FilterChip(query.kind == k, { onQuery(query.copy(kind = if (query.kind == k) null else k, limit = MemoryLimits.PAGE)) }, label = { Text(kindLabel(k)) }, leadingIcon = { Icon(pageIcon(k), null, Modifier.size(16.dp)) }, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp)) }
                 }
             }
-            if (memories.isEmpty()) item { EmptyState(stringResource(R.string.memory_empty), stringResource(R.string.memory_empty_body)) }
-            else if (shown.isEmpty()) item { EmptyState(stringResource(R.string.memory_no_match), stringResource(R.string.memory_no_match_body, query)) }
-            val pinned = shown.filter { it.pinned }; val rest = shown.filter { !it.pinned }
-            if (pinned.isNotEmpty() && query.isBlank()) {
+            if (state.total == 0 && query.query.isBlank()) item { EmptyState(stringResource(R.string.memory_empty), stringResource(R.string.memory_empty_body)) }
+            else if (state.rows.isEmpty()) item { EmptyState(stringResource(R.string.memory_no_match), stringResource(R.string.memory_no_match_body, query.query)) }
+            if (pinned.isNotEmpty() && query.query.isBlank() && !query.unsortedOnly && query.kind == null && !selecting) {
                 item { SectionHeader(stringResource(R.string.memory_pinned), stringResource(R.string.memory_pinned_sub), Modifier.padding(start = 4.dp, top = 6.dp)) }
-                items(pinned, key = { "p${it.id}" }) { m -> PageRow(m, memories) { actions.onOpen(m) } }
+                items(pinned, key = { "p${it.id}" }) { m -> PageRow(m, selecting, m.id in selected, { actions.onOpen(m) }, { toggle(selected, m.id) }) }
                 item { SectionHeader(stringResource(R.string.memory_rest), stringResource(R.string.memory_rest_sub), Modifier.padding(start = 4.dp, top = 10.dp)) }
-                items(rest, key = { it.id }) { m -> PageRow(m, memories) { actions.onOpen(m) } }
-            } else items(shown, key = { it.id }) { m -> PageRow(m, memories) { actions.onOpen(m) } }
-            if (memories.isNotEmpty() && busy == null) item(key = "transfer-last") { TransferSection(pickFile, saveFile, canExport = true, modifier = Modifier.padding(top = 18.dp)) }
+                items(rest, key = { it.id }) { m -> PageRow(m, selecting, m.id in selected, { actions.onOpen(m) }, { toggle(selected, m.id) }) }
+            } else items(state.rows, key = { it.id }) { m -> PageRow(m, selecting, m.id in selected, { actions.onOpen(m) }, { toggle(selected, m.id) }) }
+            if (state.hasMore) item(key = "load-more") {
+                FilledTonalButton(onClick = { onQuery(query.copy(limit = query.limit + MemoryLimits.PAGE)) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.memory_load_more)) }
+            }
+            if (state.total > 0 && busy == null && !selecting) item(key = "transfer-last") { TransferSection(pickFile, saveFile, canExport = true, canImport = !linked, modifier = Modifier.padding(top = 18.dp)) }
         }
     }
-    if (adding) PageEditor(MemoryRow(id = 0, title = "", body = "", source = "user"), { adding = false }, onSave = { actions.onSave(it); adding = false })
+    if (adding) PageEditor(MemoryRow(id = 0, title = "", body = "", source = "user"), actions.onOpen, { adding = false }, onSave = actions.onSave)
+    pendingPermanent?.let { rows ->
+        com.past9.phoneaos.ui.ConfirmSheet(Icons.Rounded.Delete, stringResource(R.string.memory_title), stringResource(R.string.memory_delete_many_title, rows.size),
+            stringResource(R.string.memory_delete_many_line, rows.size, MemoryLimits.UNDO_MAX), stringResource(R.string.memory_delete_many_confirm, rows.size),
+            onConfirm = { pendingPermanent = null; deleteRows(rows) }, onDismiss = { pendingPermanent = null }, cancel = stringResource(R.string.ui_cancel), destructive = true)
+    }
+}
+
+@Composable
+private fun reasonLine(reason: MemoryFailure): String = memoryFailureLine(reason)
+
+private fun toggle(selected: MutableList<Long>, id: Long) { if (id in selected) selected.remove(id) else selected.add(id) }
+
+@Composable
+private fun countLine(state: MemoryListState, query: MemoryQueryState): String? = when {
+    query.query.isBlank() -> if (state.total > state.rows.size) stringResource(R.string.memory_showing_of, state.rows.size, state.total) else null
+    state.capped -> stringResource(R.string.memory_search_scope, state.scannedCount, state.total)
+    state.matchCount != null && state.matchCount > state.rows.size -> stringResource(R.string.memory_showing_matches, state.rows.size, state.matchCount)
+    else -> null
+}
+
+@Composable
+private fun SelectionBar(count: Int, linked: Boolean, onDelete: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Surface(shape = MaterialTheme.shapes.large, color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(pluralStringResource(R.plurals.memory_selected, count, count), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = onDelete, enabled = count > 0 && !linked, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.memory_delete_selected, count), color = if (linked) cs.onSurfaceVariant else cs.error)
+            }
+        }
+        if (linked) Text(stringResource(R.string.memory_linked_bulk), Modifier.padding(horizontal = 16.dp, vertical = 0.dp).padding(bottom = 10.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun LocalErrorCard(line: String, onDismiss: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Surface(shape = MaterialTheme.shapes.large, color = cs.errorContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(line, style = MaterialTheme.typography.bodyMedium, color = cs.onErrorContainer, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_close), color = cs.onErrorContainer) }
+        }
+    }
 }
 
 /** Back up or bring back memory: one zip out, one zip (or JSON or markdown from another tool) in. */
 @Composable
-private fun TransferSection(onImport: () -> Unit, onExport: () -> Unit, canExport: Boolean, modifier: Modifier = Modifier) {
+private fun TransferSection(onImport: () -> Unit, onExport: () -> Unit, canExport: Boolean, canImport: Boolean = true, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth()) {
         SectionHeader(stringResource(R.string.memory_transfer_title), if (canExport) stringResource(R.string.memory_transfer_sub_export) else stringResource(R.string.memory_transfer_sub_import), Modifier.padding(start = 4.dp, bottom = 10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FilledTonalButton(onClick = onImport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Icon(Icons.Rounded.FileUpload, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.memory_import)) }
+            FilledTonalButton(onClick = onImport, enabled = canImport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Icon(Icons.Rounded.FileUpload, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.memory_import)) }
             if (canExport) FilledTonalButton(onClick = onExport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Icon(Icons.Rounded.FileDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.memory_export)) }
         }
+        if (!canImport) Text(stringResource(R.string.memory_linked_import), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
     }
 }
 
@@ -201,11 +374,18 @@ internal fun TransferCard(n: TransferNote, onPick: (String) -> Unit) {
 fun isUnsorted(m: MemoryRow) = m.topics.split(',').any { it.trim().equals(com.past9.phoneaos.data.MemoryTransfer.UNSORTED, true) }
 
 @Composable
-private fun PageRow(m: MemoryRow, all: List<MemoryRow>, onClick: () -> Unit) {
+private fun PageRow(m: MemoryRow, selecting: Boolean, checked: Boolean, onClick: () -> Unit, onCheckedChange: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val links = remember(m.body) { linksIn(m.body).size }
-    Surface(onClick = onClick, shape = MaterialTheme.shapes.large, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    val checkboxLabel = stringResource(R.string.memory_select_page, m.title)
+    val rowModifier = if (selecting) Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Checkbox, onValueChange = { onCheckedChange() })
+    else Modifier.fillMaxWidth().clickable { onClick() }
+    Surface(shape = MaterialTheme.shapes.large, color = cs.surfaceContainerLow, modifier = rowModifier.testTag("memory-row-${m.id}")) {
+        Row(Modifier.heightIn(min = 64.dp).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (selecting) {
+                Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.semantics { contentDescription = checkboxLabel })
+                Spacer(Modifier.width(6.dp))
+            }
             Box(Modifier.size(44.dp).clip(MaterialTheme.shapes.medium).background(if (m.pinned) cs.primaryContainer else cs.secondaryContainer), contentAlignment = Alignment.Center) {
                 Icon(pageIcon(m.kind), null, tint = if (m.pinned) cs.onPrimaryContainer else cs.onSecondaryContainer)
             }
@@ -213,23 +393,35 @@ private fun PageRow(m: MemoryRow, all: List<MemoryRow>, onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(m.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(summaryOf(m.body), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(kindLabel(m.kind).uppercase(), if (links > 0) pluralStringResource(R.plurals.memory_links, links, links) else null, relativeTimeL(m.updatedAt).uppercase()).joinToString(" · "),
+                Text(listOfNotNull(kindLabel(m.kind).uppercase(), memorySourceLabel(m.source).uppercase(), if (links > 0) pluralStringResource(R.plurals.memory_links, links, links) else null, relativeTimeL(m.updatedAt).uppercase()).joinToString(" · "),
                     style = Eyebrow, color = cs.outline, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }
 }
 
+/** The plain list (screenshots and older call sites): the same screen with its own in-memory filter. */
+@Composable
+fun MemoryScreen(memories: List<MemoryRow>, actions: MemoryActions, bottomPadding: Dp = 120.dp, initialNote: TransferNote? = null) {
+    var query by remember { mutableStateOf(MemoryQueryState()) }
+    val rows = remember(memories, query) {
+        memories.filter { (query.kind == null || it.kind == query.kind) && (!query.unsortedOnly || isUnsorted(it)) }
+            .filter { query.query.isBlank() || it.title.contains(query.query, true) || it.body.contains(query.query, true) }
+    }
+    MemoryScreen(MemoryListState(rows = rows, total = memories.size), query, { query = it }, actions, bottomPadding, initialNote)
+}
+
 /** A memory page, full screen, like a wiki article. Links open the linked page. */
 @Composable
-fun WikiPageScreen(page: MemoryRow?, all: List<MemoryRow>, onBack: () -> Unit, onOpenTitle: (String) -> Unit, onSave: (MemoryRow) -> Unit, onDelete: (MemoryRow) -> Unit, onAsk: (String) -> Unit) {
+fun WikiPageScreen(page: MemoryRow?, backlinks: List<MemoryRow>, knownTitles: Set<String>, onBack: () -> Unit, onOpenTitle: (String) -> Unit,
+                   onSave: (MemoryRow, Boolean, (MemorySaveResult) -> Unit) -> Unit, onDelete: (List<MemoryRow>, (MemoryDeleteResult) -> Unit) -> Unit, onAsk: (String) -> Unit,
+                   linked: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     var editing by remember { mutableStateOf(false) }
+    var confirmingDelete by remember { mutableStateOf(false) }
     if (page == null) { SubScreen(stringResource(R.string.memory_not_found), null, onBack) { pad -> Box(Modifier.padding(pad)) { EmptyState(stringResource(R.string.memory_gone), stringResource(R.string.memory_gone_body)) } }; return }
-    val known = remember(all) { all.map { it.title }.toSet() }
-    val backlinks = remember(all, page) { all.filter { o -> o.id != page.id && linksIn(o.body).any { it.equals(page.title, true) } } }
     SubScreen(page.title, stringResource(R.string.memory_updated, kindLabel(page.kind), relativeTimeL(page.updatedAt)), onBack, actions = {
-        IconButton(onClick = { onSave(page.copy(pinned = !page.pinned)) }) { Icon(if (page.pinned) Icons.Rounded.PushPin else Icons.Rounded.PushPin, if (page.pinned) stringResource(R.string.memory_unpin) else stringResource(R.string.memory_pin), tint = if (page.pinned) cs.primary else cs.onSurfaceVariant) }
+        IconButton(onClick = { onSave(page.copy(pinned = !page.pinned), true) {} }) { Icon(if (page.pinned) Icons.Rounded.PushPin else Icons.Rounded.PushPin, if (page.pinned) stringResource(R.string.memory_unpin) else stringResource(R.string.memory_pin), tint = if (page.pinned) cs.primary else cs.onSurfaceVariant) }
         IconButton(onClick = { editing = true }) { Icon(Icons.Rounded.Edit, stringResource(R.string.memory_edit_page)) }
     }) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = com.past9.phoneaos.ui.sidePad(20.dp)).padding(bottom = 48.dp)) {
@@ -240,14 +432,14 @@ fun WikiPageScreen(page: MemoryRow?, all: List<MemoryRow>, onBack: () -> Unit, o
                     }
                 }
             }
-            Markdown(page.body, onWikiLink = onOpenTitle, knownPages = known)
+            Markdown(page.body, onWikiLink = onOpenTitle, knownPages = knownTitles)
             if (backlinks.isNotEmpty()) {
                 Spacer(Modifier.height(28.dp))
                 SectionHeader(stringResource(R.string.memory_linked_from), stringResource(R.string.memory_linked_from_sub, page.title))
                 Spacer(Modifier.height(8.dp))
                 backlinks.forEach { b ->
                     Surface(onClick = { onOpenTitle(b.title) }, shape = MaterialTheme.shapes.large, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.heightIn(min = 48.dp).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(pageIcon(b.kind), null, tint = cs.primary); Spacer(Modifier.width(12.dp))
                             Column { Text(b.title, style = MaterialTheme.typography.titleSmall); Text(summaryOf(b.body), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         }
@@ -260,18 +452,52 @@ fun WikiPageScreen(page: MemoryRow?, all: List<MemoryRow>, onBack: () -> Unit, o
             }
         }
     }
-    if (editing) PageEditor(page, { editing = false }, { onSave(it); editing = false }, { onDelete(page); editing = false })
+    if (editing) PageEditor(page, onOpenTitleRow = null, onDismiss = { editing = false }, onSave = { draft, allow, done ->
+        onSave(draft, allow) { result -> if (result is MemorySaveResult.Saved) editing = false; done(result) }
+    }, onDelete = { confirmingDelete = true })
+    if (confirmingDelete) {
+        val run = { confirmingDelete = false; editing = false; onDelete(listOf(page)) {} }
+        if (linked) com.past9.phoneaos.ui.ConfirmSheet(Icons.Rounded.Delete, stringResource(R.string.memory_title), stringResource(R.string.memory_delete_one_title, page.title),
+            stringResource(R.string.memory_linked_delete_line), stringResource(R.string.memory_delete_one_confirm), onConfirm = run, onDismiss = { confirmingDelete = false }, cancel = stringResource(R.string.ui_cancel), destructive = true)
+        else run()
+    }
 }
 
+/**
+ * The page editor. A title another page already holds is a question, never a silent second page: open the existing
+ * one, save beside it, or cancel. A failed write keeps the draft and offers the same button again.
+ */
 @Composable
-internal fun PageEditor(m: MemoryRow, onDismiss: () -> Unit, onSave: (MemoryRow) -> Unit, onDelete: (() -> Unit)? = null) {
-    var title by remember { mutableStateOf(m.title) }
-    var body by remember { mutableStateOf(m.body) }
-    var tags by remember { mutableStateOf(m.topics) }
-    var kind by remember { mutableStateOf(m.kind) }
+internal fun PageEditor(
+    m: MemoryRow,
+    onOpenTitleRow: ((MemoryRow) -> Unit)? = null,
+    onDismiss: () -> Unit,
+    onSave: (MemoryRow, Boolean, (MemorySaveResult) -> Unit) -> Unit = { _, _, _ -> },
+    onDelete: (() -> Unit)? = null,
+) {
+    var title by remember(m.id) { mutableStateOf(m.title) }
+    var body by remember(m.id) { mutableStateOf(m.body) }
+    var tags by remember(m.id) { mutableStateOf(m.topics) }
+    var kind by remember(m.id) { mutableStateOf(m.kind) }
+    var collisions by remember { mutableStateOf<List<MemoryRow>?>(null) }
+    var failure by remember { mutableStateOf<MemoryFailure?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val draft = { m.copy(title = title.trim(), body = body.trim(), topics = tags.split(",").map { it.trim() }.filter { it.isNotEmpty() && !it.equals(com.past9.phoneaos.data.MemoryTransfer.UNSORTED, true) }.joinToString(","), kind = kind, updatedAt = System.currentTimeMillis()) }
+    fun save(allowDuplicate: Boolean) {
+        if (saving) return
+        saving = true; failure = null
+        onSave(draft(), allowDuplicate) { result ->
+            saving = false
+            when (result) {
+                is MemorySaveResult.Saved -> onDismiss()
+                is MemorySaveResult.Collision -> collisions = result.matches
+                is MemorySaveResult.Failed -> failure = result.reason
+            }
+        }
+    }
     com.past9.phoneaos.ui.AppSheet(pageIcon(kind), if (m.id == 0L) stringResource(R.string.memory_agent_memory) else stringResource(R.string.memory_editing), if (m.id == 0L) stringResource(R.string.memory_new_page) else m.title.ifBlank { stringResource(R.string.memory_page) }, onDismiss,
-        primary = if (m.id == 0L) stringResource(R.string.memory_save_to) else stringResource(R.string.memory_save_changes), primaryEnabled = title.isNotBlank() && body.isNotBlank(),
-        onPrimary = { onSave(m.copy(title = title.trim(), body = body.trim(), topics = tags.split(",").map { it.trim() }.filter { it.isNotEmpty() && !it.equals(com.past9.phoneaos.data.MemoryTransfer.UNSORTED, true) }.joinToString(","), kind = kind, updatedAt = System.currentTimeMillis())) },
+        primary = if (m.id == 0L) stringResource(R.string.memory_save_to) else stringResource(R.string.memory_save_changes), primaryEnabled = title.isNotBlank() && body.isNotBlank() && !saving,
+        onPrimary = { save(false) },
         shape = MaterialShapes.Flower,
         secondary = onDelete?.let { del -> { TextButton(onClick = del, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.memory_forget), color = MaterialTheme.colorScheme.error) } } }) {
         com.past9.phoneaos.ui.ChoiceChips(listOf("person", "place", "company", "project", "preference", "event", "how-to", "fact")
@@ -282,30 +508,53 @@ internal fun PageEditor(m: MemoryRow, onDismiss: () -> Unit, onSave: (MemoryRow)
         com.past9.phoneaos.ui.SheetField(body, { body = it }, stringResource(R.string.memory_body), stringResource(R.string.memory_body_hint), minLines = 6)
         Spacer(Modifier.height(16.dp))
         com.past9.phoneaos.ui.SheetField(tags, { tags = it }, stringResource(R.string.memory_tags), stringResource(R.string.memory_tags_hint), singleLine = true)
+        failure?.let { f ->
+            Spacer(Modifier.height(14.dp))
+            Text(memoryFailureLine(f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        }
+    }
+    collisions?.let { matches ->
+        val choices = buildList {
+            matches.take(MemoryLimits.TITLE_MATCHES).forEach { same -> add(com.past9.phoneaos.ui.SheetChoice("open:${same.id}", stringResource(R.string.memory_collision_open), same.title, icon = Icons.Rounded.MenuBook)) }
+            add(com.past9.phoneaos.ui.SheetChoice("separate", stringResource(R.string.memory_collision_separate), stringResource(R.string.memory_collision_separate_line), icon = Icons.Rounded.Add))
+        }
+        com.past9.phoneaos.ui.ChoiceSheet(Icons.Rounded.ContentCopy, stringResource(R.string.memory_title), stringResource(R.string.memory_collision_title, title.trim()),
+            choices, onPick = { pick ->
+                if (pick.id == "separate") { collisions = null; save(true) }
+                else {
+                    val id = pick.id.removePrefix("open:").toLongOrNull()
+                    val same = matches.firstOrNull { it.id == id }
+                    collisions = null
+                    if (same != null) onOpenTitleRow?.invoke(same) ?: onDismiss()
+                }
+            }, onDismiss = { collisions = null }, line = stringResource(R.string.memory_collision_line, matches.size))
     }
 }
 
-
 /**
- * Memory on a landscape tablet: the list on the left, the open page on the right (the pinned page, else the newest,
- * until one is picked). No frame around either pane: a hairline divides them.
+ * Memory on a landscape tablet: the list on the left, the open page on the right. The page and its backlinks are
+ * read by the route, so the list never has to hold the whole table.
  */
 @Composable
-fun MemoryTwoPane(memories: List<MemoryRow>, openId: Long?, onPick: (Long?) -> Unit, actions: MemoryActions, bottomPadding: androidx.compose.ui.unit.Dp,
-                  onOpenTitle: (String) -> Unit, onAsk: (String) -> Unit) {
+fun MemoryTwoPane(
+    state: MemoryListState, query: MemoryQueryState, onQuery: (MemoryQueryState) -> Unit, openId: Long?, onPick: (Long?) -> Unit,
+    page: MemoryRow?, backlinks: List<MemoryRow>, knownTitles: Set<String>, actions: MemoryActions, bottomPadding: Dp,
+    onOpenTitle: (String) -> Unit, onAsk: (String) -> Unit,
+) {
     val listWidth = 400.dp
-    val shown = memories.firstOrNull { it.id == openId } ?: memories.firstOrNull { it.pinned } ?: memories.maxByOrNull { it.updatedAt }
     Row(Modifier.fillMaxSize()) {
         androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.LocalPaneWidth provides listWidth) {
-            Box(Modifier.width(listWidth).fillMaxHeight()) { MemoryScreen(memories, actions, bottomPadding) }
+            Box(Modifier.width(listWidth).fillMaxHeight()) {
+                MemoryScreen(state, query, onQuery, actions.copy(onOpen = { m -> onPick(m.id) }), bottomPadding)
+            }
         }
         androidx.compose.material3.VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         val rest = com.past9.phoneaos.ui.windowWidthDp() - listWidth
         androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.LocalPaneWidth provides rest) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
-                if (shown == null) EmptyState(stringResource(R.string.memory_no_pages), stringResource(R.string.memory_no_pages_body), Modifier.align(Alignment.Center))
-                else WikiPageScreen(shown, memories, onBack = actions.onBack, onOpenTitle = onOpenTitle, onSave = actions.onSave,
-                    onDelete = { m -> actions.onDelete(m); onPick(null) }, onAsk = onAsk)
+                if (page == null) EmptyState(stringResource(R.string.memory_no_pages), stringResource(R.string.memory_no_pages_body), Modifier.align(Alignment.Center))
+                else WikiPageScreen(page, backlinks, knownTitles, onBack = actions.onBack, onOpenTitle = onOpenTitle, onSave = actions.onSave,
+                    onDelete = { rows, done -> actions.onDelete(rows) { r -> done(r); onPick(null) } }, onAsk = onAsk)
             }
         }
     }

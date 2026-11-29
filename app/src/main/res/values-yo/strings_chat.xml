@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">Ọjọ́ rẹ</string>
+    <string name="ui_drawer_agent">Aṣojú</string>
     <string name="chat_earlier_messages">Àwọn ìfiránṣẹ́ àtijọ́</string>
     <plurals name="chat_new_count">
         <item quantity="other">%1$d tuntun</item>
@@ -96,6 +98,9 @@
     <string name="chat_send">Fi ránṣẹ́ (ra sókè fún ìdáhùn ohùn)</string>
     <string name="ui_card_didnt_refresh">Kò sọ di tuntun</string>
     <string name="ui_open">Ṣí</string>
+    <string name="ui_open_menu">Ṣí méní</string>
+    <string name="ui_undo">Fagilé</string>
+    <string name="chat_new_conversation">Ìjíròrò tuntun</string>
     <string name="ui_card_updated">A ṣe ìmúdójúìwọ̀n %1$s</string>
     <string name="ui_card_eyebrow">KÀÁDÌ</string>
     <string name="ui_card_deleted">A ti pa kàádì yìí rẹ́</string>
@@ -185,4 +190,11 @@
     <string name="openui_sent">A ti fi ránṣẹ́</string>
     <string name="openui_rated">A fún un ní %1$s nínú 5</string>
     <string name="openui_rated_reviews">A fún un ní %1$s nínú 5, àwọn àtúnyẹ̀wò %2$s</string>
+    <string name="chat_sending">Ń fi ránṣẹ́</string>
+    <string name="chat_preparing_voice">Ń mú ìfiranṣẹ́ ohùn rẹ̀ ṣetán</string>
+    <string name="chat_photo_removed">A ti yọ fọ́tò kúrò.</string>
+    <string name="chat_document_removed">A ti yọ ìwé kúrò.</string>
+    <string name="chat_history_position">%1$d–%2$d nínú %3$d</string>
+    <string name="chat_history_beginning">Ìbẹ̀rẹ̀</string>
+    <string name="chat_history_later">Àwọn ìfiránṣẹ́ tó tẹ̀le</string>
 </resources>

@@ -314,4 +314,8 @@
     </plurals>
     <string name="share_pause">Misa</string>
     <string name="share_play">Dlala</string>
+    <string name="svc_reminder_rings">Kukhala %1$s s</string>
+    <string name="svc_reminder_every">njalo %1$d min</string>
+    <string name="svc_reminder_dnd">Kudlula Ungaphazamisi kanye namahora athulile</string>
+    <string name="svc_reminder_stream_full">Idlala kusiteshi se-alamu ngevolumu ephezulu yocingo.</string>
 </resources>

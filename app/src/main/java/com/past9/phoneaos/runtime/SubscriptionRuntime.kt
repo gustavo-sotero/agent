@@ -66,6 +66,24 @@ class SubscriptionRuntime(private val context: Context, val kind: SubKind) {
     /** The packs this subscription needs: Node (it carries the JS packages) plus its own executable. */
     private val packIds: List<String> get() = listOf("node", packId)
 
+    private val markerPrefs by lazy { context.getSharedPreferences("sub_login", android.content.Context.MODE_PRIVATE) }
+    private fun expected() = markerPrefs.getLong("pending_" + kind.name, 0L) > 0L
+    private fun markExpected(on: Boolean) {
+        markerPrefs.edit().apply { if (on) putLong("pending_" + kind.name, System.currentTimeMillis()) else remove("pending_" + kind.name) }.apply()
+    }
+
+    /** The process-owned handle: one registry per kind, shared by every runtime instance and screen. */
+    private val registry: SubscriptionLoginRegistry get() = registries.getOrPut(kind) {
+        SubscriptionLoginRegistry(
+            processFactory = { k -> loginProcess(k) },
+            scope = loginScope,
+            now = { System.currentTimeMillis() },
+            initial = if (expected()) SubscriptionLoginState.Interrupted else SubscriptionLoginState.Idle,
+        )
+    }
+    /** Running, succeeded, cancelled, timed out, interrupted or failed: the screen draws a real action for each. */
+    val loginState: kotlinx.coroutines.flow.StateFlow<SubscriptionLoginState> get() = registry.state
+
     /** This phone can run it (arm64) and this APK knows its pack. A runtime is a download away, not a build flag. */
     val available: Boolean get() = RuntimePacks.supported(context, packIds)
     /** Every pack is on disk and unpacked from the exact zip this APK expects, so a new pack in an app update triggers a fresh download. */
@@ -99,8 +117,12 @@ class SubscriptionRuntime(private val context: Context, val kind: SubKind) {
         },
     )
 
-    /** Everything downloaded or unpacked, for every subscription. */
-    fun delete() { dir.deleteRecursively() }
+    /** Everything downloaded or unpacked, for every subscription. True when nothing is left on disk. */
+    fun delete(): Boolean = try {
+        dir.deleteRecursively() || !dir.exists()
+    } catch (e: Exception) {
+        false
+    }
 
     /** Forget this subscription's sign-in but keep the downloaded runtimes. */
     fun signOut() {
@@ -148,9 +170,26 @@ class SubscriptionRuntime(private val context: Context, val kind: SubKind) {
         progress(context.getString(com.past9.phoneaos.R.string.rt_installed))
     }
 
-    /** While a sign-in waits for the code the user copies from the browser. */
-    private var loginStdin: java.io.Writer? = null
-    fun submitCode(code: String) { runCatching { loginStdin?.apply { write(code.trim() + "\n"); flush() } } }
+    fun submitCode(code: String) { registry.submit(code) }
+
+    /** Build the CLI sign-in process (the registry's factory; login() also attaches its own). */
+    private fun loginProcess(k: SubKind): Process {
+        val cmd = when (k) {
+            SubKind.CLAUDE -> listOf(File(bin, "claude").path, "auth", "login", "--claudeai")
+            SubKind.CODEX -> listOf(File(bin, "codex").path, "login")
+            SubKind.OPENCODE -> error(context.getString(com.past9.phoneaos.R.string.rt_opencode_signin_unavailable))
+            SubKind.ANTIGRAVITY -> listOf(File(bin, "antigravity").path, "-p", "Signing in", "--output-format", "stream-json",
+                "--dangerously-skip-permissions", "--print-timeout", "2m")
+        }
+        context.assets.open("runtime/open-url-hook.cjs").use { i -> File(dir, "open-url-hook.cjs").outputStream().use { i.copyTo(it) } }
+        return ProcessBuilder(cmd).directory(dir).redirectErrorStream(true).apply {
+            environment().putAll(env())
+            if (k != SubKind.ANTIGRAVITY) {
+                environment()["BROWSER"] = File(bin, "node").path
+                environment()["NODE_OPTIONS"] = "--require ${File(dir, "open-url-hook.cjs").path}"
+            }
+        }.start()
+    }
 
     /**
      * Sign in with the user's own account the way the CLI does on a computer. The CLI prints a
@@ -176,29 +215,37 @@ class SubscriptionRuntime(private val context: Context, val kind: SubKind) {
             }
         }
         val p = pb.start()
-        loginStdin = p.outputStream.bufferedWriter()
-        var sent = false
+        markExpected(true)
         val lines = StringBuilder()
+        var sent = false
+        registry.attach(kind, p,
+            onUrl = { url -> if (!sent) { sent = true; onUrl(url) } },
+            progress = { line -> lines.appendLine(line); progress(line) },
+            needsCode = { if (kind == SubKind.ANTIGRAVITY || kind == SubKind.CLAUDE) needsCode() })
         val watcher = kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
             repeat(240) {
-                if (!sent && opened.exists() && opened.length() > 20) { sent = true; onUrl(opened.readText().trim()) }
+                if (!sent && opened.exists() && opened.length() > 20) {
+                    sent = true
+                    val url = opened.readText().trim()
+                    registry.noteUrl(url, kind == SubKind.CLAUDE || kind == SubKind.ANTIGRAVITY)
+                    onUrl(url)
+                    if (kind == SubKind.CLAUDE || kind == SubKind.ANTIGRAVITY) needsCode()
+                }
                 kotlinx.coroutines.delay(250)
             }
         }
         try {
-            p.inputStream.bufferedReader().forEachLine { line ->
-                lines.appendLine(line); progress(line.take(200))
-                val url = Regex("https://\\S+").find(line)?.value?.trimEnd('.', ')')
-                if (!sent && url != null && (url.contains("oauth") || url.contains("authorize") || url.contains("accounts.google.com"))) {
-                    sent = true; onUrl(url); if (kind == SubKind.ANTIGRAVITY || kind == SubKind.CLAUDE) needsCode()
-                }
-            }
             val code = p.waitFor()
-            if (code == 0 && signedIn) null else context.getString(com.past9.phoneaos.R.string.rt_signin_not_finished, lines.lines().lastOrNull { it.isNotBlank() && !it.startsWith("http") }.orEmpty().take(200))
-        } finally { watcher.cancel(); loginStdin = null; runCatching { p.destroy() } }
+            val message = context.getString(com.past9.phoneaos.R.string.rt_signin_not_finished, lines.lines().lastOrNull { it.isNotBlank() && !it.startsWith("http") }.orEmpty().take(200))
+            if (code == 0 && signedIn) { registry.succeed(); null } else { registry.fail(LoginFailure.SIGN_IN, message); message }
+        } catch (e: Exception) {
+            registry.fail(LoginFailure.INTERRUPTED, e.message)
+            throw e
+        } finally { watcher.cancel(); markExpected(false) }
     }
 
-    fun cancelLogin() { runCatching { loginStdin?.close() } }
+    fun cancelLogin() { registry.cancel(); markExpected(false) }
+    fun reopenLogin(onUrl: (String) -> Unit) = registry.reopen(onUrl)
 
     /** Make every downloaded executable runnable. No symlinks: the packs put the real files in bin/. */
     fun linkBins() {
@@ -259,6 +306,8 @@ class SubscriptionRuntime(private val context: Context, val kind: SubKind) {
     }
 
     companion object {
+        private val loginScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+        private val registries = java.util.concurrent.ConcurrentHashMap<SubKind, SubscriptionLoginRegistry>()
         private val proxy = LocalProxy()
         /** Where libclaude.so's patched ELF interpreter points: the downloaded musl loader. */
         const val CLAUDE_INTERP = "/data/user/0/com.past9.phoneaos/files/runtime/bin/ld-musl-aarch64.so.1"
@@ -297,4 +346,5 @@ class SubscriptionRuntime(private val context: Context, val kind: SubKind) {
             }
         }
     }
+
 }

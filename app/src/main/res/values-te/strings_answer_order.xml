@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">ఏ పరికరం సమాధానం ఇవ్వడం లేదు.</string>
+    <string name="answer_order_first">క్రమంలో మొదటిది</string>
+    <string name="answer_order_finishing">ఈ వంతును పూర్తి చేసి %1$s కు తిరిగి ఇస్తుంది</string>
+    <string name="answer_order_handback">%1$s సిద్ధంగా ఉంది; సమాధాన క్రమంలో తిరిగి ఇవ్వబడుతోంది</string>
+    <string name="answer_order_unavailable">%1$s ఈ ఫోన్ నుండి వచ్చిన తాజా తనిఖీకి సమాధానం ఇవ్వలేదు; తదుపరి పరికరం వాడుతోంది</string>
+    <string name="answer_order_answering">%1$s సమాధానం ఇస్తోంది: %2$s.</string>
+    <string name="answer_order_tied">క్రమంలో సమాన స్థానాలు ఉన్నాయి; జత క్రమం, ఆపై పరికర ఐడీ వాడబడుతుంది.</string>
+</resources>

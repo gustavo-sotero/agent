@@ -1,5 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <string name="ui_drawer_your_day">ថ្ងៃរបស់អ្នក</string>
+    <string name="ui_drawer_agent">ភ្នាក់ងារ</string>
     <string name="chat_earlier_messages">សារមុនៗ</string>
     <plurals name="chat_new_count">
         <item quantity="other">ថ្មី %1$d</item>
@@ -96,6 +98,9 @@
     <string name="chat_send">ផ្ញើ (អូសឡើងលើដើម្បីឆ្លើយជាសំឡេង)</string>
     <string name="ui_card_didnt_refresh">មិនបានផ្ទុកឡើងវិញ</string>
     <string name="ui_open">បើក</string>
+    <string name="ui_open_menu">បើកម៉ឺនុយ</string>
+    <string name="ui_undo">ត្រឡប់វិញ</string>
+    <string name="chat_new_conversation">ការសន្ទនាថ្មី</string>
     <string name="ui_card_updated">បានធ្វើបច្ចុប្បន្នភាព %1$s</string>
     <string name="ui_card_eyebrow">កាត</string>
     <string name="ui_card_deleted">កាតនេះត្រូវបានលុប</string>
@@ -184,4 +189,11 @@
     <string name="openui_sent">បានផ្ញើ</string>
     <string name="openui_rated">វាយតម្លៃ %1$s ក្នុងចំណោម 5</string>
     <string name="openui_rated_reviews">វាយតម្លៃ %1$s ក្នុងចំណោម 5 មានការពិនិត្យ %2$s</string>
+    <string name="chat_sending">កំពុងផ្ញើ</string>
+    <string name="chat_preparing_voice">កំពុងរៀបចំសារសំឡេងរបស់អ្នក</string>
+    <string name="chat_photo_removed">បានដករូបថតចេញ។</string>
+    <string name="chat_document_removed">បានដកឯកសារចេញ។</string>
+    <string name="chat_history_position">%1$d–%2$d ក្នុង %3$d</string>
+    <string name="chat_history_beginning">ចាប់ផ្តើម</string>
+    <string name="chat_history_later">សារបន្ទាប់</string>
 </resources>

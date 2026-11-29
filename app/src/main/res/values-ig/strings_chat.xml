@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">Ụbọchị gị</string>
+    <string name="ui_drawer_agent">Onye nnọchite</string>
     <string name="chat_earlier_messages">Ozi mbụ</string>
     <plurals name="chat_new_count">
         <item quantity="other">%1$d ọhụrụ</item>
@@ -96,6 +98,9 @@
     <string name="chat_send">Zipu (swaịpụ elu maka nzaghachi olu)</string>
     <string name="ui_card_didnt_refresh">Emeghaghị</string>
     <string name="ui_open">Meghe</string>
+    <string name="ui_open_menu">Meghee menu</string>
+    <string name="ui_undo">Megharịa ya</string>
+    <string name="chat_new_conversation">Mkparịta ụka ọhụrụ</string>
     <string name="ui_card_updated">Emeghariri %1$s</string>
     <string name="ui_card_eyebrow">KAADỊ</string>
     <string name="ui_card_deleted">E hichapụla kaadị a</string>
@@ -185,4 +190,11 @@
     <string name="openui_sent">Ezigara</string>
     <string name="openui_rated">E nyere ya %1$s n\'ime 5</string>
     <string name="openui_rated_reviews">E nyere ya %1$s n\'ime 5, nyocha %2$s</string>
+    <string name="chat_sending">Na-eziga</string>
+    <string name="chat_preparing_voice">Na-akwadebe ozi olu gị</string>
+    <string name="chat_photo_removed">Ewepụrụ foto.</string>
+    <string name="chat_document_removed">Ewepụrụ akwụkwọ.</string>
+    <string name="chat_history_position">%1$d–%2$d nke %3$d</string>
+    <string name="chat_history_beginning">Mmalite</string>
+    <string name="chat_history_later">Ozi ndị ọzọ</string>
 </resources>

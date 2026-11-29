@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">Harimu</string>
+    <string name="ui_drawer_agent">Agen</string>
     <string name="chat_earlier_messages">Pesan sebelumnya</string>
     <plurals name="chat_new_count">
         <item quantity="other">%1$d baru</item>
@@ -96,6 +98,9 @@
     <string name="chat_send">Kirim (geser ke atas untuk balasan suara)</string>
     <string name="ui_card_didnt_refresh">Tidak menyegarkan</string>
     <string name="ui_open">Buka</string>
+    <string name="ui_open_menu">Buka menu</string>
+    <string name="ui_undo">Urungkan</string>
+    <string name="chat_new_conversation">Percakapan baru</string>
     <string name="ui_card_updated">Diperbarui %1$s</string>
     <string name="ui_card_eyebrow">KARTU</string>
     <string name="ui_card_deleted">Kartu ini sudah dihapus</string>
@@ -184,4 +189,11 @@
     <string name="openui_sent">Terkirim</string>
     <string name="openui_rated">Diberi nilai %1$s dari 5</string>
     <string name="openui_rated_reviews">Diberi nilai %1$s dari 5, %2$s ulasan</string>
+    <string name="chat_sending">Mengirim</string>
+    <string name="chat_preparing_voice">Menyiapkan pesan suara Anda</string>
+    <string name="chat_photo_removed">Foto dihapus.</string>
+    <string name="chat_document_removed">Dokumen dihapus.</string>
+    <string name="chat_history_position">%1$d–%2$d dari %3$d</string>
+    <string name="chat_history_beginning">Awal</string>
+    <string name="chat_history_later">Pesan berikutnya</string>
 </resources>

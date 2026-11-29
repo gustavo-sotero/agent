@@ -12,9 +12,11 @@ import androidx.compose.ui.res.stringResource
 import com.past9.phoneaos.R
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.data.ChatItem
+import com.past9.phoneaos.data.InboxItemRow
 import com.past9.phoneaos.data.TaskRow
 import com.past9.phoneaos.ui.ChoiceSheet
 import com.past9.phoneaos.ui.SheetChoice
@@ -42,6 +44,10 @@ data class Need(
     val chat: String = "",
     /** The helper that asks ("" when the agent itself asks). */
     val helper: String = "",
+    /** Who signed the ask, when the row names it (a project or a helper's job). */
+    val askedBy: String = "",
+    /** Why it is asked, when the row carries a reason worth showing. */
+    val why: String = "",
 ) {
     val isTask get() = taskId != null
 }
@@ -54,6 +60,8 @@ sealed interface NeedTarget {
     data class ProjectChat(val chat: String) : NeedTarget
     /** That task, opened on the Tasks screen (the agent's tab for its own steps). */
     data class Task(val taskId: Long, val agentTab: Boolean) : NeedTarget
+    /** That inbox item, opened in the Inbox (Phase VIII fills the screen; the notifications list leads there until then). */
+    data class Inbox(val itemId: Long) : NeedTarget
     /** Nothing to open any more; [line] says so plainly. */
     data class Gone(val line: String) : NeedTarget
 }
@@ -70,16 +78,26 @@ object Needs {
     private fun meta(i: ChatItem) = runCatching { JSONObject(i.meta) }.getOrDefault(JSONObject())
     private fun waiting(i: ChatItem) = i.kind == "question" && !meta(i).has("answer")
 
-    /** The cards and blocked steps that need him, from the live rows, oldest ask first. */
-    fun needs(items: List<ChatItem>, tasks: List<TaskRow>): List<Need> =
+    /** The cards, blocked steps and inbox items that need him, from the live rows, oldest ask first. */
+    fun needs(items: List<ChatItem>, tasks: List<TaskRow>, inbox: List<InboxItemRow> = emptyList()): List<Need> =
         items.filter { waiting(it) }.map { q ->
             val m = meta(q)
             val connect = com.past9.phoneaos.tools.ConnectRequest.parse(q.text)
-            val kind = when { connect != null -> "connect"; q.text.startsWith("APPROVAL|") -> "approval"; else -> "question" }
-            val title = when (kind) { "connect" -> connect!!.summary; "approval" -> q.text.split("|", limit = 3).getOrElse(1) { "" }; else -> q.text }
+            val kind = when { connect != null -> "connect"; Approval.isApproval(q) -> "approval"; else -> "question" }
+            val title = when (kind) { "connect" -> connect!!.summary; "approval" -> Approval.of(q).summary; else -> q.text }
+            // A stock helper reason ("a helper is waiting on this") explains nothing; only a written one is a line.
+            val why = m.optString("why").takeIf { it.isNotBlank() && it != "a helper is waiting on this" }.orEmpty()
             Need("q${q.id}", kind, title.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim(), itemId = q.id,
-                chat = m.optString("chat").takeIf { it != "main" }.orEmpty(), helper = m.optString("helper"))
-        } + tasks.filter { it.status == "blocked" && it.blocker.isNotBlank() && it.owner == "agent" }.map { t -> Need("b${t.id}", "blocked", t.title, sig = t.blocker, taskId = t.id) }
+                chat = m.optString("chat").takeIf { it != "main" }.orEmpty(), helper = m.optString("helper"),
+                askedBy = m.optString("by").ifBlank { m.optString("whyBy") }, why = why)
+        } + tasks.filter { it.status == "blocked" && it.blocker.isNotBlank() && it.owner == "agent" }.map { t -> Need("b${t.id}", "blocked", t.title, sig = t.blocker, taskId = t.id) } +
+            // Unread inbox items are one more source (Phase VIII): only the three highest-priority ones reach
+            // this block, and the row's id names the card while its reference keeps a cleared item from coming
+            // back while the row itself stays new.
+            inbox.filter { it.state == "new" }.sortedWith(compareBy({ rank(it.priority) }, { -it.receivedAt })).take(3)
+                .map { i -> Need("i${i.id}", "inbox", i.title, sig = i.sourceRef, itemId = i.id) }
+
+    private fun rank(priority: String) = when (priority) { "high" -> 0; "low" -> 2; else -> 1 }
 
     /** His open to-dos, soonest first. */
     fun todos(tasks: List<TaskRow>): List<Need> = tasks.filter { it.owner == "user" && it.status != "done" }
@@ -87,12 +105,17 @@ object Needs {
 
     fun visible(all: List<Need>, hidden: NeedHidden, now: Long) = all.filterNot { hidden.hides(it, now) }
 
-    /** Where a tap goes, checked against the rows as they are now: a row that is answered, done or deleted gives [NeedTarget.Gone]. */
-    fun target(n: Need, items: List<ChatItem>, tasks: List<TaskRow>): NeedTarget {
+    /** Where a tap goes, checked against the rows as they are now: a row that is answered, done, read or deleted gives [NeedTarget.Gone]. */
+    fun target(n: Need, items: List<ChatItem>, tasks: List<TaskRow>, inbox: List<InboxItemRow> = emptyList()): NeedTarget {
         if (n.isTask) {
             val t = tasks.firstOrNull { it.id == n.taskId } ?: return NeedTarget.Gone(MISSING)
             if (t.status == "done" || (n.kind == "blocked" && t.status != "blocked")) return NeedTarget.Gone(HANDLED)
             return NeedTarget.Task(t.id, agentTab = t.owner == "agent")
+        }
+        if (n.key.startsWith("i")) {
+            val id = n.key.drop(1).toLongOrNull() ?: return NeedTarget.Gone(MISSING)
+            val item = inbox.firstOrNull { it.id == id } ?: return NeedTarget.Gone(MISSING)
+            return if (item.state == "new") NeedTarget.Inbox(item.id) else NeedTarget.Gone(HANDLED)
         }
         val q = items.firstOrNull { it.id == n.itemId } ?: return NeedTarget.Gone(MISSING)
         return if (waiting(q)) NeedTarget.ChatAt(q.id) else NeedTarget.Gone(HANDLED)
@@ -115,13 +138,20 @@ object Needs {
         return when (n.kind) {
             "approval" -> t(R.string.home_need_approval, "Approval"); "connect" -> t(R.string.home_need_connect, "Connect an app")
             "blocked" -> t(R.string.home_need_blocked, "Blocked step"); "todo" -> t(R.string.home_need_todo, "Your to-do")
+            "inbox" -> t(R.string.home_need_inbox, "From your inbox")
             else -> if (n.helper.isNotBlank()) t(R.string.home_need_helper_asks, "A helper asks") else t(R.string.home_need_question, "Question")
         }
     }
 
+    /**
+     * Who asks and why, in one line under the card's title: the sheet used to show only the title, so a
+     * question with a reason read exactly like one without (D5).
+     */
+    fun contextLine(n: Need): String = listOf(n.askedBy, n.why).filter { it.isNotBlank() }.joinToString(" · ")
+
     /** The rows of the card's sheet: open it, tick it off (tasks only), put it off, or clear it. */
     fun choices(n: Need, now: ZonedDateTime = ZonedDateTime.now()): List<SheetChoice> = listOfNotNull(
-        SheetChoice("open", "Open", when { n.kind == "todo" -> "See it on your list"; n.kind == "blocked" -> "See the step and what it needs"; else -> "Go to it in the chat" }, Icons.AutoMirrored.Rounded.OpenInNew),
+        SheetChoice("open", "Open", when { n.kind == "todo" -> "See it on your list"; n.kind == "inbox" -> "See it in your inbox"; n.kind == "blocked" -> "See the step and what it needs"; else -> "Go to it in the chat" }, Icons.AutoMirrored.Rounded.OpenInNew),
         SheetChoice("project", "Open the project chat", "Where this was asked", Icons.Rounded.Forum).takeIf { projectTarget(n) != null },
         SheetChoice("done", "Done", "Tick it off", Icons.Rounded.CheckCircle).takeIf { n.isTask },
         SheetChoice("hour", "Snooze for 1 hour", "Hide it until then", Icons.Rounded.Snooze),
@@ -138,15 +168,22 @@ object Needs {
 class NeedStore(load: () -> String? = { null }, private val save: (String) -> Unit = {}) {
     val hidden = MutableStateFlow(parse(load()))
 
+    /**
+     * A cleared or snoozed card stays that way across a restart, tasks included (D5): a to-do he put off
+     * for an hour used to come back on the next launch because only cards and blocks were written.
+     */
     fun dismiss(n: Need) = put(hidden.value.copy(dismissed = hidden.value.dismissed + (n.key to n.sig)))
     fun snooze(n: Need, until: Long) = put(hidden.value.copy(snoozed = hidden.value.snoozed + (n.key to until)))
+
+    /** Puts a dismissed card back, for the notice's undo. */
+    fun restore(key: String) = put(hidden.value.copy(dismissed = hidden.value.dismissed - key, snoozed = hidden.value.snoozed - key))
 
     /**
      * Forget what no longer applies: a snooze that ran out, and a cleared card whose row is closed (a task ticked off,
      * a card answered), so the same row shows again if it is opened again. A row that is simply not loaded yet keeps
      * its entry: an empty list at start-up must never bring cleared cards back.
      */
-    fun prune(items: List<ChatItem>, tasks: List<TaskRow>, now: Long) {
+    fun prune(items: List<ChatItem>, tasks: List<TaskRow>, now: Long, inbox: List<InboxItemRow> = emptyList()) {
         val h = hidden.value
         fun closed(key: String): Boolean {
             val id = key.drop(1).toLongOrNull() ?: return true
@@ -154,6 +191,7 @@ class NeedStore(load: () -> String? = { null }, private val save: (String) -> Un
                 'q' -> items.firstOrNull { it.id == id }?.let { runCatching { JSONObject(it.meta).has("answer") }.getOrDefault(false) } ?: false
                 't' -> tasks.firstOrNull { it.id == id }?.let { it.status == "done" } ?: false
                 'b' -> tasks.firstOrNull { it.id == id }?.let { it.status != "blocked" } ?: false
+                'i' -> inbox.firstOrNull { it.id == id }?.let { it.state != "new" } ?: false
                 else -> true
             }
         }
@@ -161,13 +199,17 @@ class NeedStore(load: () -> String? = { null }, private val save: (String) -> Un
         if (next != h) put(next)
     }
 
-    private fun put(h: NeedHidden) { hidden.value = h; save(JSONObject().put("dismissed", JSONObject(h.dismissed as Map<*, *>)).put("snoozed", JSONObject(h.snoozed as Map<*, *>)).toString()) }
+    private fun put(h: NeedHidden) {
+        hidden.value = h
+        save(JSONObject().put("dismissed", JSONObject(h.dismissed as Map<*, *>)).put("snoozed", JSONObject(h.snoozed as Map<*, *>)).toString())
+    }
 
     companion object {
         fun parse(s: String?): NeedHidden = runCatching {
             val o = JSONObject(s ?: "{}")
             val d = o.optJSONObject("dismissed") ?: JSONObject(); val z = o.optJSONObject("snoozed") ?: JSONObject()
-            NeedHidden(d.keys().asSequence().associateWith { d.optString(it) }, z.keys().asSequence().associateWith { z.optLong(it) })
+            NeedHidden(d.keys().asSequence().associateWith { d.optString(it) },
+                z.keys().asSequence().associateWith { z.optLong(it) })
         }.getOrDefault(NeedHidden())
 
         fun of(context: android.content.Context): NeedStore {
@@ -186,24 +228,27 @@ object TaskFocus {
     fun take(): NeedTarget.Task? = target.also { target = null }
 }
 
-/** A Home card that swipes away either way, with what the swipe does behind it. */
+/** A Home card that swipes one way, with what the swipe will do named behind it. */
 @Composable
-fun NeedSwipe(label: String, onCleared: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val state = rememberSwipeToDismissBoxState()
-    val swipeCd = stringResource(R.string.home_need_swipe_cd, label)
+fun NeedSwipe(label: String, actionLabel: String, icon: ImageVector, onSwiped: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val state = rememberSwipeToDismissBoxState(positionalThreshold = { it * 0.4f })
+    // The row and what the swipe does, in the action's own words: the old prefix said "swipe to clear" on every card,
+    // which contradicted a to-do whose swipe completes it ("Done") instead of clearing it.
+    val swipeCd = label + ". " + actionLabel
     val cs = MaterialTheme.colorScheme
     SwipeToDismissBox(
         state = state,
         modifier = modifier.semantics { contentDescription = swipeCd },
-        onDismiss = { onCleared() },
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = true,
+        onDismiss = { onSwiped() },
         backgroundContent = {
-            val toStart = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
             // Only while it moves: a card with rounder corners must not show this behind its corners at rest.
             if (state.dismissDirection != SwipeToDismissBoxValue.Settled) Surface(shape = MaterialTheme.shapes.large, color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (toStart) Arrangement.End else Arrangement.Start) {
-                    Icon(Icons.Rounded.Close, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                    Text(actionLabel, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.home_need_clear), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                    Icon(icon, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
                 }
             }
         },
@@ -258,7 +303,9 @@ fun NothingNeedsYou(modifier: Modifier = Modifier) {
 @Composable
 fun NeedSheet(n: Need, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     ChoiceSheet(if (n.isTask) Icons.Rounded.TaskAlt else Icons.Rounded.NotificationsActive, Needs.kindLabel(n, androidx.compose.ui.platform.LocalContext.current), n.title.let { if (it.length > 60) it.take(57).trimEnd() + "..." else it },
-        Needs.choices(n).map { localChoice(it, n) }, onPick = { onPick(it.id) }, onDismiss = onDismiss)
+        Needs.choices(n).map { localChoice(it, n) }, onPick = { onPick(it.id) }, onDismiss = onDismiss,
+        // Who asks and why, beside the actions: the sheet used to repeat only the card's title (D5).
+        line = Needs.contextLine(n).takeIf { it.isNotBlank() })
 }
 
 /** [Needs.choices] in the phone's language: its ids and English stay as they are for the logic and its tests. */
@@ -267,7 +314,7 @@ private fun localChoice(c: SheetChoice, n: Need): SheetChoice = when (c.id) {
     "open" -> c.copy(title = stringResource(R.string.ui_open), line = stringResource(when { n.kind == "todo" -> R.string.home_need_open_todo; n.kind == "blocked" -> R.string.home_need_open_blocked; else -> R.string.home_need_open_chat }))
     "project" -> c.copy(title = stringResource(R.string.home_need_project), line = stringResource(R.string.home_need_project_line))
     "done" -> c.copy(title = stringResource(R.string.tasks_done), line = stringResource(R.string.home_need_tick))
-    "hour" -> c.copy(title = stringResource(R.string.home_need_snooze_hour), line = stringResource(R.string.home_need_snooze_hour_line))
+    "hour" -> c.copy(title = stringResource(R.string.home_need_snooze_hour), line = Needs.snoozeUntil("hour")?.let { stringResource(R.string.home_need_back_at, com.past9.phoneaos.ui.clockAt(it)) } ?: stringResource(R.string.home_need_snooze_hour_line))
     "evening" -> c.copy(title = stringResource(R.string.home_need_snooze_evening), line = stringResource(R.string.home_need_back_at, "18:00"))
     "morning" -> c.copy(title = stringResource(R.string.home_need_snooze_morning), line = stringResource(R.string.home_need_back_at, "08:00"))
     "drop" -> c.copy(title = stringResource(R.string.home_need_drop), line = stringResource(if (n.isTask) R.string.home_need_drop_task else R.string.home_need_drop_question))

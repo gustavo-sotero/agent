@@ -233,6 +233,21 @@ class PhoneLocationTool(private val context: Context, private val askMs: Long = 
         return PhoneLocation.Fix(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else null, l.time, age.coerceAtLeast(0), l.provider ?: "unknown")
     }
 
+    /** A fresh position for the Places screen and tools, from the best provider that answers. */
+    suspend fun current(): PhoneLocation.Fix? {
+        val fine = androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
+        val coarse = androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (fine != android.content.pm.PackageManager.PERMISSION_GRANTED && coarse != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return null
+        }
+        val lm = context.getSystemService(LocationManager::class.java) ?: return null
+        val providers = PhoneLocation.providers({ runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) })
+        // A provider that never answers would otherwise leave the caller waiting forever.
+        val l = withTimeoutOrNull(10_000) { oneFix(lm, providers) }
+            ?: providers.firstNotNullOfOrNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }
+        return l?.let { fixOf(it, System.currentTimeMillis()) }
+    }
+
     /** One position from the best provider that answers, then every listener is removed. */
     @SuppressLint("MissingPermission")
     private suspend fun oneFix(lm: LocationManager, providers: List<String>): Location? = suspendCancellableCoroutine { cont ->

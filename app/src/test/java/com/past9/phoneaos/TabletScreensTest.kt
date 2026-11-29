@@ -3,8 +3,12 @@ package com.past9.phoneaos
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.past9.phoneaos.ui.AppShell
+import com.past9.phoneaos.ui.NavCounts
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -82,7 +86,17 @@ class TabletScreensTest(private val size: String, private val qualifiers: String
 
     @Test fun chat() { shot("chat") { ChatScreen(conversation, AgentStatus(true, "Waiting for you"), "Nova", "Sam", true, "", {}, ChatActions(), openCount = 1) } }
     @Test fun chatEmpty() { shot("chat-empty") { ChatScreen(emptyList(), AgentStatus(), "Nova", "Sam", false, "", {}, ChatActions()) } }
-    @Test fun homeScreen() { shot("home") { HomeScreen(home, HomeActions()); Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { HomeBar("home", {}, {}) } } }
+    @Test fun homeScreen() { shot("home") { HomeScreen(home, HomeActions()) } }
+
+    /** The shell on a wide screen: the drawer is pinned open, so no hamburger sits in any top bar. */
+    @Test fun shellWithTheDrawerPinned() {
+        shot("shell") {
+            AppShell("Nova", NavCounts(tasks = 5, memories = 4), current = "tasks", onGo = {},
+                drawer = rememberDrawerState(DrawerValue.Closed)) {
+                TasksScreen(goals, tasks, TaskActions())
+            }
+        }
+    }
     @Test fun settings() {
         val s = AgentSettings(mode = PowerMode.API_KEY, provider = Provider.ANTHROPIC, model = "claude-sonnet-5-5", hasKey = true, userName = "Sam", agentName = "Nova", onboarded = true)
         shot("settings") { SettingsScreen(s, RuntimeInfo(false, 0, false, "Runtime pack not in this build"), "0.11.14", SettingsActions()) }
@@ -96,8 +110,10 @@ class TabletScreensTest(private val size: String, private val qualifiers: String
     @Test fun memory() { shot("memory") { MemoryScreen(mem, MemoryActions()) } }
     /** What the memory route shows: list and page side by side on an expanded width, the list alone otherwise. */
     @Test fun memoryOpen() { shot("memory-open") {
-        if (com.past9.phoneaos.ui.widthClass() == com.past9.phoneaos.ui.WidthClass.EXPANDED) MemoryTwoPane(mem, 2L, {}, MemoryActions(), 120.dp, {}, {})
-        else WikiPageScreen(mem[1], mem, {}, {}, {}, {}, {})
+        val state = com.past9.phoneaos.ui.screens.MemoryListState(mem, mem.size)
+        val query = com.past9.phoneaos.ui.screens.MemoryQueryState()
+        if (com.past9.phoneaos.ui.widthClass() == com.past9.phoneaos.ui.WidthClass.EXPANDED) MemoryTwoPane(state, query, {}, 2L, {}, mem[1], mem, emptySet(), MemoryActions(), 120.dp, {}, {})
+        else WikiPageScreen(mem[1], mem, emptySet(), {}, {}, { _, _, _ -> }, { _, _ -> }, {})
     } }
     @Test fun tasksScreen() { shot("tasks") { TasksScreen(goals, tasks, TaskActions()) } }
     @Test fun onboarding() { shot("onboarding") { OnboardingScreen(OnboardingActions(), start = OnbStep.KEY) } }

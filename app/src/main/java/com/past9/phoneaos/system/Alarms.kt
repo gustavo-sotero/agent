@@ -34,6 +34,14 @@ object ExactAlarms {
     const val ACTION_WAKE = "com.past9.phoneaos.alarm.WAKE"
     /** An important date for a person (People, issue #13): a plain notification, no AI call. */
     const val ACTION_PERSON = "com.past9.phoneaos.alarm.PERSON"
+    /** A habit's preferred time; id = habit id. */
+    const val ACTION_HABIT = "habit"
+    /** The end of a focus block; id = session id. */
+    const val ACTION_FOCUS = "focus"
+    /** A place trigger re-post (Adiar 1 h); id = trigger id. */
+    const val ACTION_PLACE = "place"
+    /** A snoozed inbox item returns; id = inbox item id. */
+    const val ACTION_INBOX = "inbox"
 
     fun canExact(context: Context): Boolean {
         val am = context.getSystemService(AlarmManager::class.java) ?: return false
@@ -100,6 +108,22 @@ class AlarmReceiver : BroadcastReceiver() {
                     finally { phone.workFinished() }
                 }
             }
+            ExactAlarms.ACTION_HABIT, ExactAlarms.ACTION_FOCUS, ExactAlarms.ACTION_PLACE, ExactAlarms.ACTION_INBOX -> {
+                val phone = App.graph(context).phone
+                phone.workStarted()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        when (intent.action) {
+                            ExactAlarms.ACTION_HABIT -> com.past9.phoneaos.triggers.HabitReminders.fire(context, id, at)
+                            ExactAlarms.ACTION_FOCUS -> com.past9.phoneaos.triggers.FocusAlarms.fire(context, id)
+                            ExactAlarms.ACTION_PLACE -> com.past9.phoneaos.places.Geofences.repost(context, id)
+                            else -> com.past9.phoneaos.inbox.InboxActions.unsnooze(context, id)
+                        }
+                    } catch (t: Throwable) {
+                        com.past9.phoneaos.agent.Crashes.record(context, "alarm ${intent.action}: ${t::class.java.simpleName} ${t.message}", t)
+                    } finally { phone.workFinished() }
+                }
+            }
             ExactAlarms.ACTION_REMINDER, ExactAlarms.ACTION_WAKE -> {
                 // A wake can run the agent for minutes. Holding the broadcast open until it finishes makes Android
                 // time the broadcast out and show "Agent isn't responding" (four ANRs on 19 Oct 2026, all on
@@ -124,12 +148,15 @@ class AlarmReceiver : BroadcastReceiver() {
 
 /** Re-arm every clock after a restart, an update, a clock or timezone change, or the exact-alarm permission changing. */
 object Rearm {
-    suspend fun all(context: Context) {
+    suspend fun all(context: Context, boot: Boolean = true) {
         runCatching { App.graph(context) }
         runCatching { com.past9.phoneaos.triggers.Routines.rescheduleAll(context) }
         runCatching { Reminders.syncAll(context, force = true) }
         runCatching { com.past9.phoneaos.people.PersonReminders.syncAll(context) }
         runCatching { Wakes.rearm(context) }
+        runCatching { com.past9.phoneaos.triggers.HabitReminders.syncAll(context, force = true) }
+        runCatching { com.past9.phoneaos.triggers.FocusAlarms.rearm(context, boot) }
+        runCatching { com.past9.phoneaos.places.Geofences.sync(context) }
         // Wake-ups: the booked ones ring from the saved snapshot even before the computer is reached again.
         runCatching { com.past9.phoneaos.wakeup.WakeHub.evaluate(context) }
         runCatching { com.past9.phoneaos.wakeup.WakeChannel.ensure(context) }

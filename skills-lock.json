@@ -1,0 +1,141 @@
+{
+  "version": 2,
+  "skills": {
+    "android-cli": {
+      "source": "android/skills",
+      "commit": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+      "sourceType": "github",
+      "skillPath": "devtools/android-cli/SKILL.md",
+      "computedHash": "8a982e9380aaa40ae06c955308c156942f4937071cd1e12c3d1cf2310d7c00c2",
+      "installMode": "copy"
+    },
+    "android-intent-security": {
+      "source": "android/skills",
+      "commit": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+      "sourceType": "github",
+      "skillPath": "security/android-intent-security/SKILL.md",
+      "computedHash": "41a3b30d26f74c13b6b0471eb750b7a866244a6bd2774e2af5ccbe1ae5cf385f",
+      "installMode": "copy"
+    },
+    "android-jni-security": {
+      "source": "android/skills",
+      "commit": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+      "sourceType": "github",
+      "skillPath": "security/android-jni-security/SKILL.md",
+      "computedHash": "1672df7760ad046f3e8e1ef54bb4ec7975ab47d1fc5a55830644dc73fe0e5f9b",
+      "installMode": "copy"
+    },
+    "android-permissions-security": {
+      "source": "android/skills",
+      "commit": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+      "sourceType": "github",
+      "skillPath": "security/android-permissions-security/SKILL.md",
+      "computedHash": "eb407bbe35d8afe518f7d20d396f097f483657be22f836618169e24edd0712ed",
+      "installMode": "copy"
+    },
+    "anr-audit-and-fix": {
+      "source": "android/skills",
+      "commit": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+      "sourceType": "github",
+      "skillPath": "performance/anr-audit-and-fix/SKILL.md",
+      "computedHash": "ab13efcb3b7816b3a0bcbe54245383c85973c87173cb60f3087ee31f2619a54e",
+      "installMode": "copy"
+    },
+    "capturing-preview-screenshots-in-ci": {
+      "source": "skydoves/android-testing-skills",
+      "commit": "8665ed59643c90eb1056a256a6ddec161aa1cfa1",
+      "sourceType": "github",
+      "skillPath": "compose/preview/capturing-preview-screenshots-in-ci/SKILL.md",
+      "computedHash": "44483bfbc3b2abdd57aab2b4970be8a8203fc766e861bef4f3751d9945fca4c6",
+      "installMode": "copy"
+    },
+    "compose-state-and-effects": {
+      "source": "chrisbanes/skills",
+      "commit": "efeb99dcdc793a1a52cb7128aee7954d28d4ffdd",
+      "sourceType": "github",
+      "skillPath": "skills/compose-state-and-effects/SKILL.md",
+      "computedHash": "bb1a176cd64f7e159555766ce30143e578bdb2b86f6fbba11b71efcb2222ef82",
+      "installMode": "copy"
+    },
+    "compose-ui-testing-patterns": {
+      "source": "chrisbanes/skills",
+      "commit": "efeb99dcdc793a1a52cb7128aee7954d28d4ffdd",
+      "sourceType": "github",
+      "skillPath": "skills/compose-ui-testing-patterns/SKILL.md",
+      "computedHash": "d64152d788f25147bc2e8dad7d65601332beee7f8626dfafbe11b787ef04cbcc",
+      "installMode": "copy"
+    },
+    "gradle-run": {
+      "source": "chrisbanes/skills",
+      "commit": "efeb99dcdc793a1a52cb7128aee7954d28d4ffdd",
+      "sourceType": "github",
+      "skillPath": "skills/gradle-run/SKILL.md",
+      "computedHash": "0d57876ef367041b346229a417ee700ebcf9171eb2d2105b5f28cd475193f87f",
+      "installMode": "copy"
+    },
+    "jetpack-compose-performance": {
+      "source": "android/skills",
+      "commit": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+      "sourceType": "github",
+      "skillPath": "jetpack-compose/jetpack-compose-performance/SKILL.md",
+      "computedHash": "67cc0dad9d1684821c87d3f41535ef60e54bfebd019714c94374af2dc75c0104",
+      "installMode": "copy"
+    },
+    "kotlin-api-design": {
+      "source": "chrisbanes/skills",
+      "commit": "efeb99dcdc793a1a52cb7128aee7954d28d4ffdd",
+      "sourceType": "github",
+      "skillPath": "skills/kotlin-api-design/SKILL.md",
+      "computedHash": "06b6e79a06851f2e7c20ac2a35b67cbc31759e3b1816fc4d477f8276feeef3bb",
+      "installMode": "copy"
+    },
+    "kotlin-concurrency-and-flow": {
+      "source": "chrisbanes/skills",
+      "commit": "efeb99dcdc793a1a52cb7128aee7954d28d4ffdd",
+      "sourceType": "github",
+      "skillPath": "skills/kotlin-concurrency-and-flow/SKILL.md",
+      "computedHash": "fc593d0bcfb35d873f5db70ca83870d17c3a8e6a7e6a417083470eb3a10973f8",
+      "installMode": "copy"
+    },
+    "testing-coroutines-with-runtest": {
+      "source": "skydoves/android-testing-skills",
+      "commit": "8665ed59643c90eb1056a256a6ddec161aa1cfa1",
+      "sourceType": "github",
+      "skillPath": "jvm-tests/coroutines/testing-coroutines-with-runtest/SKILL.md",
+      "computedHash": "f85f7612b8fb549aa0aeb3e885235823dbba6030870d128ed3e23ecbcffa3638",
+      "installMode": "copy"
+    },
+    "testing-setup": {
+      "source": "android/skills",
+      "commit": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+      "sourceType": "github",
+      "skillPath": "testing/testing-setup/SKILL.md",
+      "computedHash": "26b14d5f03fe974fbc6d00c6965af531d4c65ce72c91a66ec6146d71fec425a7",
+      "installMode": "copy"
+    },
+    "using-robolectric-correctly": {
+      "source": "skydoves/android-testing-skills",
+      "commit": "8665ed59643c90eb1056a256a6ddec161aa1cfa1",
+      "sourceType": "github",
+      "skillPath": "jvm-tests/robolectric/using-robolectric-correctly/SKILL.md",
+      "computedHash": "2f9ba3b0430e53aedc22040bb205eafa111309f68cc951ae8e46c9663c38e76b",
+      "installMode": "copy"
+    },
+    "wear-compose-m3": {
+      "source": "android/skills",
+      "commit": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+      "sourceType": "github",
+      "skillPath": "wear/wear-compose-m3/SKILL.md",
+      "computedHash": "36adcf933b82a7ae248dbec82d5bc0a76f2d1caa748109f920e24a1df349816f",
+      "installMode": "copy"
+    },
+    "wear-widgets": {
+      "source": "android/skills",
+      "commit": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+      "sourceType": "github",
+      "skillPath": "wear/wear-widgets/SKILL.md",
+      "computedHash": "faa61cf21e4dc9f2ced35d889e8ac93b14e19df51763c9b9248d70b2ac816a3a",
+      "installMode": "copy"
+    }
+  }
+}

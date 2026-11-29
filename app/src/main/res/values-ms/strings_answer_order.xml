@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Tiada peranti yang menjawab.</string>
+    <string name="answer_order_first">pertama dalam susunan</string>
+    <string name="answer_order_finishing">menyelesaikan giliran ini sebelum dipulangkan kepada %1$s</string>
+    <string name="answer_order_handback">%1$s sudah sedia; dipulangkan mengikut susunan jawapan</string>
+    <string name="answer_order_unavailable">%1$s tidak menjawab pemeriksaan terkini daripada telefon ini; peranti seterusnya digunakan</string>
+    <string name="answer_order_answering">%1$s menjawab: %2$s.</string>
+    <string name="answer_order_tied">Susunan mempunyai kedudukan seri; susunan gandingan digunakan dahulu, kemudian id peranti.</string>
+</resources>

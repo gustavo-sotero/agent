@@ -306,4 +306,8 @@
     </plurals>
     <string name="share_pause">Παύση</string>
     <string name="share_play">Αναπαραγωγή</string>
+    <string name="svc_reminder_rings">Χτυπά για %1$s δευτ.</string>
+    <string name="svc_reminder_every">κάθε %1$d λεπτά</string>
+    <string name="svc_reminder_dnd">Περνά την Εσείς δεν ενοχλείτε και τις ώρες ησυχίας</string>
+    <string name="svc_reminder_stream_full">Αναπαράγεται στο κανάλι ξυπνητηριού στη μέγιστη ένταση του τηλεφώνου.</string>
 </resources>

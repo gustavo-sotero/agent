@@ -52,6 +52,7 @@ import com.past9.phoneaos.tools.Connection
 import com.past9.phoneaos.tools.Toolkit
 import com.past9.phoneaos.ui.CardTiles
 import com.past9.phoneaos.ui.ChoiceSheet
+import com.past9.phoneaos.ui.ComposerFailure
 import com.past9.phoneaos.ui.ComposerActions
 import com.past9.phoneaos.ui.ConfirmSheet
 import com.past9.phoneaos.ui.HelperCard
@@ -66,6 +67,8 @@ import com.past9.phoneaos.voice.Dictations
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -91,6 +94,10 @@ class AuditShotsTest(private val width: Int, private val height: Int, private va
         fun params() = listOf(arrayOf<Any>(390, 844, false), arrayOf<Any>(390, 844, true), arrayOf<Any>(360, 780, false), arrayOf<Any>(360, 780, true))
     }
     @get:Rule val rule = createComposeRule()
+
+    // The screens that load off-main render their loaded state synchronously for the shot.
+    @Before fun unconfinedLoads() { com.past9.phoneaos.ui.Loads.io = kotlinx.coroutines.Dispatchers.Unconfined }
+    @After fun resetLoads() { com.past9.phoneaos.ui.Loads.io = kotlinx.coroutines.Dispatchers.IO }
 
     private val ctx get() = ApplicationProvider.getApplicationContext<android.content.Context>()
 
@@ -164,7 +171,7 @@ class AuditShotsTest(private val width: Int, private val height: Int, private va
         MentionChip(MentionProject("p2", longName, emptyList(), "folder", "ember", "", 0L)) {}
         MentionChip(MentionProject("p3", "X", emptyList(), "", "", "", 0L)) {}
         MessageComposer("@Impetix fix the follow-ups and $unbroken", {}, false, ComposerActions(onSend = {}), emptyList())
-        MessageComposer("", {}, true, ComposerActions(onSend = {}), emptyList(), failed = "Not connected to your computer. Your words are still here.", onRetry = {})
+        MessageComposer("", {}, true, ComposerActions(onSend = {}), emptyList(), failed = ComposerFailure(R.string.chat_failed_unknown, "Not connected to your computer. Your words are still here."), onRetry = {})
         MessageComposer("Typing while it listens", {}, false, ComposerActions(onSend = {}, onRecordings = {}), listOf("/nope/a.jpg", "/nope/b.jpg"), docs = listOf("/nope/Strat Edge Intelligence who can see what - final v3 (signed).pdf"), listening = true)
     } }
     @Test fun projectChatNotLinked() { shot("a06-project-chat-no-computer") { ProjectChatScreen("pc1", "Impetix Inbox", {}, liveUi(liveCards)) } }
@@ -199,11 +206,11 @@ class AuditShotsTest(private val width: Int, private val height: Int, private va
         f.note("20261106-204113", now - 3 * 86_400_000L, 3_700_000, "", "kept", "pc1", flush = true)
         f.note("20261105-101010", now - 4 * 86_400_000L, 9_000, "Audio is gone but the words stayed.", "done", "main", flush = true)
     }
-    @Test fun recordingsEmpty() { seedRecordings(false); sheet("a10-recordings-empty") { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { RecordingsScreen("main") {} } } }
-    @Test fun recordingsStates() { seedRecordings(true); sheet("a11-recordings-states") { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { RecordingsScreen("main") {} } } }
+    @Test fun recordingsEmpty() { seedRecordings(false); sheet("a10-recordings-empty") { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { RecordingsScreen("main", onBack = {}) } } }
+    @Test fun recordingsStates() { seedRecordings(true); sheet("a11-recordings-states") { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { RecordingsScreen("main", onBack = {}) } } }
     @Test fun recordingRecoveredSheet() {
         seedRecordings(true)
-        preview { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { Box(Modifier.fillMaxSize()) { RecordingsScreen("main") {} } } }
+        preview { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { Box(Modifier.fillMaxSize()) { RecordingsScreen("main", onBack = {}) } } }
         rule.onNodeWithText("The first half came through", substring = true).performClick(); tick(1200)
         cap("a12-recording-recovered-sheet")
     }
@@ -362,10 +369,10 @@ class AuditShotsTest(private val width: Int, private val height: Int, private va
         runCatching { rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("zebra crossing") }; tick()
         cap("a82-memory-search-no-results")
     }
-    @Test fun wikiPageMissing() { shot("a83-memory-page-missing") { WikiPageScreen(null, emptyList(), {}, {}, {}, {}, {}) } }
+    @Test fun wikiPageMissing() { shot("a83-memory-page-missing") { WikiPageScreen(null, emptyList(), emptySet(), {}, {}, { _, _, done -> done(MemorySaveResult.Failed(MemoryFailure.LOCAL_WRITE)) }, { _, _ -> }, {}) } }
     @Test fun wikiPageStress() { shot("a84-memory-page-stress") { val p = MemoryRow(9, longName, "# $longName\n\n$unbroken\n\n| Need | Us | Them | When | Who |\n|---|---|---|---|---|\n| ISO 27001 certificate | No | Yes | 2027 | Siphelele Mofokeng |\n\nSee [[Nothing here]] and [[Acme]].", "decision", "access, strat edge platform, finance, a much longer topic name than usual", pinned = true, updatedAt = now)
-        WikiPageScreen(p, listOf(p), {}, {}, {}, {}, {}) } }
-    @Test fun reportMissing() { shot("a85-report-missing-file") { ReportScreen("/nope/missing.md") {} } }
+        WikiPageScreen(p, listOf(p), setOf("Acme"), {}, {}, { _, _, _ -> }, { _, _ -> }, {}) } }
+    @Test fun reportMissing() { shot("a85-report-missing-file") { ReportScreen("/nope/missing.md", onBack = {}) } }
 
     // ---------- shared sheets ----------
     @Test fun confirmSheetDestructive() { sheet("a88-sheet-confirm-destructive") { ConfirmSheet(Icons.Rounded.DeleteForever, "This phone", "Reset everything?", "Deletes keys, memory, tasks and routines on this phone. It cannot be undone.", "Reset everything", {}, {}, destructive = true) } }
@@ -375,7 +382,7 @@ class AuditShotsTest(private val width: Int, private val height: Int, private va
         SheetChoice("a", "Personal", "Your own accounts", selected = true), SheetChoice("b", "Strat Edge Works and every partner company we sell with", "Microsoft 365, Slack, the shared mailbox and the tender desk for the whole group of companies"),
         SheetChoice("c", "Guavas"), SheetChoice("d", "Supercalifragilisticexpialidocious-Supercalifragilisticexpialidocious", unbroken), SheetChoice("e", "Impetix", "Outreach"), SheetChoice("f", "Cosmiprint", "The agents' own business"),
         SheetChoice("g", "MemGallery"), SheetChoice("h", "StudyCanvas", "Learners")), {}, {}, line = "It decides which accounts this app's sign-in belongs to.") } }
-    @Test fun addTaskSheet360() { sheet("a91-sheet-task") { AddTaskSheet({}, {}) { _, _ -> } } }
+    @Test fun addTaskSheet360() { sheet("a91-sheet-task") { AddTaskSheet({}, {}) { _ -> } } }
 
     // ---------- stress states on the main screens ----------
     @Test fun chatStress() {
@@ -416,10 +423,10 @@ class AuditShotsTest(private val width: Int, private val height: Int, private va
             (1..23).map { TriggerRow(it.toLong(), "Routine $it", "daily", "07:00", "Do it") }, notifications24h = 1240, notifApps = 37, browserLive = true, miniApps = apps,
             cards = listOf(com.past9.phoneaos.cards.Card("m", "Monitor prices on every store in South Africa", "tag", "", headline = "R 1,203,299.00 cheapest of 1,482 listings", updatedAt = now - 2 * 3_600_000),
                 com.past9.phoneaos.cards.Card("o", "O", "mail", "", headline = "", updatedAt = 0L)))
-        start { HomeScreen(s, HomeActions()); Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { HomeBar("home", {}, {}) } }
+        start { HomeScreen(s, HomeActions()) }
         cap("a95-home-stress-1-top"); scrollDown(); cap("a95-home-stress-2-middle"); scrollDown(); cap("a95-home-stress-3-bottom")
     }
-    @Test fun homeEmpty() { shot("a96-home-empty") { HomeScreen(HomeState("Your agent", "", AgentStatus(), emptyList(), emptyList(), emptyList(), emptyList()), HomeActions()); Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { HomeBar("home", {}, {}) } } }
+    @Test fun homeEmpty() { shot("a96-home-empty") { HomeScreen(HomeState("Your agent", "", AgentStatus(), emptyList(), emptyList(), emptyList(), emptyList()), HomeActions()) } }
     @Test fun routinesEmpty() { shot("a97-routines-empty") { RoutinesScreen(emptyList(), RoutineActions()) } }
     @Test fun routinesStress() {
         val r = listOf(TriggerRow(1, longName, "daily", "07:00", "Brief me on $unbroken and everything else that matters today.", lastRunAt = now - 3_600_000 * 5, lastResult = "Failed: $unbroken"),

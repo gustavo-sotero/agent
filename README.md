@@ -58,6 +58,8 @@ accounts, its files and its bigger keys. It behaves like one agent, not two:
 
 **It runs on a clock.** A routine can fire at a set time, on a new email, or the moment an app you chose sends a notification. It can watch a price for weeks and only speak up when it actually moves. A routine works with the same tools the agent has, including your task list.
 
+**Reminders that insist, then stop.** A task can carry a gentle, normal or insistent reminder. Insistent ones repeat every two minutes up to five times, take over the screen when Android allows it, and can ring through Do Not Disturb for medicine or a flight. They stop after six hours no matter what. Three answers keep the meaning apart: **Saw it** leaves the task open, **Doing it now** moves it to doing and asks once more in 25 minutes, and **Done** closes it. See [docs/reminders.md](docs/reminders.md) for the phone setup and the limits.
+
 **It learns the web apps you use.** Show it a site once and it can write its own tools for that site, so the next visit is one call instead of a hundred clicks. You decide whether those tools may act without asking.
 
 **It builds little apps for you.** A mini-app is a small dashboard or tracker it makes and keeps up to date, on the phone and on the computer, with only the permissions you grant it.
@@ -71,6 +73,8 @@ accounts, its files and its bigger keys. It behaves like one agent, not two:
 **It tidies up overnight.** At 02:00, and only while charging and online, it sorts its memory, writes notes from the day and builds your morning screen.
 
 **It waits for your yes.** Anything that spends money or sends something in your name stops at an approve button.
+
+**It keeps the day in one place.** **Hoje** shows four blocks only: what needs you, the next commitment, three to-dos, and the latest answer. A new conversation can be undone for ten seconds; on a paired phone the computer is asked first. A vague task is broken into 3 to 7 steps, with the first no longer than 15 minutes, before anything is written. A focus session runs 5 to 120 minutes, pauses cleanly and ends with a three-way check-in. The day plan fits tasks around meetings and work hours, and offers to replan when the day moves instead of rewriting it behind your back. A meeting arms three marks — get ready, leave, start — counted back from its start with your preparation and travel time, each spoken at most once and only inside quiet hours' limits; if you miss the one to leave, a single late notice follows. The notification inbox keeps 30 days, triages at most twenty items at a time, and mutes by package. Habits have a seven-dot week, a forgiving streak and four answers; a snooze stays on the reminder's own day. A place you save becomes a geofenced reminder that fires with the app closed, once per arrival and not again inside the cooldown; on a phone without Play Services the screen says so instead of pretending. See [docs/features.md](docs/features.md) and [docs/places.md](docs/places.md).
 
 ## What it is not
 
@@ -149,6 +153,17 @@ Your phone can be the remote, not the engine. Under **Connections, Machines** yo
 - **Through a gateway**, so a machine behind a login host can be reached as well.
 - **Commands that change things ask first.** The card shows the exact command, unless you switch on *Run without asking* for that machine.
 - **At home**, put the phone and the computer on the same [Tailscale](https://tailscale.com) network and use the computer's tailnet address. On Windows, turn on *OpenSSH Server* under Settings, Optional features, or run `sshd` inside WSL.
+
+## Places and geofenced reminders
+
+Under **Settings, Places** you can save a position and a trigger: when you enter or leave its radius, the phone shows a reminder, adds a task, or wakes the agent. The radius is 100-500 m (150 m by default), each trigger has a 30 minute cooldown, and a task runs once per day per trigger.
+
+- **Needs Google Play services and location allowed all the time.** Without them the screen says so and links to the setting; there is no fallback. No new permission is declared for this.
+- **One fence per place and event**, so a trigger registered while you are away never fires a false exit.
+- **Your coordinates stay on the phone**: the chat tools list places and triggers without latitude, longitude or address, and the only Google Play services call is the availability check.
+- **A "Simulate" button** on the Places screen runs the same handler the geofence receiver uses, for testing.
+
+Details, rules and limits: [`docs/places.md`](docs/places.md).
 
 ## Connect other apps: intents, MacroDroid, Tasker
 

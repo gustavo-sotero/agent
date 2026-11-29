@@ -25,6 +25,19 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 
 /** Every screen at phone size (390dp wide), light and dark. PNGs land in app/build/screens/. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -155,10 +168,14 @@ open class ScreensTest(private val dark: Boolean) {
     private val vps = com.past9.phoneaos.machines.Machine("b2", "Build server", "203.0.113.20", 2222, "deploy", com.past9.phoneaos.machines.MachineAuth.NEW_KEY, trusted = true, about = "Linux 6.8 · 8 cores", hostKey = "SHA256:3xg0Qm1rT8wq1V8pJm8n0aWJxw2v1y0iYpK3b9c7D2E")
     private val pc = com.past9.phoneaos.machines.Machine("c3", "Home PC", "100.64.0.10", 22, "you", about = "Windows 11 · 8 cores")
     @Test fun machinesSheetEmpty() { sheet("56-machines-empty") { MachinesSheet(emptyList(), MachineActions(), {}, {}, checkOnOpen = false) } }
-    @Test fun machinesSheet() { sheet("57-machines") { MachinesSheet(listOf(vps, lab, pc), MachineActions(), {}, {}, checkOnOpen = false, initialStatus = mapOf("b2" to "", "a1" to "", "c3" to "Couldn't reach Home PC")) } }
+    @Test fun machinesSheet() { sheet("57-machines") { MachinesSheet(listOf(vps, lab, pc), MachineActions(), {}, {}, checkOnOpen = false, initialStatus = mapOf(
+        "b2" to com.past9.phoneaos.machines.MachineStatus(com.past9.phoneaos.machines.MachineTestResult.Success("Linux 6.8 · 8 cores", "SHA256:x", 1_000L, 120), 1_000L),
+        "a1" to com.past9.phoneaos.machines.MachineStatus(com.past9.phoneaos.machines.MachineTestResult.Success("Linux 5.15 · 64 cores", "SHA256:y", 1_000L, 140), 1_000L),
+        "c3" to com.past9.phoneaos.machines.MachineStatus(com.past9.phoneaos.machines.MachineTestResult.Failure(com.past9.phoneaos.machines.MachineFailure.UNREACHABLE, 1_000L, 50), 1_000L),
+    )) } }
     @Test fun machineNew() { sheet("53-machine-new") { MachineSheet(null, listOf(lab), MachineActions(), {}, {}) } }
-    @Test fun machineKey() { sheet("54-machine-key") { MachineSheet(vps, listOf(lab, vps), MachineActions(publicKey = { "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK8xH2kq9b7m3Wf0pQZ1vLr8sYt4uN6cE5dA2gB1hJ0k agent-build-server" }), {}, {}) } }
-    @Test fun machineConnected() { sheet("58-machine-connected") { MachineSheet(lab, listOf(lab, vps), MachineActions(), {}, {}, initialResult = "") } }
+    @Test fun machineKey() { sheet("54-machine-key") { MachineSheet(vps, listOf(lab, vps), MachineActions(onPublicKey = { "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK8xH2kq9b7m3Wf0pQZ1vLr8sYt4uN6cE5dA2gB1hJ0k agent-build-server" }, onSavedSecretAvailable = { _, _ -> true }), {}, {}) } }
+    @Test fun machineConnected() { sheet("58-machine-connected") { MachineSheet(lab, listOf(lab, vps), MachineActions(), {}, {}, initialResult = com.past9.phoneaos.machines.MachineTestResult.Success("Linux 5.15 · 64 cores", "SHA256:3xg0", 1_000L, 900)) } }
     @Test fun connectionsMachines() { shot("55-connections-machines") { ConnectionsScreen(ConnectionsState(hasKey = false, machines = listOf(lab, vps)), ConnectionsActions()) } }
     @Test fun connectionsNoKey() { shot("50-connections-nokey") { ConnectionsScreen(ConnectionsState(hasKey = false), ConnectionsActions()) } }
     @Test fun connections() {
@@ -205,9 +222,9 @@ open class ScreensTest(private val dark: Boolean) {
         listOf(TriggerRow(1, "Morning brief", "daily", "07:00", "Brief me"), TriggerRow(2, "Bank alerts", "notification", "MyBank|", "Flag anything over R 1,000")),
         notifications24h = 14, notifApps = 3, browserLive = true)
 
-    @Test fun home() { shot("15-home") { HomeScreen(demoHome, HomeActions()) ; androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { HomeBar("memory", {}, {}) } } }
+    @Test fun home() { shot("15-home") { HomeScreen(demoHome, HomeActions()) } }
     @Test fun profile() { shot("16-profile") { ProfileScreen(demoHome, demoMem, ProfileActions()) } }
-    @Test fun wikiPage() { shot("31-memory-page") { WikiPageScreen(demoMem[1], demoMem, {}, {}, {}, {}, {}) } }
+    @Test fun wikiPage() { shot("31-memory-page") { WikiPageScreen(demoMem[1], demoMem, emptySet(), {}, {}, { _, _, _ -> }, { _, _ -> }, {}) } }
     @Test fun tasksAgent() { shot("22-tasks-agent") { TasksScreen(demoGoals, demoTasks, TaskActions(), startTab = 1) } }
     @Test fun tasksMine() { shot("23-tasks-mine") { TasksScreen(demoGoals, demoTasks, TaskActions(), startTab = 0) } }
     @Test fun notifications() {
@@ -265,8 +282,8 @@ open class ScreensTest(private val dark: Boolean) {
         item("question", "APPROVAL|Post your first tweet|\"Hello X\" from @sam_dlamini",
             JSONObject().put("options", JSONArray(listOf("Approve", "Decline"))).put("why", "It posts in your name.").put("whyBy", "Nova"))),
         AgentStatus(true, "Waiting for you"), "Nova", "Sam", true, "", {}, ChatActions()) } }
-    @Test fun sheetTask() { sheet("80-sheet-task") { AddTaskSheet({}, {}) { _, _ -> } } }
-    @Test fun sheetMemory() { sheet("81-sheet-memory") { PageEditor(MemoryRow(id = 3, title = "Lerato", body = "Lerato is his business partner at Acme. Invoices go to her on the 25th.", kind = "person", topics = "work, acme"), {}, {}, {}) } }
+    @Test fun sheetTask() { sheet("80-sheet-task") { AddTaskSheet({}, {}) { _ -> } } }
+    @Test fun sheetMemory() { sheet("81-sheet-memory") { PageEditor(MemoryRow(id = 3, title = "Lerato", body = "Lerato is his business partner at Acme. Invoices go to her on the 25th.", kind = "person", topics = "work, acme"), {}, {}) } }
     @Test fun sheetMemoryNew() { sheet("82-sheet-memory-new") { PageEditor(MemoryRow(id = 0, title = "", body = "", source = "user"), {}, {}) } }
     @Test fun sheetRoutineNew() { sheet("83-sheet-routine-new") { RoutineEditor(TriggerRow(name = "", kind = "daily", spec = "07:00", prompt = ""), {}, {}, null, null) } }
     @Test fun sheetRoutineEdit() { sheet("84-sheet-routine-edit") { RoutineEditor(TriggerRow(id = 4, name = "Bank alerts", kind = "email", spec = "from:alerts@mybank.co.za", prompt = "Tell me what changed and flag anything over R 1,000."), {}, {}, {}, {}) } }
@@ -292,8 +309,8 @@ open class ScreensTest(private val dark: Boolean) {
         val st = ConnectionsState(hasKey = true, consumer = true, toolkits = kits, connected = listOf(gmailWork, slackWork))
         shot("59b-connections-no-profiles") { ConnectionsScreen(st, ConnectionsActions()) }
     }
-    @Test fun sheetProfile() { sheet("87-sheet-profile") { ProfileSheet(workProfile, listOf(gmailWork, gmailHome, slackWork, outlookWork, teamsWork).map { it.ref() }, emptyMap(), listOf("Personal", "Work"), AccountProfileActions()) {} } }
-    @Test fun sheetProfileNew() { sheet("88-sheet-profile-new") { ProfileSheet(null, listOf(gmailWork, gmailHome, slackWork).map { it.ref() }, emptyMap(), listOf("Personal"), AccountProfileActions()) {} } }
+    @Test fun sheetProfile() { sheet("87-sheet-profile") { ProfileSheet(workProfile, listOf(gmailWork, gmailHome, slackWork, outlookWork, teamsWork).map { it.ref() }, emptyMap(), listOf("Personal", "Work"), AccountProfileActions(), onDismiss = {}) } }
+    @Test fun sheetProfileNew() { sheet("88-sheet-profile-new") { ProfileSheet(null, listOf(gmailWork, gmailHome, slackWork).map { it.ref() }, emptyMap(), listOf("Personal"), AccountProfileActions(), onDismiss = {}) } }
     @Test fun sheetAccount() { sheet("89-sheet-account") { AccountSheet(gmailWork.ref(), "", AccountRules(change = com.past9.phoneaos.data.Rule.ASK), listOf(workProfile, homeProfile), AccountProfileActions(), {}) {} } }
     @Test fun sheetAddToProfile() { sheet("90-sheet-add-to-profile") { AddToProfileSheet(outlookWork.ref(), "", AccountRules.DEFAULT, listOf(workProfile, homeProfile), AccountProfileActions()) {} } }
     @Test fun chatQuoteAndReport() {
@@ -309,7 +326,7 @@ open class ScreensTest(private val dark: Boolean) {
     }
     @Test fun report() {
         val f = File.createTempFile("report", ".md").apply { writeText("# Transnet cyber tender readiness\n\n**Short answer:** not yet. Two gaps.\n\n## What they ask for\n\n- ISO 27001 certificate\n- A 24/7 security operations centre\n- B-BBEE level 1 or 2\n\n## What we have\n\n| Need | Us |\n|---|---|\n| ISO 27001 | No |\n| SOC | No |\n| B-BBEE | Level 1 |\n\n## The plan\n\n1. Partner with a SOC provider this month.\n2. Start ISO 27001 gap analysis.\n") }
-        shot("17-report") { ReportScreen(f.path) {} }
+        shot("17-report") { ReportScreen(f.path, onBack = {}) }
     }
 
     @Test fun connectionsAppsOpen() {
@@ -317,5 +334,129 @@ open class ScreensTest(private val dark: Boolean) {
             connected = listOf(gmailWork, gmailHome, slackWork, Connection("ig1", "instagram", "ACTIVE", "instagram"), Connection("ig2", "instagram", "ACTIVE", "instagram")),
             profiles = listOf(workProfile, homeProfile))
         shot("59c-connections-apps-open") { ConnectionsScreen(st, ConnectionsActions(), initialAppsOpen = true) }
+    }
+
+    /** The one transient surface over the shell: a tick announces itself, and the announcement can be taken back. */
+    @Test fun homeWithTheUndoNotice() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        com.past9.phoneaos.ui.AppNotice.say(ctx.getString(R.string.tasks_done), ctx.getString(R.string.ui_undo)) {}
+        shot("15b-home-notice") {
+            HomeScreen(demoHome, HomeActions())
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+                androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                    com.past9.phoneaos.ui.AppNoticeHost()
+                }
+            }
+        }
+        com.past9.phoneaos.ui.AppNotice.current.value?.let { com.past9.phoneaos.ui.AppNotice.dismiss(it.id) }
+    }
+
+    // ---- reports and helper roster (Appendix H) ----
+
+    @Test fun aReportIsParsedWithoutLosingItsFirstLine() {
+        val text = "\n\n**Period:** 1–30 Nov 2026\n# Relatório São Tomé — 财务\n\nFirst meaningful line.\n## A\nA body.\n### B\nB body.\n"
+        val d = com.past9.phoneaos.ui.screens.ReportDocument.parse(text, "Report")
+        assertEquals("Relatório São Tomé — 财务", d.title)
+        assertEquals("1–30 Nov 2026", d.period)
+        assertEquals(listOf("A", "B"), d.sections.map { it.heading })
+        assertTrue(d.body.contains("First meaningful line."))
+        assertTrue(d.body.contains("**Period:**"))
+        assertEquals("First meaningful line.", d.intro)
+        // A plain first line is the title and stays in the body; only an actual H1 leaves it.
+        val plain = com.past9.phoneaos.ui.screens.ReportDocument.parse("Plain title\nBody", "Report")
+        assertEquals("Plain title", plain.title)
+        assertTrue(plain.body.startsWith("Plain title"))
+        // A heading inside a fence is neither the title nor an index entry.
+        val fenced = com.past9.phoneaos.ui.screens.ReportDocument.parse("```\n# not the title\n```\n# Real\n## Shown", "Report")
+        assertEquals("Real", fenced.title)
+        assertEquals(listOf("Shown"), fenced.sections.map { it.heading })
+    }
+
+    @Test fun unicodeReportNamesSurviveAndPathsCannotEscape() {
+        assertEquals("relatório-são-tomé-财务", com.past9.phoneaos.ui.screens.reportSlug("Relatório São Tomé — 财务"))
+        assertEquals("Relatório São Tomé — 财务.md", com.past9.phoneaos.ui.screens.reportDownloadName("Relatório São Tomé — 财务"))
+        assertEquals("Report.md", com.past9.phoneaos.ui.screens.reportDownloadName("../"))
+        assertEquals("report", com.past9.phoneaos.ui.screens.reportSlug("../"))
+    }
+
+    @Test fun aReportShowsItsPeriodIndexAndRegeneratesWithoutTouchingTheFile() {
+        com.past9.phoneaos.ui.Loads.io = kotlinx.coroutines.Dispatchers.Unconfined
+        val f = File.createTempFile("report-index", ".md").apply { writeText("# Tender readiness\n\n**Period:** 1–30 Nov 2026\n\nIntro line.\n\n## What they ask for\n\n- ISO 27001\n\n## The plan\n\n1. Partner.\n") }
+        val before = f.readText()
+        var regenerated: String? = null
+        shot("17b-report-index") { ReportScreen(f.path, onBack = {}, onRegenerate = { regenerated = it }) }
+        rule.onNodeWithText("1–30 Nov 2026").assertExists()
+        rule.onAllNodesWithText("What they ask for")[0].assertExists()
+        rule.onNodeWithText("Intro line.").assertExists()
+        rule.onNodeWithText("Regenerate").performClick()
+        assertEquals("Tender readiness", regenerated)
+        assertEquals("the old report is never overwritten in place", before, f.readText())
+        com.past9.phoneaos.ui.Loads.io = kotlinx.coroutines.Dispatchers.IO
+    }
+
+    @Test fun aMissingReportIsNotAnEmptyOne() {
+        com.past9.phoneaos.ui.Loads.io = kotlinx.coroutines.Dispatchers.Unconfined
+        shot("a85b-report-missing") { ReportScreen("/nope/never-there.md", onBack = {}) }
+        rule.onNodeWithText("This report is missing").assertExists()
+        rule.onNodeWithText("Retry").assertExists()
+        com.past9.phoneaos.ui.Loads.io = kotlinx.coroutines.Dispatchers.IO
+    }
+
+    @Test fun anEmptyReportOffersTheNextAction() {
+        com.past9.phoneaos.ui.Loads.io = kotlinx.coroutines.Dispatchers.Unconfined
+        val f = File.createTempFile("report-empty", ".md").apply { writeText("") }
+        shot("a85c-report-empty") { ReportScreen(f.path, onBack = {}) }
+        rule.onNodeWithText("This report is empty").assertExists()
+        rule.onNodeWithText("Retry").assertExists()
+        com.past9.phoneaos.ui.Loads.io = kotlinx.coroutines.Dispatchers.IO
+    }
+
+    @Test fun helperLoadErrorsExplainThemselvesAndStillLetYouSave() {
+        var retries = 0
+        shot("86b-sheet-helper-error") {
+            HelperRosterSheet(null, "model list failed: 503", emptyList(), {}, {}, onRetry = { retries++ })
+        }
+        rule.onNodeWithText("Couldn't load the helpers").assertExists()
+        rule.onNodeWithText("Use your agent\'s model only").assertExists()
+        rule.onNodeWithText("Retry").performClick()
+        assertEquals(1, retries)
+        // The raw reason behind Details is the shared ErrorState's own contract (RecoverableStatesTest).
+    }
+
+    @Test fun helperSearchSaysHowManyMatchedAndHowToClearIt() {
+        val nine = (1..9).map { com.past9.phoneaos.agent.ModelInfo("model-$it", "Model $it", false, "") }
+        shot("86c-sheet-helper-search") { HelperRosterSheet(nine, null, emptyList(), {}, {}, initialQuery = "zzz") }
+        rule.onNodeWithText("No matching helpers").assertExists()
+        rule.onNodeWithText("0 of 9 helpers").assertExists()
+        rule.mainClock.autoAdvance = true
+        rule.onNodeWithText("Clear search").performClick()
+        rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithText("No matching helpers").assertDoesNotExist()
+    }
+
+    @Test fun helperTagsCountCodePointsAndNeverTruncate() {
+        val tags = listOf("Web research")
+        assertEquals(25, com.past9.phoneaos.ui.screens.helperTagCount("x".repeat(25)))
+        assertEquals(com.past9.phoneaos.ui.screens.HelperTagProblem.TOO_LONG, com.past9.phoneaos.ui.screens.helperTagProblem(tags, "x".repeat(25)))
+        val emoji = "😀".repeat(24)
+        assertEquals(24, com.past9.phoneaos.ui.screens.helperTagCount(emoji))
+        assertEquals(com.past9.phoneaos.ui.screens.HelperTagProblem.NONE, com.past9.phoneaos.ui.screens.helperTagProblem(tags, emoji))
+        assertEquals(com.past9.phoneaos.ui.screens.HelperTagProblem.DUPLICATE, com.past9.phoneaos.ui.screens.helperTagProblem(tags, "  web RESEARCH  "))
+        assertEquals(com.past9.phoneaos.ui.screens.HelperTagProblem.EMPTY, com.past9.phoneaos.ui.screens.helperTagProblem(tags, "   "))
+        assertEquals(com.past9.phoneaos.ui.screens.HelperTagProblem.NONE, com.past9.phoneaos.ui.screens.helperTagProblem(tags, "Coding"))
+    }
+
+    @Test fun helperPresetLabelsComeFromResourcesWhileTheStoredTagStaysEnglish() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        // The label the person sees is a resource; what is saved remains the stable English key.
+        assertEquals(ctx.getString(R.string.helper_tag_web_research), com.past9.phoneaos.ui.screens.helperPresetLabel(ctx, "Web research"))
+        assertEquals("A custom tag", com.past9.phoneaos.ui.screens.helperPresetLabel(ctx, "A custom tag"))
+        assertTrue("Web research" in com.past9.phoneaos.data.HelperModel.PresetTags)
+    }
+
+    @Test fun aSeventhHelperSaysWhyItCannotBeAdded() {
+        assertEquals(R.string.helpers_full_reason, com.past9.phoneaos.ui.screens.helperRowReason(full = true, chosen = false))
+        assertEquals(null, com.past9.phoneaos.ui.screens.helperRowReason(full = false, chosen = false))
+        assertEquals("a chosen one needs no reason", null, com.past9.phoneaos.ui.screens.helperRowReason(full = true, chosen = true))
     }
 }

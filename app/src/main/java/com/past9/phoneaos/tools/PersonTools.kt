@@ -41,8 +41,12 @@ class PersonAddTool(private val repo: PeopleRepository) : Tool {
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val name = input.optString("name").trim()
         if (name.isEmpty()) return "Not added: I need a name."
-        repo.find(name)?.let { return "Already there as #${it.id} ${it.name}. Use person_get or person_log on it." }
-        val id = repo.add(name, input.optString("note"))
+        // The repository refuses an exact duplicate itself; the sentence it becomes is the delivered one.
+        val id = try {
+            repo.add(name, input.optString("note"))
+        } catch (e: com.past9.phoneaos.people.DuplicatePersonException) {
+            return "Already there as #${e.existing.id} ${e.existing.name}. Use person_get or person_log on it."
+        }
         ctx.activity("Added ${name} to People", JSONObject().put("tool", "people"))
         return "Added ${name} as person #$id. Add a birthday with person_date_add, and present ideas with gift_add."
     }

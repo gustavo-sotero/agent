@@ -33,6 +33,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.past9.phoneaos.R
 import androidx.compose.ui.text.AnnotatedString
@@ -47,6 +48,7 @@ import com.past9.phoneaos.screen.Screens
 import com.past9.phoneaos.screen.op
 import com.past9.phoneaos.ui.AgentSheet
 import com.past9.phoneaos.ui.AppCard
+import com.past9.phoneaos.ui.MinTarget
 import com.past9.phoneaos.ui.SheetField
 import com.past9.phoneaos.ui.SheetHead
 import kotlinx.coroutines.channels.Channel
@@ -120,6 +122,12 @@ fun ScreenPeekSheet(state: ScreenState, picture: ImageBitmap?, agentName: String
                         OutlinedButton(onClick = actions.onType, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(R.string.screen_type), style = MaterialTheme.typography.labelLarge) }
                     }
                 }
+                if (state.steps > 0) {
+                    Spacer(Modifier.height(8.dp))
+                    // How much of the learnable run there is: a long job is visible before Save has to refuse it.
+                    Text(stringResource(R.string.screen_steps_of_limit, state.steps, com.past9.phoneaos.screen.ScreenLearned.MAX_STEPS),
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+                }
                 if (state.steps >= 2 || state.takenOver) {
                     Spacer(Modifier.height(4.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -152,6 +160,8 @@ data class ScreenSetupInfo(
     val shizukuInstalled: Boolean = false, val shizukuRunning: Boolean = false, val shizukuAllowed: Boolean = false,
     val adbCommand: String = "", val reason: String = "", val busy: Boolean = false, val note: String = "",
     val rules: String = "", val words: String = "", val whileLocked: Boolean = false,
+    /** Package names installed on this phone, so a rule for an app that is not here is caught before it is saved. Null: do not check. */
+    val installed: Set<String>? = null,
 )
 
 class ScreenSetupActions(
@@ -192,6 +202,114 @@ private fun SwitchRow(icon: ImageVector, title: String, line: String, on: Boolea
 }
 
 /**
+ * Settings > Background screen > rules, as typed rows: each app already listed shows its package and the three choices,
+ * Allow / Ask me / Never, with one line under a row that does not validate. Adding an app takes a package, never the
+ * pipe syntax. [installed] (null: skip) marks a package this phone does not have. The whole list is committed by the
+ * sheet's one Save.
+ */
+@Composable
+internal fun ScreenRulesEditor(text: String, installed: Set<String>?, onChange: (String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var adding by remember { mutableStateOf("") }
+    val rows = com.past9.phoneaos.screen.ScreenRules.rows(text)
+    val problems = com.past9.phoneaos.screen.ScreenRules.problems(text, installed)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (rows.isEmpty()) Text(stringResource(R.string.screen_rules_none), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+        rows.forEach { (pkg, rule) ->
+            AppCard(padding = PaddingValues(vertical = 4.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("screen-rule-$pkg")) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(pkg, style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(if (rule == com.past9.phoneaos.screen.ScreenRules.Rule.ALLOW) R.string.screen_rule_allow_line
+                                else if (rule == com.past9.phoneaos.screen.ScreenRules.Rule.NEVER) R.string.screen_rule_never_line else R.string.screen_rule_ask_line),
+                                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        }
+                        TextButton(onClick = { onChange(com.past9.phoneaos.screen.ScreenRules.without(text, pkg)) }, modifier = Modifier.heightIn(min = MinTarget)) {
+                            Text(stringResource(R.string.screen_rule_remove), color = cs.error)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(com.past9.phoneaos.screen.ScreenRules.Rule.ALLOW to R.string.screen_rule_allow,
+                            com.past9.phoneaos.screen.ScreenRules.Rule.ASK to R.string.screen_rule_ask,
+                            com.past9.phoneaos.screen.ScreenRules.Rule.NEVER to R.string.screen_rule_never).forEach { (r, label) ->
+                            FilterChip(selected = rule == r, onClick = { onChange(com.past9.phoneaos.screen.ScreenRules.withRule(text, pkg, r)) },
+                                label = { Text(stringResource(label), style = MaterialTheme.typography.labelLarge) }, shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                                modifier = Modifier.heightIn(min = MinTarget).testTag("screen-rule-$pkg-${r.name.lowercase()}"))
+                        }
+                    }
+                }
+            }
+        }
+        problems.take(3).forEach { p ->
+            Text(screenRuleProblem(p), style = MaterialTheme.typography.bodySmall, color = cs.error, modifier = Modifier.padding(horizontal = 4.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.past9.phoneaos.ui.AppTextField(adding, { adding = it }, modifier = Modifier.weight(1f).testTag("screen-rule-add-field"), singleLine = true,
+                placeholder = { Text(stringResource(R.string.screen_rule_add_hint)) },
+                isError = adding.isNotBlank() && !com.past9.phoneaos.screen.ScreenRules.isPackage(adding.trim()))
+            OutlinedButton(
+                onClick = {
+                    val pkg = adding.trim()
+                    onChange(com.past9.phoneaos.screen.ScreenRules.withRule(text, pkg, com.past9.phoneaos.screen.ScreenRules.Rule.ASK))
+                    adding = ""
+                },
+                enabled = com.past9.phoneaos.screen.ScreenRules.isPackage(adding.trim()),
+                modifier = Modifier.heightIn(min = MinTarget)) { Text(stringResource(R.string.screen_rule_add)) }
+        }
+    }
+}
+
+/** One localized, line-numbered line for a rule that cannot be saved. */
+@Composable
+private fun screenRuleProblem(p: com.past9.phoneaos.screen.ScreenRules.Problem): String = stringResource(
+    when (p.reason) {
+        com.past9.phoneaos.screen.ScreenRules.Error.EMPTY_PACKAGE -> R.string.screen_rule_error_empty
+        com.past9.phoneaos.screen.ScreenRules.Error.NOT_A_PACKAGE -> R.string.screen_rule_error_package
+        com.past9.phoneaos.screen.ScreenRules.Error.UNKNOWN_RULE -> R.string.screen_rule_error_rule
+        com.past9.phoneaos.screen.ScreenRules.Error.UNKNOWN_PACKAGE -> R.string.screen_rule_error_unknown
+    }, p.line)
+
+/**
+ * Pick the app the background screen opens: a searchable list of what is installed (and not blocked), never the whole
+ * register dumped on one long scroll. Used by "Try it" and by "Show me how", so both start the app the person chose.
+ */
+@Composable
+fun ScreenAppPickerSheet(apps: List<com.past9.phoneaos.screen.AppRef>, loading: Boolean, title: String, line: String,
+                         onPick: (com.past9.phoneaos.screen.AppRef) -> Unit, onDismiss: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val shown = apps.filter { query.isBlank() || it.label.contains(query.trim(), true) || it.pkg.contains(query.trim(), true) }
+    AgentSheet(onDismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding()) {
+            SheetHead(Icons.Rounded.TouchApp, stringResource(R.string.screen_bg), title, line)
+            Spacer(Modifier.height(20.dp))
+            if (loading) Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(28.dp)) }
+            else {
+                com.past9.phoneaos.ui.AppTextField(query, { query = it }, modifier = Modifier.fillMaxWidth().testTag("screen-app-search"), singleLine = true,
+                    leadingIcon = { Icon(Icons.Rounded.Search, null, Modifier.size(20.dp)) },
+                    placeholder = { Text(stringResource(R.string.screen_app_search_hint)) })
+                Spacer(Modifier.height(12.dp))
+                if (shown.isEmpty()) Text(stringResource(R.string.screen_app_none, query.trim()), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    shown.forEach { app ->
+                        Surface(onClick = { onPick(app) }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(app.label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                    Text(app.pkg, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                }
+                                Icon(com.past9.phoneaos.ui.ChevronEnd, stringResource(R.string.ui_open), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * Settings > Background screen: what it is, the one-time steps to get it going, and the rules for what the agent may
  * do there. A slide-up sheet in the app's own pieces. The steps tick themselves as the phone reports them done.
  */
@@ -200,10 +318,13 @@ fun ScreenSetupSheet(info: ScreenSetupInfo, actions: ScreenSetupActions, onDismi
     val cs = MaterialTheme.colorScheme
     val clip = LocalClipboardManager.current
     val context = LocalContext.current
+    // The rules and words are a form: they are read once, edited here, and written by the sheet's one Save.
     var rules by remember { mutableStateOf(info.rules) }
     var words by remember { mutableStateOf(info.words) }
-    AgentSheet(onDismiss) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding()) {
+    val ruleProblems = com.past9.phoneaos.screen.ScreenRules.problems(rules, info.installed)
+    com.past9.phoneaos.ui.AppSheet(Icons.Rounded.Layers, stringResource(R.string.screen_bg), if (info.ready) stringResource(R.string.chat_ready) else stringResource(R.string.screen_set_up_once),
+        onDismiss = onDismiss, primary = stringResource(R.string.machines_save), primaryEnabled = ruleProblems.isEmpty(),
+        onPrimary = { actions.onRules(rules); actions.onWords(words); onDismiss() }) {
             SheetHead(Icons.Rounded.Layers, stringResource(R.string.screen_bg), if (info.ready) stringResource(R.string.chat_ready) else stringResource(R.string.screen_set_up_once),
                 stringResource(R.string.screen_setup_body))
             if (info.reason.isNotBlank() && !info.ready) {
@@ -275,19 +396,20 @@ fun ScreenSetupSheet(info: ScreenSetupInfo, actions: ScreenSetupActions, onDismi
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                SheetField(rules, { rules = it; actions.onRules(it) }, stringResource(R.string.screen_rules_label), stringResource(R.string.screen_rules_hint), minLines = 2, mono = true,
-                    keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None))
+                ScreenRulesEditor(rules, info.installed) { rules = it }
                 Text(stringResource(R.string.screen_rules_note),
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
-                SheetField(words, { words = it; actions.onWords(it) }, stringResource(R.string.screen_words_label), stringResource(R.string.screen_words_hint), singleLine = true,
+                SheetField(words, { words = it }, stringResource(R.string.screen_words_label), stringResource(R.string.screen_words_hint), singleLine = true,
                     keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None))
                 Spacer(Modifier.height(12.dp))
                 AppCard(padding = PaddingValues(vertical = 4.dp)) {
                     SwitchRow(Icons.Rounded.Lock, stringResource(R.string.screen_locked), if (info.whileLocked) stringResource(R.string.screen_locked_on) else stringResource(R.string.screen_locked_off),
                         info.whileLocked, actions.onWhileLocked)
                 }
+                // What "Locked" changes, in plain words: the switch's two states alone do not say it.
+                Text(stringResource(R.string.screen_locked_why), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
             }
-        }
     }
 }
 
@@ -323,8 +445,11 @@ private fun PeekHost(agentName: String, onDismiss: () -> Unit) {
     val state by session.state.collectAsStateWithLifecycle()
     var picture by remember { mutableStateOf<ImageBitmap?>(null) }
     val scope = rememberCoroutineScope()
-    // The person's touches go to the hidden screen in the order they were made.
-    val touches = remember { Channel<Triple<Int, Float, Float>>(Channel.UNLIMITED) }
+    // The person's touches go to the hidden screen in the order they were made. At most one move waits in the queue
+    // (a new one replaces a move nobody has taken yet); presses and releases are few, and a move inside 16 ms is dropped
+    // before it ever reaches the queue.
+    val touches = remember { Channel<Triple<Int, Float, Float>>(capacity = 1, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST) }
+    val lastMove = remember { longArrayOf(0L) }
     LaunchedEffect(Unit) { for (t in touches) session.userTouch(link, t.first, t.second, t.third) }
     LaunchedEffect(state.open) {
         var seq = -1L
@@ -339,7 +464,13 @@ private fun PeekHost(agentName: String, onDismiss: () -> Unit) {
     ScreenPeekSheet(state, picture, agentName, ScreenPeekActions(
         onStop = { session.userStop() }, onAllow = { session.userAllow() },
         onTakeOver = { session.userTakeOver() }, onHandBack = { session.userHandBack() },
-        onTouch = { a, x, y -> touches.trySend(Triple(a, x, y)) },
+        onTouch = { a, x, y ->
+            val t = android.os.SystemClock.uptimeMillis()
+            if (com.past9.phoneaos.screen.ScreenTouch.worthSending(a, t, lastMove[0])) {
+                if (a == com.past9.phoneaos.screen.ScreenTouch.MOVE) lastMove[0] = t
+                touches.trySend(Triple(a, x, y))
+            }
+        },
         onKey = { k -> scope.launch { session.userKey(k) } },
         onBringToMyScreen = { scope.launch { if (session.userBringToMyScreen()) onDismiss() else com.past9.phoneaos.ui.AppNotice.say(context.getString(R.string.screen_cant_move)) } },
         onType = { ScreenUi.show.value = ScreenUi.TYPE }, onSave = { ScreenUi.show.value = ScreenUi.SAVE },
@@ -353,6 +484,11 @@ private fun SetupHost(onDismiss: () -> Unit) {
     val session = remember { Screens.session(context) }
     val scope = rememberCoroutineScope()
     val reason by ScreenUi.reason.collectAsStateWithLifecycle()
+    // The installed apps (for the rule check and the app the test opens) are a system read: load them off-main once.
+    val apps = com.past9.phoneaos.ui.rememberLoaded(Unit) {
+        runCatching { com.past9.phoneaos.screen.InstalledApps(context).everything() }.getOrDefault(emptyList())
+    }
+    var pick by remember { mutableStateOf(false) }
     var info by remember {
         mutableStateOf(ScreenSetupInfo(tooOld = android.os.Build.VERSION.SDK_INT < 30, adbCommand = ScreenStarter.adbCommand(context),
             rules = settings.extra(Screens.RULES).orEmpty(), words = settings.extra(Screens.WORDS).orEmpty(), whileLocked = settings.extra(Screens.LOCKED) == "1"))
@@ -367,7 +503,21 @@ private fun SetupHost(onDismiss: () -> Unit) {
         }
     }
     fun open(intent: Intent) { runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { com.past9.phoneaos.ui.AppNotice.say(context.getString(R.string.screen_cant_open)) } }
-    ScreenSetupSheet(info.copy(reason = reason), ScreenSetupActions(
+    // The test opens the app the person picks here, not a fixed Settings page. One sheet at a time: the picker replaces
+    // the setup panel until it is answered or dismissed.
+    if (pick) {
+        ScreenAppPickerSheet(apps.orEmpty(), apps == null, stringResource(R.string.screen_try_it), stringResource(R.string.screen_try_it_sub), onPick = { app ->
+            pick = false
+            info = info.copy(busy = true, note = context.getString(R.string.screen_opening_app, app.label))
+            scope.launch {
+                val out = runCatching { session.open(QuietScreenContext, app.pkg) }.getOrElse { it.message.orEmpty() }
+                info = info.copy(busy = false, note = if (session.state.value.open) "" else out.lineSequence().firstOrNull().orEmpty())
+                if (session.state.value.open) ScreenUi.show.value = ScreenUi.PEEK
+            }
+        }, onDismiss = { pick = false })
+        return
+    }
+    ScreenSetupSheet(info.copy(reason = reason, installed = apps?.map { it.pkg }?.toSet()), ScreenSetupActions(
         onGetShizuku = { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/"))) },
         onOpenShizuku = { context.packageManager.getLaunchIntentForPackage(ScreenStarter.SHIZUKU_PACKAGE)?.let { open(it) } ?: com.past9.phoneaos.ui.AppNotice.say(context.getString(R.string.screen_no_shizuku)) },
         onAllowShizuku = { ScreenStarter.shizukuAsk() },
@@ -375,14 +525,7 @@ private fun SetupHost(onDismiss: () -> Unit) {
             info = info.copy(busy = true, note = context.getString(R.string.screen_starting))
             scope.launch(kotlinx.coroutines.Dispatchers.IO) { val why = ScreenStarter.startWithShizuku(context); info = info.copy(busy = false, note = why ?: context.getString(R.string.screen_started_checking)) }
         },
-        onTry = {
-            info = info.copy(busy = true, note = context.getString(R.string.screen_opening_settings))
-            scope.launch {
-                val out = runCatching { session.open(QuietScreenContext, "com.android.settings") }.getOrElse { it.message.orEmpty() }
-                info = info.copy(busy = false, note = if (session.state.value.open) "" else out.lineSequence().firstOrNull().orEmpty())
-                if (session.state.value.open) ScreenUi.show.value = ScreenUi.PEEK
-            }
-        },
+        onTry = { pick = true },
         onRules = { settings.setExtra(Screens.RULES, it) }, onWords = { settings.setExtra(Screens.WORDS, it) },
         onWhileLocked = { on -> settings.setExtra(Screens.LOCKED, if (on) "1" else "0"); info = info.copy(whileLocked = on) },
         onBlocked = { ScreenUi.show.value = ScreenUi.BLOCKED },

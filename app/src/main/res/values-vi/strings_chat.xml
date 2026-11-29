@@ -1,5 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <string name="ui_drawer_your_day">Ngày của bạn</string>
+    <string name="ui_drawer_agent">Trợ lý</string>
     <string name="chat_earlier_messages">Tin nhắn trước đó</string>
     <plurals name="chat_new_count">
         <item quantity="other">%1$d mới</item>
@@ -96,6 +98,9 @@
     <string name="chat_send">Gửi (vuốt lên để trả lời bằng giọng nói)</string>
     <string name="ui_card_didnt_refresh">Chưa làm mới được</string>
     <string name="ui_open">Mở</string>
+    <string name="ui_open_menu">Mở menu</string>
+    <string name="ui_undo">Hoàn tác</string>
+    <string name="chat_new_conversation">Cuộc trò chuyện mới</string>
     <string name="ui_card_updated">Cập nhật %1$s</string>
     <string name="ui_card_eyebrow">THẺ</string>
     <string name="ui_card_deleted">Thẻ này đã bị xóa</string>
@@ -184,4 +189,11 @@
     <string name="openui_sent">Đã gửi</string>
     <string name="openui_rated">Đánh giá %1$s trên 5</string>
     <string name="openui_rated_reviews">Đánh giá %1$s trên 5, %2$s lượt đánh giá</string>
+    <string name="chat_sending">Đang gửi</string>
+    <string name="chat_preparing_voice">Đang chuẩn bị tin nhắn thoại</string>
+    <string name="chat_photo_removed">Đã bỏ ảnh.</string>
+    <string name="chat_document_removed">Đã bỏ tài liệu.</string>
+    <string name="chat_history_position">%1$d–%2$d trong %3$d</string>
+    <string name="chat_history_beginning">Đầu</string>
+    <string name="chat_history_later">Tin nhắn sau</string>
 </resources>

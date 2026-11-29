@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">沒有裝置在回應。</string>
+    <string name="answer_order_first">順序中的第一個</string>
+    <string name="answer_order_finishing">正在結束本輪，然後交還 %1$s</string>
+    <string name="answer_order_handback">%1$s 已就緒；依回應順序交還</string>
+    <string name="answer_order_unavailable">%1$s 沒有回應本手機最近的檢查；正在使用下一部裝置</string>
+    <string name="answer_order_answering">%1$s 正在回應：%2$s。</string>
+    <string name="answer_order_tied">順序中有並列位置；先依配對順序，再依裝置 ID。</string>
+</resources>

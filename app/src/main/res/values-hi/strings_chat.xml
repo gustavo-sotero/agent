@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">आपका दिन</string>
+    <string name="ui_drawer_agent">एजेंट</string>
     <string name="chat_earlier_messages">पिछले संदेश</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d नया</item>
@@ -101,6 +103,9 @@
     <string name="chat_send">भेजें (वॉइस जवाब के लिए ऊपर स्वाइप करें)</string>
     <string name="ui_card_didnt_refresh">रिफ़्रेश नहीं हुआ</string>
     <string name="ui_open">खोलें</string>
+    <string name="ui_open_menu">मेन्यू खोलें</string>
+    <string name="ui_undo">पूर्ववत करें</string>
+    <string name="chat_new_conversation">नई बातचीत</string>
     <string name="ui_card_updated">%1$s अपडेट हुआ</string>
     <string name="ui_card_eyebrow">कार्ड</string>
     <string name="ui_card_deleted">यह कार्ड हटा दिया गया</string>
@@ -192,4 +197,11 @@
     <string name="openui_sent">भेजा गया</string>
     <string name="openui_rated">5 में से %1$s रेटिंग</string>
     <string name="openui_rated_reviews">5 में से %1$s रेटिंग, %2$s समीक्षाएँ</string>
+    <string name="chat_sending">भेजा जा रहा है</string>
+    <string name="chat_preparing_voice">आपका वॉइस संदेश तैयार हो रहा है</string>
+    <string name="chat_photo_removed">फ़ोटो हटाई गई।</string>
+    <string name="chat_document_removed">दस्तावेज़ हटाया गया।</string>
+    <string name="chat_history_position">%3$d में से %1$d–%2$d</string>
+    <string name="chat_history_beginning">शुरुआत</string>
+    <string name="chat_history_later">बाद के संदेश</string>
 </resources>

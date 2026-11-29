@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">ഒരു ഉപകരണവും മറുപടി നൽകുന്നില്ല.</string>
+    <string name="answer_order_first">ക്രമത്തിൽ ആദ്യം</string>
+    <string name="answer_order_finishing">ഈ ഊഴം പൂർത്തിയാക്കി %1$s ലേക്ക് തിരികെ നൽകും</string>
+    <string name="answer_order_handback">%1$s തയ്യാറാണ്; മറുപടി ക്രമത്തിൽ തിരികെ നൽകുന്നു</string>
+    <string name="answer_order_unavailable">%1$s ഈ ഫോണിൽ നിന്നുള്ള പുതിയ പരിശോധനയ്ക്ക് മറുപടി നൽകിയിട്ടില്ല; അടുത്ത ഉപകരണം ഉപയോഗിക്കുന്നു</string>
+    <string name="answer_order_answering">%1$s മറുപടി നൽകുന്നു: %2$s.</string>
+    <string name="answer_order_tied">ക്രമത്തിൽ തുല്യ സ്ഥാനങ്ങളുണ്ട്; പെയറിംഗ് ക്രമം, പിന്നെ ഉപകരണ ഐഡി ഉപയോഗിക്കുന്നു.</string>
+</resources>

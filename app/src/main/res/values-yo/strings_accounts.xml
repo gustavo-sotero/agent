@@ -303,4 +303,8 @@
     </plurals>
     <string name="share_pause">Dúró</string>
     <string name="share_play">Ṣeré</string>
+    <string name="svc_reminder_rings">Ó ń dún %1$s s</string>
+    <string name="svc_reminder_every">ní %1$d min</string>
+    <string name="svc_reminder_dnd">Ó ń kọjá Má ṣe yọ́ni lẹ́nu àti àwọn wákàtí ìdákẹ́jẹ́</string>
+    <string name="svc_reminder_stream_full">Ó ń dun lórí ojú-ọ̀nà ìkìlọ̀ ní ìwọ̀n ohùn tó ga jùlọ ti fọ́nù.</string>
 </resources>

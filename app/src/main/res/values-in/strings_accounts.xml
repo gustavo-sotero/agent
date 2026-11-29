@@ -295,4 +295,8 @@
     </plurals>
     <string name="share_pause">Jeda</string>
     <string name="share_play">Putar</string>
+    <string name="svc_reminder_rings">Berbunyi %1$s dtk</string>
+    <string name="svc_reminder_every">tiap %1$d mnt</string>
+    <string name="svc_reminder_dnd">Menembus Jangan ganggu dan jam tenang</string>
+    <string name="svc_reminder_stream_full">Diputar di aliran alarm pada volume maksimum ponsel.</string>
 </resources>

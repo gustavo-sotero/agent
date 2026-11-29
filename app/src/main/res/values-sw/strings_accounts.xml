@@ -305,4 +305,8 @@
     </plurals>
     <string name="share_pause">Sitisha</string>
     <string name="share_play">Cheza</string>
+    <string name="svc_reminder_rings">Inalia %1$s s</string>
+    <string name="svc_reminder_every">kila dakika %1$d</string>
+    <string name="svc_reminder_dnd">Inavuka Usinisumbue na saa za utulivu</string>
+    <string name="svc_reminder_stream_full">Huchezwa kwenye mkondo wa kengele kwa sauti ya juu zaidi ya simu.</string>
 </resources>

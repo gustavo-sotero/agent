@@ -31,6 +31,38 @@ import com.past9.phoneaos.ui.LocalSheetPreview
 import com.past9.phoneaos.ui.theme.Eyebrow
 
 private const val MAX_HELPERS = 6
+private const val MAX_TAG_CODE_POINTS = 24
+
+/** A preset tag's stable English key, shown in the reader's language. Custom tags stay exactly as the person wrote them. */
+/** Why a typed tag cannot be added, if it cannot. Counted in code points, compared case-insensitively. */
+enum class HelperTagProblem { NONE, EMPTY, TOO_LONG, DUPLICATE }
+
+fun helperTagCount(input: String): Int = input.trim().let { it.codePointCount(0, it.length) }
+
+fun helperTagProblem(tags: List<String>, input: String): HelperTagProblem {
+    val trimmed = input.trim()
+    if (trimmed.isEmpty()) return HelperTagProblem.EMPTY
+    if (helperTagCount(trimmed) > MAX_TAG_CODE_POINTS) return HelperTagProblem.TOO_LONG
+    if (tags.any { it.equals(trimmed, ignoreCase = true) }) return HelperTagProblem.DUPLICATE
+    return HelperTagProblem.NONE
+}
+
+/** The line a row shows when it cannot be picked: only the reason, never a silent disabled control. */
+fun helperRowReason(full: Boolean, chosen: Boolean): Int? = if (!chosen && full) R.string.helpers_full_reason else null
+
+fun helperPresetLabel(context: android.content.Context, tag: String): String = when (tag) {
+    "Quick lookups" -> context.getString(R.string.helper_tag_quick_lookups)
+    "Web research" -> context.getString(R.string.helper_tag_web_research)
+    "Browsing sites" -> context.getString(R.string.helper_tag_browsing_sites)
+    "Writing" -> context.getString(R.string.helper_tag_writing)
+    "Planning" -> context.getString(R.string.helper_tag_planning)
+    "Apps and email" -> context.getString(R.string.helper_tag_apps_email)
+    "Files and data" -> context.getString(R.string.helper_tag_files_data)
+    "Coding" -> context.getString(R.string.helper_tag_coding)
+    "Hard problems" -> context.getString(R.string.helper_tag_hard_problems)
+    "Cheap bulk work" -> context.getString(R.string.helper_tag_cheap_bulk)
+    else -> tag
+}
 
 /**
  * Who the agent hands work to: pick several models and tag what each is good for. The main agent reads
@@ -39,11 +71,15 @@ private const val MAX_HELPERS = 6
 @Composable
 fun HelperRosterSheet(models: List<ModelInfo>?, error: String?, initial: List<HelperModel>, onSave: (List<HelperModel>) -> Unit, onDismiss: () -> Unit,
                       /** Helpers the agent kept (pinned): shown quietly, nothing to manage. */
-                      kept: List<PinnedAgent> = emptyList()) {
+                      kept: List<PinnedAgent> = emptyList(),
+                      /** Reloads the model list after a failure; the current roster stays saveable meanwhile. */
+                      onRetry: () -> Unit = {},
+                      /** A restored search, so the "no results" state can be seen and tested without typing. */
+                      initialQuery: String = "") {
     val cs = MaterialTheme.colorScheme
     // Picked models in the order they were picked: the first is the default helper.
     val picked = remember { mutableStateListOf<HelperModel>().apply { addAll(initial) } }
-    var q by remember { mutableStateOf("") }
+    var q by remember(initialQuery) { mutableStateOf(initialQuery) }
     val shape = RoundedCornerShape(topStart = com.past9.phoneaos.ui.theme.Radius.xl, topEnd = com.past9.phoneaos.ui.theme.Radius.xl)
     // Models already on the roster stay listed even if the provider's list no longer has them.
     val all = remember(models, initial) {
@@ -63,28 +99,47 @@ fun HelperRosterSheet(models: List<ModelInfo>?, error: String?, initial: List<He
                     modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge)
             }
             when {
-                error != null -> Text(error, Modifier.padding(24.dp), color = cs.error)
+                error != null -> com.past9.phoneaos.ui.ErrorState(
+                    title = stringResource(R.string.helpers_load_failed),
+                    line = stringResource(R.string.helpers_load_failed_line),
+                    detail = error,
+                    onRetry = onRetry,
+                )
                 models == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
                 all.isEmpty() -> Text(stringResource(R.string.helpers_no_models), Modifier.padding(24.dp), color = cs.onSurfaceVariant)
-                else -> LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 520.dp), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
-                    // Picked ones first, so the roster reads top to bottom.
+                else -> {
                     val shown = all.filter { q.isBlank() || it.name.contains(q, true) || it.id.contains(q, true) }
                         .sortedBy { m -> picked.indexOfFirst { it.id == m.id }.let { if (it < 0) Int.MAX_VALUE else it } }
-                    items(shown, key = { it.id.ifBlank { "default" } }) { m ->
-                        val index = picked.indexOfFirst { it.id == m.id }
-                        RosterRow(m, picked.getOrNull(index), index, full = picked.size >= MAX_HELPERS,
-                            onToggle = { if (index >= 0) picked.removeAt(index) else if (picked.size < MAX_HELPERS) picked += HelperModel(m.id, m.name) },
-                            onTags = { tags -> if (index >= 0) picked[index] = picked[index].copy(tags = tags) })
-                    }
-                    if (kept.isNotEmpty() && q.isBlank()) {
-                        item(key = "kept-header") {
-                            Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 20.dp, bottom = 4.dp)) {
-                                Text(stringResource(R.string.helpers_kept_eyebrow), style = Eyebrow, color = cs.onSurfaceVariant)
-                                Spacer(Modifier.height(2.dp))
-                                Text(stringResource(R.string.helpers_kept_sub), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                            }
+                    if (q.isNotBlank()) Text(
+                        stringResource(R.string.helpers_results, shown.size, all.size),
+                        Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = cs.onSurfaceVariant,
+                    )
+                    if (shown.isEmpty()) {
+                        com.past9.phoneaos.ui.EmptyState(
+                            title = stringResource(R.string.helpers_no_match),
+                            line = stringResource(R.string.helpers_no_match_line),
+                            action = { OutlinedButton(onClick = { q = "" }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.helpers_clear_search)) } },
+                        )
+                    } else LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 520.dp), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
+                        // Picked ones first, so the roster reads top to bottom.
+                        items(shown, key = { it.id.ifBlank { "default" } }) { m ->
+                            val index = picked.indexOfFirst { it.id == m.id }
+                            RosterRow(m, picked.getOrNull(index), index, full = picked.size >= MAX_HELPERS,
+                                onToggle = { if (index >= 0) picked.removeAt(index) else if (picked.size < MAX_HELPERS) picked += HelperModel(m.id, m.name) },
+                                onTags = { tags -> if (index >= 0) picked[index] = picked[index].copy(tags = tags) })
                         }
-                        items(kept.sortedByDescending { it.lastUsedAt }, key = { "kept-" + it.id }) { a -> KeptRow(a) }
+                        if (kept.isNotEmpty() && q.isBlank()) {
+                            item(key = "kept-header") {
+                                Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 20.dp, bottom = 4.dp)) {
+                                    Text(stringResource(R.string.helpers_kept_eyebrow), style = Eyebrow, color = cs.onSurfaceVariant)
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(stringResource(R.string.helpers_kept_sub), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                }
+                            }
+                            items(kept.sortedByDescending { it.lastUsedAt }, key = { "kept-" + it.id }) { a -> KeptRow(a) }
+                        }
                     }
                 }
             }
@@ -132,6 +187,8 @@ private fun RosterRow(m: ModelInfo, picked: HelperModel?, index: Int, full: Bool
                         Text(m.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (!on && full) cs.onSurfaceVariant else cs.onSurface)
                         val sub = listOfNotNull(if (index == 0) stringResource(R.string.helpers_default) else null, m.note.takeIf { it.isNotBlank() }, m.id.takeIf { it.isNotBlank() && it != m.name }).joinToString(" · ")
                         if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        // A seventh pick says why it cannot be made, instead of looking broken.
+                        helperRowReason(full, on)?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = cs.tertiary) }
                     }
                     if (on) Icon(Icons.Rounded.Check, stringResource(R.string.helpers_picked), tint = cs.primary)
                 }
@@ -146,16 +203,39 @@ private fun RosterRow(m: ModelInfo, picked: HelperModel?, index: Int, full: Bool
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         (HelperModel.PresetTags + tags.filter { it !in HelperModel.PresetTags }).forEach { t ->
                             val sel = t in tags
-                            FilterChip(sel, onClick = { onTags(if (sel) tags - t else tags + t) }, label = { Text(t) },
-                                leadingIcon = if (sel) ({ Icon(Icons.Rounded.Check, null, Modifier.size(16.dp)) }) else null)
+                            FilterChip(sel, onClick = { onTags(if (sel) tags - t else tags + t) }, label = { Text(helperPresetLabel(androidx.compose.ui.platform.LocalContext.current, t)) },
+                                leadingIcon = if (sel) ({ Icon(Icons.Rounded.Check, null, Modifier.size(16.dp)) }) else null,
+                                modifier = Modifier.heightIn(min = 48.dp))
                         }
-                        AssistChip(onClick = { adding = true }, label = { Text(stringResource(R.string.helpers_your_own)) }, leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(16.dp)) })
+                        AssistChip(onClick = { adding = true }, label = { Text(stringResource(R.string.helpers_your_own)) }, leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(16.dp)) },
+                            modifier = Modifier.heightIn(min = 48.dp))
                     }
-                    if (adding) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        com.past9.phoneaos.ui.AppTextField(custom, { custom = it.take(24) }, placeholder = { Text(stringResource(R.string.helpers_custom_hint)) }, singleLine = true,
-                            modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.large)
-                        Spacer(Modifier.width(8.dp))
-                        FilledTonalButton(onClick = { custom.trim().takeIf { it.isNotEmpty() && it !in tags }?.let { onTags(tags + it) }; custom = ""; adding = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.helpers_add)) }
+                    if (adding) {
+                        val trimmed = custom.trim()
+                        val codePoints = trimmed.codePointCount(0, trimmed.length)
+                        val duplicate = trimmed.isNotEmpty() && tags.any { it.equals(trimmed, ignoreCase = true) }
+                        val tooLong = codePoints > MAX_TAG_CODE_POINTS
+                        val canAdd = codePoints in 1..MAX_TAG_CODE_POINTS && !duplicate
+                        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            com.past9.phoneaos.ui.AppTextField(custom, { custom = it }, placeholder = { Text(stringResource(R.string.helpers_custom_hint)) }, singleLine = true,
+                                modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.large,
+                                isError = tooLong || duplicate,
+                                supportingText = {
+                                    // The count stays in view when the tag is too long, so "25/24" says what is wrong.
+                                    Text(
+                                        if (duplicate) stringResource(R.string.helpers_tag_duplicate)
+                                        else stringResource(R.string.helpers_tag_count, codePoints, MAX_TAG_CODE_POINTS) +
+                                            if (tooLong) " · " + stringResource(R.string.helpers_tag_too_long, MAX_TAG_CODE_POINTS) else "",
+                                    )
+                                })
+                            Spacer(Modifier.width(8.dp))
+                            FilledTonalButton(
+                                onClick = { if (canAdd) { onTags(tags + trimmed); custom = ""; adding = false } },
+                                enabled = canAdd,
+                                shapes = ButtonDefaults.shapes(),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text(stringResource(R.string.helpers_add)) }
+                        }
                     }
                 }
             }

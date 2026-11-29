@@ -1,4 +1,6 @@
 <resources>
+    <string name="ui_drawer_your_day">Jou dag</string>
+    <string name="ui_drawer_agent">Agent</string>
     <string name="chat_earlier_messages">Vroeër boodskappe</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d nuwe</item>
@@ -100,6 +102,9 @@
     <string name="chat_send">Stuur (swiep op vir \'n stemantwoord)</string>
     <string name="ui_card_didnt_refresh">Het nie verfris nie</string>
     <string name="ui_open">Maak oop</string>
+    <string name="ui_open_menu">Maak kieslys oop</string>
+    <string name="ui_undo">Ontdoen</string>
+    <string name="chat_new_conversation">Nuwe gesprek</string>
     <string name="ui_card_updated">Opgedateer %1$s</string>
     <string name="ui_card_eyebrow">KAART</string>
     <string name="ui_card_deleted">Hierdie kaart is uitgevee</string>
@@ -191,4 +196,11 @@
     <string name="openui_sent">Gestuur</string>
     <string name="openui_rated">Gegradeer %1$s uit 5</string>
     <string name="openui_rated_reviews">Gegradeer %1$s uit 5, %2$s resensies</string>
+    <string name="chat_sending">Word gestuur</string>
+    <string name="chat_preparing_voice">Stemnota word voorberei</string>
+    <string name="chat_photo_removed">Foto verwyder.</string>
+    <string name="chat_document_removed">Dokument verwyder.</string>
+    <string name="chat_history_position">%1$d–%2$d van %3$d</string>
+    <string name="chat_history_beginning">Begin</string>
+    <string name="chat_history_later">Later boodskappe</string>
 </resources>

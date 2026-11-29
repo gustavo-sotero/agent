@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">Ziua ta</string>
+    <string name="ui_drawer_agent">Agent</string>
     <string name="chat_earlier_messages">Mesaje anterioare</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d nou</item>
@@ -106,6 +108,9 @@
     <string name="chat_send">Trimite (glisează în sus pentru răspuns vocal)</string>
     <string name="ui_card_didnt_refresh">Nu s-a reîmprospătat</string>
     <string name="ui_open">Deschide</string>
+    <string name="ui_open_menu">Deschide meniul</string>
+    <string name="ui_undo">Anulează</string>
+    <string name="chat_new_conversation">Conversație nouă</string>
     <string name="ui_card_updated">Actualizat %1$s</string>
     <string name="ui_card_eyebrow">CARD</string>
     <string name="ui_card_deleted">Acest card a fost șters</string>
@@ -200,4 +205,11 @@
     <string name="openui_sent">Trimis</string>
     <string name="openui_rated">Evaluat cu %1$s din 5</string>
     <string name="openui_rated_reviews">Evaluat cu %1$s din 5, %2$s recenzii</string>
+    <string name="chat_sending">Se trimite</string>
+    <string name="chat_preparing_voice">Se pregătește mesajul vocal</string>
+    <string name="chat_photo_removed">Fotografie eliminată.</string>
+    <string name="chat_document_removed">Document eliminat.</string>
+    <string name="chat_history_position">%1$d–%2$d din %3$d</string>
+    <string name="chat_history_beginning">Început</string>
+    <string name="chat_history_later">Mesaje ulterioare</string>
 </resources>

@@ -317,4 +317,8 @@
     </plurals>
     <string name="share_pause">Pauză</string>
     <string name="share_play">Redă</string>
+    <string name="svc_reminder_rings">Sună %1$s s</string>
+    <string name="svc_reminder_every">la fiecare %1$d min</string>
+    <string name="svc_reminder_dnd">Trece de Nu deranja și orele liniștite</string>
+    <string name="svc_reminder_stream_full">Se redă pe canalul de alarmă la volumul maxim al telefonului.</string>
 </resources>

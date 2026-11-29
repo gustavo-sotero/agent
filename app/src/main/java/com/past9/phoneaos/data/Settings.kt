@@ -76,7 +76,7 @@ data class AgentSettings(
     val ttsVoice: String = "",
     /** Live voice calls with the agent (needs a provider with a realtime model, e.g. Gemini Live). */
     val liveEnabled: Boolean = false,
-    /** Play voice notes (and read replies) automatically while earphones are in. */
+    /** Agent voice notes play by themselves when they arrive (music dips under them). On unless he turns it off. */
     val autoPlayEarphones: Boolean = true,
     /** Which account and model each kind of turn runs on (issue #64). A kind with no entry runs on the default above. */
     val routes: Map<ModelRoute, RouteChoice> = emptyMap(),
@@ -92,9 +92,13 @@ data class AgentSettings(
  * Plain settings in SharedPreferences; secrets (API keys, OAuth tokens) in an
  * EncryptedSharedPreferences file keyed by the Android Keystore. Nothing leaves the phone.
  */
-class SettingsStore(context: Context) {
-    private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    private val secrets: SharedPreferences = try {
+class SettingsStore(
+    context: Context,
+    prefsOverride: SharedPreferences? = null,
+    secretsOverride: SharedPreferences? = null,
+) {
+    private val prefs: SharedPreferences = prefsOverride ?: context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val secrets: SharedPreferences = secretsOverride ?: try {
         EncryptedSharedPreferences.create(
             context, "secrets",
             MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
@@ -104,6 +108,12 @@ class SettingsStore(context: Context) {
     } catch (e: Throwable) {
         // Robolectric and a few broken keystores: fall back to private prefs rather than crash.
         context.getSharedPreferences("secrets_fallback", Context.MODE_PRIVATE)
+    }
+
+    init {
+        // A commit interrupted between the encrypted key and the plain settings is put back before anything reads it,
+        // so a half-written provider never looks active.
+        recoverProviderCommit()
     }
 
     private val _state = MutableStateFlow(read())
@@ -131,7 +141,7 @@ class SettingsStore(context: Context) {
             ttsProvider = prefs.getString("ttsProvider", "system") ?: "system",
             ttsVoice = prefs.getString("ttsVoice", "") ?: "",
             liveEnabled = prefs.getBoolean("liveEnabled", false),
-            autoPlayEarphones = prefs.getBoolean("autoPlayEarphones", true),
+            autoPlayEarphones = prefs.getBoolean("autoPlayVoiceNotes", true),
             notifApps = prefs.getStringSet("notifApps", emptySet()) ?: emptySet(),
             browserProfiles = (prefs.getString("browserProfiles", null) ?: "Personal").split("\n").filter { it.isNotBlank() }.ifEmpty { listOf("Personal") },
             subKind = runCatching { SubKind.valueOf(prefs.getString("subKind", "CLAUDE")!!) }.getOrDefault(SubKind.CLAUDE),
@@ -169,7 +179,7 @@ class SettingsStore(context: Context) {
     fun setSubModel(m: String) = edit { putString("subModel_" + _state.value.subKind.name, m) }
     fun setSubHelperModel(m: String) = edit { putString("subHelperModel_" + _state.value.subKind.name, m) }
     fun setTts(provider: String, voice: String) = edit { putString("ttsProvider", provider); putString("ttsVoice", voice) }
-    fun setAutoPlayEarphones(on: Boolean) = edit { putBoolean("autoPlayEarphones", on) }
+    fun setAutoPlayEarphones(on: Boolean) = edit { putBoolean("autoPlayVoiceNotes", on) }
     /**
      * Run this kind of turn on [provider]'s [model] (issue #64). Written to disk before it returns, and kept when the main
      * power source changes: a route is its own choice. A blank model clears the route.
@@ -197,9 +207,159 @@ class SettingsStore(context: Context) {
     fun setAgentName(name: String) = edit { putString("agentName", name.trim()) }
     fun setSpeakReplies(on: Boolean) = edit { putBoolean("speakReplies", on) }
 
+    /** B8: minutes to get ready and to travel to a commitment; a per-event extra wins over the default. */
+    private fun minutes(key: String, fallback: Int): Int = extra(key)?.toIntOrNull()?.coerceAtLeast(0) ?: fallback
+    fun prepMinutes(): Int = minutes("prep_minutes", 20)
+    fun travelMinutes(): Int = minutes("travel_minutes", 25)
+    fun prepMinutesFor(eventId: Long): Int = minutes("prep_min:$eventId", prepMinutes())
+    fun travelMinutesFor(eventId: Long): Int = minutes("travel_min:$eventId", travelMinutes())
+    fun setPrepMinutes(min: Int) = setExtraNow("prep_minutes", min.coerceAtLeast(0).toString())
+    fun setTravelMinutes(min: Int) = setExtraNow("travel_minutes", min.coerceAtLeast(0).toString())
+    fun setEventMinutes(eventId: Long, prep: Int?, travel: Int?) {
+        if (prep != null) setExtraNow("prep_min:$eventId", prep.coerceAtLeast(0).toString())
+        if (travel != null) setExtraNow("travel_min:$eventId", travel.coerceAtLeast(0).toString())
+    }
+    /** Spoken commitment marks are off unless the user turns them on, and never during quiet hours. */
+    fun speakCountdown(): Boolean = extra("speak_countdown") == "true"
+    fun setSpeakCountdown(on: Boolean) = setExtraNow("speak_countdown", if (on) "true" else "false")
+
+    /** One switch for both spoken surfaces: the commitment marks and the focus notices. */
+    fun speakAlerts(): Boolean = speakCountdown() || extra("speak_focus") == "true"
+    fun setSpeakAlerts(on: Boolean) {
+        val v = if (on) "true" else "false"
+        setExtraNow("speak_countdown", v)
+        setExtraNow("speak_focus", v)
+    }
+
+    /** One step at a time: lists show only the next step whose prerequisite is done. Off by default. */
+    fun focusNextOnly(): Boolean = extra("focus_next_only") == "true"
+    fun setFocusNextOnly(on: Boolean) = setExtraNow("focus_next_only", if (on) "true" else "false")
+
+    /** The work window the day planner packs into. */
+    fun workHours(): Pair<java.time.LocalTime, java.time.LocalTime> {
+        val raw = extra("work_hours") ?: "09:00-18:00"
+        val start = runCatching { java.time.LocalTime.parse(raw.substringBefore('-')) }.getOrNull() ?: java.time.LocalTime.of(9, 0)
+        val end = runCatching { java.time.LocalTime.parse(raw.substringAfter('-')) }.getOrNull() ?: java.time.LocalTime.of(18, 0)
+        return start to end
+    }
+
+    fun setWorkHours(start: java.time.LocalTime, end: java.time.LocalTime) =
+        setExtraNow("work_hours", "%02d:%02d-%02d:%02d".format(start.hour, start.minute, end.hour, end.minute))
+
+    fun defaultTaskMin(): Int = minutes("default_task_min", 25)
+    fun planBufferMin(): Int = minutes("plan_buffer_min", 10)
+
+    fun morningSummary(): Boolean = extra("morning_summary") == "true"
+    fun setMorningSummary(on: Boolean) = setExtraNow("morning_summary", if (on) "true" else "false")
+
+    fun morningSummaryAt(): java.time.LocalTime =
+        runCatching { java.time.LocalTime.parse(extra("morning_summary_at") ?: "07:30") }.getOrNull() ?: java.time.LocalTime.of(7, 30)
+
+    fun setMorningSummaryAt(at: java.time.LocalTime) =
+        setExtraNow("morning_summary_at", "%02d:%02d".format(at.hour, at.minute))
+
+    fun inboxRetentionDays(): Int = (extra("inbox_retention_days")?.toIntOrNull() ?: 30).coerceIn(1, 365)
+    fun setInboxRetentionDays(days: Int) = setExtraNow("inbox_retention_days", days.coerceIn(1, 365).toString())
+
+    /** Packages whose notifications never reach the inbox (V17: local mute, no model). */
+    fun inboxMuted(): Set<String> = extra("inbox_muted")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+    fun setInboxMuted(pkgs: Set<String>) = setExtraNow("inbox_muted", pkgs.joinToString(","))
+
+    /** The habit grid and its streaks start on this day; the local week, never a fixed Monday. */
+    fun habitWeekStart(): java.time.DayOfWeek = java.time.DayOfWeek.of(
+        // Stored as the ISO number; the plan's brief wrote "mon", so both shapes are read.
+        (extra("habit_week_start")?.let { raw ->
+            raw.toIntOrNull() ?: java.time.DayOfWeek.entries.firstOrNull { it.name.startsWith(raw.trim().uppercase()) }?.value
+        } ?: 1).coerceIn(1, 7)
+    )
+
+    fun setHabitWeekStart(day: java.time.DayOfWeek) = setExtraNow("habit_week_start", day.value.toString())
+
+    /** Off by default: triage only suggests, never writes to the task list on its own (V5). */
+    fun inboxAutoTask(): Boolean = extra("inbox_auto_task") == "true"
+    fun setInboxAutoTask(on: Boolean) = setExtraNow("inbox_auto_task", if (on) "true" else "false")
+
     fun apiKey(p: Provider = _state.value.provider): String? = secrets.getString("key_${p.name}", null)
     fun setApiKey(p: Provider, key: String) { secrets.edit().putString("key_${p.name}", key.trim()).apply(); _state.value = read() }
     fun clearApiKey(p: Provider) { secrets.edit().remove("key_${p.name}").apply(); _state.value = read() }
+
+    /**
+     * Commit a provider setup once, only after it validated and its key check succeeded. The encrypted key and the
+     * plain provider/baseUrl/model/helperModel/allowHttp/mode fields move together: a failed plain write restores the
+     * key, and an interrupted cross-store commit is restored by [recoverProviderCommit] on the next start. Nothing is
+     * published until both stores hold the new configuration.
+     */
+    fun commitProviderConfig(config: ProviderConfig, model: String) {
+        val problem = config.validate()
+        require(problem == null) { "Invalid provider configuration: $problem" }
+        val p = config.provider
+        val key = config.apiKey.trim()
+        val chosen = model.trim().ifBlank { config.model.trim() }.ifBlank { p.defaultModel }
+        val helper = p.helperModel
+        val prev = _state.value
+        val prevKey = apiKey(prev.provider)
+        val marker = org.json.JSONObject()
+            .put("provider", prev.provider.name).put("baseUrl", prev.baseUrl).put("model", prev.model)
+            .put("helperModel", prev.helperModel).put("allowHttp", prev.allowHttp).put("mode", prev.mode.name)
+            .put("key", prevKey ?: "")
+        if (!secrets.edit().putString(PROVIDER_COMMIT_BACKUP, marker.toString()).commit()) {
+            throw IllegalStateException("Could not save the previous provider configuration")
+        }
+        try {
+            val secretOk = secrets.edit().putString("key_${p.name}", key).commit()
+            val plainOk = prefs.edit()
+                .putString("provider", p.name)
+                .putString("baseUrl", (config.baseUrl.ifBlank { p.baseUrl }).trim().trimEnd('/'))
+                .putString("model", chosen)
+                .putString("helperModel", helper)
+                .putBoolean("allowHttp", config.allowHttp)
+                .putString("mode", PowerMode.API_KEY.name)
+                .commit()
+            if (!secretOk || !plainOk) throw IllegalStateException("Could not save the provider configuration")
+            secrets.edit().remove(PROVIDER_COMMIT_BACKUP).apply()
+            _state.value = read()
+        } catch (t: Throwable) {
+            secrets.edit().apply {
+                if (prevKey.isNullOrBlank()) remove("key_${prev.provider.name}") else putString("key_${prev.provider.name}", prevKey)
+            }.commit()
+            prefs.edit()
+                .putString("provider", prev.provider.name).putString("baseUrl", prev.baseUrl).putString("model", prev.model)
+                .putString("helperModel", prev.helperModel).putBoolean("allowHttp", prev.allowHttp).putString("mode", prev.mode.name)
+                .commit()
+            secrets.edit().remove(PROVIDER_COMMIT_BACKUP).apply()
+            _state.value = read()
+            throw t
+        }
+    }
+
+    /** Pending OAuth attempts: a small, sensitive JSON list that lives only in encrypted preferences. */
+    fun pendingAuthJson(): String? = secrets.getString(PENDING_AUTH, null)
+    fun setPendingAuthJson(json: String?) {
+        secrets.edit().apply { if (json.isNullOrBlank()) remove(PENDING_AUTH) else putString(PENDING_AUTH, json) }.apply()
+    }
+
+    private fun recoverProviderCommit() {
+        val raw = secrets.getString(PROVIDER_COMMIT_BACKUP, null) ?: return
+        runCatching {
+            val o = org.json.JSONObject(raw)
+            val provider = Provider.valueOf(o.optString("provider", Provider.ANTHROPIC.name))
+            val key = o.optString("key")
+            secrets.edit().apply { if (key.isBlank()) remove("key_${provider.name}") else putString("key_${provider.name}", key) }.commit()
+            prefs.edit()
+                .putString("provider", provider.name).putString("baseUrl", o.optString("baseUrl", provider.baseUrl))
+                .putString("model", o.optString("model", provider.defaultModel))
+                .putString("helperModel", o.optString("helperModel", provider.helperModel))
+                .putBoolean("allowHttp", o.optBoolean("allowHttp", false))
+                .putString("mode", o.optString("mode", PowerMode.NONE.name))
+                .commit()
+        }
+        secrets.edit().remove(PROVIDER_COMMIT_BACKUP).apply()
+    }
+
+    private companion object {
+        const val PROVIDER_COMMIT_BACKUP = "provider_commit_backup"
+        const val PENDING_AUTH = "pending_auth"
+    }
 
     fun composioKey(): String? = secrets.getString("composio", null)
     fun setComposioKey(key: String?) {
@@ -228,6 +388,19 @@ class SettingsStore(context: Context) {
         val all = composioApps().toMutableMap()
         apps.forEach { (slug, about) -> if (about.isNotBlank() || slug !in all) all[slug] = about }
         prefs.edit().putString("composio_apps", org.json.JSONObject(all as Map<*, *>).toString()).apply()
+    }
+
+    /** The user's own PayPal REST app (client ID and secret). Sandbox only for now: live mode isn't offered in the app yet. */
+    fun paypal(): com.past9.phoneaos.paypal.PayPalCreds? {
+        val id = secrets.getString("paypal_id", null)?.takeIf { it.isNotBlank() } ?: return null
+        val secret = secrets.getString("paypal_secret", null)?.takeIf { it.isNotBlank() } ?: return null
+        return com.past9.phoneaos.paypal.PayPalCreds(id, secret, live = false)
+    }
+    fun setPayPal(clientId: String?, secret: String?) {
+        secrets.edit().apply {
+            if (clientId.isNullOrBlank() || secret.isNullOrBlank()) { remove("paypal_id"); remove("paypal_secret") }
+            else { putString("paypal_id", clientId.trim()); putString("paypal_secret", secret.trim()) }
+        }.apply(); _state.value = read()
     }
 
     /** Stable per-install id: our Composio user id, so connections survive restarts. */
@@ -305,6 +478,16 @@ class SettingsStore(context: Context) {
     fun secret(key: String): String? = secrets.getString("s_$key", null)
     fun setSecret(key: String, value: String?) { secrets.edit().apply { if (value.isNullOrEmpty()) remove("s_$key") else putString("s_$key", value) }.apply() }
 
+    /**
+     * The same write as [setSecret], on disk before it returns. A machine credential commit needs to know whether the
+     * encrypted blob really landed, because the pointer that publishes it must never outrun it.
+     */
+    fun setSecretNow(key: String, value: String?): Boolean = try {
+        secrets.edit().apply { if (value.isNullOrEmpty()) remove("s_$key") else putString("s_$key", value) }.commit()
+    } catch (e: Exception) {
+        false
+    }
+
     // ---- browser: sites that need advanced browser features, and the agent's voice in WhatsApp calls --------------------
 
     /** Sites the browser lets use shared memory (SharedArrayBuffer). Starts as [com.past9.phoneaos.browser.IsolatedOrigins.DEFAULT]; an emptied list stays empty. */
@@ -315,12 +498,36 @@ class SettingsStore(context: Context) {
     fun isolatedOrigins(): List<String> = com.past9.phoneaos.browser.IsolatedOrigins.parse(extra("isolated_origins"))
     /** Adds what the user typed. Returns why not, or null when it was added. */
     fun addIsolatedOrigin(input: String): String? {
-        val (list, error) = com.past9.phoneaos.browser.IsolatedOrigins.add(isolatedOrigins(), input)
-        if (error == null) setExtraNow("isolated_origins", com.past9.phoneaos.browser.IsolatedOrigins.encode(list))
-        return error
+        val (list, bad) = com.past9.phoneaos.browser.IsolatedOrigins.add(isolatedOrigins(), input)
+        if (bad == null) setExtraNow("isolated_origins", com.past9.phoneaos.browser.IsolatedOrigins.encode(list))
+        return bad?.why
+    }
+    /** The typed reason, for the localized inline error. */
+    fun addIsolatedOriginTyped(input: String): com.past9.phoneaos.browser.IsolatedOrigins.Parsed.Bad? {
+        val (list, bad) = com.past9.phoneaos.browser.IsolatedOrigins.add(isolatedOrigins(), input)
+        if (bad == null) setExtraNow("isolated_origins", com.past9.phoneaos.browser.IsolatedOrigins.encode(list))
+        return bad
     }
     fun removeIsolatedOrigin(origin: String) =
         setExtraNow("isolated_origins", com.past9.phoneaos.browser.IsolatedOrigins.encode(com.past9.phoneaos.browser.IsolatedOrigins.remove(isolatedOrigins(), origin)))
+    /**
+     * Puts a removed origin back, for the undo of a remove. False when it is already there: a list that changed
+     * since keeps its newer state instead of gaining a duplicate.
+     */
+    fun restoreIsolatedOrigin(origin: String): Boolean {
+        val list = isolatedOrigins()
+        if (list.any { it.equals(origin, ignoreCase = true) }) return false
+        setExtraNow("isolated_origins", com.past9.phoneaos.browser.IsolatedOrigins.encode(list + origin))
+        return true
+    }
+
+    /** Undo at the removed index; a newer list keeps everything and only gains the missing origin. */
+    fun restoreIsolatedOriginAt(origin: String, index: Int): Boolean {
+        val (list, restored) = com.past9.phoneaos.browser.IsolatedOrigins.restore(isolatedOrigins(), origin, index)
+        if (!restored) return false
+        setExtraNow("isolated_origins", com.past9.phoneaos.browser.IsolatedOrigins.encode(list))
+        return true
+    }
 
     /** Let the agent speak in WhatsApp Web calls (the call audio bridge). Off until the user turns it on. */
     fun callBridgeOn(): Boolean = extra("call_bridge_on") == "true"
@@ -339,9 +546,15 @@ class SettingsStore(context: Context) {
     }
     /** Adds what the user typed. Returns why not, or null when it was added. */
     fun addCallTestNumber(input: String): String? {
-        val (list, error) = com.past9.phoneaos.browser.CallTestAccounts.add(callTestNumbers(), input)
-        if (error == null) setExtraNow("call_test_numbers", com.past9.phoneaos.browser.CallTestAccounts.encode(list))
-        return error
+        val (list, why) = com.past9.phoneaos.browser.CallTestAccounts.add(callTestNumbers(), input)
+        if (why == null) setExtraNow("call_test_numbers", com.past9.phoneaos.browser.CallTestAccounts.encode(list))
+        return why
+    }
+    /** The typed reason, for the localized inline error. */
+    fun addCallTestNumberTyped(input: String): com.past9.phoneaos.browser.CallTestAccounts.Parsed.Bad? {
+        val (list, bad) = com.past9.phoneaos.browser.CallTestAccounts.addTyped(callTestNumbers(), input)
+        if (bad == null) setExtraNow("call_test_numbers", com.past9.phoneaos.browser.CallTestAccounts.encode(list))
+        return bad
     }
     /** Removing the last number turns the switch off with it. */
     fun removeCallTestNumber(number: String) {
@@ -349,12 +562,27 @@ class SettingsStore(context: Context) {
         setExtraNow("call_test_numbers", if (left.isEmpty()) null else com.past9.phoneaos.browser.CallTestAccounts.encode(left))
         if (left.isEmpty()) setExtraNow("call_test_on", null)
     }
+    /** Undo a number at its old index and old switch state. */
+    fun restoreCallTestNumber(number: String, index: Int, wasOn: Boolean): Boolean {
+        val (list, restored) = com.past9.phoneaos.browser.CallTestAccounts.restore(callTestNumbers(), number, index)
+        if (!restored) return false
+        setExtraNow("call_test_numbers", com.past9.phoneaos.browser.CallTestAccounts.encode(list))
+        setExtraNow("call_test_on", if (wasOn) "true" else null)
+        return true
+    }
 
     fun extra(key: String): String? = prefs.getString("x_$key", null)
     fun setExtra(key: String, value: String?) { prefs.edit().apply { if (value == null) remove("x_$key") else putString("x_$key", value) }.apply() }
 
     /** The same store as [setExtra], but on disk before it returns. For the few switches that must survive the app being killed right after. */
     fun setExtraNow(key: String, value: String?) { prefs.edit().apply { if (value == null) remove("x_$key") else putString("x_$key", value) }.commit() }
+
+    /** [setExtraNow] that reports whether the write really reached the disk. */
+    fun setExtraNowResult(key: String, value: String?): Boolean = try {
+        prefs.edit().apply { if (value == null) remove("x_$key") else putString("x_$key", value) }.commit()
+    } catch (e: Exception) {
+        false
+    }
 
     fun resetAll() { prefs.edit().clear().apply(); secrets.edit().clear().apply(); _state.value = read() }
 }

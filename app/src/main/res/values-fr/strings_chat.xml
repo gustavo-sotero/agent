@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">Ta journée</string>
+    <string name="ui_drawer_agent">Agent</string>
     <string name="chat_earlier_messages">Messages précédents</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d nouveau</item>
@@ -106,6 +108,9 @@
     <string name="chat_send">Envoyer (balayez vers le haut pour une réponse vocale)</string>
     <string name="ui_card_didnt_refresh">Non actualisée</string>
     <string name="ui_open">Ouvrir</string>
+    <string name="ui_open_menu">Ouvrir le menu</string>
+    <string name="ui_undo">Annuler</string>
+    <string name="chat_new_conversation">Nouvelle conversation</string>
     <string name="ui_card_updated">Mise à jour %1$s</string>
     <string name="ui_card_eyebrow">CARTE</string>
     <string name="ui_card_deleted">Cette carte a été supprimée</string>
@@ -200,4 +205,11 @@
     <string name="openui_sent">Envoyé</string>
     <string name="openui_rated">Noté %1$s sur 5</string>
     <string name="openui_rated_reviews">Noté %1$s sur 5, %2$s avis</string>
+    <string name="chat_sending">Envoi</string>
+    <string name="chat_preparing_voice">Préparation de ton message vocal</string>
+    <string name="chat_photo_removed">Photo retirée.</string>
+    <string name="chat_document_removed">Document retiré.</string>
+    <string name="chat_history_position">%1$d–%2$d sur %3$d</string>
+    <string name="chat_history_beginning">Début</string>
+    <string name="chat_history_later">Messages suivants</string>
 </resources>

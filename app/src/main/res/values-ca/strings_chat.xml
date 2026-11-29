@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">El teu dia</string>
+    <string name="ui_drawer_agent">Agent</string>
     <string name="chat_earlier_messages">Missatges anteriors</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d nou</item>
@@ -106,6 +108,9 @@
     <string name="chat_send">Envia (llisca cap amunt per a una resposta de veu)</string>
     <string name="ui_card_didnt_refresh">No s\'ha actualitzat</string>
     <string name="ui_open">Obre</string>
+    <string name="ui_open_menu">Obre el menú</string>
+    <string name="ui_undo">Desfés</string>
+    <string name="chat_new_conversation">Conversa nova</string>
     <string name="ui_card_updated">Actualitzada %1$s</string>
     <string name="ui_card_eyebrow">TARGETA</string>
     <string name="ui_card_deleted">Aquesta targeta s\'ha suprimit</string>
@@ -200,4 +205,11 @@
     <string name="openui_sent">Enviat</string>
     <string name="openui_rated">Valorat amb %1$s sobre 5</string>
     <string name="openui_rated_reviews">Valorat amb %1$s sobre 5, %2$s ressenyes</string>
+    <string name="chat_sending">S\'enviant</string>
+    <string name="chat_preparing_voice">S\'està preparant el missatge de veu</string>
+    <string name="chat_photo_removed">Foto eliminada.</string>
+    <string name="chat_document_removed">Document eliminat.</string>
+    <string name="chat_history_position">%1$d–%2$d de %3$d</string>
+    <string name="chat_history_beginning">Inici</string>
+    <string name="chat_history_later">Missatges posteriors</string>
 </resources>

@@ -11,7 +11,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -116,9 +120,9 @@ open class AssistShotsTest(private val dark: Boolean) {
         var answered: Pair<Long, String>? = null
         val item = row(12, "question", "APPROVAL|Send a WhatsApp message to Sam|Running ten minutes late, start without me.", JSONObject().put("options", JSONArray(listOf("Approve", "Decline"))))
         sheet("08-approval", AssistView(AssistPhase.APPROVAL, heard = "Tell Sam I'm running ten minutes late", card = item), actions = AssistActions(onAnswer = { id, o -> answered = id to o })) {
-            rule.onNodeWithText("Hold to approve").assertIsDisplayed()
+            // One tap each now (D9): the sheet says Approve, and Approve is one tap.
+            rule.onNodeWithText("Approve").assertIsDisplayed()
             rule.onNodeWithText("Send a WhatsApp message to Sam").assertIsDisplayed()
-            // Declining is one tap; approving is never one tap.
             rule.onNodeWithText("Decline").performClick()
         }
         assertEquals(12L to "Decline", answered)
@@ -157,18 +161,75 @@ open class AssistShotsTest(private val dark: Boolean) {
     }
 
     @Test fun settingsHasTheDefaultAssistantRow() {
-        rule.mainClock.autoAdvance = false
+        // Scrolling a lazy list needs the clock to advance; the screenshot below is still taken deliberately.
+        rule.mainClock.autoAdvance = true
         rule.setContent { AppTheme(dark = dark) { SettingsScreen(AgentSettings(onboarded = true, agentName = "Nova"), RuntimeInfo(false, 0, false, ""), "0.0.0", SettingsActions()) } }
-        rule.mainClock.advanceTimeBy(800)
+        rule.waitForIdle()
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Default assistant"))
         rule.onNodeWithText("Default assistant").assertExists()
         // Not the phone's assistant in a test: the row says off and how to turn it on.
-        rule.onNodeWithText(AssistRole.line(false)).assertExists()
+        rule.onNodeWithText(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().getString(AssistRole.line(false))).assertExists()
         // Bring the Voice section up the screen for the picture.
         rule.onRoot().performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.45f, durationMillis = 300) }
         rule.mainClock.advanceTimeBy(1500)
         rule.onNodeWithText("Default assistant").assertIsDisplayed()
         rule.onRoot().captureRoboImage(file("13-settings-row"))
     }
+    @Test fun roleReleaseIsExplicitAndFailureOffersRetry() {
+        var releases = 0
+        var succeed = false
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            AppTheme(dark = dark) {
+                CompositionLocalProvider(LocalSheetPreview provides true) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                        AssistantSheet("Nova", onDismiss = {}, held = true, readScreen = true, readPicture = false,
+                            steps = AssistRole.guide("Agent"), onReleaseSettings = { releases++; succeed })
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(900)
+        rule.onNodeWithText("Android owns the assistant role", substring = true).assertExists()
+        // Scrolling is an animation: let the clock run while the sheet moves.
+        rule.mainClock.autoAdvance = true
+        rule.onNodeWithText("Release assistant role").performScrollTo().performClick()
+        rule.mainClock.advanceTimeBy(500)
+        assertEquals(1, releases)
+        rule.onNodeWithText("Settings could not be opened", substring = true).assertExists()
+        rule.onNodeWithText("Retry").performScrollTo().performClick()
+        rule.mainClock.advanceTimeBy(500)
+        assertEquals(2, releases)
+    }
+
+    @Test fun aDisabledAssistantControlAlwaysSaysWhy() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            AppTheme(dark = dark) {
+                CompositionLocalProvider(LocalSheetPreview provides true) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                        AssistantSheet("Nova", onDismiss = {}, held = false, readScreen = false, readPicture = false, liveVoice = false, liveSees = false,
+                            steps = AssistRole.guide("Agent"))
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(900)
+        rule.onNodeWithText("Turn on Read screen first.").assertExists()
+        rule.onNodeWithText("Read screen is off. Turn it on above.").assertExists()
+        rule.onNodeWithText("Turn on Live voice first.").assertExists()
+        rule.onNodeWithText("Release assistant role").assertDoesNotExist()
+    }
+    @Test fun releaseUsesTheSameBestFirstSettingsPagesAndIsHonestAboutOwnership() {
+        val ctx: android.content.Context = org.robolectric.RuntimeEnvironment.getApplication()
+        val pages = AssistRole.releaseSettingsIntents(ctx)
+        assertEquals(3, pages.size)
+        assertEquals(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS, pages[0].action)
+        assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pages[2].action)
+        assertEquals(ctx.getString(R.string.assist_role_off), AssistRole.line(false, ctx))
+        assertEquals(ctx.getString(R.string.assist_role_on), AssistRole.line(true, ctx))
+    }
+
 }
 
 /** The same shots on a narrow phone (360dp wide). */
@@ -181,4 +242,5 @@ class AssistShots360Test(dark: Boolean) : AssistShotsTest(dark) {
         fun params() = listOf(arrayOf<Any>(false), arrayOf<Any>(true))
     }
     override val outDir: String get() = "build/assist/360"
+
 }

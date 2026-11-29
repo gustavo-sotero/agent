@@ -1,6 +1,7 @@
 package com.past9.phoneaos
 
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AddComment
 
 import android.Manifest
 import android.content.Intent
@@ -14,6 +15,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
@@ -31,6 +33,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -50,11 +53,14 @@ import com.past9.phoneaos.data.MemoryRow
 import com.past9.phoneaos.data.PowerMode
 import com.past9.phoneaos.data.Provider
 import com.past9.phoneaos.data.TaskRow
+import com.past9.phoneaos.data.HabitCheckinRow
 import com.past9.phoneaos.system.Speaker
 import com.past9.phoneaos.triggers.Routines
 import com.past9.phoneaos.ui.screens.*
 import com.past9.phoneaos.ui.CardSheet
 import com.past9.phoneaos.ui.CardSheetActions
+import com.past9.phoneaos.ui.goShell
+import com.past9.phoneaos.ui.Routes
 import com.past9.phoneaos.ui.theme.AppTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -63,6 +69,9 @@ import kotlinx.coroutines.flow.first
 class MainActivity : ComponentActivity() {
     /** Text shared in from another app, or a route asked for by a notification. */
     private val incoming = MutableStateFlow<Pair<String?, String?>>(null to null)
+
+    /** This launch is a reminder's full-screen intent: it brings the app up, but it is not the user answering. */
+    private var fsiLaunch = false
 
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(com.past9.phoneaos.system.AppLocale.wrap(newBase))
 
@@ -107,10 +116,13 @@ class MainActivity : ComponentActivity() {
         // Back on the chat with a reply waiting in the shade: it has been read.
         if (com.past9.phoneaos.system.ChatOnScreen.route == "chat") com.past9.phoneaos.system.AndroidPhone.clearReply(this)
         com.past9.phoneaos.triggers.Overnight.onAppOpen(this)
+        // Opening the app is the user seeing the reminder: the ring stops here, so it never outlasts
+        // being noticed. The task and its next attempt are untouched (triggers/Reminders.ringStopped).
+        settleReminderRing()
         // A memory pack pushed over adb (Android/data/<pkg>/files/memory-pack.json) is imported once, on open.
         val g = App.graph(this)
         if (com.past9.phoneaos.data.MemoryPack.pending(this).isNotEmpty()) g.scope.launch {
-            val n = com.past9.phoneaos.data.MemoryPack.importPending(this@MainActivity, g.db.memory())
+            val n = com.past9.phoneaos.data.MemoryPack.importPending(this@MainActivity, g.db)
             if (n > 0) g.db.chat().insert(com.past9.phoneaos.data.ChatItem(kind = "notice", text = resources.getQuantityString(R.plurals.main_memory_pack_added, n, n)))
         }
     }
@@ -118,6 +130,8 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         com.past9.phoneaos.system.ChatOnScreen.resumed = false
+        // The next resume is an opening again, whatever this one was.
+        fsiLaunch = false
         // Leaving the screen: what is in the message boxes and the dictation's words are on disk now.
         com.past9.phoneaos.data.DraftStore.flush()
         com.past9.phoneaos.voice.Dictations.of(this).flush()
@@ -125,6 +139,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (com.past9.phoneaos.voice.shouldPauseNotesOnStop(isChangingConfigurations,
+                getSystemService(android.os.PowerManager::class.java).isInteractive)) {
+            App.graph(this).voiceNotes.stopAll()
+        }
         com.past9.phoneaos.handoff.Handoffs.offScreen()
         com.past9.phoneaos.remote.RemoteHub.onBackground()
         // Swap the home-screen icon to the user's character only once they've left the app.
@@ -132,16 +150,35 @@ class MainActivity : ComponentActivity() {
         if (st.onboarded) runCatching { com.past9.phoneaos.system.Identity.applyLauncherIcon(this, st.mascot, st.accent) }
     }
 
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+        // A resumed activity gets no second onResume, so a tap on an ordinary notification is settled
+        // here; a paused one is settled by the onResume that follows this call.
+        if (com.past9.phoneaos.system.ChatOnScreen.resumed) settleReminderRing()
+    }
+
+    /**
+     * The app was opened: a ring still playing stops, because the user has seen the reminder. A
+     * full-screen launch is the exception — the reminder brings the app up by itself, often on a
+     * locked phone, so that launch alone leaves the sound running; the next real open stops it.
+     */
+    private fun settleReminderRing() {
+        if (!fsiLaunch) com.past9.phoneaos.triggers.ReminderRingService.stop(this)
+        fsiLaunch = false
+    }
 
     private fun handle(i: Intent?) {
         if (i == null) return
+        fsiLaunch = i.getBooleanExtra(EXTRA_FSI, false)
         // A home-screen shortcut to one mini-app.
         i.getStringExtra("miniapp")?.let { com.past9.phoneaos.miniapps.MiniAppsHub.pendingOpen.value = it }
         // An important date's reminder (People): open that person's page.
         i.getStringExtra("person")?.toLongOrNull()?.let { id -> com.past9.phoneaos.people.PeopleNav.open.value = id }
         // A link code (agent://pair?...) from the phone's own camera app, a shared QR, or adb.
         i.data?.takeIf { it.scheme == "agent" && it.host == "pair" }?.let { com.past9.phoneaos.remote.RemoteHub.pendingOffer.value = it.toString(); return }
+        // The focus notification opens the session screen.
+        if (i.getStringExtra("open") == "focus") com.past9.phoneaos.ui.screens.FocusNav.open.value = true
         // A mini-app card in the chat, or the computer opening one here (miniapp_open): agent://miniapp/<id>.
         com.past9.phoneaos.miniapps.MiniAppRules.idFromLink(i.data?.toString())?.let { com.past9.phoneaos.miniapps.MiniAppsHub.pendingOpen.value = it; return }
         // adb hook for checking how notifications look: am start -n <pkg>/.MainActivity --es open testnotify
@@ -205,6 +242,10 @@ class MainActivity : ComponentActivity() {
         }
         if (offerReliability) com.past9.phoneaos.ui.screens.ReliabilitySheet { offerReliability = false }
         val items by remember(dataDb) { dataDb.chat().all() }.collectAsStateWithLifecycle(emptyList())
+        val localDb = g.db
+        // The inbox is this phone's own (notifications never leave it), so it is read from the local database even
+        // when the chat on screen comes from a linked computer.
+        val inboxNeeds by remember(localDb) { localDb.inbox().needsFlow(5) }.collectAsStateWithLifecycle(emptyList())
         val remoteStatus by (remote?.status ?: g.runtime.status).collectAsStateWithLifecycle()
         val liveCards = remote?.cards?.collectAsStateWithLifecycle()?.value
         // ONE working number for the whole app: the Home header, the agents pill and the Working list all count the same
@@ -237,7 +278,22 @@ class MainActivity : ComponentActivity() {
         val liveUi = remote?.let { r -> liveCards?.let { list -> com.past9.phoneaos.remote.LiveCardsUi(list, r::cardView, r::stopCard, r::dismissCard) { chat, name -> openFromCard = chat to name } } }
         val goals by remember(dataDb) { dataDb.tasks().goals() }.collectAsStateWithLifecycle(emptyList())
         val tasks by remember(dataDb) { dataDb.tasks().tasks() }.collectAsStateWithLifecycle(emptyList())
-        val memories by remember(dataDb) { dataDb.memory().all() }.collectAsStateWithLifecycle(emptyList())
+        val habits by remember(dataDb) { dataDb.habits().flow() }.collectAsStateWithLifecycle(emptyList())
+        val habitCheckinRows by remember(dataDb) {
+            // Bounded at the screen's longest window (90 days on the detail sheet), never the whole table.
+            dataDb.habits().checkinsFlow(java.time.LocalDate.now().minusDays(89).toString())
+        }.collectAsStateWithLifecycle(emptyList())
+        val habitMarks = remember(habitCheckinRows) {
+            habitCheckinRows.groupBy { it.habitId }.mapValues { (_, rows) ->
+                rows.mapNotNull { row -> runCatching { java.time.LocalDate.parse(row.date) }.getOrNull()?.let { it to com.past9.phoneaos.habits.HabitMark(row.state, row.count) } }.toMap()
+            }
+        }
+        val reminderStates by remember(dataDb) { dataDb.reminders().states() }.collectAsStateWithLifecycle(emptyList())
+        // The Memory route reads keyset pages per filter; the rest of the app only needs the exact total.
+        val memoryCount by remember(dataDb) { dataDb.memory().countFlow() }.collectAsStateWithLifecycle(0)
+        val memoryStore = remember(dataDb) { com.past9.phoneaos.data.RoomMemoryQueryStore(dataDb.memory()) }
+        // Six pinned-first pages for the Profile, plus the exact total: never the whole table.
+        val memoryPreview = com.past9.phoneaos.ui.rememberLoaded(dataDb, memoryCount) { memoryStore.preview(com.past9.phoneaos.data.MemoryLimits.PREVIEW) }
         // People (issue #13): Home counts who is going quiet. The rows come from the database, the names from the one
         // repository that opens them, so Home never holds a copy in plain text either.
         val personRows by remember(g.db) { g.db.people().all() }.collectAsStateWithLifecycle(emptyList())
@@ -254,6 +310,12 @@ class MainActivity : ComponentActivity() {
             com.past9.phoneaos.people.PeopleNav.open.value = null
             nav.navigate("person/$id") { launchSingleTop = true }
         }
+        val focusToOpen by com.past9.phoneaos.ui.screens.FocusNav.open.collectAsStateWithLifecycle()
+        LaunchedEffect(focusToOpen) {
+            if (!focusToOpen) return@LaunchedEffect
+            com.past9.phoneaos.ui.screens.FocusNav.open.value = false
+            nav.navigate(Routes.Focus) { launchSingleTop = true }
+        }
         LaunchedEffect(openFromCard) {
             val (chat, name) = openFromCard ?: return@LaunchedEffect
             openFromCard = null
@@ -266,12 +328,12 @@ class MainActivity : ComponentActivity() {
         }
         val notifRows by g.db.notifications().recent(200).collectAsStateWithLifecycle(emptyList())
         val backEntry by nav.currentBackStackEntryAsState()
-        val route = backEntry?.destination?.route ?: "home"
+        val route = backEntry?.destination?.route ?: "chat"
         // Is the chat itself on screen? A finished turn reads that before it notifies (issue #15), and a chat opened
         // under a reply notification takes it away: it has been read.
         LaunchedEffect(route) {
             com.past9.phoneaos.system.ChatOnScreen.route = route
-            if (route == "chat") com.past9.phoneaos.system.AndroidPhone.clearReply(this@MainActivity)
+            if (route == com.past9.phoneaos.ui.ChatRoute) com.past9.phoneaos.system.AndroidPhone.clearReply(this@MainActivity)
         }
         val scope = rememberCoroutineScope()
         val ops = remember(remote) { com.past9.phoneaos.remote.DataOps(applicationContext, remote, g.scope) }
@@ -298,17 +360,21 @@ class MainActivity : ComponentActivity() {
         var modelList by remember { mutableStateOf<List<com.past9.phoneaos.agent.ModelInfo>?>(null) }
         var modelErr by remember { mutableStateOf<String?>(null) }
         val onSub = settings.mode == PowerMode.SUBSCRIPTION
-        fun openModels(forHelpers: Boolean = false) {
-            // Linked: the computer picks its own model.
-            if (remote != null) return
-            pickingHelper = forHelpers
-            modelSheet = true; modelList = null; modelErr = null
+        fun reloadModels() {
+            modelList = null; modelErr = null
             scope.launch {
                 runCatching {
                     modelList = if (onSub) com.past9.phoneaos.agent.ModelCatalog.forSubscription(this@MainActivity, settings.subKind)
                     else com.past9.phoneaos.agent.ModelCatalog.forKey(this@MainActivity, settings.provider, g.settings.apiKey(settings.provider).orEmpty(), settings.baseUrl, settings.allowHttp)
-                }.onFailure { modelErr = getString(R.string.main_models_load_failed, it.message) }
+                }.onFailure { modelErr = com.past9.phoneaos.agent.AgentRuntime.friendlyError(it as? Exception ?: RuntimeException(it)) }
             }
+        }
+        fun openModels(forHelpers: Boolean = false) {
+            // Linked: the computer picks its own model.
+            if (remote != null) return
+            pickingHelper = forHelpers
+            modelSheet = true
+            reloadModels()
         }
         val linkState = remote?.state?.collectAsStateWithLifecycle()?.value
         // Linked: no model pill and no machine name in the chat; the computer picks its own model.
@@ -319,6 +385,8 @@ class MainActivity : ComponentActivity() {
             scope.launch { uris.forEach { u -> importImage(u)?.let { box.attachments += it } } }
         }
         var conn by remember { mutableStateOf(ConnectionsState(hasKey = settings.composioEnabled)) }
+        // OAuth attempts: encrypted, bounded, pruned; polling runs only while Connections is resumed.
+        val pendingStore = remember { com.past9.phoneaos.connections.PendingAuthStore({ g.settings.pendingAuthJson() }, { g.settings.setPendingAuthJson(it) }) }
         // Linked to a computer: an app being added, waiting for which of the computer's profiles it goes into.
         var pendingRemote by remember { mutableStateOf<Pair<String, List<Pair<String, String>>>?>(null) }
         val profileList by g.runtime.profiles.profiles.collectAsStateWithLifecycle()
@@ -326,8 +394,36 @@ class MainActivity : ComponentActivity() {
         val ps = g.runtime.profiles
         val profileActions = com.past9.phoneaos.ui.screens.AccountProfileActions(
             onCreate = { n, a, b, c -> ps.create(n, a, c).let { p -> if (b.isNotBlank()) p.copy(browser = b).also { ps.update(it) } else p } },
-            onSave = { ps.update(it) }, onDelete = { ps.delete(it) },
-            onMember = { pid, a, on -> ps.setMember(pid, a, on) }, onRules = { id, r -> ps.setRules(id, r) })
+            onSave = { ps.update(it) },
+            onDelete = { id ->
+                val gone = profileList.firstOrNull { it.id == id }
+                val at = profileList.indexOfFirst { it.id == id }
+                ps.delete(id)
+                // Reversible: put the exact profile back at its place while its id is still free.
+                if (gone != null) com.past9.phoneaos.ui.AppNotice.say(getString(R.string.profile_deleted), getString(R.string.ui_undo), 10_000) {
+                    if (!ps.restore(gone, at)) com.past9.phoneaos.ui.AppNotice.say(getString(R.string.ui_undo_conflict))
+                }
+            },
+            onMember = { pid, a, on -> ps.setMember(pid, a, on) }, onRules = { id, r -> ps.setRules(id, r) },
+            onDuplicate = { id, suffix -> ps.duplicate(id, suffix) },
+            onExport = { uri, finish -> scope.launch {
+                val known = conn.connected.map { c -> com.past9.phoneaos.data.AccountRef(c.id, c.toolkit, c.label) }
+                val n: Int = runCatching {
+                    this@MainActivity.contentResolver.openOutputStream(uri)!!.use { com.past9.phoneaos.data.ProfileTransfer.export(ps.profiles.value, known, it) }
+                    ps.profiles.value.size
+                }.getOrDefault(-1)
+                finish(n)
+            } },
+            onImport = { uri, suffix, finish -> scope.launch {
+                val known = conn.connected.map { c -> com.past9.phoneaos.data.AccountRef(c.id, c.toolkit, c.label) }
+                // Validated whole before one commit; a malformed or oversized file changes nothing.
+                val outcome = runCatching {
+                    this@MainActivity.contentResolver.openInputStream(uri)!!.use { com.past9.phoneaos.data.ProfileTransfer.read("profiles.json", it) }
+                }.fold({ ps.importProfiles(it, known, suffix) }, { e ->
+                    com.past9.phoneaos.data.ProfileImportOutcome.Rejected((e as? com.past9.phoneaos.data.ProfileTransferException)?.error ?: com.past9.phoneaos.data.ProfileTransferError.Malformed)
+                })
+                finish(outcome)
+            } })
         /** An account that was just connected (here or by a helper): ask which profiles it belongs to. */
         var justConnected by remember { mutableStateOf<com.past9.phoneaos.data.AccountRef?>(null) }
         LaunchedEffect(Unit) {
@@ -360,17 +456,7 @@ class MainActivity : ComponentActivity() {
         }
         // The background screen's sheets (peek, setup, recordings): slide-up, drawn once here.
         com.past9.phoneaos.ui.screens.ScreenSheetsHost(settings.agentName.ifBlank { getString(R.string.svc_your_agent) })
-        // Read new replies aloud when the user asked for that.
-        // Only replies that arrive from now on are read out; the history never is.
-        var primed by remember { mutableStateOf(false) }
-        LaunchedEffect(items.lastOrNull()?.id) {
-            if (!primed) { g.markHeard(dataDb.chat().all().first().map { it.id }); primed = true; return@LaunchedEffect }
-            val last = items.lastOrNull() ?: return@LaunchedEffect
-            if (org.json.JSONObject(last.meta).optBoolean("call")) return@LaunchedEffect // already heard it on the call
-            val ears = settings.autoPlayEarphones && g.earphonesIn()
-            // Text replies are never read out (his ruling 5 Oct 17:49): voice comes as voice notes only.
-            if (last.kind == "voice" && ears) g.autoPlayVoice(org.json.JSONObject(last.meta).optString("path"), last.id)
-        }
+        // Agent voice notes play by themselves from the app's own scope (Graph.watchVoiceNotes), in front or not.
 
         // Start CameraX early (no camera is opened, no permission is asked) so the camera card opens fast.
         LaunchedEffect(route) { if (route == "chat") com.past9.phoneaos.camera.CameraWarm.warm(this@MainActivity) }
@@ -378,6 +464,7 @@ class MainActivity : ComponentActivity() {
         // The call button always shows. When this phone can't place the call, a tap says why instead of hiding it.
         var callWhy by remember { mutableStateOf<String?>(null) }
         fun startCall() { g.call.unavailableReason(remote != null)?.let { callWhy = it; return }
+            com.past9.phoneaos.voice.MicAsk.asked = true
             if (androidx.core.content.ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) nav.navigate("call") else micPerm.launch(Manifest.permission.RECORD_AUDIO) }
         val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { conn = conn.copy(notificationsAllowed = it) }
         // The agent asked for a permission mid-task: show Android's prompt and hand the answer back.
@@ -406,6 +493,20 @@ class MainActivity : ComponentActivity() {
         val hubUi by com.past9.phoneaos.voice.DictationHub.ui.collectAsStateWithLifecycle()
         // A dictation the last run of the app was cut off in: its audio and words are safe, say where.
         LaunchedEffect(Unit) { if (com.past9.phoneaos.voice.DictationHub.takeInterrupted()) com.past9.phoneaos.ui.AppNotice.say(getString(R.string.main_dictation_cut_off)) }
+        // Storage ceiling and a full take queue happen while talking: one localized line each, never a blocked Send.
+        LaunchedEffect(Unit) {
+            com.past9.phoneaos.voice.DictationHub.events.collect { e ->
+                com.past9.phoneaos.ui.AppNotice.say(getString(when (e) {
+                    com.past9.phoneaos.voice.DictationHubEvent.StorageFull -> R.string.rec_storage_stop
+                    com.past9.phoneaos.voice.DictationHubEvent.TakeQueueFull -> R.string.rec_queue_full
+                }))
+            }
+        }
+        // A dictation that needs room says exactly what would be deleted, and deletes nothing until confirmed.
+        var dictCleanup by remember { mutableStateOf<com.past9.phoneaos.voice.RecordingCleanupPlan?>(null) }
+        // The microphone refusal: one sheet for a first Try again and for the permanent Open Settings route.
+        var micSheet by remember { mutableStateOf(false) }
+        var micPermanent by remember { mutableStateOf(false) }
         val hubActive = hubUi?.view?.ended == false
         // The screen stays on while he dictates (the mic service also keeps it going if he locks the phone).
         LaunchedEffect(hubActive) {
@@ -418,6 +519,7 @@ class MainActivity : ComponentActivity() {
             cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         }.getOrDefault(false)
         fun startDictation() {
+            g.stopSpeaking()
             val box = dictBox ?: mainBox
             // Only ever adds: a shorter result is ignored, and what he typed or sent since is left alone (voice/Words.kt).
             val writer = com.past9.phoneaos.voice.BoxWriter(box.draft) { android.util.Log.i("AosDictation", it) }
@@ -428,7 +530,20 @@ class MainActivity : ComponentActivity() {
             // saved audio (voice/DictationEngine.kt). The older paths below are for phones that can do neither.
             if (com.past9.phoneaos.voice.DictationHub.supported(this@MainActivity)) {
                 val owner: Any = if (box === mainBox) "main" else box
-                if (com.past9.phoneaos.voice.DictationHub.start(this@MainActivity, owner, box.key) { t, final -> write(t, final) }) return
+                when (val started = com.past9.phoneaos.voice.DictationHub.start(this@MainActivity, owner, box.key) { t, final -> write(t, final) }) {
+                    com.past9.phoneaos.voice.DictationStart.Started -> return
+                    is com.past9.phoneaos.voice.DictationStart.NeedsCleanup -> { dictBox = box; dictCleanup = started.plan; return }
+                    is com.past9.phoneaos.voice.DictationStart.Blocked -> {
+                        say(getString(when (started.reason) {
+                            com.past9.phoneaos.voice.RecordingStorageBlock.PROTECTED_AUDIO -> R.string.rec_blocked_protected
+                            com.past9.phoneaos.voice.RecordingStorageBlock.NOTE_COUNT -> R.string.rec_blocked_notes
+                            com.past9.phoneaos.voice.RecordingStorageBlock.AUDIO_BYTES -> R.string.rec_blocked_bytes
+                            com.past9.phoneaos.voice.RecordingStorageBlock.AUDIO_COUNT -> R.string.rec_blocked_audio
+                        }))
+                        return
+                    }
+                    is com.past9.phoneaos.voice.DictationStart.Failed -> { say(started.reason); return }
+                }
             }
             if (com.past9.phoneaos.voice.SystemDictation.available(this@MainActivity)) {
                 val d = com.past9.phoneaos.voice.SystemDictation(this@MainActivity, onText = { t -> runOnUiThread { write(t) } }, onEnd = done)
@@ -441,7 +556,14 @@ class MainActivity : ComponentActivity() {
             val d = com.past9.phoneaos.voice.Dictation(key, vocab, onText = { t -> runOnUiThread { write(t) } }, onEnd = done)
             dictation = d; dictating = true; d.start()
         }
-        val dictPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) startDictation() else say(getString(R.string.main_mic_needs_permission)) }
+        val dictPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+            if (ok) startDictation() else {
+                // The draft and any call stay exactly as they were; only the way back is offered.
+                val rationale = runCatching { androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(this@MainActivity, Manifest.permission.RECORD_AUDIO) }.getOrDefault(true)
+                micPermanent = com.past9.phoneaos.voice.micRecovery(granted = false, asked = true, rationale = rationale) == com.past9.phoneaos.voice.MicRecoveryAction.SETTINGS
+                micSheet = true
+            }
+        }
         fun toggleMic(box: com.past9.phoneaos.ui.ComposerBox = mainBox) {
             if (com.past9.phoneaos.voice.DictationHub.active) { com.past9.phoneaos.voice.DictationHub.stop(); return }
             val d = dictation
@@ -449,6 +571,7 @@ class MainActivity : ComponentActivity() {
             // A dictation that kept unsent audio: a new one starts fresh (that audio stays on the phone).
             com.past9.phoneaos.voice.DictationHub.dismiss()
             dictBox = box
+            com.past9.phoneaos.voice.MicAsk.asked = true
             if (androidx.core.content.ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startDictation()
             else dictPerm.launch(Manifest.permission.RECORD_AUDIO)
         }
@@ -479,7 +602,7 @@ class MainActivity : ComponentActivity() {
                 return@launch
             }
             val has = g.settings.composioKey() != null
-            conn = conn.copy(remote = false, hasKey = has, loading = has, error = null, notificationsAllowed = notificationsAllowed())
+            conn = conn.copy(remote = false, hasKey = has, loading = has, error = null, notificationsAllowed = notificationsAllowed(), pendingAuth = pendingStore.all())
             if (!has) return@launch
             val ck = g.settings.composioKey()?.trim()
             if (ck != null && com.past9.phoneaos.tools.ComposioConnect.isConsumerKey(ck)) {
@@ -491,14 +614,15 @@ class MainActivity : ComponentActivity() {
                 val catalog = com.past9.phoneaos.tools.AppCatalog
                 val apps = (catalog.popular + catalog.known(g.settings.composioApps()) + conn.toolkits).distinctBy { it.slug }
                 conn = conn.copy(consumer = true, toolkits = apps)
-                fun rows(st: Map<String, List<com.past9.phoneaos.tools.ComposioConnect.Account>>) = st.values.flatten().filter { it.status == "ACTIVE" }
+                // Every account, ACTIVE or not: a pending or failed sign-in is shown truthfully, not dropped.
+                fun rows(st: Map<String, List<com.past9.phoneaos.tools.ComposioConnect.Account>>) = st.values.flatten().distinctBy { it.id }
                     .map { a -> com.past9.phoneaos.tools.Connection(a.id, a.slug, a.status, a.label.ifBlank { a.slug }) }
                 try {
                     val st = cc.accounts(ck, apps.map { it.slug })
                     // A reconnected app has a new account id: profiles move onto it.
                     st.forEach { (slug, accs) -> g.runtime.profiles.followReconnected(slug, accs.filter { it.status == "ACTIVE" }.map { com.past9.phoneaos.data.AccountRef(it.id, slug, it.label.ifBlank { com.past9.phoneaos.tools.AppCatalog.name(slug) }) }) }
                     // One row per signed-in account: four Gmails show as four lines, each with its email.
-                    conn = conn.copy(loading = false, connected = rows(st))
+                    conn = conn.copy(loading = false, connected = rows(st), pendingAuth = pendingStore.all())
                     // A started-but-unfinished sign-in is just an expired link here: the app stays in the list with Connect.
                 } catch (e: Exception) { conn = conn.copy(loading = false, error = getString(R.string.main_composio_unreachable, e.message)) }
                 // Then look for apps made for this account (they're in no catalogue) and add any new ones with their accounts.
@@ -514,23 +638,153 @@ class MainActivity : ComponentActivity() {
                 val t = g.runtime.composio.toolkits(); conn = conn.copy(toolkits = t, loading = false)
             } catch (e: Exception) { conn = conn.copy(loading = false, error = getString(R.string.main_composio_unreachable, e.message)) }
         }
-        fun go(r: String) { if (r == "home") nav.popBackStack("home", false) else nav.navigate(r) { popUpTo("home"); launchSingleTop = true } }
+        val drawer = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
+        // One navigation entry point for the sidebar: the chat stays underneath, every screen keeps its state, and a
+        // tap on the route you are already on only closes the drawer.
+        fun go(r: String) { nav.goShell(r, route) }
         val cards by g.cards.cards.collectAsStateWithLifecycle()
         val miniApps by com.past9.phoneaos.miniapps.MiniAppsHub.apps.collectAsStateWithLifecycle()
         LaunchedEffect(Unit) { com.past9.phoneaos.miniapps.MiniAppsHub.pendingOpen.collect { id -> if (id != null) { nav.navigate("miniapp/$id") { launchSingleTop = true }; com.past9.phoneaos.miniapps.MiniAppsHub.pendingOpen.value = null } } }
+        // The watcher only proposes; the morning summary only reads the plan the user applied.
+        LaunchedEffect(Unit) {
+            com.past9.phoneaos.triggers.Replanner.install(applicationContext)
+            com.past9.phoneaos.triggers.MorningSummary.sync(applicationContext)
+            // Opening the app is the one moment the watcher can look at today's plan without waiting for its
+            // half-hour tick; it still only posts the offer, never writes.
+            runCatching { com.past9.phoneaos.triggers.Replanner.check(applicationContext) }
+        }
         var openCard by remember { mutableStateOf<String?>(null) }
-        val needStore = remember { NeedStore.of(applicationContext) }
+        // Home's quick capture opens the same new-task sheet the list uses.
+        var captureTask by remember { mutableStateOf(false) }
+        // A new conversation started here or from Settings: its undo is an in-memory snapshot, and a paired phone
+        // asks first because the chat being cleared is the computer's.
+        var askNewChat by remember { mutableStateOf(false) }
+        var newChatSheet by remember { mutableStateOf(false) }
+        val profileProjects = rememberProfileProjects()
+        val needStore = com.past9.phoneaos.ui.rememberLoaded(Unit) { NeedStore.of(applicationContext) }
+        val nextCommitment = nextCommitmentCard()
+        var planReload by remember { mutableStateOf(0) }
+        // An apply that happens outside this composition (the replan notice, the watcher) still has to move the card.
+        val planChange by com.past9.phoneaos.plan.PlanSignals.changes.collectAsStateWithLifecycle()
+        // One state machine, never a boolean: loading, a day to apply, a failure with Retry, or why not here (D2).
+        var planState by remember { mutableStateOf<com.past9.phoneaos.ui.cards.PlanSheetState>(com.past9.phoneaos.ui.cards.PlanSheetState.Closed) }
+        // A linked computer owns the day: a local plan would diverge from it, so planning is not offered (H4).
+        val linkedNow = com.past9.phoneaos.remote.RemoteHub.link.collectAsStateWithLifecycle().value?.on == true
+        val planBlocks = com.past9.phoneaos.ui.rememberLoaded(planReload, planChange) {
+            val row = runCatching { g.db.plans().plan(java.time.LocalDate.now().toString()) }.getOrNull()
+            row?.let { com.past9.phoneaos.tools.PlanTools.decode(it.json) } ?: emptyList()
+        } ?: emptyList()
         var refreshingCard by remember { mutableStateOf<String?>(null) }
         val home = HomeState(settings.agentName, settings.userName, status, items, goals, tasks, routines,
             notifRows.count { it.postedAt > System.currentTimeMillis() - 86_400_000L }, settings.notifApps.size, browserLive, cards = cards.filter { it.pinned }, miniApps = miniApps,
-            people = everyPerson)
-        val barRoutes = setOf("home", "tasks", "memory", "routines", "connections")
-        // The floating bar sits above the system navigation inset. Pages built on SubScreen already get that inset from
-        // their scaffold; Home draws to the screen edge, so it adds the inset itself (3-button navigation is 48dp).
+            people = everyPerson, inbox = inboxNeeds, nextCommitment = nextCommitment, timeline = planBlocks,
+            habits = habits, habitMarks = habitMarks,
+            quiet = com.past9.phoneaos.triggers.Wakes.quiet(applicationContext),
+            focusNextOnly = g.settings.focusNextOnly())
+        fun loadPlan(useCalendar: Boolean) {
+            planState = com.past9.phoneaos.ui.cards.PlanSheetState.Loading
+            scope.launch {
+                planState = runCatching {
+                    com.past9.phoneaos.tools.PlanTools(applicationContext, dataDb).preview(useCalendar = useCalendar)
+                }.fold(
+                    { preview -> com.past9.phoneaos.ui.cards.PlanSheetState.Ready(preview) },
+                    { e -> com.past9.phoneaos.ui.cards.PlanSheetState.Failed(e.message ?: getString(R.string.plan_failed_line)) },
+                )
+            }
+        }
+        fun openPlan() {
+            if (linkedNow) {
+                planState = com.past9.phoneaos.ui.cards.PlanSheetState.Unavailable(linked = true)
+                return
+            }
+            loadPlan(useCalendar = true)
+        }
+        fun applyPlan(preview: com.past9.phoneaos.plan.PlanPreview) {
+            val date = java.time.LocalDate.now().toString()
+            scope.launch {
+                runCatching {
+                    com.past9.phoneaos.tools.PlanTools(applicationContext, dataDb)
+                        .apply(com.past9.phoneaos.plan.Proposal(preview.blocks, preview.notFit), date)
+                }.onSuccess { receipt ->
+                    planReload++
+                    planState = com.past9.phoneaos.ui.cards.PlanSheetState.Closed
+                    // The receipt says what changed; the undo puts exactly those rows back, and only while they still match.
+                    com.past9.phoneaos.ui.AppNotice.say(
+                        getString(R.string.plan_applied_rows, receipt.scheduled, receipt.cleared),
+                        getString(R.string.ui_undo), 10_000,
+                    ) {
+                        scope.launch {
+                            val undone = runCatching { com.past9.phoneaos.tools.PlanTools(applicationContext, dataDb).undo() }.getOrNull()
+                            planReload++
+                            when {
+                                undone == null || !undone.found -> com.past9.phoneaos.ui.AppNotice.say(getString(R.string.ui_undo_conflict))
+                                undone.conflicts > 0 -> com.past9.phoneaos.ui.AppNotice.say(getString(R.string.plan_undo_conflict, undone.conflicts))
+                            }
+                        }
+                    }
+                }.onFailure { planState = com.past9.phoneaos.ui.cards.PlanSheetState.Failed(it.message ?: getString(R.string.plan_failed_line)) }
+            }
+        }
+        // Nothing floats over the content: the sidebar is the way around, so a list only needs a breath below its last
+        // row. Pages built on SubScreen already get the system inset from their scaffold; Home draws to the screen
+        // edge, and a screen with a FAB passes the inset down too, because the button's padding is what lifts it off a
+        // three-button bar (48dp).
         val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        var barHeightPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-        val barPad = com.past9.phoneaos.ui.barClearance(with(androidx.compose.ui.platform.LocalDensity.current) { barHeightPx.toDp() }, navInset)
+        val listPad = 24.dp
+        val navToday = java.time.LocalDate.now()
+        val dueHabits = habits.filter { it.active && com.past9.phoneaos.habits.HabitPlan.applies(it, navToday) }
+        val habitsDone = dueHabits.count { com.past9.phoneaos.habits.HabitPlan.reached(it, habitMarks[it.id]?.get(navToday)) }
+        val counts = com.past9.phoneaos.ui.NavCounts(
+            tasks = tasks.count { it.owner == "user" && it.status != "done" },
+            memories = memoryCount,
+            routines = routines.count { it.enabled },
+            apps = conn.connected.size,
+            habits = habitsDone,
+            habitsTarget = dueHabits.size,
+        )
+        // The one completion path: a write through DataOps (so a linked computer sees it too), and an undo that puts
+        // the exact previous row back.
+        fun setStatus(t: TaskRow, status: String) {
+            val before = t
+            // The exact row this write produces: the undo may only fire while the stored row still equals it.
+            val mutated = t.copy(status = status, updatedAt = System.currentTimeMillis())
+            runCatching { ops.updateTask(mutated) }
+                .onFailure { com.past9.phoneaos.ui.AppNotice.say(getString(R.string.memory_failed)) }
+                .onSuccess {
+                    if (status != "done") return@onSuccess
+                    com.past9.phoneaos.ui.AppNotice.say(getString(R.string.tasks_done), getString(R.string.ui_undo)) {
+                        // The undo puts the captured row back only while nothing else moved it: a task the agent changed in
+                        // between keeps the newer state instead of being silently reverted.
+                        scope.launch {
+                            val now = runCatching { dataDb.tasks().task(before.id) }.getOrNull()
+                            com.past9.phoneaos.ui.undoCompletion(before, mutated, now)?.let { runCatching { ops.updateTask(it) } }
+                        }
+                    }
+                }
+        }
+        /** One way to start fresh, from the profile, the chat overflow and Settings. */
+        fun startNewChat() {
+            scope.launch {
+                val snap = g.runtime.newConversation()
+                if (snap == null) { askNewChat = true; return@launch }
+                com.past9.phoneaos.ui.AppNotice.say(getString(R.string.chat_new_conversation), getString(R.string.ui_undo), 10_000) {
+                    scope.launch {
+                        // A restore that cannot put every row back must not crash the app or leave a half chat.
+                        runCatching { g.runtime.restoreConversation(snap) }
+                            .onFailure { com.past9.phoneaos.ui.AppNotice.say(getString(R.string.memory_failed)) }
+                    }
+                }
+                nav.navigate("chat") { launchSingleTop = true }
+            }
+        }
+        val profileChatActions = ProfileActions(onBack = { nav.popBackStack() }, onChat = { nav.navigate("chat") },
+            onMemory = { nav.navigate("memory") }, onOpenMemory = { id -> nav.navigate("page/$id") }, onRoutines = { go("routines") }, onStyle = { nav.navigate("style") }, onGoals = { go("tasks") },
+            onProjectChat = { chat, name -> nav.navigate("pchat/" + Uri.encode(chat) + "?name=" + Uri.encode(name)) },
+            onNewMainChat = { startNewChat() })
 
+        com.past9.phoneaos.ui.AppShell(
+            agentName = settings.agentName, counts = counts, current = route, onGo = ::go, drawer = drawer,
+        ) {
         androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
         // Linked: no bar at all while something answers (failover is silent); a bar only when nothing can.
         remote?.let { com.past9.phoneaos.remote.RemoteTroubleBar(it, onDevices = { nav.navigate("linked") { launchSingleTop = true } }) }
@@ -538,18 +792,46 @@ class MainActivity : ComponentActivity() {
             com.past9.phoneaos.ui.ConfirmSheet(androidx.compose.material.icons.Icons.Rounded.Call, getString(R.string.main_calls), getString(R.string.main_calls_need_key), why,
                 confirm = getString(R.string.main_open_settings), onConfirm = { callWhy = null; nav.navigate("settings") { launchSingleTop = true } }, onDismiss = { callWhy = null })
         }
+        // Before a dictation when the phone is at a recording cap: the exact files, then the person's OK.
+        dictCleanup?.let { plan ->
+            com.past9.phoneaos.ui.ConfirmSheet(androidx.compose.material.icons.Icons.Rounded.Delete, getString(R.string.rec_cleanup_eyebrow),
+                getString(R.string.rec_cleanup_title),
+                getString(R.string.rec_cleanup_line, plan.audioOnlyCount, plan.recordingCount),
+                confirm = getString(R.string.rec_cleanup_confirm), destructive = true,
+                onConfirm = {
+                    val target = dictCleanup ?: return@ConfirmSheet
+                    dictCleanup = null
+                    scope.launch {
+                        val cleaned = runCatching { com.past9.phoneaos.voice.Dictations.of(this@MainActivity).applyCleanup(target) }
+                        if (cleaned.isFailure) com.past9.phoneaos.ui.AppNotice.say(getString(R.string.rec_cleanup_failed))
+                        else startDictation()
+                    }
+                },
+                onDismiss = { dictCleanup = null })
+        }
+        if (micSheet) com.past9.phoneaos.voice.MicRecoverySheet(
+            permanent = micPermanent,
+            onTryAgain = { micSheet = false; dictPerm.launch(Manifest.permission.RECORD_AUDIO) },
+            onDismiss = { micSheet = false })
+        if (askNewChat) com.past9.phoneaos.ui.ConfirmSheet(androidx.compose.material.icons.Icons.Rounded.AddComment,
+            getString(R.string.proj_new_chat), getString(R.string.settings_clear_chat), getString(R.string.settings_clear_chat_sub),
+            confirm = getString(R.string.proj_new_chat),
+            onConfirm = { askNewChat = false; g.runtime.clearConversation(); nav.navigate("chat") { launchSingleTop = true } },
+            onDismiss = { askNewChat = false })
         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxWidth().weight(1f)
             .then(if (linkState?.let { com.past9.phoneaos.remote.RemoteTrouble.shows(it) } == true) androidx.compose.ui.Modifier.consumeWindowInsets(WindowInsets.statusBars) else androidx.compose.ui.Modifier)) {
             androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.LocalComposerTools provides composerTools,
                 com.past9.phoneaos.ui.LocalNewProject provides (if (projectsApi != null) ({ newProject = true }) else null)) {
-            NavHost(nav, startDestination = "home") {
+            NavHost(nav, startDestination = com.past9.phoneaos.ui.ChatRoute) {
                 composable("home") {
                     androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surface) {
                         HomeScreen(home, HomeActions(
                             onProfile = { nav.navigate("profile") }, onChat = { nav.navigate("chat") },
                             onAnswer = { id, o -> g.runtime.answer(id, o) },
-                            onToggleTask = { t -> ops.updateTask(t.copy(status = if (t.status == "done") "todo" else "done", updatedAt = System.currentTimeMillis())) },
-                            onTasks = { go("tasks") }, onGoal = { nav.navigate("profile") }, onRoutines = { go("routines") },
+                            onToggleTask = { t -> setStatus(t, if (t.status == "done") "todo" else "done") },
+                            onTasks = { go(Routes.Tasks) }, onGoal = { nav.navigate("profile") }, onRoutines = { go("routines") },
+                            onCapture = { captureTask = true },
+                            onBack = { go(com.past9.phoneaos.ui.ChatRoute) },
                             onSettings = { nav.navigate("settings") }, onCall = { startCall() }, onBrowser = { nav.navigate("browser") }, onNotifications = { nav.navigate("notifications") },
                             onCard = { openCard = it.id },
                             onPeople = { nav.navigate("people") { launchSingleTop = true } }, onPerson = { p -> nav.navigate("person/${p.id}") { launchSingleTop = true } },
@@ -558,40 +840,213 @@ class MainActivity : ComponentActivity() {
                                 is NeedTarget.ChatAt -> { ChatFocus.id.value = t.itemId; nav.navigate("chat") }
                                 is NeedTarget.ProjectChat -> openFromCard = t.chat to getString(R.string.main_project_chat)
                                 is NeedTarget.Task -> { TaskFocus.target = t; go("tasks") }
+                                is NeedTarget.Inbox -> nav.navigate(Routes.Inbox)
                                 is NeedTarget.Gone -> Unit
                             } },
                             needs = needStore,
-                        ), bottomPadding = barPad + 24.dp + navInset)
+                            onInbox = { nav.navigate(Routes.Inbox) },
+                            onNextCommitment = { go(Routes.Tasks) },
+                            onPlanMyDay = { openPlan() },
+                            onFocus = { go(Routes.Focus) },
+                        ), bottomPadding = listPad + navInset)
+                    }
+                    com.past9.phoneaos.ui.cards.PlanSheetHost(
+                        state = planState,
+                        onRetry = { loadPlan(useCalendar = true) },
+                        onWithoutCalendar = { loadPlan(useCalendar = false) },
+                        onApply = { (planState as? com.past9.phoneaos.ui.cards.PlanSheetState.Ready)?.let { applyPlan(it.preview) } },
+                        onDismiss = { planState = com.past9.phoneaos.ui.cards.PlanSheetState.Closed },
+                    )
+                    if (captureTask) com.past9.phoneaos.ui.screens.AddTaskSheet(
+                        onDismiss = { captureTask = false },
+                        onAsk = { prompt -> captureTask = false; g.runtime.send(prompt); nav.navigate("chat") },
+                        onAdd = { row -> captureTask = false; ops.insertTask(row) },
+                    )
+                }
+                composable(Routes.Focus) {
+                    var focusReload by remember { mutableStateOf(0) }
+                    val zone = java.time.ZoneId.systemDefault()
+                    val day = java.time.LocalDate.now(zone)
+                    val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
+                    // Calendar day boundaries, not +24h: a DST day is 23 or 25 hours long.
+                    val until = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                    val focusUi = com.past9.phoneaos.ui.rememberLoaded(focusReload) {
+                        val db = g.db
+                        com.past9.phoneaos.ui.screens.FocusUi(db.focus().running(), db.focus().day(from, until))
+                    }
+                    androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surface) {
+                        com.past9.phoneaos.ui.screens.FocusScreen(
+                            focusUi ?: com.past9.phoneaos.ui.screens.FocusUi(null, emptyList()),
+                            com.past9.phoneaos.ui.screens.FocusActionsUi(
+                                onBack = { nav.popBackStack() },
+                                onStart = { label, minutes -> scope.launch { com.past9.phoneaos.triggers.FocusAlarms.start(this@MainActivity, minutes, label, null); focusReload++ } },
+                                onPause = { scope.launch { com.past9.phoneaos.triggers.FocusActions(this@MainActivity).pause(); focusReload++ } },
+                                onResume = { scope.launch { com.past9.phoneaos.triggers.FocusActions(this@MainActivity).resume(); focusReload++ } },
+                                onExtend = {
+                                    scope.launch {
+                                        // At 120 the +5 has nowhere to go: say why instead of doing nothing (H3).
+                                        if (com.past9.phoneaos.triggers.FocusActions(this@MainActivity).extend() == com.past9.phoneaos.triggers.ExtendOutcome.AtCeiling) {
+                                            com.past9.phoneaos.ui.AppNotice.say(getString(R.string.focus_ceiling))
+                                        }
+                                        focusReload++
+                                    }
+                                },
+                                onStop = { outcome, note -> scope.launch { com.past9.phoneaos.triggers.FocusActions(this@MainActivity).stop(outcome, note); focusReload++ } },
+                            ),
+                            bottomPadding = listPad + navInset,
+                        )
                     }
                 }
                 composable("profile") {
                     androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surface) {
-                        ProfileScreen(home, memories, ProfileActions(onBack = { nav.popBackStack() }, onChat = { nav.navigate("chat") },
-                            onMemory = { nav.navigate("memory") }, onRoutines = { go("routines") }, onStyle = { nav.navigate("style") }, onGoals = { go("tasks") },
-                            onProjectChat = { chat, name -> nav.navigate("pchat/" + Uri.encode(chat) + "?name=" + Uri.encode(name)) },
-                            onNewMainChat = { g.runtime.clearConversation(); nav.navigate("chat") }))
+                        // The range is a view of the same data: goals/routines stay current, steps/memories use updatedAt.
+                        var statsRange by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(com.past9.phoneaos.ui.screens.ProfileRange.MONTH) }
+                        val inRange = com.past9.phoneaos.ui.rememberLoaded(statsRange, memoryCount, dataDb) {
+                            if (statsRange == com.past9.phoneaos.ui.screens.ProfileRange.ALL) memoryCount else memoryStore.countUpdatedSince(statsRange.from())
+                        }
+                        ProfileScreen(home, memoryPreview?.rows.orEmpty(), profileChatActions, profileProjects, memoryTotal = memoryCount,
+                            memoryInRange = inRange, range = statsRange, onRange = { statsRange = it })
                     }
                 }
                 composable("notifications") {
-                    val pm = packageManager
-                    val apps = remember {
-                        val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                        pm.queryIntentActivities(launch, 0).map { it.activityInfo.packageName }.distinct().filter { it != packageName }.mapNotNull { pkg ->
-                            runCatching {
-                                val ai = pm.getApplicationInfo(pkg, 0)
-                                PhoneApp(pkg, pm.getApplicationLabel(ai).toString(), runCatching { pm.getApplicationIcon(ai).toBitmap(96, 96).asImageBitmap() }.getOrNull())
-                            }.getOrNull()
-                        }
-                    }
-                    val access = remember(backEntry) { androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(this@MainActivity).contains(packageName) }
+                    val apps by com.past9.phoneaos.system.AppIndex.apps(this@MainActivity).collectAsStateWithLifecycle(emptyList())
+                    // A Binder read; once per entry, off the main thread. Re-entering the route reads it again.
+                    val access = com.past9.phoneaos.ui.rememberLoaded(Unit) {
+                        androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(this@MainActivity).contains(packageName)
+                    } ?: false
                     NotificationsScreen(access, apps, settings.notifApps, notifRows, NotificationsActions(
                         onBack = { nav.popBackStack() },
                         onToggle = { pkg, on -> g.settings.setNotifApp(pkg, on); if (!on) scope.launch { g.db.notifications().forget(pkg) } },
                         onGrantAccess = { runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } },
-                    ))
+                        onInbox = { nav.navigate(Routes.Inbox) },
+                    ), loading = apps.isEmpty())
+                }
+                composable(Routes.Inbox) {
+                    LaunchedEffect(Unit) {
+                        scope.launch {
+                            com.past9.phoneaos.inbox.InboxTriage.ensure(applicationContext)
+                            com.past9.phoneaos.inbox.InboxTriage.run(applicationContext)
+                        }
+                    }
+                    // One query for the whole screen, grown on demand: the list starts at 50 rows and
+                    // asks for 50 more when the reader reaches the end, so hundreds of items cost
+                    // hundreds only if the user actually scrolls that far.
+                    var inboxLimit by rememberSaveable { mutableIntStateOf(50) }
+                    val inboxRows by remember(g.db, inboxLimit) { g.db.inbox().flow(inboxLimit) }.collectAsStateWithLifecycle(emptyList())
+                    com.past9.phoneaos.ui.screens.InboxScreen(
+                        items = inboxRows,
+                        hasMore = inboxRows.size >= inboxLimit,
+                        onMore = { inboxLimit += 50 },
+                        actions = com.past9.phoneaos.ui.screens.InboxActions(
+                            onBack = { nav.popBackStack() },
+                            onToTask = { item -> scope.launch { com.past9.phoneaos.inbox.InboxActions(applicationContext, g.db).toTask(item.id) } },
+                            onSnooze = { item, minutes -> scope.launch { com.past9.phoneaos.inbox.InboxActions(applicationContext, g.db).snooze(item.id, minutes) } },
+                            onArchive = { item ->
+                                scope.launch {
+                                    com.past9.phoneaos.inbox.InboxActions(applicationContext, g.db).archive(item.id)
+                                    // Archive is reversible for ten seconds; Mute is not, so it confirms instead.
+                                    com.past9.phoneaos.ui.AppNotice.say(getString(R.string.inbox_archived), getString(R.string.ui_undo), 10_000) {
+                                        scope.launch { com.past9.phoneaos.inbox.InboxActions(applicationContext, g.db).restore(item.id) }
+                                    }
+                                }
+                            },
+                            onMute = { item -> scope.launch { com.past9.phoneaos.inbox.InboxActions(applicationContext, g.db).mute(item.id) } },
+                        ),
+                        bottomPadding = listPad + navInset,
+                    )
+                }
+                composable(Routes.Places) {
+                    var placeBump by remember { mutableIntStateOf(0) }
+                    val places by remember(g.db) { g.db.places().placesFlow() }.collectAsStateWithLifecycle(emptyList())
+                    val triggers = com.past9.phoneaos.ui.rememberLoaded(placeBump) { g.db.places().triggers() } ?: emptyList()
+                    // Re-read on every return: the user may have just allowed location all the time.
+                    val placeLife = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle().value
+                    val environment = com.past9.phoneaos.ui.rememberLoaded(placeBump, placeLife) {
+                        com.past9.phoneaos.places.PlaceLocation.environment(applicationContext)
+                    } ?: com.past9.phoneaos.places.PlaceEnvironment(loading = true)
+                    val placeStore = remember(g.db) { com.past9.phoneaos.places.PlaceStore(applicationContext, g.db) }
+                    var syncMessage by remember { mutableStateOf<String?>(null) }
+                    fun reportFence(r: com.past9.phoneaos.places.Geofences.SyncResult) {
+                        syncMessage = when (r) {
+                            is com.past9.phoneaos.places.Geofences.SyncResult.Registered -> null
+                            is com.past9.phoneaos.places.Geofences.SyncResult.Unavailable -> getString(R.string.places_sync_unavailable)
+                            com.past9.phoneaos.places.Geofences.SyncResult.Failed -> getString(R.string.places_saved_no_sync)
+                        }
+                    }
+                    com.past9.phoneaos.ui.screens.PlacesScreen(
+                        places = places,
+                        triggers = triggers,
+                        environment = environment,
+                        actions = com.past9.phoneaos.ui.screens.PlaceActions(
+                            onBack = { nav.popBackStack() },
+                            onAdd = { draft, done -> scope.launch {
+                                val result = placeStore.save(draft)
+                                if (result is com.past9.phoneaos.places.PlaceSaveResult.Saved) reportFence(result.fenceSync)
+                                placeBump++
+                                done(result)
+                            } },
+                            onEdit = { draft, done -> scope.launch {
+                                val result = placeStore.save(draft)
+                                if (result is com.past9.phoneaos.places.PlaceSaveResult.Saved) reportFence(result.fenceSync)
+                                placeBump++
+                                done(result)
+                            } },
+                            onDelete = { place ->
+                                scope.launch {
+                                    // Captured before the delete: exactly this place and its triggers come back.
+                                    val snapshot = placeStore.delete(place) ?: return@launch
+                                    placeBump++
+                                    com.past9.phoneaos.ui.AppNotice.say(getString(R.string.place_removed), getString(R.string.ui_undo), 10_000) {
+                                        scope.launch {
+                                            if (!placeStore.restore(snapshot).restored) com.past9.phoneaos.ui.AppNotice.say(getString(R.string.ui_undo_conflict))
+                                            placeBump++
+                                        }
+                                    }
+                                }
+                            },
+                            onSimulate = { place, event -> scope.launch { placeStore.simulate(place.id, event); placeBump++ } },
+                            onOpenSettings = { com.past9.phoneaos.tools.PhoneLocation.openAppSettings(this@MainActivity) },
+                            onLookupAddress = { lat, lng, done -> scope.launch {
+                                done(com.past9.phoneaos.places.PlaceAddress.of(applicationContext, lat, lng).takeIf { it.isNotBlank() })
+                            } },
+                            onAddTrigger = { place, draft, done -> scope.launch {
+                                val result = placeStore.saveTrigger(draft)
+                                if (result is com.past9.phoneaos.places.TriggerSaveResult.Saved) reportFence(result.fenceSync)
+                                placeBump++
+                                done(result)
+                            } },
+                            onDeleteTrigger = { _, trigger ->
+                                scope.launch {
+                                    // One trigger, reversible for ten seconds; its fences are resynced by the restore.
+                                    val sync = placeStore.deleteTrigger(trigger)
+                                    reportFence(sync)
+                                    placeBump++
+                                    com.past9.phoneaos.ui.AppNotice.say(getString(R.string.places_trigger_removed), getString(R.string.ui_undo), 10_000) {
+                                        scope.launch {
+                                            val restored = placeStore.restoreTrigger(trigger)
+                                            if (!restored.restored) com.past9.phoneaos.ui.AppNotice.say(getString(R.string.ui_undo_conflict))
+                                            restored.fenceSync?.let(::reportFence)
+                                            placeBump++
+                                        }
+                                    }
+                                }
+                            },
+                            onToggleTrigger = { trigger, on -> scope.launch { reportFence(placeStore.toggleTrigger(trigger, on)); placeBump++ } },
+                            simulatePlan = { id, event, done -> scope.launch { done(placeStore.simulation(id, event)) } },
+                        ),
+                        bottomPadding = listPad + navInset,
+                        onLocate = { done -> scope.launch { done(com.past9.phoneaos.places.PlaceLocation.current(applicationContext)) } },
+                        onOpenLocationSettings = { com.past9.phoneaos.places.PlaceLocation.openLocationSettings(this@MainActivity) },
+                        onOpenMap = { place ->
+                            if (!com.past9.phoneaos.places.PlaceMap.open(this@MainActivity, place.lat, place.lng, place.name)) com.past9.phoneaos.ui.AppNotice.say(getString(R.string.people_no_app))
+                        },
+                        syncMessage = syncMessage,
+                        onRetrySync = { scope.launch { reportFence(com.past9.phoneaos.places.Geofences.syncNowResult(applicationContext)) } },
+                    )
                 }
                 composable("recordings?box={box}") { e ->
-                    com.past9.phoneaos.ui.screens.RecordingsScreen(e.arguments?.getString("box")?.ifBlank { null } ?: "main", onBack = { nav.popBackStack() })
+                    com.past9.phoneaos.ui.screens.RecordingsScreen(e.arguments?.getString("box")?.ifBlank { null } ?: "main", onBack = { nav.popBackStack() },
+                        onOpenComposer = { nav.navigate("chat") { launchSingleTop = true } })
                 }
                 composable("chat") {
                     suspend fun beforeSend() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { g.stopSpeaking(); com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity) }
@@ -602,8 +1057,16 @@ class MainActivity : ComponentActivity() {
                         beforeSend()
                         g.runtime.sendAccepted(text, pics, files, voiceReply = true, dictation = kotlin.coroutines.coroutineContext[com.past9.phoneaos.voice.TakeContext]?.id)
                     })
+                    val composerFocus = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+                    val linkedNow by com.past9.phoneaos.remote.RemoteHub.link.collectAsStateWithLifecycle()
+                    val remoteSession by com.past9.phoneaos.remote.RemoteHub.session.collectAsStateWithLifecycle()
+                    val setupReady = com.past9.phoneaos.ui.rememberLoaded(settings.mode, settings.hasKey, settings.subKind, linkedNow?.on, linkedNow?.nodeName, remoteSession != null) {
+                        val signed = settings.mode == PowerMode.SUBSCRIPTION && com.past9.phoneaos.runtime.SubscriptionRuntime(this@MainActivity, settings.subKind).signedIn
+                        com.past9.phoneaos.runtime.PowerSetup.ready(settings.mode, settings.hasKey, signed, linkedNow != null || remoteSession != null)
+                    }
                     ChatScreen(items, status, settings.agentName, settings.userName, browserLive, draft, { draft = it },
-                        listening = composerTools.listening(mainBox), live = liveUi,
+                        listening = composerTools.listening(mainBox), live = liveUi, composerFocus = composerFocus,
+                        setupReady = setupReady, onFinishSetup = { nav.navigate("finish-setup") { launchSingleTop = true } },
                         readMark = { g.settings.extra("chatRead")?.toLongOrNull() ?: Long.MAX_VALUE },
                         onRead = { id -> if (id > (g.settings.extra("chatRead")?.toLongOrNull() ?: 0L)) g.settings.setExtra("chatRead", id.toString()) },
                         actions = ChatActions(
@@ -625,63 +1088,174 @@ class MainActivity : ComponentActivity() {
                             onAnswer = { id, o -> g.runtime.answer(id, o) },
                             onReport = { path -> nav.navigate("report?path=" + Uri.encode(path)) },
                             onOpenChat = { chat, name -> nav.navigate("pchat/" + Uri.encode(chat) + "?name=" + Uri.encode(name)) },
-                            onMenu = { nav.popBackStack() }, onBrowser = { nav.navigate("browser") }, onProfile = { nav.navigate("profile") },
+                            onMenu = { scope.launch { drawer.open() } }, onBrowser = { nav.navigate("browser") }, onProfile = { nav.navigate("profile") },
+                            onNewConversation = { newChatSheet = true },
                             onMic = { toggleMic(mainBox) },
+                            // A tapped suggestion fills the box and puts the cursor there; sending stays the user's tap.
+                            onSuggest = { text -> mainBox.draft = text },
+                            onCopyResponse = { item ->
+                                (getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                                    .setPrimaryClip(android.content.ClipData.newPlainText(getString(R.string.chat_response_actions), item.text))
+                                com.past9.phoneaos.ui.AppNotice.say(getString(R.string.machines_copied))
+                            },
+                            onShareResponse = { item ->
+                                runCatching {
+                                    startActivity(android.content.Intent.createChooser(
+                                        android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                                            .putExtra(android.content.Intent.EXTRA_TEXT, item.text), getString(R.string.report_share)))
+                                }.onFailure { com.past9.phoneaos.ui.AppNotice.say(getString(R.string.report_share_failed, it.message.orEmpty())) }
+                            },
+                            // Regenerate says the user's earlier words again and keeps the old answer on screen.
+                            onRegenerateResponse = { item ->
+                                val prompt = com.past9.phoneaos.ui.regenerationPrompt(item, items)
+                                if (prompt == null) com.past9.phoneaos.ui.AppNotice.say(getString(R.string.chat_message_not_loaded))
+                                else g.runtime.send(prompt.text)
+                            },
+                            // Retry re-sends the words of the turn that failed; the failed turn's own rows stay.
+                            onRetryTurn = { item ->
+                                val said = items.lastOrNull { it.id < item.id && it.kind == "user" }
+                                if (said == null) com.past9.phoneaos.ui.AppNotice.say(getString(R.string.chat_message_not_loaded))
+                                else g.runtime.send(said.text)
+                            },
                         ), openCount = tasks.count { it.status != "done" }, attachments = attachments, modelLabel = modelLabel, docs = docs.keys.toList(),
                         morning = if (!morningNow) null else (brief?.takeIf { it.ideas.isNotEmpty() }?.let { b ->
                             com.past9.phoneaos.ui.screens.MorningUi(b.greeting, b.line, b.body, b.ideas.map { it.icon to it.text }, preparingBrief, { com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity) })
                         } ?: com.past9.phoneaos.ui.screens.MorningUi(preparing = preparingBrief, onBackToChat = { com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity) })))
+                    if (newChatSheet) NewChatChoice(profileProjects, profileChatActions, onDismiss = { newChatSheet = false })
                 }
                 composable("pchat/{chat}?name={name}") { e ->
                     com.past9.phoneaos.ui.screens.ProjectChatScreen(e.arguments?.getString("chat").orEmpty(), e.arguments?.getString("name").orEmpty(),
-                        onBack = { if (!nav.popBackStack("chat", inclusive = false)) { nav.popBackStack(); nav.navigate("chat") { launchSingleTop = true } } }, live = liveUi)
+                        onBack = { if (!nav.popBackStack("chat", inclusive = false)) { nav.popBackStack(); nav.navigate("chat") { launchSingleTop = true } } }, live = liveUi,
+                        onLinkDevice = { nav.navigate("linked") { launchSingleTop = true } })
                 }
                 composable("report?path={path}") { e ->
                     // A button in a report's cards asks the agent, like in the chat.
                     androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.openui.LocalOpenUiSend provides { msg -> g.runtime.send(msg); nav.navigate("chat") },
                         com.past9.phoneaos.ui.openui.LocalOpenUiAct provides { msg -> g.runtime.sendQuiet(msg); nav.navigate("chat") }) {
-                        ReportScreen(e.arguments?.getString("path").orEmpty(), onBack = { nav.popBackStack() })
+                        ReportScreen(e.arguments?.getString("path").orEmpty(), onBack = { nav.popBackStack() },
+                            onRegenerate = { title ->
+                                // One English model instruction: a NEW report, never overwriting the old file.
+                                g.runtime.send("Write a new report titled \"$title\", using the most current information. Create a new report; do not overwrite or edit the previous one.")
+                                if (!nav.popBackStack("chat", inclusive = false)) { nav.popBackStack(); nav.navigate("chat") { launchSingleTop = true } }
+                            })
                     }
                 }
                 composable("tasks") {
                     LaunchedEffect(Unit) { com.past9.phoneaos.remote.RemoteHub.session.value?.need("task", "goal") }
-                    TasksScreen(goals, tasks, bottomPadding = barPad, actions = TaskActions(
+                    TasksScreen(goals, tasks, bottomPadding = listPad + navInset, states = reminderStates, nextOnly = g.settings.focusNextOnly(), actions = TaskActions(
                         onBack = { nav.popBackStack() },
-                        onToggle = { t -> ops.updateTask(t.copy(status = if (t.status == "done") "todo" else "done", updatedAt = System.currentTimeMillis())) },
-                        onAdd = { text, due -> ops.insertTask(TaskRow(title = text.trim(), owner = "user", dueAt = due)) },
+                        onToggle = { t -> setStatus(t, if (t.status == "done") "todo" else "done") },
+                        onSave = { t -> ops.updateTask(t) },
+                        onAdd = { row -> ops.insertTask(row) },
                         onDelete = { t -> ops.deleteTask(t.id) },
                         onAsk = { prompt -> g.runtime.send(prompt); nav.navigate("chat") },
+                        onReminder = { t, intensity, snooze -> ops.updateTask(t.copy(reminder = intensity,
+                            dueAt = snooze?.let { System.currentTimeMillis() + it * 60_000 } ?: t.dueAt, updatedAt = System.currentTimeMillis())) },
+                        onFocus = { t -> scope.launch { com.past9.phoneaos.triggers.FocusAlarms.start(this@MainActivity, 25, t.title, t.id) }; go("focus") },
+                        onPlan = { openPlan() },
                     ))
+                    com.past9.phoneaos.ui.cards.PlanSheetHost(
+                        state = planState,
+                        onRetry = { loadPlan(useCalendar = true) },
+                        onWithoutCalendar = { loadPlan(useCalendar = false) },
+                        onApply = { (planState as? com.past9.phoneaos.ui.cards.PlanSheetState.Ready)?.let { applyPlan(it.preview) } },
+                        onDismiss = { planState = com.past9.phoneaos.ui.cards.PlanSheetState.Closed },
+                    )
+                }
+                // Habits: small regular things. The drawer row, the Home digest and the reminders are the surfaces;
+                // a target habit counts on its card, so the screen and the notification never drift.
+                composable(Routes.Habits) {
+                    HabitsScreen(
+                        habits = habits,
+                        marks = habitMarks,
+                        weekStart = g.settings.habitWeekStart(),
+                        quiet = com.past9.phoneaos.triggers.Wakes.quiet(this@MainActivity),
+                        bottomPadding = listPad + navInset,
+                        actions = HabitActions(
+                            onBack = { nav.popBackStack() },
+                            onCheck = { habit, date, state ->
+                                scope.launch {
+                                    com.past9.phoneaos.triggers.HabitReminders.ack(this@MainActivity, habit.id, state, date.toString())
+                                    com.past9.phoneaos.ui.AppNotice.say(getString(R.string.habits_marked_done), getString(R.string.ui_undo), 10_000) {
+                                        scope.launch {
+                                            dataDb.habits().deleteCheckin(habit.id, date.toString())
+                                            com.past9.phoneaos.triggers.HabitReminders.syncAll(this@MainActivity, force = true)
+                                        }
+                                    }
+                                }
+                            },
+                            onStep = { habit, date, delta ->
+                                scope.launch { com.past9.phoneaos.triggers.HabitReminders.record(this@MainActivity, habit, date, delta) }
+                            },
+                            onSilence = { habit, date ->
+                                scope.launch { com.past9.phoneaos.triggers.HabitReminders.silence(this@MainActivity, habit.id, date) }
+                            },
+                            onUndo = { habit, date ->
+                                scope.launch {
+                                    dataDb.habits().deleteCheckin(habit.id, date.toString())
+                                    com.past9.phoneaos.triggers.HabitReminders.syncAll(this@MainActivity, force = true)
+                                }
+                            },
+                            onSave = { habit ->
+                                scope.launch {
+                                    if (habit.id == 0L) dataDb.habits().insert(habit) else dataDb.habits().update(habit)
+                                    com.past9.phoneaos.triggers.HabitReminders.syncAll(this@MainActivity, force = true)
+                                }
+                            },
+                            onArchive = { habit ->
+                                scope.launch {
+                                    dataDb.habits().archive(habit.id, System.currentTimeMillis())
+                                    com.past9.phoneaos.triggers.HabitReminders.syncAll(this@MainActivity, force = true)
+                                }
+                            },
+                        ),
+                    )
                 }
                 // People: the personal CRM (GitHub issue #13). The permission for contacts is asked when Import is
                 // tapped, never at app start.
                 composable("people") {
                     val peopleRows by remember(g.db) { g.db.people().all() }.collectAsStateWithLifecycle(emptyList())
-                    var peopleList by remember { mutableStateOf<List<com.past9.phoneaos.people.Person>>(emptyList()) }
-                    LaunchedEffect(peopleRows) { peopleList = g.people.people() }
+                    // One bounded read per change: at most 5,000 sealed rows, with unreadable ids reported beside them.
+                    var peopleRead by remember { mutableStateOf<com.past9.phoneaos.people.PeopleReadResult?>(null) }
+                    LaunchedEffect(peopleRows) { peopleRead = g.people.load() }
+                    var contactsDenied by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                    var peopleError by remember { mutableStateOf<String?>(null) }
                     val importContacts: () -> Unit = {
                         scope.launch {
-                            val added = runCatching { com.past9.phoneaos.people.ContactsImport.into(this@MainActivity, g.people) }.getOrDefault(-1)
-                            com.past9.phoneaos.ui.AppNotice.say(if (added < 0) "Couldn't read your contacts." else if (added == 0) "Nobody new in your contacts." else "Added $added ${if (added == 1) "person" else "people"} from your contacts.")
+                            when (val r = com.past9.phoneaos.people.ContactsImport.into(this@MainActivity, g.people)) {
+                                is com.past9.phoneaos.people.ContactsImportResult.Added -> {
+                                    contactsDenied = false; peopleError = null
+                                    com.past9.phoneaos.ui.AppNotice.say(resources.getQuantityString(R.plurals.people_imported, r.count, r.count))
+                                }
+                                com.past9.phoneaos.people.ContactsImportResult.Denied -> contactsDenied = true
+                                com.past9.phoneaos.people.ContactsImportResult.Failed -> peopleError = getString(R.string.people_import_failed)
+                            }
                         }
                     }
                     val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-                        if (ok) importContacts() else com.past9.phoneaos.ui.AppNotice.say("That's fine. Nobody is added without it, and you can still add people by hand.")
+                        if (ok) importContacts() else contactsDenied = true
                     }
-                    PeopleScreen(peopleList, bottomPadding = barPad, actions = PeopleActions(
-                        onBack = { nav.popBackStack() },
-                        onOpen = { nav.navigate("person/${it.id}") },
-                        onAdd = { name, note -> scope.launch { g.people.add(name, note) } },
-                        onImport = { if (com.past9.phoneaos.people.ContactsImport.allowed(this@MainActivity)) importContacts() else askContacts.launch(android.Manifest.permission.READ_CONTACTS) },
-                        onAsk = { prompt -> g.runtime.send(prompt); nav.navigate("chat") },
-                    ))
+                    PeopleScreen(peopleRead?.people.orEmpty(), bottomPadding = listPad + navInset,
+                        corruptIds = peopleRead?.corruptIds.orEmpty(), totalCount = peopleRead?.totalCount ?: 0, scanCapped = peopleRead?.scanCapped ?: false,
+                        importDenied = contactsDenied, errorLine = peopleError,
+                        actions = PeopleActions(
+                            onBack = { nav.popBackStack() },
+                            onOpen = { nav.navigate("person/${it.id}") },
+                            onAdd = { name, note, done -> scope.launch { done(g.people.tryAdd(name, note)) } },
+                            onFavorite = { p -> scope.launch { g.people.setFavorite(p.id, !p.favorite) } },
+                            onOpenSettings = { com.past9.phoneaos.system.Background.openAppDetails(this@MainActivity) },
+                            onImport = { contactsDenied = false; peopleError = null; if (com.past9.phoneaos.people.ContactsImport.allowed(this@MainActivity)) importContacts() else askContacts.launch(android.Manifest.permission.READ_CONTACTS) },
+                            onDeleteCorrupt = { ids, done -> scope.launch { g.people.deleteCorrupt(ids); done() } },
+                            onAsk = { prompt -> g.runtime.send(prompt); nav.navigate("chat") },
+                        ))
                 }
                 composable("person/{id}") { e ->
                     val id = e.arguments?.getString("id")?.toLongOrNull() ?: -1L
                     val peopleRows by remember(g.db) { g.db.people().all() }.collectAsStateWithLifecycle(emptyList())
                     var person by remember { mutableStateOf<com.past9.phoneaos.people.Person?>(null) }
                     var logs by remember { mutableStateOf<List<com.past9.phoneaos.people.PersonLog>>(emptyList()) }
-                    LaunchedEffect(id, peopleRows) { person = g.people.person(id); logs = g.people.logs(id) }
+                    var logCount by remember { mutableIntStateOf(0) }
+                    LaunchedEffect(id, peopleRows) { person = g.people.person(id); logs = g.people.logsPage(id, null); logCount = g.people.logCount(id) }
                     val p = person
                     if (p == null) {
                         LaunchedEffect(id, peopleRows) {
@@ -689,12 +1263,12 @@ class MainActivity : ComponentActivity() {
                             if (peopleRows.none { it.id == id }) nav.popBackStack()
                         }
                     } else {
-                        PersonScreen(p, logs, bottomPadding = barPad, actions = PersonActions(
+                        PersonScreen(p, logs, bottomPadding = listPad, logCount = logCount, actions = PersonActions(
                             onBack = { nav.popBackStack() },
                             onLog = { kind, text -> scope.launch { g.people.log(p.id, kind, text) } },
                             onAddDate = { label, yearly, date, days -> scope.launch {
                                 val day = com.past9.phoneaos.people.parsePersonDate(date)
-                                if (day == null) com.past9.phoneaos.ui.AppNotice.say("I couldn't read that date.")
+                                if (day == null) com.past9.phoneaos.ui.AppNotice.say(getString(R.string.main_date_unreadable))
                                 else { g.people.addDate(p.id, label, day, yearly, days); g.runtime.peopleChanged() }
                             } },
                             onAddGift = { idea, occasion -> scope.launch { g.people.addGift(p.id, idea, occasion) } },
@@ -702,6 +1276,12 @@ class MainActivity : ComponentActivity() {
                             onRemoveGift = { key -> scope.launch { g.people.removeGift(p.id, key) } },
                             onDelete = { scope.launch { g.people.delete(p.id); g.runtime.peopleChanged(); nav.popBackStack() } },
                             onAsk = { prompt -> g.runtime.send(prompt); nav.navigate("chat") },
+                            onSaveContact = { phone, email, done -> scope.launch { done(g.people.saveContact(p.id, phone, email)) } },
+                            onFavorite = { on -> scope.launch { g.people.setFavorite(p.id, on) } },
+                            onDial = { phone -> if (!com.past9.phoneaos.people.ContactIntents.dial(this@MainActivity, phone)) com.past9.phoneaos.ui.AppNotice.say(getString(R.string.people_no_app)) },
+                            onSendMessage = { phone -> if (!com.past9.phoneaos.people.ContactIntents.message(this@MainActivity, phone)) com.past9.phoneaos.ui.AppNotice.say(getString(R.string.people_no_app)) },
+                            onEmail = { email -> if (!com.past9.phoneaos.people.ContactIntents.email(this@MainActivity, email)) com.past9.phoneaos.ui.AppNotice.say(getString(R.string.people_no_app)) },
+                            onLoadMoreLogs = { scope.launch { logs = logs + g.people.logsPage(p.id, logs.lastOrNull()).filter { l -> logs.none { it.id == l.id } } } },
                         ))
                     }
                 }
@@ -710,64 +1290,161 @@ class MainActivity : ComponentActivity() {
                     // A landscape tablet shows the list and a page side by side; a phone opens the page full screen.
                     val twoPane = com.past9.phoneaos.ui.widthClass() == com.past9.phoneaos.ui.WidthClass.EXPANDED
                     var openId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
+                    // Query/filter/page state is the route's, so it survives rotation and a load does not restart on recomposition.
+                    var memQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+                    var memKind by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+                    var memUnsorted by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                    var memLimit by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(com.past9.phoneaos.data.MemoryLimits.PAGE) }
+                    var memNote by remember { mutableStateOf<com.past9.phoneaos.ui.screens.TransferNote?>(null) }
+                    val memState = com.past9.phoneaos.ui.screens.rememberMemoryList(memoryStore, com.past9.phoneaos.ui.screens.MemoryQueryState(memQuery, memKind, memUnsorted, memLimit))
+                    val onMemQuery: (com.past9.phoneaos.ui.screens.MemoryQueryState) -> Unit = { q ->
+                        // A narrower filter starts again at one page; "load more" only grows the current one.
+                        if (q.query != memQuery || q.kind != memKind || q.unsortedOnly != memUnsorted) {
+                            memQuery = q.query; memKind = q.kind; memUnsorted = q.unsortedOnly; memLimit = com.past9.phoneaos.data.MemoryLimits.PAGE
+                        } else memLimit = q.limit
+                    }
                     val memoryActions = MemoryActions(
                         onBack = { nav.popBackStack() },
                         onOpen = { m -> if (twoPane) openId = m.id else nav.navigate("page/${m.id}") },
-                        onSave = { m -> ops.saveMemory(m) },
-                        onDelete = { m -> ops.deleteMemory(m.id) },
+                        onSave = { m, allowDuplicate, done -> scope.launch { done(ops.saveMemory(m, allowDuplicate)) } },
+                        onDelete = { rows, done -> scope.launch {
+                            val result = if (rows.size == 1) ops.deleteMemory(rows[0].id) else ops.deleteMemories(rows.map { it.id }, rows.size)
+                            when (result) {
+                                is com.past9.phoneaos.data.MemoryDeleteResult.Deleted -> {
+                                    // Reversible: exactly the captured rows go back, only while their ids are free.
+                                    val count = result.rows.size
+                                    com.past9.phoneaos.ui.AppNotice.say(resources.getQuantityString(R.plurals.memory_deleted, count, count), getString(R.string.ui_undo), 10_000) {
+                                        scope.launch {
+                                            val conflicts = if (count == 1) (if (ops.restoreMemory(result.rows[0])) 0 else 1)
+                                            else ops.restoreMemories(result.rows).conflicts
+                                            if (conflicts > 0) com.past9.phoneaos.ui.AppNotice.say(getString(R.string.ui_undo_conflict))
+                                        }
+                                    }
+                                }
+                                is com.past9.phoneaos.data.MemoryDeleteResult.Permanent ->
+                                    if (result.count > 0) com.past9.phoneaos.ui.AppNotice.say(resources.getQuantityString(R.plurals.memory_deleted, result.count, result.count))
+                                else -> Unit
+                            }
+                            done(result)
+                        } },
                         onExport = { uri, done -> scope.launch {
-                            val note = runCatching { this@MainActivity.contentResolver.openOutputStream(uri)!!.use { com.past9.phoneaos.data.MemoryTransfer.export(g.db.memory(), it) } }
+                            val note = runCatching { this@MainActivity.contentResolver.openOutputStream(uri)!!.use { com.past9.phoneaos.data.MemoryTransfer.export(dataDb.memory(), it) } }
                                 .fold({ com.past9.phoneaos.ui.screens.TransferNote.exported(it, this@MainActivity) }, { com.past9.phoneaos.ui.screens.TransferNote.failed(getString(R.string.main_zip_save_failed), it.message) })
                             done(note) } },
                         onImport = { uri, done -> scope.launch {
+                            // Linked import is off: there is no atomic per-page remote contract, and a mirror import would split it.
+                            if (remote != null) { done(com.past9.phoneaos.ui.screens.TransferNote.failed(getString(R.string.memory_linked_import), null)); return@launch }
                             val name = runCatching { this@MainActivity.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } }.getOrNull() ?: uri.lastPathSegment ?: "memory.zip"
-                            val note = runCatching { this@MainActivity.contentResolver.openInputStream(uri)!!.use { com.past9.phoneaos.data.MemoryTransfer.importFrom(name, it, g.db.memory()) } }
+                            val note = runCatching { this@MainActivity.contentResolver.openInputStream(uri)!!.use { com.past9.phoneaos.data.MemoryTransfer.importFrom(name, it, dataDb) } }
                                 .fold({ com.past9.phoneaos.ui.screens.TransferNote.imported(it, this@MainActivity) }, { com.past9.phoneaos.ui.screens.TransferNote.failed(getString(R.string.main_file_read_failed), it.message) })
                             done(note) } },
                     )
-                    if (!twoPane) MemoryScreen(memories, bottomPadding = barPad, actions = memoryActions)
-                    else MemoryTwoPane(memories, openId, { openId = it }, memoryActions, barPad,
-                        onOpenTitle = { t -> val target = memories.firstOrNull { it.title.equals(t, true) }
-                            if (target != null) openId = target.id else { g.runtime.send("Start a memory page about $t with what you know."); nav.navigate("chat") } },
-                        onAsk = { p -> g.runtime.send(p); nav.navigate("chat") })
+                    if (!twoPane) com.past9.phoneaos.ui.screens.MemoryScreen(memState ?: com.past9.phoneaos.ui.screens.MemoryListState(), com.past9.phoneaos.ui.screens.MemoryQueryState(memQuery, memKind, memUnsorted, memLimit), onMemQuery, memoryActions,
+                        bottomPadding = listPad + navInset, initialNote = memNote, linked = remote != null)
+                    else {
+                        val openPage = com.past9.phoneaos.ui.rememberLoadedOrNull(openId, dataDb) { openId?.let { dataDb.memory().get(it) } }
+                        val backPage = com.past9.phoneaos.ui.rememberLoaded(openPage?.id, openPage?.updatedAt) { openPage?.let { memoryStore.backlinks(it, 0, com.past9.phoneaos.data.MemoryLimits.BACKLINK_PAGE).rows } ?: emptyList() }
+                        val known = com.past9.phoneaos.ui.rememberLoaded(openPage?.id, openPage?.body) { openPage?.let { memoryStore.titlesFor(it) } ?: emptySet() }
+                        com.past9.phoneaos.ui.screens.MemoryTwoPane(memState ?: com.past9.phoneaos.ui.screens.MemoryListState(), com.past9.phoneaos.ui.screens.MemoryQueryState(memQuery, memKind, memUnsorted, memLimit), onMemQuery, openId, { openId = it },
+                            openPage, backPage ?: emptyList(), known ?: emptySet(), memoryActions, listPad + navInset,
+                            onOpenTitle = { t ->
+                                scope.launch {
+                                    val target = memoryStore.titleMatches(t, 1).firstOrNull()
+                                    if (target != null) openId = target.id else { g.runtime.send("Start a memory page about $t with what you know."); nav.navigate("chat") }
+                                }
+                            },
+                            onAsk = { p -> g.runtime.send(p); nav.navigate("chat") })
+                    }
                 }
                 composable("page/{id}") { e ->
                     val id = e.arguments?.getString("id")?.toLongOrNull()
-                    WikiPageScreen(memories.firstOrNull { it.id == id }, memories, onBack = { nav.popBackStack() },
-                        onOpenTitle = { t -> val target = memories.firstOrNull { it.title.equals(t, true) }
-                            if (target != null) nav.navigate("page/${target.id}") else { g.runtime.send("Start a memory page about $t with what you know."); nav.navigate("chat") } },
-                        onSave = { m -> ops.saveMemory(m) },
-                        onDelete = { m -> ops.deleteMemory(m.id); nav.popBackStack() },
-                        onAsk = { p -> g.runtime.send(p); nav.navigate("chat") })
+                    val page = com.past9.phoneaos.ui.rememberLoadedOrNull(id, dataDb) { id?.let { dataDb.memory().get(it) } }
+                    val backlinks = com.past9.phoneaos.ui.rememberLoaded(page?.id, page?.updatedAt) { page?.let { memoryStore.backlinks(it, 0, com.past9.phoneaos.data.MemoryLimits.BACKLINK_PAGE).rows } ?: emptyList() }
+                    val known = com.past9.phoneaos.ui.rememberLoaded(page?.id, page?.body) { page?.let { memoryStore.titlesFor(it) } ?: emptySet() }
+                    com.past9.phoneaos.ui.screens.WikiPageScreen(page, backlinks ?: emptyList(), known ?: emptySet(), onBack = { nav.popBackStack() },
+                        onOpenTitle = { t -> scope.launch {
+                            val target = memoryStore.titleMatches(t, 1).firstOrNull()
+                            if (target != null) nav.navigate("page/${target.id}") else { g.runtime.send("Start a memory page about $t with what you know."); nav.navigate("chat") }
+                        } },
+                        onSave = { m, allowDuplicate, done -> scope.launch { done(ops.saveMemory(m, allowDuplicate)) } },
+                        onDelete = { rows, done ->
+                            scope.launch {
+                                val row = rows.first()
+                                val result = ops.deleteMemory(row.id)
+                                if (result is com.past9.phoneaos.data.MemoryDeleteResult.Deleted) {
+                                    nav.popBackStack()
+                                    com.past9.phoneaos.ui.AppNotice.say(getString(R.string.memory_forgotten), getString(R.string.ui_undo), 10_000) {
+                                        scope.launch { if (!ops.restoreMemory(row)) com.past9.phoneaos.ui.AppNotice.say(getString(R.string.ui_undo_conflict)) }
+                                    }
+                                }
+                                done(result)
+                            } },
+                        onAsk = { p -> g.runtime.send(p); nav.navigate("chat") }, linked = remote != null)
                 }
                 composable("routines") {
                     LaunchedEffect(Unit) { com.past9.phoneaos.remote.RemoteHub.session.value?.need("trigger") }
-                    RoutinesScreen(routines, bottomPadding = barPad, actions = RoutineActions(
+                    RoutinesScreen(routines, bottomPadding = listPad + navInset, actions = RoutineActions(
                         onBack = { nav.popBackStack() },
                         onToggle = { r -> ops.saveRoutine(r.copy(enabled = !r.enabled)) },
                         onRunNow = { r -> ops.runRoutine(r.id) },
-                        onDelete = { r -> ops.deleteRoutine(r.id) },
+                        onDelete = { r ->
+                            ops.deleteRoutine(r.id)
+                            com.past9.phoneaos.ui.AppNotice.say(getString(R.string.routine_deleted), getString(R.string.ui_undo), 10_000) {
+                                scope.launch { if (!ops.restoreRoutine(r)) com.past9.phoneaos.ui.AppNotice.say(getString(R.string.ui_undo_conflict)) }
+                            }
+                        },
                         onSave = { r -> ops.saveRoutine(r) },
                     ))
                 }
                 composable("connections") {
                     // Read when the screen opens and when he comes back from the sign-in in the browser; never in the background.
-                    val lifeState = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle().value
+                    val routeLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+                    val lifeState = routeLifecycle.currentStateFlow.collectAsStateWithLifecycle().value
                     LaunchedEffect(lifeState) { if (lifeState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) refreshConnections() }
+                    // One status read at a time, every 5s, only while this screen is resumed; each attempt stops at its expiry.
+                    LaunchedEffect(lifeState) {
+                        if (!lifeState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return@LaunchedEffect
+                        routeLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                            while (true) {
+                                val now = System.currentTimeMillis()
+                                pendingStore.all().forEach { p ->
+                                    val poll = com.past9.phoneaos.connections.pollPendingAuth(p, now) { pendingCheck(g, p) }
+                                    when (poll) {
+                                        is com.past9.phoneaos.connections.PendingAuthPoll.Active -> {
+                                            pendingStore.remove(p.toolkit, p.accountId)
+                                            if (!conn.remote) justConnected = com.past9.phoneaos.data.AccountRef(poll.accountId, p.toolkit, com.past9.phoneaos.tools.AppCatalog.name(p.toolkit))
+                                            refreshConnections()
+                                        }
+                                        com.past9.phoneaos.connections.PendingAuthPoll.Expired -> pendingStore.remove(p.toolkit, p.accountId)
+                                        else -> Unit
+                                    }
+                                }
+                                conn = conn.copy(pendingAuth = pendingStore.all())
+                                kotlinx.coroutines.delay(com.past9.phoneaos.connections.PendingAuthStore.POLL_MS)
+                            }
+                        }
+                    }
                     pendingRemote?.let { (slug, profs) ->
                         // One slide-up sheet of the computer's profiles. 'No profile' IS General (an account in no profile is
                         // in General), so it is offered once, as General.
                         com.past9.phoneaos.ui.ChoiceSheet(androidx.compose.material.icons.Icons.Rounded.Apps, com.past9.phoneaos.tools.AppCatalog.name(slug), getString(R.string.main_which_profile),
                             com.past9.phoneaos.ui.screens.profileChoices(profs, this@MainActivity),
-                            onPick = { c -> pendingRemote = null; com.past9.phoneaos.remote.RemoteHub.session.value?.let { rs -> scope.launch { runCatching { rs.connectApp(slug, c.id) }.onSuccess { open(it) }.onFailure { conn = conn.copy(error = getString(R.string.main_remote_signin_failed, it.message)) } } } },
+                            onPick = { c -> pendingRemote = null; com.past9.phoneaos.remote.RemoteHub.session.value?.let { rs -> scope.launch {
+                                runCatching { rs.connectApp(slug, c.id) }.onSuccess { url ->
+                                    val now = System.currentTimeMillis()
+                                    val p = com.past9.phoneaos.connections.PendingAuth("", slug, url, now, now + com.past9.phoneaos.connections.PendingAuthStore.TTL_MS)
+                                    runCatching { pendingStore.put(p) }.onSuccess { conn = conn.copy(pendingAuth = pendingStore.all(), error = null); open(url) }
+                                }.onFailure { conn = conn.copy(error = getString(R.string.main_remote_signin_failed, it.message)) }
+                            } } },
                             onDismiss = { pendingRemote = null }, line = getString(R.string.main_which_profile_line))
                     }
+                    var paypalLabel by remember { mutableStateOf(g.settings.paypal()?.let { "Sandbox · " + it.clientId.take(6) + "…" }) }
                     val machines by g.runtime.machines.store.machines.collectAsStateWithLifecycle()
                     val learnedApps by g.runtime.learned.apps.collectAsStateWithLifecycle()
                     // Re-read on every return to this screen: the user may have just switched All files access on.
                     val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle().value
-                    val phoneFiles = remember(resumed) { com.past9.phoneaos.tools.phoneFilesAllowed() }
-                    ConnectionsScreen(conn.copy(machines = machines, phoneFiles = phoneFiles, profiles = profileList, rules = accountRules, browserProfiles = settings.browserProfiles, learned = if (conn.remote) conn.learned else learnedApps, miniApps = miniApps), bottomPadding = barPad + 24.dp, actions = ConnectionsActions(
+                    val phoneFiles = com.past9.phoneaos.ui.rememberLoaded(resumed) { com.past9.phoneaos.tools.phoneFilesAllowed() } ?: false
+                    ConnectionsScreen(conn.copy(machines = machines, phoneFiles = phoneFiles, profiles = profileList, rules = accountRules, browserProfiles = settings.browserProfiles, learned = if (conn.remote) conn.learned else learnedApps, miniApps = miniApps, paypal = paypalLabel), bottomPadding = listPad, actions = ConnectionsActions(
                         onMiniApps = { nav.navigate("miniapps") { launchSingleTop = true } }, onLinkedDevices = { nav.navigate("linked") { launchSingleTop = true } },
                         profile = profileActions,
                         onTrustLearned = { id, on -> g.runtime.learned.setTrusted(id, on) },
@@ -776,61 +1453,108 @@ class MainActivity : ComponentActivity() {
                         onTeach = { what -> g.runtime.send("Teach yourself this web app so you can use it without clicking through it every time: $what. Read webapp_guide first, check webapp_list, then map it in the browser and save the tools you write with webapp_save."); nav.navigate("chat") },
                         onKeepOne = { keep, remove -> scope.launch {
                             val ck = g.settings.composioKey()?.trim()
+                            // Only work that really left the service is forgotten here: a failed disconnect keeps its
+                            // account, its rules and its profiles, and is named in the message at the end.
+                            val failed = mutableListOf<String>()
                             remove.forEach { c ->
-                                if (ck != null && com.past9.phoneaos.tools.ComposioConnect.isConsumerKey(ck)) runCatching { com.past9.phoneaos.tools.ComposioConnect.disconnect(ck, c.toolkit, c.id) }
-                                else runCatching { g.runtime.composio.disconnect(c.id) }
-                                // The copy's profiles and rules move to the one that stays.
+                                val done = runCatching {
+                                    if (ck != null && com.past9.phoneaos.tools.ComposioConnect.isConsumerKey(ck)) com.past9.phoneaos.tools.ComposioConnect.disconnect(ck, c.toolkit, c.id)
+                                    else g.runtime.composio.disconnect(c.id)
+                                }
+                                if (done.isFailure) { failed += c.label.ifBlank { c.toolkit }; return@forEach }
+                                // The copy's profiles and rules move to the one that stays, then its local row goes.
                                 ps.profilesWith(c.id).forEach { p -> ps.setMember(p.id, keep.ref(), true) }
+                                val mine = ps.rules(c.id)
+                                if (ps.rules(keep.id) == com.past9.phoneaos.data.AccountRules.DEFAULT && mine != com.past9.phoneaos.data.AccountRules.DEFAULT) ps.setRules(keep.id, mine)
                                 ps.forgetAccount(c.id)
                             }
-                            refreshConnections() } },
+                            if (failed.isNotEmpty()) conn = conn.copy(error = getString(R.string.conn_keep_one_partial, failed.joinToString(", ")))
+                            refreshConnections()
+                        } },
                         onNotifications = { nav.navigate("notifications") },
                         onBack = { nav.popBackStack() },
                         onSaveKey = { k -> saveComposio(g, k).also { if (it == null) refreshConnections() } },
                         onRemoveKey = { g.settings.setComposioKey(null); conn = ConnectionsState(hasKey = false) },
                         onLoadCatalog = { com.past9.phoneaos.remote.RemoteHub.session.value?.let { rs -> scope.launch { runCatching { rs.appCatalog() }.onSuccess { c -> conn = conn.copy(consumer = true, toolkits = (c + conn.toolkits).distinctBy { it.slug }) } } } },
+                        onSavePayPal = { id, secret ->
+                            // Prove the pair works (a token call to the sandbox) before keeping it.
+                            val probe = com.past9.phoneaos.paypal.PayPalApi({ com.past9.phoneaos.paypal.PayPalCreds(id, secret) })
+                            val err = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { probe.accessToken() }.exceptionOrNull() }
+                            if (err != null) err.message ?: "PayPal didn't accept those." else { g.settings.setPayPal(id, secret); paypalLabel = "Sandbox · " + id.take(6) + "…"; null }
+                        },
+                        onRemovePayPal = { g.settings.setPayPal(null, null); paypalLabel = null },
                         onConnect = { slug -> scope.launch {
                             val linkedRs = com.past9.phoneaos.remote.RemoteHub.session.value
                             if (linkedRs != null) {
+                                // The computer starts the sign-in; its link opens here, and completion stays on the computer.
                                 val profs = runCatching { linkedRs.agentProfiles() }.getOrDefault(emptyList())
                                 if (profs.isNotEmpty()) pendingRemote = slug to profs
-                                else runCatching { linkedRs.connectApp(slug, "") }.onSuccess { open(it) }.onFailure { conn = conn.copy(error = getString(R.string.main_remote_signin_failed, it.message)) }
+                                else runCatching { linkedRs.connectApp(slug, "") }.onSuccess { url ->
+                                    val now = System.currentTimeMillis()
+                                    val p = com.past9.phoneaos.connections.PendingAuth("", slug, url, now, now + com.past9.phoneaos.connections.PendingAuthStore.TTL_MS)
+                                    runCatching { pendingStore.put(p) }.onSuccess { conn = conn.copy(pendingAuth = pendingStore.all(), error = null); open(url) }
+                                }.onFailure { conn = conn.copy(error = getString(R.string.main_remote_signin_failed, it.message)) }
                                 return@launch
                             }
                             val ck = g.settings.composioKey()?.trim()
-                            if (ck != null && com.past9.phoneaos.tools.ComposioConnect.isConsumerKey(ck)) {
-                                val beforeIds = conn.connected.filter { it.toolkit == slug && it.status == "ACTIVE" }.map { it.id }.toSet(); val before = beforeIds.size
-                                runCatching { com.past9.phoneaos.tools.ComposioConnect.connectLink(ck, slug) }.onSuccess { open(it) }.onFailure { conn = conn.copy(error = it.message) }
-                                // Pick up the new account as soon as the sign-in finishes, without a manual refresh.
-                                repeat(60) { kotlinx.coroutines.delay(5000)
-                                    val now = runCatching { com.past9.phoneaos.tools.ComposioConnect.accounts(ck, listOf(slug))[slug].orEmpty().filter { it.status == "ACTIVE" } }.getOrDefault(emptyList())
-                                    if (now.size > before) {
-                                        val fresh = now.firstOrNull { it.id !in beforeIds }
-                                        // The same account again (same email or name, or the app names nobody): keep the one there was.
-                                        if (fresh != null && now.any { it.id in beforeIds && com.past9.phoneaos.tools.ComposioConnect.sameAccount(it, fresh) }) {
-                                            runCatching { com.past9.phoneaos.tools.ComposioConnect.disconnect(ck, slug, fresh.id) }
-                                            conn = conn.copy(error = getString(R.string.main_account_already_connected, com.past9.phoneaos.tools.AppCatalog.name(slug)))
-                                            refreshConnections(); return@launch
-                                        }
-                                        refreshConnections()
-                                        // Straight away: which part of their life is this account for?
-                                        fresh?.let { a -> justConnected = com.past9.phoneaos.data.AccountRef(a.id, slug, a.label.ifBlank { com.past9.phoneaos.tools.AppCatalog.name(slug) }) }
-                                        return@launch
-                                    } }
-                            } else {
-                                val beforeIds = runCatching { g.runtime.composio.connections() }.getOrDefault(emptyList()).filter { it.toolkit == slug && it.status == "ACTIVE" }.map { it.id }.toSet()
-                                runCatching { g.runtime.composio.connect(slug) }.onSuccess { open(it) }.onFailure { conn = conn.copy(error = it.message); return@launch }
-                                repeat(60) { kotlinx.coroutines.delay(5000)
-                                    val fresh = runCatching { g.runtime.composio.connections() }.getOrDefault(emptyList()).firstOrNull { it.toolkit == slug && it.status == "ACTIVE" && it.id !in beforeIds }
-                                    if (fresh != null) { refreshConnections(); justConnected = com.past9.phoneaos.data.AccountRef(fresh.id, slug, fresh.label); return@launch } }
-                            }
+                            val start = if (ck != null && com.past9.phoneaos.tools.ComposioConnect.isConsumerKey(ck)) {
+                                runCatching { com.past9.phoneaos.tools.ComposioConnect.connectLink(ck, slug) }
+                            } else runCatching { g.runtime.composio.connect(slug) }
+                            start.onSuccess { st ->
+                                val now = System.currentTimeMillis()
+                                val p = com.past9.phoneaos.connections.PendingAuth(st.accountId, slug, st.redirectUrl, now, now + com.past9.phoneaos.connections.PendingAuthStore.TTL_MS)
+                                // Persist before the browser opens: a restart can resume or expire it honestly.
+                                runCatching { pendingStore.put(p) }.onSuccess {
+                                    conn = conn.copy(pendingAuth = pendingStore.all(), error = null)
+                                    open(st.redirectUrl)
+                                }.onFailure { conn = conn.copy(error = it.message) }
+                            }.onFailure { conn = conn.copy(error = it.message) }
                         } },
+                        onResumePending = { p ->
+                            val url = pendingStore.resumeUrl(p)
+                            if (url == null) {
+                                pendingStore.remove(p.toolkit, p.accountId)
+                                conn = conn.copy(pendingAuth = pendingStore.all())
+                            } else open(url)
+                        },
+                        onCheck = { c ->
+                            // Read-only: status/list reads only, never connect, disconnect or a rule change.
+                            suspend fun match(list: List<com.past9.phoneaos.tools.Connection>): com.past9.phoneaos.connections.ConnectionCheckResult {
+                                val hit = list.firstOrNull { c.id.isNotBlank() && it.id == c.id } ?: list.firstOrNull { it.toolkit == c.toolkit }
+                                    ?: return com.past9.phoneaos.connections.ConnectionCheckResult.Failed(null)
+                                return when (hit.status.uppercase()) {
+                                    "ACTIVE" -> com.past9.phoneaos.connections.ConnectionCheckResult.Active(hit)
+                                    "INITIATED", "INITIALIZING" -> com.past9.phoneaos.connections.ConnectionCheckResult.Pending
+                                    else -> com.past9.phoneaos.connections.ConnectionCheckResult.Failed(hit.status)
+                                }
+                            }
+                            val linked = com.past9.phoneaos.remote.RemoteHub.session.value
+                            if (linked != null) {
+                                runCatching { linked.connectedApps().first }.fold({ match(it) }, { com.past9.phoneaos.connections.ConnectionCheckResult.Failed(it.message) })
+                            } else {
+                                val ck = g.settings.composioKey()?.trim()
+                                if (ck == null) com.past9.phoneaos.connections.ConnectionCheckResult.Failed(null)
+                                else {
+                                    val result = runCatching {
+                                        if (com.past9.phoneaos.tools.ComposioConnect.isConsumerKey(ck)) com.past9.phoneaos.tools.ComposioConnect.accounts(ck, listOf(c.toolkit))[c.toolkit].orEmpty()
+                                            .map { com.past9.phoneaos.tools.Connection(it.id, it.slug, it.status, it.label) }
+                                        else g.runtime.composio.connections()
+                                    }
+                                    result.fold({ match(it) }, { com.past9.phoneaos.connections.ConnectionCheckResult.Failed(it.message) })
+                                }
+                            }
+                        },
                         onDisconnect = { c -> scope.launch {
                             val ck = g.settings.composioKey()?.trim()
-                            if (ck != null && com.past9.phoneaos.tools.ComposioConnect.isConsumerKey(ck)) runCatching { com.past9.phoneaos.tools.ComposioConnect.disconnect(ck, c.toolkit, c.id) }.onFailure { conn = conn.copy(error = it.message) }
-                            else runCatching { g.runtime.composio.disconnect(c.id) }
-                            ps.forgetAccount(c.id)
-                            refreshConnections() } },
+                            val done = runCatching {
+                                if (ck != null && com.past9.phoneaos.tools.ComposioConnect.isConsumerKey(ck)) com.past9.phoneaos.tools.ComposioConnect.disconnect(ck, c.toolkit, c.id)
+                                else g.runtime.composio.disconnect(c.id)
+                            }
+                            // A disconnect that failed leaves the account, its rules and its profiles in place: an app
+                            // that still works on the service must not vanish from this phone's list.
+                            if (done.isSuccess) { ps.forgetAccount(c.id); refreshConnections() }
+                            else conn = conn.copy(error = done.exceptionOrNull()?.message ?: getString(R.string.ui_action_failed))
+                        } },
                         machine = machineActions(g),
                         onAllowPhoneFiles = { com.past9.phoneaos.tools.openAllFilesSettings(this@MainActivity) },
                         onSearchAll = { q -> scope.launch {
@@ -853,31 +1577,72 @@ class MainActivity : ComponentActivity() {
                     ))
                 }
                 composable("settings") {
-                    var info by remember { mutableStateOf(sub.info()) }
-                    SettingsScreen(settings, info, BuildConfig.VERSION_NAME, SettingsActions(
+                    var runtimeBump by remember { mutableIntStateOf(0) }
+                    var tokenBump by remember { mutableIntStateOf(0) }
+                    var problemsBump by remember { mutableIntStateOf(0) }
+                    val info = com.past9.phoneaos.ui.rememberLoaded(runtimeBump) { sub.info() }
+                    val automation = com.past9.phoneaos.ui.rememberLoaded(tokenBump) {
+                        com.past9.phoneaos.ui.screens.AutomationInfo(
+                            url = g.automation.url.ifBlank { "http://127.0.0.1:" + g.settings.automationPort() },
+                            token = g.settings.automationToken(),
+                            allowed = g.settings.automationAllowed(),
+                            running = g.automation.running,
+                        )
+                    }
+                    val language = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.system.AppLocale.current(this@MainActivity) } ?: ""
+                    // peek() is null when nothing is handed off; loading draws the row's own subtitle, so both are "no line".
+                    val handoff = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.handoff.HandoffStore.peek(this@MainActivity) ?: "" }?.takeIf { it.isNotBlank() }
+                    val problems = com.past9.phoneaos.ui.rememberLoaded(problemsBump) {
+                        val hasPlaces = runCatching { kotlinx.coroutines.runBlocking { g.db.places().places().isNotEmpty() } }.getOrDefault(false)
+                        com.past9.phoneaos.system.Background.problems(com.past9.phoneaos.system.Background.check(this@MainActivity), this@MainActivity, hasPlaces = hasPlaces)
+                    }
+                    val screensOn = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.screen.Screens.on(this@MainActivity) }
+                    val nextOnlyOn = com.past9.phoneaos.ui.rememberLoaded(Unit) { g.settings.focusNextOnly() }
+                    val spokenOn = com.past9.phoneaos.ui.rememberLoaded(Unit) { g.settings.speakAlerts() }
+                    val morningOn = com.past9.phoneaos.ui.rememberLoaded(Unit) { g.settings.morningSummary() }
+                    val assistantHeld = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.assist.AssistRole.held(this@MainActivity) }
+                    val weekStartDay = com.past9.phoneaos.ui.rememberLoaded(Unit) { g.settings.habitWeekStart() }
+                    val languageLines = com.past9.phoneaos.ui.rememberLoaded(Unit) {
+                        com.past9.phoneaos.system.AppLocale.choices.filter { it.machine }.associate { it.tag to com.past9.phoneaos.system.AppLocale.machineLine(this@MainActivity, it.tag) }
+                    }.orEmpty()
+                    val linkedLine = com.past9.phoneaos.remote.RemoteHub.link.collectAsStateWithLifecycle().value.let { l ->
+                        when { l == null -> getString(R.string.main_linked_none); l.on -> getString(R.string.main_linked_using, l.nodeName.ifBlank { getString(R.string.main_your_computer) }); else -> getString(R.string.main_linked_own, l.nodeName.ifBlank { getString(R.string.main_a_computer) }) } }
+                    val acts = remember(g, nav, language, linkedLine) { SettingsActions(
                         onBack = { nav.popBackStack() },
                         setUserName = g.settings::setUserName, setAgentName = g.settings::setAgentName,
                         setMode = g.settings::setMode, setProvider = g.settings::setProvider, setModel = g.settings::setModel, setHelperModel = g.settings::setHelperModel,
                         onChangeKey = { nav.navigate("key") }, setSpeak = g.settings::setSpeakReplies,
-                        onClaudeSetup = { nav.navigate("sub") }, onDeleteRuntime = { sub.delete(); info = sub.info() }, onStyle = { nav.navigate("style") },
+                        onClaudeSetup = { nav.navigate("sub") },
+                        onDeleteRuntime = {
+                            // Files: off the main thread, and only the Boolean result decides whether the sheet closes.
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sub.delete() }.also { if (it) runtimeBump++ }
+                        },
+                        onStyle = { nav.navigate("style") },
                         onModel = { openModels() }, onHelperModel = { openModels(forHelpers = true) },
                         voice = VoiceActions(
                             setTts = { p, v -> g.settings.setTts(p, v) }, setKey = { p, k -> g.settings.setVoiceKey(p, k) },
                             hasKey = { p -> g.settings.voiceKey(p) != null }, setSpeak = g.settings::setSpeakReplies, setLive = g.settings::setLive, setAutoPlay = g.settings::setAutoPlayEarphones,
-                            preview = { g.speak(if (settings.userName.isBlank()) getString(R.string.main_voice_preview_anon) else getString(R.string.main_voice_preview, settings.userName)) }),
+                            openSystemVoiceSettings = {
+                                listOf(
+                                    Intent("com.android.settings.TTS_SETTINGS"),
+                                    Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                                    Intent(android.provider.Settings.ACTION_SETTINGS),
+                                ).any { i -> runCatching { startActivity(i); true }.getOrDefault(false) }
+                            },
+                            preview = { g.speak(if (g.settings.state.value.userName.isBlank()) getString(R.string.main_voice_preview_anon) else getString(R.string.main_voice_preview, g.settings.state.value.userName)) }),
                         onChooseSub = { k ->
                             if (k == com.past9.phoneaos.data.SubKind.OPENCODE) { g.settings.setProvider(Provider.OPENCODE_GO); nav.navigate("key") }
-                            else { g.settings.setSubKind(k); g.settings.setMode(PowerMode.SUBSCRIPTION); nav.navigate("sub") } },
-                        onPinHome = { com.past9.phoneaos.system.Identity.pinNamedShortcut(this@MainActivity, settings.agentName, settings.mascot, settings.accent) },
-                        onClearChat = { g.runtime.clearConversation() },
+                            else { g.settings.setSubKind(k); nav.navigate("sub") } },
+                        onPinHome = { com.past9.phoneaos.system.Identity.pinNamedShortcut(this@MainActivity, g.settings.state.value.agentName, g.settings.state.value.mascot, g.settings.state.value.accent) },
+                        onClearChat = { startNewChat() },
                         onResetAll = { scope.launch { g.automation.stop(); g.runtime.stop(); g.db.clearAllTables(); g.settings.resetAll() } },
                         onBattery = { runCatching { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) } },
-                        language = com.past9.phoneaos.system.AppLocale.current(this@MainActivity),
+                        language = language,
                         setLanguage = { com.past9.phoneaos.system.AppLocale.set(this@MainActivity, it) },
                         onLinked = { nav.navigate("linked") },
                         onRecordings = { nav.navigate("recordings?box=main") },
-                        linkedLine = com.past9.phoneaos.remote.RemoteHub.link.collectAsStateWithLifecycle().value.let { l ->
-                            when { l == null -> getString(R.string.main_linked_none); l.on -> getString(R.string.main_linked_using, l.nodeName.ifBlank { getString(R.string.main_your_computer) }); else -> getString(R.string.main_linked_own, l.nodeName.ifBlank { getString(R.string.main_a_computer) }) } },
+                        onPlaces = { nav.navigate(Routes.Places) },
+                        linkedLine = linkedLine,
                         setAutomationAllowed = { on -> g.settings.setAutomationAllowed(on) },
                         rotateAutomationToken = { g.settings.rotateAutomationToken() },
                         macro = com.past9.phoneaos.ui.screens.MacroActions(
@@ -904,45 +1669,79 @@ class MainActivity : ComponentActivity() {
                             accounts = g.settings::accounts,
                             models = { p -> val st = g.settings.state.value; val mine = p == st.provider
                                 com.past9.phoneaos.agent.ModelCatalog.forKey(this@MainActivity, p, g.settings.apiKey(p).orEmpty(), if (mine) st.baseUrl else p.baseUrl, mine && st.allowHttp) },
+                            // Retry runs the same config-aware catalogue read, never a different provider or default.
+                            retry = { p -> val st = g.settings.state.value; val mine = p == st.provider
+                                com.past9.phoneaos.agent.ModelCatalog.forKey(this@MainActivity, p, g.settings.apiKey(p).orEmpty(), if (mine) st.baseUrl else p.baseUrl, mine && st.allowHttp) },
                             set = g.settings::setRoute, clear = g.settings::clearRoute,
+                            onAddKey = { nav.navigate("key") },
                         ),
                         browser = com.past9.phoneaos.ui.screens.BrowserSettingsActions(
                             origins = g.settings::isolatedOrigins,
-                            addOrigin = { typed -> g.settings.addIsolatedOrigin(typed).also { if (it == null) com.past9.phoneaos.browser.BrowserService.applyIsolation(g.settings.isolatedOrigins()) } },
-                            removeOrigin = { origin -> g.settings.removeIsolatedOrigin(origin); com.past9.phoneaos.browser.BrowserService.applyIsolation(g.settings.isolatedOrigins()) },
+                            addOrigin = { typed -> g.settings.addIsolatedOriginTyped(typed).also { if (it == null) com.past9.phoneaos.browser.BrowserService.applyIsolation(g.settings.isolatedOrigins()) } },
+                            removeOrigin = { origin ->
+                                g.settings.removeIsolatedOrigin(origin)
+                                com.past9.phoneaos.browser.BrowserService.applyIsolation(g.settings.isolatedOrigins())
+                            },
+                            // The sheet owns the 10-second undo; a newer list keeps its state and reports the conflict.
+                            canRestore = { true },
+                            restoreOrigin = { origin, index ->
+                                g.settings.restoreIsolatedOriginAt(origin, index).also { if (it) com.past9.phoneaos.browser.BrowserService.applyIsolation(g.settings.isolatedOrigins()) }
+                            },
                             callVoiceOn = g.settings::callBridgeOn,
                             setCallVoiceOn = { on -> g.settings.setCallBridgeOn(on); com.past9.phoneaos.browser.BrowserService.applyCallBridge(on) },
-                            testNumbers = g.settings::callTestNumbers, addTestNumber = g.settings::addCallTestNumber, removeTestNumber = g.settings::removeCallTestNumber,
+                            testNumbers = g.settings::callTestNumbers,
+                            addTestNumber = { typed -> g.settings.addCallTestNumberTyped(typed) },
+                            removeTestNumber = g.settings::removeCallTestNumber,
+                            canRestoreTestNumber = { true },
+                            restoreTestNumber = { number, index, wasOn -> g.settings.restoreCallTestNumber(number, index, wasOn) },
                             testCallingOn = g.settings::callTestOn, setTestCallingOn = { on -> g.settings.setCallTestOn(on) },
                         ),
-                    ),
-                        automation = com.past9.phoneaos.ui.screens.AutomationInfo(
-                            url = g.automation.url.ifBlank { "http://127.0.0.1:" + g.settings.automationPort() },
-                            token = g.settings.automationToken(),
-                            allowed = g.settings.automationAllowed(),
-                            running = g.automation.running,
+                    ) }
+                    val loaders = remember(acts) {
+                        com.past9.phoneaos.ui.screens.SettingsLoaders(
+                            macro = { com.past9.phoneaos.ui.screens.MacroRulesUi.allowedLine(g.settings.macroAllowlistText(), g.settings.intentAllowlistText(), this@MainActivity) },
+                            media = { com.past9.phoneaos.ui.screens.MediaAppsUi.line(acts.media.rows(), acts.media.music(), acts.media.video(), this@MainActivity) },
+                            browser = { g.settings.isolatedOrigins() },
+                        )
+                    }
+                    SettingsScreen(
+                        settings, info, BuildConfig.VERSION_NAME, acts,
+                        automation = automation ?: com.past9.phoneaos.ui.screens.AutomationInfo(),
+                        lines = com.past9.phoneaos.ui.screens.SettingsLines(
+                            handoff = handoff, problems = problems, screensOn = screensOn,
+                            assistantHeld = assistantHeld, languageLines = languageLines,
+                            nextOnly = nextOnlyOn,
+                            spoken = spokenOn,
+                            morning = morningOn,
+                            weekStartDay = weekStartDay,
                         ),
+                        loaders = loaders,
+                        onReload = { problemsBump++; tokenBump++ },
                     )
                 }
                 composable("linked") { com.past9.phoneaos.remote.LinkedDevicesScreen(onBack = { nav.popBackStack() }) }
                 composable("key") {
-                    var p by remember { mutableStateOf(settings.provider) }
+                    // Changing the key of an Other server: its address and model are already filled in. Continue commits
+                    // the validated draft once; nothing is written before that check passes.
+                    val other = settings.provider == Provider.CUSTOM
+                    val draft = com.past9.phoneaos.ui.screens.rememberProviderDraft(settings.provider,
+                        if (other) settings.baseUrl else "", if (other) settings.model else "", if (other) settings.allowHttp else false)
                     androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surface) {
                         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.systemBarsPadding().imePadding()) {
-                            // Changing the key of an Other server: its address and model are already filled in.
-                            val other = p == Provider.CUSTOM && settings.provider == Provider.CUSTOM
-                            KeyStep(p, { p = it }, onboardingActions(g), initialBaseUrl = if (other) settings.baseUrl else "", initialModel = if (other) settings.model else "") {
-                                g.settings.setProvider(p); g.settings.setMode(PowerMode.API_KEY); nav.popBackStack() }
+                            KeyStep(draft, onboardingActions(g) { nav.popBackStack() }) { nav.popBackStack() }
                         }
                     }
                 }
+                composable("finish-setup") {
+                    Onboarding(g, onClose = { nav.popBackStack() }, start = com.past9.phoneaos.ui.screens.OnbStep.POWER, onExit = { nav.popBackStack() })
+                }
                 composable("sub") {
-                    SubSetupFlow(g, settings.subKind, onBack = { nav.popBackStack() }, onDone = { nav.navigate("chat") { popUpTo("home") } },
+                    SubSetupFlow(g, settings.subKind, onBack = { nav.popBackStack() }, onDone = { nav.navigate("chat") { popUpTo("chat") } },
                         onUseKey = { g.settings.setMode(PowerMode.API_KEY); nav.navigate("key") }, modelLabel = modelLabel, onModel = { openModels() })
                 }
                 composable("call") {
                     val cst by g.call.state.collectAsStateWithLifecycle()
-                    CallScreen(settings.agentName, cst, onMute = { g.call.toggleMute() }, onEnd = { g.call.end(); nav.popBackStack() }, onStart = { g.call.start() }, onRoute = { g.call.nextRoute() },
+                    CallScreen(settings.agentName, cst, onMute = { g.call.toggleMute() }, onEnd = { g.call.end(); nav.popBackStack() }, onStart = { g.call.start() }, onRoute = { g.call.nextRoute() }, onStopSpeaking = { g.call.stopSpeaking() },
                         actions = items.filter { it.kind == "activity" && it.createdAt >= g.call.callStart && g.call.callStart > 0 }.map { it.text },
                         // Any card waiting on him (a question or an approval, from the agent or a helper), linked or not.
                         question = com.past9.phoneaos.voice.CallController.openQuestion(items),
@@ -966,13 +1765,39 @@ class MainActivity : ComponentActivity() {
                     val engines by BrowserService.live.collectAsStateWithLifecycle()
                     BrowserScreen(engines, settings.browserProfiles, BrowserActions(
                         onClose = { nav.popBackStack() },
-                        onHandBack = {
-                            items.lastOrNull { it.kind == "question" && !org.json.JSONObject(it.meta).has("answer") }?.let { g.runtime.answer(it.id, "Done") }
-                            nav.popBackStack()
+                        onHandBack = { target, key ->
+                            val engineUrl = key?.let { engines[it]?.page?.value?.url }.orEmpty()
+                            when (val v = com.past9.phoneaos.browser.BrowserHandoffNav.shared.validateCurrent(
+                                target, key,
+                                { engineKey -> com.past9.phoneaos.browser.BrowserService.existing(engineKey.substringBefore('/'), engineKey.substringAfter('/')) != null },
+                                engineUrl, items,
+                            )) {
+                                is com.past9.phoneaos.browser.HandoffValidation.Valid -> {
+                                    g.runtime.answer(v.questionId, "Done")
+                                    com.past9.phoneaos.browser.BrowserHandoffNav.shared.clear(target)
+                                    nav.popBackStack()
+                                }
+                                is com.past9.phoneaos.browser.HandoffValidation.Invalid -> com.past9.phoneaos.ui.AppNotice.say(
+                                    getString(when (v.reason) {
+                                        com.past9.phoneaos.browser.HandoffFailure.PROFILE -> R.string.browser_handoff_profile
+                                        com.past9.phoneaos.browser.HandoffFailure.ENGINE -> R.string.browser_handoff_engine
+                                        com.past9.phoneaos.browser.HandoffFailure.URL -> R.string.browser_handoff_url
+                                        com.past9.phoneaos.browser.HandoffFailure.HOST -> R.string.browser_handoff_host
+                                        com.past9.phoneaos.browser.HandoffFailure.ACTIVE -> R.string.browser_handoff_active
+                                        com.past9.phoneaos.browser.HandoffFailure.QUESTION -> R.string.browser_handoff_question
+                                    }),
+                                )
+                            }
                         },
                         onProfile = { p -> scope.launch { runCatching { BrowserService.await(this@MainActivity, "main", p).goto("https://www.google.com") } } },
                         onAddProfile = { n -> g.settings.addBrowserProfile(n); scope.launch { runCatching { BrowserService.await(this@MainActivity, "main", n).goto("https://www.google.com") } } },
-                    ))
+                        onWebBack = { k -> engines[k]?.let { e -> scope.launch { e.back() } } },
+                        onWebForward = { k -> engines[k]?.let { e -> scope.launch { e.forward() } } },
+                        onReload = { k -> engines[k]?.let { e -> scope.launch { e.reload() } } },
+                        onOpenUrl = { k, url -> engines[k]?.let { e -> scope.launch { e.goto(url) } } },
+                        onDismissError = { k -> engines[k]?.dismissError() },
+                        onDismissNotice = { k -> engines[k]?.dismissNotice() },
+                    ), handoff = com.past9.phoneaos.browser.BrowserHandoffNav.shared.pending.collectAsStateWithLifecycle().value)
                 }
             }
             }
@@ -997,7 +1822,8 @@ class MainActivity : ComponentActivity() {
             if (modelSheet && pickingHelper) HelperRosterSheet(
                 if (onSub) modelList?.map { if (it.id.isBlank()) it.copy(name = getString(R.string.main_same_as_agent), note = getString(R.string.main_whatever_agent_runs)) else it } else modelList,
                 modelErr, g.runtime.helperRoster().filter { settings.helperRoster.isNotEmpty() },
-                onSave = { g.settings.setHelperRoster(it) }, onDismiss = { modelSheet = false }, kept = g.runtime.pins.agents.collectAsStateWithLifecycle().value)
+                onSave = { g.settings.setHelperRoster(it) }, onDismiss = { modelSheet = false }, kept = g.runtime.pins.agents.collectAsStateWithLifecycle().value,
+                onRetry = { reloadModels() })
             else if (modelSheet) ModelPickerSheet(
                 if (pickingHelper) androidx.compose.ui.res.stringResource(R.string.main_helper_model) else androidx.compose.ui.res.stringResource(R.string.main_provider_model, if (onSub) settings.subKind.label else settings.provider.label),
                 if (pickingHelper && onSub) modelList?.map { if (it.id.isBlank()) it.copy(name = getString(R.string.main_same_as_agent), note = getString(R.string.main_helpers_use_agent)) else it } else modelList,
@@ -1006,7 +1832,8 @@ class MainActivity : ComponentActivity() {
                     when { pickingHelper && onSub -> g.settings.setSubHelperModel(m.id); pickingHelper -> g.settings.setHelperModel(m.id); onSub -> g.settings.setSubModel(m.id); else -> g.settings.setModel(m.id) }
                     modelSheet = false
                 }, onDismiss = { modelSheet = false },
-                subtitle = if (pickingHelper) androidx.compose.ui.res.stringResource(R.string.main_helper_picker_sub) else null)
+                subtitle = if (pickingHelper) androidx.compose.ui.res.stringResource(R.string.main_helper_picker_sub) else null,
+                onRetry = { openModels(pickingHelper) })
             LaunchedEffect(route) { if (route != "chat" && !route.startsWith("pchat")) { cameraOrigin = null } }
             cameraOrigin?.let { o ->
                 com.past9.phoneaos.camera.CameraCard(o, onClosed = { cameraOrigin = null },
@@ -1015,10 +1842,7 @@ class MainActivity : ComponentActivity() {
                     onUse = { path -> (boxFor ?: mainBox).addPhoto(path) },
                     onGallery = { cameraOrigin = null; composerTools.pickPhotos(boxFor ?: mainBox) })
             }
-            androidx.compose.animation.AnimatedVisibility(route in barRoutes, modifier = androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter),
-                enter = androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut()) {
-                HomeBar(route, ::go, onTalk = { nav.navigate("chat") }, modifier = androidx.compose.ui.Modifier.onSizeChanged { barHeightPx = it.height })
-            }
+        }
         }
         }
     }
@@ -1028,83 +1852,163 @@ class MainActivity : ComponentActivity() {
     private fun SubSetupFlow(g: Graph, kind: com.past9.phoneaos.data.SubKind, onBack: () -> Unit, onDone: () -> Unit, onUseKey: () -> Unit, modelLabel: String = "", onModel: () -> Unit = {}) {
         val scope = rememberCoroutineScope()
         val sub = remember(kind) { com.past9.phoneaos.runtime.SubscriptionRuntime(this, kind) }
-        var info by remember(kind) { mutableStateOf(sub.info()) }
+        var infoBump by remember(kind) { mutableIntStateOf(0) }
+        val info = com.past9.phoneaos.ui.rememberLoaded(kind, infoBump) { sub.info() to sub.installed }
         val log = remember(kind) { mutableStateListOf<String>() }
         var installing by remember { mutableStateOf(false) }
-        var signingIn by remember { mutableStateOf(false) }
         var signErr by remember { mutableStateOf<String?>(null) }
-        var needsCode by remember { mutableStateOf(false) }
         var verifying by remember { mutableStateOf(false) }
-        SubSetupScreen(sub.kind, (when (sub.kind) { com.past9.phoneaos.data.SubKind.CLAUDE -> R.string.main_signin_help_claude; com.past9.phoneaos.data.SubKind.CODEX -> R.string.main_signin_help_codex; com.past9.phoneaos.data.SubKind.OPENCODE -> R.string.main_signin_help_opencode; else -> null })?.let { androidx.compose.ui.res.stringResource(it) } ?: sub.spec.signInHelp, info, sub.installed, log, installing, onBack = onBack,
-            signingIn = signingIn, signInError = signErr, needsCode = needsCode, verifying = verifying,
-            onCode = { c -> verifying = true; needsCode = false; sub.submitCode(c) },
+        val login by sub.loginState.collectAsStateWithLifecycle()
+        val needsCode = (login as? com.past9.phoneaos.runtime.SubscriptionLoginState.Running)?.needsCode == true
+        if (info == null) {
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { androidx.compose.material3.LoadingIndicator() }
+            return
+        }
+        SubSetupScreen(sub.kind, (when (sub.kind) { com.past9.phoneaos.data.SubKind.CLAUDE -> R.string.main_signin_help_claude; com.past9.phoneaos.data.SubKind.CODEX -> R.string.main_signin_help_codex; com.past9.phoneaos.data.SubKind.OPENCODE -> R.string.main_signin_help_opencode; else -> null })?.let { androidx.compose.ui.res.stringResource(it) } ?: sub.spec.signInHelp, info.first, info.second, log, installing, onBack = onBack,
+            signInError = signErr, needsCode = needsCode, verifying = verifying,
+            onCode = { c -> verifying = true; sub.submitCode(c); verifying = false },
             onDone = onDone, modelLabel = modelLabel, onModel = onModel,
-            onSignIn = { scope.launch { signingIn = true; signErr = null
+            login = login, onCancelLogin = { sub.cancelLogin() },
+            onReopenLogin = { sub.reopenLogin { url -> runOnUiThread { open(url) } } },
+            onSignIn = { scope.launch { signErr = null
                 // While you're in the browser this app is in the background, and Android cuts a
                 // background app's network. A foreground service keeps it online for the hand-back.
                 g.phone.workStarted()
-                val err = try { sub.login(onUrl = { url -> runOnUiThread { open(url) } }, progress = { l -> scope.launch { log += l } }, needsCode = { needsCode = true }) } finally { g.phone.workFinished() }
-                signingIn = false; needsCode = false; verifying = false; info = sub.info()
-                if (sub.signedIn) { g.settings.setSubKind(kind); g.settings.setMode(PowerMode.SUBSCRIPTION) } else signErr = err ?: getString(R.string.main_signin_not_finished) } },
-            onInstall = { scope.launch { installing = true; runCatching { sub.install { l -> scope.launch { log += l } } }.onFailure { log += getString(R.string.main_install_failed, it.message) }; installing = false; info = sub.info() } },
-            onSaveToken = { t -> runCatching { sub.setToken(t); g.settings.setSubKind(kind); g.settings.setMode(PowerMode.SUBSCRIPTION) }.onFailure { signErr = it.message }; info = sub.info() },
-            onSignOut = { sub.signOut(); signErr = null; info = sub.info() },
+                val err = try { sub.login(onUrl = { url -> runOnUiThread { open(url) } }, progress = { l -> scope.launch { log += l } }) } finally { g.phone.workFinished() }
+                verifying = false; infoBump++
+                // Only a real signed-in runtime commits SUBSCRIPTION; a cancelled or timed-out attempt never does.
+                val final = sub.loginState.value
+                if (sub.signedIn) { g.settings.setSubKind(kind); g.settings.setMode(PowerMode.SUBSCRIPTION) }
+                else if (final is com.past9.phoneaos.runtime.SubscriptionLoginState.Cancelled || final is com.past9.phoneaos.runtime.SubscriptionLoginState.TimedOut || final is com.past9.phoneaos.runtime.SubscriptionLoginState.Interrupted) signErr = null
+                else signErr = err ?: getString(R.string.main_signin_not_finished) } },
+            onInstall = { scope.launch { installing = true; runCatching { sub.install { l -> scope.launch { log += l } } }.onFailure { log += getString(R.string.main_install_failed, it.message) }; installing = false; infoBump++ } },
+            onSaveToken = { t -> runCatching { sub.setToken(t); g.settings.setSubKind(kind); g.settings.setMode(PowerMode.SUBSCRIPTION) }.onFailure { signErr = it.message }; infoBump++ },
+            onSignOut = { sub.cancelLogin(); sub.signOut(); signErr = null
+                // A signed-out subscription is not a power source any more.
+                if (g.settings.state.value.mode == PowerMode.SUBSCRIPTION && g.settings.state.value.subKind == kind) g.settings.setMode(PowerMode.NONE)
+                infoBump++ },
             onUseKey = onUseKey)
     }
 
     @Composable
-    private fun Onboarding(g: Graph) {
-        val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private fun Onboarding(g: Graph, onClose: (() -> Unit)? = null, start: com.past9.phoneaos.ui.screens.OnbStep = com.past9.phoneaos.ui.screens.OnbStep.HELLO, onExit: () -> Unit = {}) {
+        var notificationResult by remember { mutableStateOf<Boolean?>(null) }
+        val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> notificationResult = granted }
         val st = g.settings.state.value
         var linking by remember { mutableStateOf(false) }
         val offer by com.past9.phoneaos.remote.RemoteHub.pendingOffer.collectAsStateWithLifecycle()
         if (linking || offer != null) {
             com.past9.phoneaos.remote.LinkScreen(onBack = { linking = false; com.past9.phoneaos.remote.RemoteHub.pendingOffer.value = null },
-                onLinked = { com.past9.phoneaos.remote.RemoteHub.pendingOffer.value = null; g.settings.setOnboarded(true) }, offerText = offer)
+                onLinked = { com.past9.phoneaos.remote.RemoteHub.pendingOffer.value = null; g.settings.setOnboarded(true); onExit() }, offerText = offer)
             return
         }
-        OnboardingScreen(onboardingActions(g).copy(
+        OnboardingScreen(onboardingActions(g, onExit).copy(
             linkDevice = { linking = true },
             subSetup = { kind, back, next -> SubSetupFlow(g, kind, onBack = back, onDone = next, onUseKey = back) },
-            requestNotifications = { if (com.past9.phoneaos.system.Background.canAskNotifications(this@MainActivity)) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) },
-            finish = { g.settings.setOnboarded(true) },
-        ), initialAccent = st.accent, initialMascot = st.mascot, initialUser = st.userName, initialAgent = if (st.agentName == "Your agent") "" else st.agentName)
+            requestNotifications = { if (com.past9.phoneaos.system.Background.canAskNotifications(this@MainActivity)) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) else com.past9.phoneaos.system.Background.openNotificationSettings(this@MainActivity) },
+            openNotificationSettings = { com.past9.phoneaos.system.Background.openNotificationSettings(this@MainActivity) },
+            finish = { g.settings.setOnboarded(true); onExit() },
+        ), start = start, onClose = onClose, notificationResult = notificationResult, onNotificationResult = { notificationResult = it },
+            initialAccent = st.accent, initialMascot = st.mascot, initialUser = st.userName, initialAgent = if (st.agentName == "Your agent") "" else st.agentName,
+            initialBaseUrl = if (st.provider == Provider.CUSTOM) st.baseUrl else "", initialModel = if (st.provider == Provider.CUSTOM) st.model else "")
     }
 
-    private fun onboardingActions(g: Graph) = OnboardingActions(
+    private fun onboardingActions(g: Graph, onDone: () -> Unit = {}) = OnboardingActions(
         saveNames = { u, a -> g.settings.setUserName(u); if (a.isNotBlank()) g.settings.setAgentName(a) },
-        choosePower = g.settings::setMode,
         chooseStyle = { a, m -> g.settings.setAccent(a); g.settings.setMascot(m) },
         chooseSub = g.settings::setSubKind,
         subAvailable = { k -> com.past9.phoneaos.runtime.SubscriptionRuntime(this, k).available },
-        saveCustom = { url, model, http -> g.settings.setProvider(Provider.CUSTOM); g.settings.setBaseUrl(url); g.settings.setModel(model); g.settings.setAllowHttp(http) },
-        saveKey = { p, k -> if (g.settings.state.value.provider != p) g.settings.setProvider(p); g.settings.setApiKey(p, k) },
-        testKey = { p, k -> testKey(p, k) },
+        checkKey = { cfg ->
+            com.past9.phoneaos.agent.checkProviderKey(cfg,
+                providerFactory = { p, k, b, h -> com.past9.phoneaos.agent.AgentRuntime.providerFor(p, k, b, h) },
+                message = { error, detail -> providerCheckMessage(error, detail) })
+        },
+        listModels = { cfg -> com.past9.phoneaos.agent.ModelCatalog.forKey(this, cfg.provider, cfg.apiKey, cfg.baseUrl.ifBlank { cfg.provider.baseUrl }, cfg.allowHttp) },
+        commitProvider = { cfg, model -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { g.settings.commitProviderConfig(cfg, model) } },
+        configureLater = {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val st = g.settings.state.value
+                val hasKey = g.settings.apiKey(st.provider)?.isNotBlank() == true
+                val signed = st.mode == PowerMode.SUBSCRIPTION && com.past9.phoneaos.runtime.SubscriptionRuntime(this@MainActivity, st.subKind).signedIn
+                val linked = com.past9.phoneaos.remote.RemoteHub.session.value != null || com.past9.phoneaos.remote.RemoteHub.link.value != null
+                g.settings.setMode(com.past9.phoneaos.runtime.PowerSetup.keepMode(st.mode, hasKey, signed, linked))
+                g.settings.setOnboarded(true)
+            }
+            onDone()
+        },
         saveComposio = { k -> saveComposio(g, k) },
-        listModels = { p, k -> com.past9.phoneaos.agent.ModelCatalog.forKey(this, p, k, if (p == Provider.CUSTOM) g.settings.state.value.baseUrl else p.baseUrl, p == Provider.CUSTOM && g.settings.state.value.allowHttp) },
-        saveModel = { m -> g.settings.setModel(m) },
         openUrl = ::open,
     )
 
+    /** One bounded status read for a pending sign-in; it never mutates the account. */
+    private suspend fun pendingCheck(g: Graph, p: com.past9.phoneaos.connections.PendingAuth): com.past9.phoneaos.connections.PendingAuthPoll {
+        fun poll(c: com.past9.phoneaos.tools.Connection): com.past9.phoneaos.connections.PendingAuthPoll = when (c.status.uppercase()) {
+            "ACTIVE" -> com.past9.phoneaos.connections.PendingAuthPoll.Active(c.id)
+            "INITIATED", "INITIALIZING" -> com.past9.phoneaos.connections.PendingAuthPoll.StillPending
+            else -> com.past9.phoneaos.connections.PendingAuthPoll.Failed(c.status)
+        }
+        val linked = com.past9.phoneaos.remote.RemoteHub.session.value
+        if (linked != null) {
+            val list = runCatching { linked.connectedApps().first }.getOrElse { return com.past9.phoneaos.connections.PendingAuthPoll.Failed(it.message) }
+            val hit = list.firstOrNull { p.accountId.isNotBlank() && it.id == p.accountId } ?: list.firstOrNull { it.toolkit == p.toolkit }
+                ?: return com.past9.phoneaos.connections.PendingAuthPoll.Failed(null)
+            return poll(hit)
+        }
+        val ck = g.settings.composioKey()?.trim() ?: return com.past9.phoneaos.connections.PendingAuthPoll.Failed(null)
+        val list = runCatching {
+            if (com.past9.phoneaos.tools.ComposioConnect.isConsumerKey(ck)) com.past9.phoneaos.tools.ComposioConnect.accounts(ck, listOf(p.toolkit))[p.toolkit].orEmpty()
+                .map { com.past9.phoneaos.tools.Connection(it.id, it.slug, it.status, it.label) }
+            else g.runtime.composio.connections()
+        }.getOrElse { return com.past9.phoneaos.connections.PendingAuthPoll.Failed(it.message) }
+        val hit = list.firstOrNull { p.accountId.isNotBlank() && it.id == p.accountId } ?: list.firstOrNull { it.toolkit == p.toolkit }
+            ?: return com.past9.phoneaos.connections.PendingAuthPoll.Failed(null)
+        return poll(hit)
+    }
+
+    private fun providerCheckMessage(error: com.past9.phoneaos.agent.ProviderCheckError, detail: String?): String = when (error) {
+        com.past9.phoneaos.agent.ProviderCheckError.REJECTED -> getString(R.string.main_key_rejected)
+        com.past9.phoneaos.agent.ProviderCheckError.MODEL_UNAVAILABLE -> getString(R.string.main_key_model_unavailable, detail.orEmpty())
+        com.past9.phoneaos.agent.ProviderCheckError.NO_CREDIT -> getString(R.string.main_key_no_credit)
+        com.past9.phoneaos.agent.ProviderCheckError.NETWORK, com.past9.phoneaos.agent.ProviderCheckError.BLOCKED -> getString(R.string.main_key_check_failed, detail.orEmpty())
+    }
+
     private fun machineActions(g: Graph): MachineActions {
-        val store = g.runtime.machines.store
+        val service = g.runtime.machines
+        val store = service.store
         return MachineActions(
-            onSave = { m, pw, key, pass, newKey ->
-                store.save(m)
-                when (m.auth) {
-                    com.past9.phoneaos.machines.MachineAuth.PASSWORD -> if (pw.isNotEmpty()) store.setCredentials(m.id, pw, null, null)
-                    com.past9.phoneaos.machines.MachineAuth.KEY -> if (key.isNotBlank()) store.setCredentials(m.id, null, key.trim(), pass.ifEmpty { null })
-                    com.past9.phoneaos.machines.MachineAuth.NEW_KEY -> if (newKey) {
-                        val (priv, pub) = com.past9.phoneaos.machines.Crypto.newKey("agent-" + m.name.lowercase().replace(Regex("[^a-z0-9]+"), "-"))
-                        store.setCredentials(m.id, null, priv, null); store.setPublicKey(m.id, pub)
-                    }
+            onPrepareKey = { id ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val (priv, pub) = com.past9.phoneaos.machines.Crypto.newKey("agent-" + id)
+                    com.past9.phoneaos.machines.GeneratedKey(priv, pub)
                 }
-                store.get(m.id) ?: m
             },
-            onTest = { m -> g.runtime.machines.test(m) },
-            onDelete = { id -> store.remove(id) },
+            onTest = { draft ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val before = store.get(draft.id)
+                    // A blank secret for the same auth keeps the saved one: resolve it here, off the main thread.
+                    val saved = before?.let { store.credentials(it.id) }
+                    val resolved = draft.copy(
+                        password = draft.password ?: saved?.password,
+                        privateKey = draft.privateKey ?: saved?.privateKey,
+                        passphrase = draft.passphrase ?: saved?.passphrase,
+                    )
+                    val gateway = draft.via?.let { store.get(it) }?.let {
+                        it to (store.credentials(it.id) ?: com.past9.phoneaos.machines.Creds(null, null, null))
+                    }
+                    val result = com.past9.phoneaos.machines.MachineProbe.probe(resolved, gateway)
+                    com.past9.phoneaos.machines.MachineTestAttempt(resolved, result, before)
+                }
+            },
+            onCommit = { attempt -> store.commit(attempt) },
+            onRetest = { m -> service.test(m) },
+            onHistory = { id -> service.history.load(id) },
+            onPublicKey = { id -> store.publicKey(id) },
+            onSavedSecretAvailable = { id, auth -> store.savedSecretAvailable(id, auth) },
+            onDelete = { id ->
+                store.remove(id)
+                g.scope.launch { service.history.remove(id) }
+            },
             onCopy = { t -> (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Public key", t)) },
-            publicKey = { id -> store.publicKey(id) },
             reload = { id -> store.get(id) },
         )
     }
@@ -1155,5 +2059,45 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun open(url: String) { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
+
+    companion object {
+        /** Put on a reminder's full-screen intent: this launch opens the app but is not the user answering. */
+        const val EXTRA_FSI = "reminder_fsi"
+    }
+}
+
+/**
+ * The next commitment for the Home countdown card: the soonest meeting still ahead, read off the phone's calendar.
+ * It ticks a minute only while the screen is resumed, so the screen being off costs nothing and there is no
+ * persistent notification (V16). B7's late notice is the scheduler's, not this card's.
+ */
+@androidx.compose.runtime.Composable
+private fun nextCommitmentCard(): com.past9.phoneaos.ui.screens.CommitmentCard? {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val card by androidx.compose.runtime.produceState<com.past9.phoneaos.ui.screens.CommitmentCard?>(null, lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) {
+                val now = System.currentTimeMillis()
+                val events = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { com.past9.phoneaos.triggers.Calendar.events(context, now) }.getOrElse { emptyList() }
+                }
+                val event = events.filter { it.isMeeting && it.begin > now }.minByOrNull { it.begin }
+                value = event?.let { e ->
+                    val settings = App.graph(context).settings
+                    val marks = com.past9.phoneaos.triggers.CommitmentMarks.marks(e.begin, settings.prepMinutesFor(e.id), settings.travelMinutesFor(e.id))
+                    val next = listOf(marks.getReady, marks.leave, marks.start).firstOrNull { it > now } ?: e.begin
+                    com.past9.phoneaos.ui.screens.CommitmentCard(
+                        title = e.title.ifBlank { context.getString(R.string.home_next_commitment) },
+                        begin = e.begin,
+                        nextMarkLabel = android.text.format.DateUtils.getRelativeTimeSpanString(next, now, android.text.format.DateUtils.MINUTE_IN_MILLIS).toString(),
+                        minutesLeft = ((e.begin - now) / 60_000L).coerceAtLeast(0).toInt(),
+                    )
+                }
+                kotlinx.coroutines.delay(60_000L)
+            }
+        }
+    }
+    return card
 }
 

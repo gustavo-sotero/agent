@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">તમારો દિવસ</string>
+    <string name="ui_drawer_agent">એજન્ટ</string>
     <string name="chat_earlier_messages">પહેલાંના સંદેશા</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d નવું</item>
@@ -101,6 +103,9 @@
     <string name="chat_send">મોકલો (વૉઇસ જવાબ માટે ઉપર સ્વાઇપ કરો)</string>
     <string name="ui_card_didnt_refresh">તાજું થયું નથી</string>
     <string name="ui_open">ખોલો</string>
+    <string name="ui_open_menu">મેનૂ ખોલો</string>
+    <string name="ui_undo">પૂર્વવત્ કરો</string>
+    <string name="chat_new_conversation">નવી વાતચીત</string>
     <string name="ui_card_updated">%1$s અપડેટ થયું</string>
     <string name="ui_card_eyebrow">કાર્ડ</string>
     <string name="ui_card_deleted">આ કાર્ડ કાઢી નાખવામાં આવ્યું છે</string>
@@ -193,4 +198,11 @@
     <string name="openui_sent">મોકલ્યું</string>
     <string name="openui_rated">5 માંથી %1$s રેટિંગ</string>
     <string name="openui_rated_reviews">5 માંથી %1$s રેટિંગ, %2$s સમીક્ષાઓ</string>
+    <string name="chat_sending">મોકલાઈ રહ્યું છે</string>
+    <string name="chat_preparing_voice">તમારો વોઇસ સંદેશ તૈયાર થઈ રહ્યો છે</string>
+    <string name="chat_photo_removed">ફોટો દૂર કર્યો.</string>
+    <string name="chat_document_removed">દસ્તાવેજ દૂર કર્યો.</string>
+    <string name="chat_history_position">%3$dમાંથી %1$d–%2$d</string>
+    <string name="chat_history_beginning">શરૂઆત</string>
+    <string name="chat_history_later">પછીના સંદેશા</string>
 </resources>

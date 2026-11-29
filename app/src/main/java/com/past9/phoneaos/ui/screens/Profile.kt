@@ -4,6 +4,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.past9.phoneaos.R
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,6 +40,8 @@ data class ProfileActions(
     val onBack: () -> Unit = {},
     val onChat: () -> Unit = {},
     val onMemory: () -> Unit = {},
+    /** Open one memory page from About, by id (the page/{id} route). */
+    val onOpenMemory: (Long) -> Unit = {},
     val onRoutines: () -> Unit = {},
     val onStyle: () -> Unit = {},
     /** Every goal and its steps (the Tasks screen). */
@@ -52,19 +55,43 @@ data class ProfileActions(
 /** How many goals the profile shows before "See all". */
 const val PROFILE_GOALS_MAX = 3
 
+/** The stats range: current goals/routines, and steps/memories inside this window. */
+enum class ProfileRange(val days: Long) {
+    DAY(1), WEEK(7), MONTH(30), ALL(0);
+
+    /** The start of the window in epoch millis; 0 means all time. */
+    fun from(now: Long = System.currentTimeMillis()): Long = if (days <= 0) 0L else now - days * 86_400_000L
+}
+
+/** The four numbers, derived once per state: goals/routines are current, steps/memories use their last update. */
+data class ProfileStats(val goals: Int, val steps: Int, val memories: Int, val routines: Int)
+
+fun profileStats(goals: List<GoalRow>, tasks: List<TaskRow>, routines: List<com.past9.phoneaos.data.TriggerRow>, memories: Int, from: Long): ProfileStats =
+    ProfileStats(
+        goals = goals.count { it.status == "open" },
+        steps = tasks.count { it.owner == "agent" && it.status == "done" && (from <= 0L || it.updatedAt >= from) },
+        memories = memories,
+        routines = routines.count { it.enabled },
+    )
+
 /** The goals the profile shows: the open ones, blocked first, at most [max]. The rest are behind "See all". */
 fun profileGoals(goals: List<GoalRow>, tasks: List<TaskRow>, max: Int = PROFILE_GOALS_MAX): List<GoalRow> =
     goals.filter { it.status == "open" }.sortedByDescending { g -> tasks.any { it.goalId == g.id && it.status == "blocked" } }.take(max)
+
+/** How many memories About shows before "All". */
+const val PROFILE_MEMORIES_MAX = 6
 
 /**
  * The agent's profile: what it is doing right now, what it thinks about you, and every goal it
  * is working on with the steps under each, blocked ones first.
  */
 @Composable
-fun ProfileScreen(home: HomeState, memories: List<MemoryRow>, actions: ProfileActions, projects: ProfileProjects = rememberProfileProjects()) {
+fun ProfileScreen(home: HomeState, memories: List<MemoryRow>, actions: ProfileActions, projects: ProfileProjects = rememberProfileProjects(),
+                  memoryTotal: Int = memories.size, memoryInRange: Int? = null, range: ProfileRange = ProfileRange.MONTH, onRange: (ProfileRange) -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
-    val goals = home.goals.filter { it.status == "open" }
+    val openGoals = home.goals.filter { it.status == "open" }
         .sortedByDescending { g -> home.tasks.any { it.goalId == g.id && it.status == "blocked" } }
+    val shownGoals = profileGoals(home.goals, home.tasks)
     val achieved = home.goals.count { it.status == "achieved" }
     val helpers = remember(home.items) { HelperView.from(home.items) }
     // ONE rule for the header and the list under it (9 Nov 2026: the header said "12 working for you right now" over
@@ -75,7 +102,15 @@ fun ProfileScreen(home: HomeState, memories: List<MemoryRow>, actions: ProfileAc
     val stop = LocalStopHelper.current
     val dismiss = LocalDismissHelper.current
     helpers.firstOrNull { it.id == openHelper }?.let { h -> HelperSheet(h, stop, onDismiss = { openHelper = null }, now = home.now) }
-    val about = (memories.filter { it.pinned } + memories.filter { !it.pinned }.sortedByDescending { it.updatedAt }).distinctBy { it.id }.take(6)
+    // Pinned pages first, then the newest: the six the agent leans on most.
+    val about = (memories.filter { it.pinned } + memories.filter { !it.pinned }.sortedByDescending { it.updatedAt }).distinctBy { it.id }.take(PROFILE_MEMORIES_MAX)
+    val stats = profileStats(home.goals, home.tasks, home.routines, memoryInRange ?: memoryTotal, range.from(home.now))
+    val rangeLabel = when (range) {
+        ProfileRange.DAY -> stringResource(R.string.profile_range_day)
+        ProfileRange.WEEK -> stringResource(R.string.profile_range_week)
+        ProfileRange.MONTH -> stringResource(R.string.profile_range_month)
+        ProfileRange.ALL -> stringResource(R.string.profile_range_all)
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(0.dp), end = com.past9.phoneaos.ui.sidePad(0.dp), bottom = 48.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Box(Modifier.fillMaxWidth().background(cs.primaryContainer, MaterialTheme.shapes.extraLarge.copy(topStart = androidx.compose.foundation.shape.CornerSize(0.dp), topEnd = androidx.compose.foundation.shape.CornerSize(0.dp)))) {
@@ -92,7 +127,29 @@ fun ProfileScreen(home: HomeState, memories: List<MemoryRow>, actions: ProfileAc
                     Text(nowLine(home), style = MaterialTheme.typography.bodyLarge, color = cs.onPrimaryContainer, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
                     Spacer(Modifier.height(18.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Stat("${goals.size}", pluralStringResource(R.plurals.profile_stat_goals, goals.size)); home.tasks.count { it.owner == "agent" && it.status == "done" }.let { n -> Stat("$n", pluralStringResource(R.plurals.profile_stat_steps, n)) }; Stat("${memories.size}", pluralStringResource(R.plurals.profile_stat_memories, memories.size)); home.routines.count { it.enabled }.let { n -> Stat("$n", pluralStringResource(R.plurals.profile_stat_routines, n)) }
+                        Stat("${stats.goals}", pluralStringResource(R.plurals.profile_stat_goals, stats.goals), Modifier.clickable { actions.onGoals() })
+                        Stat("${stats.steps}", pluralStringResource(R.plurals.profile_stat_steps, stats.steps), Modifier.clickable { actions.onGoals() })
+                        Stat("${stats.memories}", pluralStringResource(R.plurals.profile_stat_memories, stats.memories), Modifier.clickable { actions.onMemory() })
+                        Stat("${stats.routines}", pluralStringResource(R.plurals.profile_stat_routines, stats.routines), Modifier.clickable { actions.onRoutines() })
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        if (range == ProfileRange.ALL) stringResource(R.string.profile_stats_all) else stringResource(R.string.profile_stats_range, rangeLabel),
+                        style = MaterialTheme.typography.bodySmall, color = cs.onPrimaryContainer, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(ProfileRange.DAY, ProfileRange.WEEK, ProfileRange.MONTH, ProfileRange.ALL).forEach { r ->
+                            FilterChip(selected = range == r, onClick = { onRange(r) }, shape = androidx.compose.foundation.shape.RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp),
+                                label = {
+                                    Text(when (r) {
+                                        ProfileRange.DAY -> stringResource(R.string.profile_range_1d)
+                                        ProfileRange.WEEK -> stringResource(R.string.profile_range_7d)
+                                        ProfileRange.MONTH -> stringResource(R.string.profile_range_30d)
+                                        ProfileRange.ALL -> stringResource(R.string.profile_range_all_short)
+                                    }, style = MaterialTheme.typography.labelLarge)
+                                })
+                        }
                     }
                     Spacer(Modifier.height(18.dp))
                     Button(onClick = actions.onChat, shapes = ButtonDefaults.shapes(), colors = ButtonDefaults.buttonColors(containerColor = cs.onPrimaryContainer, contentColor = cs.primaryContainer)) {
@@ -107,51 +164,67 @@ fun ProfileScreen(home: HomeState, memories: List<MemoryRow>, actions: ProfileAc
                 Modifier.padding(horizontal = 20.dp))
         }
         items(running, key = { "h${it.id}" }) { h ->
-            // Any card left here can be swiped away, either way: it is stopped if it still runs and it leaves every list.
-            val swipeCd = stringResource(R.string.profile_helper_swipe, h.label)
-            if (dismiss == null) HelperCard(h, onClick = { openHelper = h.id }, modifier = Modifier.padding(horizontal = 16.dp), now = home.now)
-            else SwipeToDismissBox(state = rememberSwipeToDismissBoxState(), onDismiss = { dismiss(h.id) },
-                modifier = Modifier.padding(horizontal = 16.dp).animateItem().semantics { contentDescription = swipeCd },
-                backgroundContent = {
-                    Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.errorContainer, modifier = Modifier.fillMaxSize()) {
-                        Row(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(stringResource(R.string.camera_dismiss), style = MaterialTheme.typography.labelLarge, color = cs.onErrorContainer)
-                            Text(stringResource(R.string.camera_dismiss), style = MaterialTheme.typography.labelLarge, color = cs.onErrorContainer)
-                        }
+            // A visible action replaces the swipe-away: stopping a running helper throws away its work, so it asks first.
+            var confirmStop by remember(h.id) { mutableStateOf(false) }
+            Column(Modifier.padding(horizontal = 16.dp).animateItem()) {
+                HelperCard(h, onClick = { openHelper = h.id }, now = home.now)
+                if (dismiss != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { confirmStop = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.camera_dismiss), color = cs.error)
                     }
-                }) { HelperCard(h, onClick = { openHelper = h.id }, now = home.now) }
+                }
+            }
+            if (confirmStop && dismiss != null) com.past9.phoneaos.ui.ConfirmSheet(Icons.Rounded.Stop, stringResource(R.string.ui_helper_eyebrow),
+                stringResource(R.string.profile_helper_stop_confirm_title, h.label), stringResource(R.string.profile_helper_stop_confirm_line),
+                confirm = stringResource(R.string.chat_stop), onConfirm = { confirmStop = false; dismiss(h.id) }, onDismiss = { confirmStop = false }, destructive = true)
         }
         item { ProjectsSection(projects, actions, home.now) }
-        item { SectionHeader(stringResource(R.string.profile_about), stringResource(R.string.profile_about_sub), Modifier.padding(horizontal = 20.dp)) { TextButton(onClick = actions.onMemory) { Text(stringResource(R.string.profile_all)) } } }
+        item {
+            val aboutLine = if (memoryTotal > about.size) stringResource(R.string.profile_about_of, about.size, memoryTotal) else stringResource(R.string.profile_about_sub)
+            SectionHeader(stringResource(R.string.profile_about), aboutLine, Modifier.padding(horizontal = 20.dp)) { TextButton(onClick = actions.onMemory) { Text(stringResource(R.string.profile_all)) } }
+        }
         item {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 Column(Modifier.padding(vertical = 8.dp)) {
                     if (about.isEmpty()) Text(stringResource(R.string.profile_about_empty), Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
                     about.forEach { m ->
-                        Row(Modifier.padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
-                            Icon(if (m.pinned) Icons.Rounded.PushPin else Icons.Rounded.Psychology, null, Modifier.size(18.dp).padding(top = 2.dp), tint = cs.primary)
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(m.title, style = MaterialTheme.typography.titleSmall)
-                                Text(summaryOf(m.body), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Surface(onClick = { actions.onOpenMemory(m.id) }, color = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
+                                Icon(if (m.pinned) Icons.Rounded.PushPin else Icons.Rounded.Psychology, null, Modifier.size(18.dp).padding(top = 2.dp), tint = cs.primary)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(m.title, style = MaterialTheme.typography.titleSmall)
+                                    Text(summaryOf(m.body), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                                Icon(com.past9.phoneaos.ui.ChevronEnd, null, tint = cs.onSurfaceVariant)
                             }
                         }
                     }
                 }
             }
         }
-        item { SectionHeader(stringResource(R.string.profile_goals), if (goals.isEmpty()) (if (achieved > 0) stringResource(R.string.profile_goals_none_achieved, achieved) else stringResource(R.string.profile_goals_none)) else (if (achieved > 0) stringResource(R.string.profile_goals_open_achieved, goals.size, achieved) else stringResource(R.string.profile_goals_open, goals.size)), Modifier.padding(horizontal = 20.dp, vertical = 2.dp)) }
-        if (goals.isEmpty()) item {
+        item {
+            val goalsLine = when {
+                openGoals.isEmpty() -> if (achieved > 0) stringResource(R.string.profile_goals_none_achieved, achieved) else stringResource(R.string.profile_goals_none)
+                openGoals.size > shownGoals.size -> stringResource(R.string.profile_goals_shown, shownGoals.size, openGoals.size)
+                achieved > 0 -> stringResource(R.string.profile_goals_open_achieved, openGoals.size, achieved)
+                else -> stringResource(R.string.profile_goals_open, openGoals.size)
+            }
+            SectionHeader(stringResource(R.string.profile_goals), goalsLine, Modifier.padding(horizontal = 20.dp, vertical = 2.dp)) {
+                if (openGoals.size > shownGoals.size) TextButton(onClick = actions.onGoals, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.profile_goals_see_all)) }
+            }
+        }
+        if (openGoals.isEmpty()) item {
             Text(stringResource(R.string.profile_goals_empty), Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
         }
-        items(goals, key = { it.id }) { g -> GoalDetail(g, home.tasks.filter { it.goalId == g.id }) }
+        items(shownGoals, key = { it.id }) { g -> GoalDetail(g, home.tasks.filter { it.goalId == g.id }) }
     }
 }
 
 @Composable
-private fun Stat(value: String, label: String) {
+private fun Stat(value: String, label: String, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.large, color = cs.surface.copy(alpha = 0.55f)) {
+    Surface(shape = MaterialTheme.shapes.large, color = cs.surface.copy(alpha = 0.55f), modifier = modifier.heightIn(min = 48.dp)) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
             Text(label, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)

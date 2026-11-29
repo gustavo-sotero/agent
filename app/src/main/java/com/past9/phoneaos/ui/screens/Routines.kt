@@ -21,10 +21,12 @@ import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.data.TriggerRow
 import com.past9.phoneaos.tools.parseWhen
 import com.past9.phoneaos.triggers.Routines
+import com.past9.phoneaos.triggers.ReminderConfig
 import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.EmptyState
+import com.past9.phoneaos.ui.ReminderAdjustSheet
+import com.past9.phoneaos.ui.ReminderRow
 import com.past9.phoneaos.ui.SubScreen
-import com.past9.phoneaos.ui.relativeTime
 import com.past9.phoneaos.ui.theme.Eyebrow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
@@ -59,7 +61,7 @@ fun inLabel(ms: Long): String = when {
     ms < 86_400_000 -> stringResource(R.string.routines_in_h_min, ms / 3_600_000, (ms % 3_600_000) / 60_000); else -> stringResource(R.string.routines_in_d, ms / 86_400_000)
 }
 
-private fun kindIcon(kind: String): ImageVector = when (kind) { "at" -> Icons.Rounded.Event; "daily" -> Icons.Rounded.WbSunny; "weekly" -> Icons.Rounded.EventRepeat; "nightly" -> Icons.Rounded.Bedtime; "watch" -> Icons.Rounded.TrackChanges; "interval" -> Icons.Rounded.Autorenew; "notification" -> Icons.Rounded.NotificationsActive; else -> Icons.Rounded.Mail }
+internal fun kindIcon(kind: String): ImageVector = when (kind) { "at" -> Icons.Rounded.Event; "daily" -> Icons.Rounded.WbSunny; "weekly" -> Icons.Rounded.EventRepeat; "nightly" -> Icons.Rounded.Bedtime; "watch" -> Icons.Rounded.TrackChanges; "interval" -> Icons.Rounded.Autorenew; "notification" -> Icons.Rounded.NotificationsActive; else -> Icons.Rounded.Mail }
 
 private val routineShapes = listOf(MaterialShapes.Cookie6Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Pill, MaterialShapes.Cookie9Sided)
 
@@ -180,19 +182,31 @@ internal fun RoutineEditor(r: TriggerRow, onDismiss: () -> Unit, onSave: (Trigge
     var prompt by remember { mutableStateOf(r.prompt) }
     var kind by remember { mutableStateOf(r.kind) }
     var spec by remember { mutableStateOf(r.spec) }
+    // The shared pickers, so a time or a date is chosen rather than typed in a shape the runner cannot read.
+    var pickingTime by remember { mutableStateOf(false) }
+    var pickingAt by remember { mutableStateOf(false) }
+    var whenOpen by remember { mutableStateOf(false) }
+    // The alert the routine fires when it runs: the same values, row and sheet a task reminder uses.
+    var reminder by remember(r.id) { mutableStateOf(ReminderConfig.of(r)) }
+    var adjustOpen by remember { mutableStateOf(false) }
     val valid = name.isNotBlank() && prompt.isNotBlank() && when (kind) {
-        "daily", "nightly" -> Regex("^\\d{1,2}:\\d{2}$").matches(spec.trim()); "weekly" -> Routines.parseWeekly(spec) != null; "interval", "watch" -> (spec.trim().toIntOrNull() ?: 0) >= 15
-        "at" -> (parseWhen(spec) ?: 0) > System.currentTimeMillis(); else -> spec.isNotBlank()
+        "daily", "nightly" -> Routines.parseClock(spec) != null; "weekly" -> Routines.parseWeekly(spec) != null; "interval", "watch" -> (spec.trim().toIntOrNull() ?: 0) >= 15
+        // A date and time that cannot run, or is already past, is refused next to its field.
+        "at" -> Routines.parseAt(spec)?.let { it.isAfter(java.time.LocalDateTime.now()) } == true; else -> spec.isNotBlank()
     }
     com.past9.phoneaos.ui.AppSheet(kindIcon(kind), if (r.id == 0L) stringResource(R.string.routines_runs_own) else whenLabel(r.copy(kind = kind, spec = spec)), if (r.id == 0L) stringResource(R.string.routines_new) else stringResource(R.string.routines_edit), onDismiss,
         primary = if (r.id == 0L) stringResource(R.string.routines_start) else stringResource(R.string.routines_save), primaryEnabled = valid, shape = MaterialShapes.Sunny,
-        onPrimary = { onSave(r.copy(name = name.trim(), prompt = prompt.trim(), kind = kind, spec = spec.trim(), cursor = if (kind != r.kind || spec != r.spec) "" else r.cursor, enabled = true)) },
+        onPrimary = { onSave(r.copy(name = name.trim(), prompt = prompt.trim(), kind = kind, spec = spec.trim(), cursor = if (kind != r.kind || spec != r.spec) "" else r.cursor, enabled = true,
+            reminder = reminder.reminder, reminderSound = reminder.reminderSound, reminderRepeatMin = reminder.reminderRepeatMin,
+            reminderMaxTries = reminder.reminderMaxTries, reminderRingMs = reminder.reminderRingMs, urgent = reminder.urgent)) },
         secondary = if (onRunNow == null && onDelete == null) null else ({
             Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                 if (onRunNow != null) TextButton(onClick = onRunNow, modifier = Modifier.weight(1f).height(52.dp)) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.routines_run_now)) }
                 if (onDelete != null) TextButton(onClick = onDelete, modifier = Modifier.weight(1f).height(52.dp)) { Text(stringResource(R.string.routines_delete), color = MaterialTheme.colorScheme.error) }
             }
         })) {
+        if (!valid) Text(stringResource(R.string.routines_need_fields), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
         if (r.id == 0L) {
             Text(stringResource(R.string.routines_start_from), style = Eyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -206,29 +220,43 @@ internal fun RoutineEditor(r: TriggerRow, onDismiss: () -> Unit, onSave: (Trigge
         com.past9.phoneaos.ui.SheetField(name, { name = it }, stringResource(R.string.routines_name), stringResource(R.string.routines_name_hint), big = true, singleLine = true)
         Spacer(Modifier.height(16.dp))
         com.past9.phoneaos.ui.SheetField(prompt, { prompt = it }, stringResource(R.string.routines_what), stringResource(R.string.routines_what_hint), minLines = 3)
+        Spacer(Modifier.height(16.dp))
+        // B1: the alert this routine fires when it runs, with the same row, sheet and engine a task reminder has.
+        // It sits above WHEN because it is the other half of the same question: the run, and how it reaches you.
+        ReminderRow(reminder, { reminder = it }, onOpenWhen = {}, onOpenAdjust = { adjustOpen = true }, tag = "routine-reminder-row")
         Spacer(Modifier.height(20.dp))
         Text(stringResource(R.string.routines_when), style = Eyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-        val kinds = buildList {
-            if (r.kind == "nightly") add(Triple("nightly", stringResource(R.string.routines_kind_nightly), stringResource(R.string.routines_kind_nightly_sub)))
-            if (r.kind == "watch") add(Triple("watch", stringResource(R.string.routines_kind_watch), stringResource(R.string.routines_kind_watch_sub)))
-            add(Triple("daily", stringResource(R.string.routines_kind_daily), stringResource(R.string.routines_kind_daily_sub))); add(Triple("weekly", stringResource(R.string.routines_kind_weekly), stringResource(R.string.routines_kind_weekly_sub)))
-            add(Triple("at", stringResource(R.string.routines_kind_at), stringResource(R.string.routines_kind_at_sub)))
-            add(Triple("interval", stringResource(R.string.routines_kind_interval), stringResource(R.string.routines_kind_interval_sub))); add(Triple("email", stringResource(R.string.routines_kind_email), stringResource(R.string.routines_kind_email_sub)))
-        }
-        kinds.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { (k, t, l) ->
-                    com.past9.phoneaos.ui.ChoiceCard(kindIcon(k), t, l, kind == k, {
-                        if (kind != k) { kind = k; spec = when (k) { "daily" -> "07:00"; "weekly" -> "SUN 18:00"; "nightly" -> "02:00"; "interval" -> "60"; "at" -> java.time.LocalDate.now().plusDays(1).toString() + "T09:00"; else -> "" } }
-                    }, Modifier.weight(1f))
-                }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+        // E4: one question, one row; the forms and their explanations live in the sheet it opens.
+        Surface(onClick = { whenOpen = true }, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth().heightIn(min = com.past9.phoneaos.ui.MinTarget)) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(kindIcon(kind), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(10.dp))
+                Text(kindTitle(kind), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Icon(com.past9.phoneaos.ui.ChevronEnd, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.height(8.dp))
         }
-        Spacer(Modifier.height(8.dp))
+        if (whenOpen) RoutineWhenSheet(
+            current = kind,
+            nightly = r.kind == "nightly",
+            watch = r.kind == "watch",
+            onPick = { k ->
+                if (kind != k) {
+                    kind = k
+                    spec = when (k) { "daily" -> "07:00"; "weekly" -> "SUN 18:00"; "nightly" -> "02:00"; "interval" -> "60"; "at" -> java.time.LocalDate.now().plusDays(1).toString() + "T09:00"; else -> "" }
+                }
+                whenOpen = false
+            },
+            onDismiss = { whenOpen = false },
+        )
         when (kind) {
-            "daily", "nightly" -> com.past9.phoneaos.ui.ChoiceChips(listOf("06:00", "07:00", "08:00", "12:00", "18:00", "21:00").let { if (spec in it) it else it + spec }.map { Triple(it, it, null) }, spec, { spec = it }, label = stringResource(R.string.routines_time))
+            "daily", "nightly" -> {
+                com.past9.phoneaos.ui.ChoiceChips(listOf("06:00", "07:00", "08:00", "12:00", "18:00", "21:00").let { if (spec in it) it else it + spec }.map { Triple(it, it, null) }, spec, { spec = it }, label = stringResource(R.string.routines_time))
+                // Any other time, picked instead of typed.
+                TextButton(onClick = { pickingTime = true }, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) {
+                    Text(stringResource(R.string.routines_pick_time))
+                }
+            }
             "weekly" -> {
                 val parsed = Routines.parseWeekly(spec)
                 val days = parsed?.first ?: setOf(7)
@@ -249,11 +277,52 @@ internal fun RoutineEditor(r: TriggerRow, onDismiss: () -> Unit, onSave: (Trigge
                 com.past9.phoneaos.ui.ChoiceChips(listOf("07:00", "08:00", "12:00", "17:00", "18:00", "20:00").let { if (time in it) it else it + time }.map { Triple(it, it, null) }, time, { put(days, it) }, label = stringResource(R.string.routines_time))
             }
             "interval", "watch" -> com.past9.phoneaos.ui.ChoiceChips(listOf("15" to stringResource(R.string.routines_int_15), "60" to stringResource(R.string.routines_int_hour), "180" to stringResource(R.string.routines_int_3h), "360" to stringResource(R.string.routines_int_6h), "720" to stringResource(R.string.routines_int_12h), "1440" to stringResource(R.string.routines_int_daily)).let { l -> if (l.any { it.first == spec }) l else l + (spec to stringResource(R.string.routines_int_min, spec)) }.map { Triple(it.first, it.second, null) }, spec, { spec = it }, label = stringResource(R.string.routines_how_often))
-            "at" -> com.past9.phoneaos.ui.SheetField(spec, { spec = it }, stringResource(R.string.routines_datetime), "2026-10-06T07:30", singleLine = true)
+            "at" -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                // The exact date and time, shown as words; the picker is the only way in, so the spec is never malformed.
+                Text(
+                    parseWhen(spec)?.let { stringResource(R.string.routines_once_at, dueLabel(it)) } ?: stringResource(R.string.routines_datetime),
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { pickingAt = true }, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) {
+                    Text(stringResource(R.string.routines_pick_time))
+                }
+            }
             else -> {
                 com.past9.phoneaos.ui.SheetField(spec, { spec = it }, stringResource(R.string.routines_gmail_search), "from:bank@mybank.co.za", singleLine = true)
                 Text(stringResource(R.string.routines_gmail_needed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
             }
         }
     }
+    if (adjustOpen) ReminderAdjustSheet(reminder, { reminder = it }) { adjustOpen = false }
+    if (pickingTime) com.past9.phoneaos.ui.DateTimeSheet(
+        title = stringResource(R.string.routines_time),
+        initial = Routines.parseClock(spec)?.let { (h, m) -> com.past9.phoneaos.ui.combineDateTime(java.time.LocalDate.now(), h, m) },
+        onDismiss = { pickingTime = false },
+        onPick = { ms ->
+            val t = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+            spec = Routines.clockSpec(t.hour, t.minute); pickingTime = false
+        },
+    )
+    if (pickingAt) com.past9.phoneaos.ui.DateTimeSheet(
+        title = stringResource(R.string.routines_datetime),
+        initial = Routines.parseAt(spec)?.atZone(java.time.ZoneId.systemDefault())?.toInstant()?.toEpochMilli(),
+        onDismiss = { pickingAt = false },
+        onPick = { ms ->
+            spec = Routines.atSpec(java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()); pickingAt = false
+        },
+    )
 }
+
+/** The chosen form's name, from the same labels the sheet lists. */
+@Composable
+private fun kindTitle(kind: String): String = stringResource(
+    when (kind) {
+        "nightly" -> R.string.routines_kind_nightly
+        "watch" -> R.string.routines_kind_watch
+        "weekly" -> R.string.routines_kind_weekly
+        "at" -> R.string.routines_kind_at
+        "interval" -> R.string.routines_kind_interval
+        "email" -> R.string.routines_kind_email
+        else -> R.string.routines_kind_daily
+    },
+)

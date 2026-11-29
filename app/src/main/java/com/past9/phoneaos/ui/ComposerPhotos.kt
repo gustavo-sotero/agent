@@ -24,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,8 +32,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.past9.phoneaos.R
 import com.past9.phoneaos.ui.theme.Radius
 
 /**
@@ -68,23 +69,30 @@ fun ComposerPhotos(photos: List<String>, onRemove: (String) -> Unit, failed: Boo
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp).testTag("composer-photos"),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         photos.forEachIndexed { i, path ->
+            // Decoding a JPEG is disk work: it runs off the main thread, once per photo and edge size.
+            val thumb = rememberLoadedOrNull(path, edge) { photoThumb(path, edge) }
+            // The number tells two photos apart for TalkBack; the words around it stay localized.
             val n = i + 1
-            val thumb = remember(path, edge) { photoThumb(path, edge) }
+            val photoLabel = "${stringResource(R.string.chat_photo_to_send)} $n"
+            val removeLabel = "${stringResource(R.string.chat_remove_photo)} $n"
+            val retryLabel = "${stringResource(R.string.ui_retry)} $n"
             Box(Modifier.size(72.dp)) {
                 Surface(shape = shape, color = cs.surfaceContainerHigh, border = BorderStroke(1.dp, cs.outlineVariant), modifier = Modifier.fillMaxSize()) {
-                    if (thumb != null) Image(thumb, "Photo $n to send", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Image, "Photo $n to send", Modifier.size(28.dp), tint = cs.onSurfaceVariant) }
+                    if (thumb != null) Image(thumb, photoLabel, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Image, photoLabel, Modifier.size(28.dp), tint = cs.onSurfaceVariant) }
                 }
                 if (failed) Box(Modifier.fillMaxSize().clip(shape).background(cs.scrim.copy(alpha = 0.5f))
-                    .then(if (onRetry != null) Modifier.clickable(onClickLabel = "Try again", role = Role.Button, onClick = onRetry) else Modifier), contentAlignment = Alignment.Center) {
+                    .then(if (onRetry != null) Modifier.clickable(onClickLabel = retryLabel, role = Role.Button, onClick = onRetry).testTag("photo-retry-$n") else Modifier),
+                    // Bottom centre: the 48 dp remove target owns the top corner, and two targets must not overlap.
+                    contentAlignment = Alignment.BottomCenter) {
                     Surface(shape = CircleShape, color = cs.errorContainer, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Rounded.Replay, "Photo $n did not send. Try again", Modifier.padding(6.dp), tint = cs.onErrorContainer)
+                        Icon(Icons.Rounded.Replay, retryLabel, Modifier.padding(6.dp), tint = cs.onErrorContainer)
                     }
                 }
-                // A 40 dp target around a 22 dp mark, in the tile's top corner.
-                Box(Modifier.align(Alignment.TopEnd).size(40.dp).clip(CircleShape).clickable(onClickLabel = "Remove photo $n", role = Role.Button) { onRemove(path) }) {
+                // A 48 dp target around a 22 dp mark, in the tile's top corner.
+                Box(Modifier.align(Alignment.TopEnd).size(48.dp).clip(CircleShape).clickable(onClickLabel = removeLabel, role = Role.Button) { onRemove(path) }) {
                     Surface(shape = CircleShape, color = cs.inverseSurface, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(22.dp)) {
-                        Icon(Icons.Rounded.Close, "Remove photo $n", Modifier.padding(4.dp), tint = cs.inverseOnSurface)
+                        Icon(Icons.Rounded.Close, removeLabel, Modifier.padding(4.dp), tint = cs.inverseOnSurface)
                     }
                 }
             }

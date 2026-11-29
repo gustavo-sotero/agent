@@ -218,7 +218,7 @@ class PeopleTest {
         // person taps Import.
         assertFalse(ContactsImport.allowed(ctx))
         assertEquals(emptyList<String>(), ContactsImport.names(ctx))
-        assertEquals(0, ContactsImport.into(ctx, repo))
+        assertEquals(com.past9.phoneaos.people.ContactsImportResult.Denied, ContactsImport.into(ctx, repo))
         assertEquals(0, repo.people().size)
     }
 
@@ -228,5 +228,21 @@ class PeopleTest {
         repo.delete(id)
         assertNull(repo.person(id))
         assertEquals(0, repo.logs(id).size)
+    }
+
+    /** A pasted date is a real day or it is refused in the field: a leap day, and the years a person can mean. */
+    @Test
+    fun birthdayPickerRejectsInvalidDate() {
+        assertEquals(java.time.LocalDate.of(1985, 4, 12), parsePersonDate("1985-04-12"))
+        assertEquals(java.time.LocalDate.of(1985, 4, 12), parsePersonDate("12 April 1985"))
+        // A birthday whose year he never knew keeps year 0.
+        assertEquals(0, parsePersonDate("12 April")!!.year)
+        // The 29th of February exists only in a leap year.
+        assertEquals(java.time.LocalDate.of(2024, 2, 29), parsePersonDate("29-02-2024"))
+        assertNull(parsePersonDate("29-02-2025"))
+        // A year no one could have lived through is a typo.
+        assertNull(parsePersonDate("1850-04-12"))
+        assertNull(parsePersonDate("12 April 2300"))
+        assertNull(parsePersonDate(""))
     }
 }

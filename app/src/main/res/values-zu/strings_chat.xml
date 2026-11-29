@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">Usuku lwakho</string>
+    <string name="ui_drawer_agent">I-ejenti</string>
     <string name="chat_earlier_messages">Imiyalezo yangaphambilini</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d entsha</item>
@@ -101,6 +103,9 @@
     <string name="chat_send">Thumela (swayipha phezulu ukuphendula ngezwi)</string>
     <string name="ui_card_didnt_refresh">Ayivuselelekanga</string>
     <string name="ui_open">Vula</string>
+    <string name="ui_open_menu">Vula imenyu</string>
+    <string name="ui_undo">Hlehlisa</string>
+    <string name="chat_new_conversation">Ingxoxo entsha</string>
     <string name="ui_card_updated">Kuvuselelwe %1$s</string>
     <string name="ui_card_eyebrow">ISIKHALI</string>
     <string name="ui_card_deleted">Leli khadi lisusiwe</string>
@@ -193,4 +198,11 @@
     <string name="openui_sent">Kuthunyelwe</string>
     <string name="openui_rated">Kulinganiswe ngo-%1$s kwangu-5</string>
     <string name="openui_rated_reviews">Kulinganiswe ngo-%1$s kwangu-5, ukubuyekezwa okungu-%2$s</string>
+    <string name="chat_sending">Iyathumela</string>
+    <string name="chat_preparing_voice">Ilungiselela umlayezo wakho wezwi</string>
+    <string name="chat_photo_removed">Isithombe sisusiwe.</string>
+    <string name="chat_document_removed">Idokhumenti isusiwe.</string>
+    <string name="chat_history_position">%1$d–%2$d kwangama-%3$d</string>
+    <string name="chat_history_beginning">Ekuqaleni</string>
+    <string name="chat_history_later">Imilayezo elandelayo</string>
 </resources>

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">يومك</string>
+    <string name="ui_drawer_agent">الوكيل</string>
     <string name="chat_earlier_messages">الرسائل السابقة</string>
     <plurals name="chat_new_count">
         <item quantity="zero">%1$d جديدة</item>
@@ -121,6 +123,9 @@
     <string name="chat_send">إرسال (اسحب لأعلى للرد الصوتي)</string>
     <string name="ui_card_didnt_refresh">لم يُحدَّث</string>
     <string name="ui_open">فتح</string>
+    <string name="ui_open_menu">فتح القائمة</string>
+    <string name="ui_undo">تراجع</string>
+    <string name="chat_new_conversation">محادثة جديدة</string>
     <string name="ui_card_updated">حُدّثت %1$s</string>
     <string name="ui_card_eyebrow">بطاقة</string>
     <string name="ui_card_deleted">حُذفت هذه البطاقة</string>
@@ -224,4 +229,11 @@
     <string name="openui_sent">أُرسل</string>
     <string name="openui_rated">التقييم %1$s من 5</string>
     <string name="openui_rated_reviews">التقييم %1$s من 5، %2$s مراجعة</string>
+    <string name="chat_sending">جارٍ الإرسال</string>
+    <string name="chat_preparing_voice">جارٍ تحضير رسالتك الصوتية</string>
+    <string name="chat_photo_removed">تمت إزالة الصورة.</string>
+    <string name="chat_document_removed">تمت إزالة المستند.</string>
+    <string name="chat_history_position">%1$d–%2$d من %3$d</string>
+    <string name="chat_history_beginning">البداية</string>
+    <string name="chat_history_later">رسائل لاحقة</string>
 </resources>

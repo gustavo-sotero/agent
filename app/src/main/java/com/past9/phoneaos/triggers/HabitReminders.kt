@@ -1,0 +1,320 @@
+package com.past9.phoneaos.triggers
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.room.withTransaction
+import com.past9.phoneaos.App
+import com.past9.phoneaos.MainActivity
+import com.past9.phoneaos.R
+import com.past9.phoneaos.agent.Crashes
+import com.past9.phoneaos.data.HabitCheckinRow
+import com.past9.phoneaos.data.HabitRow
+import com.past9.phoneaos.habits.HabitMark
+import com.past9.phoneaos.habits.HabitPlan
+import com.past9.phoneaos.habits.HabitSchedule
+import com.past9.phoneaos.system.Channels
+import com.past9.phoneaos.system.ExactAlarms
+import com.past9.phoneaos.system.Identity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+/**
+ * One exact alarm per habit, at the next slot the habit's own window defines. A moment already past never rings
+ * immediately: the next slot, or the next applicable day, is armed instead, and every answer re-arms the same way.
+ */
+object HabitReminders {
+    private const val BASE_ID = 350_000
+    private const val TAG = "HabitReminders"
+    private val STATES = setOf("done", "partial", "paused", "not_applicable")
+
+    /** Debug-only tracing: ids and instants, never a habit title. */
+    private fun debug(line: String) {
+        if (com.past9.phoneaos.BuildConfig.DEBUG) Log.d(TAG, line)
+    }
+
+    fun notificationId(habitId: Long): Int = BASE_ID + habitId.toInt()
+
+    suspend fun syncAll(context: Context, force: Boolean = false) {
+        val db = App.graph(context).db
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val prefs = context.getSharedPreferences("habits", Context.MODE_PRIVATE)
+        db.habits().all().forEach { habit ->
+            ExactAlarms.cancel(context, ExactAlarms.ACTION_HABIT, habit.id)
+            clearOtherDays(prefs, habit.id, today)
+            // Decision 6: an off habit never reaches the escalation rule.
+            if (!habit.active || habit.reminderIntensity == "none") {
+                debug("skip ${habit.id}: inactive or off")
+                return@forEach
+            }
+            val silenced = prefs.getString("silenced_date_${habit.id}", null) == today.toString()
+            val date = if (silenced) today.plusDays(1) else today
+            val mark = if (silenced) null else markFor(db, habit.id, today)
+            val next = HabitSchedule.nextSlot(habit, ZonedDateTime.now(zone), date, mark, Wakes.quiet(context))
+            debug("arm ${habit.id} at $next${if (silenced) " (silenced today)" else ""}")
+            arm(context, habit, next?.toInstant()?.toEpochMilli())
+        }
+    }
+
+    suspend fun fire(context: Context, habitId: Long, at: Long) {
+        val graph = App.graph(context)
+        val habit = graph.db.habits().habit(habitId) ?: return
+        if (!habit.active || habit.reminderIntensity == "none") {
+            // Archived or off while the alarm was pending: the fire clears it, so a dead habit never rings.
+            ExactAlarms.cancel(context, ExactAlarms.ACTION_HABIT, habitId)
+            return
+        }
+        val zone = ZoneId.systemDefault()
+        val prefs = context.getSharedPreferences("habits", Context.MODE_PRIVATE)
+        val firedAt = Instant.ofEpochMilli(at).atZone(zone)
+        // A snooze is one exact instant, consumed here; the reminder keeps the day it belongs to across midnight.
+        val snoozeAt = prefs.getLong("snooze_at_$habitId", 0L)
+        val consumedSnooze = snoozeAt > 0L && kotlin.math.abs(at - snoozeAt) < 5_000L
+        val snoozedDay = prefs.getString("snooze_date_$habitId", null)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        if (consumedSnooze) {
+            prefs.edit().remove("snooze_at_$habitId").remove("snooze_date_$habitId").apply()
+        }
+        val date = if (consumedSnooze) snoozedDay ?: firedAt.toLocalDate() else firedAt.toLocalDate()
+        val silenced = prefs.getString("silenced_date_$habitId", null) == date.toString()
+        val checkin = checkinFor(graph.db, habitId, date)
+        val mark = checkin?.let { HabitMark(it.state, it.count) }
+        val count = mark?.count?.coerceAtLeast(0) ?: 0
+        // Two slots in a row without an answer stretch the gap: one extra slot, then three.
+        val lastCount = prefs.getInt("last_count_$habitId", -1)
+        val ignored = if (lastCount >= 0 && lastCount == count) prefs.getInt("ignored_$habitId", 0) + 1 else 0
+        val factor = if (habit.everyMin > 0) (HabitSchedule.intervalFor(habit, ignored) / habit.everyMin).coerceAtLeast(1) else 1
+        val next = if (!HabitPlan.applies(habit, date) || silenced || mark?.answered == true || HabitPlan.reached(habit, mark)) {
+            HabitSchedule.nextSlot(habit, firedAt, date.plusDays(1), null, Wakes.quiet(context))
+        } else {
+            delayedSlot(context, habit, firedAt, date, mark, factor)
+        }
+        // Arm before posting: a notification nobody touches still rings at the next slot instead of ending the day.
+        arm(context, habit, next?.toInstant()?.toEpochMilli())
+        prefs.edit().putInt("ignored_$habitId", ignored).apply()
+        if (!HabitPlan.applies(habit, date) || silenced || mark?.answered == true || HabitPlan.reached(habit, mark)) {
+            val reason = when {
+                !HabitPlan.applies(habit, date) -> "not applicable"
+                silenced -> "silenced"
+                mark?.answered == true -> "answered"
+                else -> "reached"
+            }
+            debug("skip $habitId on $date: $reason next=${next}")
+            return
+        }
+        val slotCount = HabitSchedule.slots(habit, date, Wakes.quiet(context)).size
+        debug("post $habitId on $date at $count/${habit.dailyTarget} slot=${firedAt} next=$next")
+        post(context, habit, date, count, slotCount)
+        // The count this alert went out with; unchanged at the next fire means the slot was ignored.
+        prefs.edit().putInt("last_count_$habitId", count).putString("last_day_$habitId", date.toString()).apply()
+    }
+
+    suspend fun ack(context: Context, habitId: Long, state: String, date: String? = null, delta: Int = 0) {
+        if (state !in STATES) return
+        val graph = App.graph(context)
+        val db = graph.db
+        val habit = db.habits().habit(habitId) ?: return
+        val zone = ZoneId.systemDefault()
+        val day = date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now(zone)
+        val target = habit.dailyTarget.coerceIn(1, 99)
+        val prefs = context.getSharedPreferences("habits", Context.MODE_PRIVATE)
+        prefs.edit().remove("snooze_at_$habitId").remove("snooze_date_$habitId")
+            .remove("ignored_$habitId").remove("last_count_$habitId").apply()
+        db.withTransaction {
+            val prior = db.habits().checkins(habitId, day.toString()).firstOrNull { it.date == day.toString() }
+            val old = prior?.count ?: 0
+            val count = when (state) {
+                HabitPlan.DONE -> target
+                HabitPlan.PAUSED, HabitPlan.NOT_APPLICABLE -> old
+                else -> (old + delta).coerceIn(0, target)
+            }
+            val derived = when {
+                state == HabitPlan.PAUSED || state == HabitPlan.NOT_APPLICABLE -> state
+                state == HabitPlan.DONE || count >= target -> HabitPlan.DONE
+                // A minus at one takes the day's row away; there is nothing left to present as partial.
+                count <= 0 && delta < 0 -> null
+                else -> HabitPlan.PARTIAL
+            }
+            if (derived == null) db.habits().deleteCheckin(habitId, day.toString())
+            else db.habits().upsertCheckin(HabitCheckinRow(habitId = habitId, date = day.toString(), state = derived, count = count, at = System.currentTimeMillis()))
+        }
+        NotificationManagerCompat.from(context).cancel(notificationId(habitId))
+        ExactAlarms.cancel(context, ExactAlarms.ACTION_HABIT, habitId)
+        if (habit.active && habit.reminderIntensity != "none") {
+            val mark = markFor(db, habitId, day)
+            val now = ZonedDateTime.now(zone)
+            val next = if (HabitPlan.reached(habit, mark) || mark?.answered == true) {
+                HabitSchedule.nextSlot(habit, now, day.plusDays(1), null, Wakes.quiet(context))
+            } else HabitSchedule.nextSlot(habit, now, day, mark, Wakes.quiet(context))
+            arm(context, habit, next?.toInstant()?.toEpochMilli())
+        }
+    }
+
+    /** The screen's and the notification's one counter move: +1, −1, or done with a delta of the target. */
+    suspend fun record(context: Context, habit: HabitRow, date: LocalDate, delta: Int) {
+        ack(context, habit.id, HabitPlan.PARTIAL, date.toString(), delta)
+    }
+
+    suspend fun silence(context: Context, habitId: Long, date: LocalDate = LocalDate.now()) {
+        context.getSharedPreferences("habits", Context.MODE_PRIVATE).edit()
+            .putString("silenced_date_$habitId", date.toString())
+            .remove("snooze_at_$habitId").remove("snooze_date_$habitId")
+            .remove("ignored_$habitId").remove("last_count_$habitId").apply()
+        NotificationManagerCompat.from(context).cancel(notificationId(habitId))
+        ExactAlarms.cancel(context, ExactAlarms.ACTION_HABIT, habitId)
+    }
+
+    suspend fun snooze(context: Context, habitId: Long, minutes: Int = 30, date: String? = null) {
+        val habit = App.graph(context).db.habits().habit(habitId) ?: return
+        if (!habit.active || habit.reminderIntensity == "none") return
+        NotificationManagerCompat.from(context).cancel(notificationId(habitId))
+        val at = System.currentTimeMillis() + minutes.coerceIn(1, 720) * 60_000L
+        context.getSharedPreferences("habits", Context.MODE_PRIVATE).edit()
+            .putString("snooze_date_$habitId", date ?: LocalDate.now(ZoneId.systemDefault()).toString())
+            .putLong("snooze_at_$habitId", at).apply()
+        ExactAlarms.set(context, ExactAlarms.ACTION_HABIT, habitId, at)
+    }
+
+    private suspend fun markFor(db: com.past9.phoneaos.data.AppDb, habitId: Long, date: LocalDate): HabitMark? =
+        checkinFor(db, habitId, date)?.let { HabitMark(it.state, it.count) }
+
+    private suspend fun checkinFor(db: com.past9.phoneaos.data.AppDb, habitId: Long, date: LocalDate): HabitCheckinRow? =
+        db.habits().checkins(habitId, date.toString()).firstOrNull { it.date == date.toString() }
+
+    /** The base next slot, pushed forward by [factor] − 1 slots so two ignored alerts actually space out. */
+    private fun delayedSlot(context: Context, habit: HabitRow, now: ZonedDateTime, date: LocalDate, mark: HabitMark?, factor: Int): ZonedDateTime? {
+        val base = HabitSchedule.nextSlot(habit, now, date, mark, Wakes.quiet(context)) ?: return null
+        if (factor <= 1 || habit.everyMin <= 0) return base
+        val slots = HabitSchedule.slots(habit, base.toLocalDate(), Wakes.quiet(context))
+        val index = slots.indexOfFirst { !it.atZone(base.zone).isBefore(base) }
+        val wanted = if (index >= 0) index + factor - 1 else -1
+        if (wanted in slots.indices) return slots[wanted].atZone(base.zone)
+        return HabitSchedule.nextSlot(habit, base, base.toLocalDate().plusDays(1), null, Wakes.quiet(context))
+    }
+
+    private fun clearOtherDays(prefs: android.content.SharedPreferences, habitId: Long, today: LocalDate) {
+        val silenced = prefs.getString("silenced_date_$habitId", null)
+        if (silenced != null && silenced != today.toString()) prefs.edit().remove("silenced_date_$habitId").apply()
+        val snoozed = prefs.getLong("snooze_at_$habitId", 0L)
+        if (snoozed > 0L && Instant.ofEpochMilli(snoozed).atZone(ZoneId.systemDefault()).toLocalDate() != today) {
+            prefs.edit().remove("snooze_at_$habitId").remove("snooze_date_$habitId").apply()
+        }
+        val lastCount = prefs.getInt("last_count_$habitId", -1)
+        val lastDay = prefs.getString("last_day_$habitId", null)
+        if (lastCount >= 0 && lastDay != today.toString()) {
+            // A new day starts the doubling over.
+            prefs.edit().remove("ignored_$habitId").remove("last_count_$habitId").remove("last_day_$habitId").apply()
+        }
+    }
+
+    private fun arm(context: Context, habit: HabitRow, at: Long?) {
+        if (at != null) ExactAlarms.set(context, ExactAlarms.ACTION_HABIT, habit.id, at)
+    }
+
+    private fun post(context: Context, habit: HabitRow, date: LocalDate, count: Int, slotCount: Int) {
+        val nid = notificationId(habit.id)
+        val graph = App.graph(context)
+        val state = graph.settings.state.value
+        val target = habit.dailyTarget.coerceIn(1, 99)
+        val open = PendingIntent.getActivity(
+            context,
+            nid,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        fun action(what: String, code: Int): PendingIntent = PendingIntent.getBroadcast(
+            context,
+            (300_000 + habit.id * 8 + code).toInt(),
+            Intent(context, HabitActionReceiver::class.java)
+                .setAction(what)
+                .putExtra("id", habit.id)
+                .putExtra("nid", nid)
+                .putExtra("date", date.toString()),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        // B2/rule 13: the body counts against the target; the generic "it is time" line is only for a habit with
+        // neither a target above one nor a unit to say what is being counted.
+        val progress = context.getString(R.string.habits_progress, count, target)
+        val text = when {
+            target <= 1 && habit.unit.isBlank() -> context.getString(R.string.habit_due)
+            habit.unit.isNotBlank() -> progress + " · " + habit.unit
+            else -> progress
+        }
+        val builder = NotificationCompat.Builder(
+            context,
+            Channels.habit(context, habit.reminderIntensity, ReminderEscalation.SOUND_DEFAULT, habit.urgent),
+        )
+            .setSmallIcon(Identity.statIcon(context, state.mascot))
+            .setContentTitle(habit.title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            // An urgent habit is an alarm in the shade as well, so Do Not Disturb treats it as one.
+            .setCategory(if (HabitSchedule.breaksThrough(habit)) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(
+                if (HabitSchedule.breaksThrough(habit)) NotificationCompat.PRIORITY_HIGH
+                else NotificationCompat.PRIORITY_DEFAULT,
+            )
+            .setAutoCancel(true)
+            // A window's later slot is a new moment and must alert; a single reminder keeps today's quiet update.
+            .setOnlyAlertOnce(slotCount == 1)
+            .setContentIntent(open)
+            .addAction(0, "+1", action(HabitActionReceiver.STEP, 0))
+            .addAction(0, context.getString(R.string.rt_done), action(HabitActionReceiver.DONE, 1))
+            .addAction(0, context.getString(R.string.habits_silence_today), action(HabitActionReceiver.SILENCE, 2))
+            .addAction(0, context.getString(R.string.inbox_snooze), action(HabitActionReceiver.SNOOZE, 3))
+        if (target > 1) builder.setProgress(target, count.coerceIn(0, target), false)
+        runCatching { NotificationManagerCompat.from(context).notify(nid, builder.build()) }
+    }
+}
+
+/** The four answers from a habit notification. Every body is idempotent. */
+class HabitActionReceiver : BroadcastReceiver() {
+    companion object {
+        const val DONE = "com.past9.phoneaos.habit.DONE"
+        const val PARTIAL = "com.past9.phoneaos.habit.PARTIAL"
+        const val NOT_APPLICABLE = "com.past9.phoneaos.habit.NOT_APPLICABLE"
+        const val PAUSED = "com.past9.phoneaos.habit.PAUSED"
+        const val SNOOZE = "com.past9.phoneaos.habit.SNOOZE"
+        const val STEP = "com.past9.phoneaos.habit.STEP"
+        const val SILENCE = "com.past9.phoneaos.habit.SILENCE"
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val action = intent.action ?: return
+        val id = intent.getLongExtra("id", -1L)
+        if (id <= 0L) return
+        val date = intent.getStringExtra("date")
+        NotificationManagerCompat.from(context)
+            .cancel(intent.getIntExtra("nid", HabitReminders.notificationId(id)))
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                when (action) {
+                    DONE -> HabitReminders.ack(context, id, "done", date)
+                    PARTIAL -> HabitReminders.ack(context, id, "partial", date)
+                    NOT_APPLICABLE -> HabitReminders.ack(context, id, "not_applicable", date)
+                    PAUSED -> HabitReminders.ack(context, id, "paused", date)
+                    STEP -> HabitReminders.ack(context, id, "partial", date, delta = 1)
+                    SILENCE -> HabitReminders.silence(
+                        context, id,
+                        date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now(),
+                    )
+                    SNOOZE -> HabitReminders.snooze(context, id, date = date)
+                }
+            } catch (t: Throwable) {
+                Crashes.record(context, "habit action $action: ${t::class.java.simpleName} ${t.message}", t)
+            } finally {
+                pending?.finish()
+            }
+        }
+    }
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Mikään laite ei vastaa.</string>
+    <string name="answer_order_first">ensimmäinen järjestyksessä</string>
+    <string name="answer_order_finishing">viimeistelee tämän vuoron ennen palautusta laitteelle %1$s</string>
+    <string name="answer_order_handback">%1$s on valmis; palautus vastausjärjestyksessä</string>
+    <string name="answer_order_unavailable">%1$s ei vastannut tämän puhelimen viimeisimpään tarkistukseen; käytetään seuraavaa laitetta</string>
+    <string name="answer_order_answering">%1$s vastaa: %2$s.</string>
+    <string name="answer_order_tied">Järjestyksessä on tasasijoja; käytetään paritusjärjestystä ja sitten laitetunnusta.</string>
+</resources>

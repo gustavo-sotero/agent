@@ -60,6 +60,17 @@ class WakeWordStore(context: Context) {
         putString("learned", Learned.encode(spellings)); putString("learnedFor", if (spellings.isEmpty()) "" else WakeWordSettings.key(phrase))
     }
 
+    /**
+     * Put forgotten spellings back, for the undo of "forget". Only when nothing was learned for that phrase since:
+     * a phrase the engine relearned while the notice was showing keeps its newer spellings.
+     */
+    fun restoreLearnedIfEmpty(phrase: String, spellings: List<List<String>>): Boolean {
+        if (spellings.isEmpty()) return false
+        if (_state.value.learnedFor(phrase).isNotEmpty()) return false
+        setLearned(phrase, spellings)
+        return true
+    }
+
     companion object {
         @Volatile private var one: WakeWordStore? = null
         /** One store per application (a test run makes a new application for every test). */

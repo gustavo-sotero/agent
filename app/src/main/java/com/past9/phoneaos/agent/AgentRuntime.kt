@@ -1,5 +1,6 @@
 package com.past9.phoneaos.agent
 
+import androidx.room.withTransaction
 import android.content.Context
 import com.past9.phoneaos.data.AppDb
 import com.past9.phoneaos.data.ChatItem
@@ -7,8 +8,11 @@ import com.past9.phoneaos.data.PowerMode
 import com.past9.phoneaos.data.Provider
 import com.past9.phoneaos.data.SettingsStore
 import com.past9.phoneaos.data.TurnRow
+import com.past9.phoneaos.data.TriggerRow
 import com.past9.phoneaos.remote.NewChatOutcome
 import com.past9.phoneaos.tools.*
+import com.past9.phoneaos.triggers.ReminderEscalation
+import com.past9.phoneaos.triggers.Reminders
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -366,10 +370,29 @@ class AgentRuntime(
      */
     fun tools(forHelper: Boolean = false, turn: Turn = mainTurn): List<Tool> {
         if (forHelper) return workerTools().map { Gated(it) }
+        val planner = com.past9.phoneaos.tools.PlanTools(context, db)
         val own = listOf(
             NowTool(),
+            com.past9.phoneaos.tools.TimeUntilTool(), com.past9.phoneaos.tools.CommitmentPlanTool(context),
+            com.past9.phoneaos.tools.FocusStartTool(context), com.past9.phoneaos.tools.FocusStatusTool(context), com.past9.phoneaos.tools.FocusStopTool(context),
+            com.past9.phoneaos.tools.FocusExtendTool(context),
+            com.past9.phoneaos.tools.InboxListTool(context),
+            com.past9.phoneaos.tools.InboxTriageTool(context),
+            com.past9.phoneaos.tools.InboxMuteTool(context),
+            com.past9.phoneaos.tools.HabitAddTool(context),
+            com.past9.phoneaos.tools.HabitListTool(context),
+            com.past9.phoneaos.tools.HabitCheckinTool(context),
+            com.past9.phoneaos.tools.HabitUpdateTool(context),
+            com.past9.phoneaos.tools.HabitArchiveTool(context),
+        com.past9.phoneaos.places.PlaceAddTool(context),
+        com.past9.phoneaos.places.PlaceListTool(db.places()),
+        com.past9.phoneaos.places.GeofenceAddTool(context, db.places()),
+        com.past9.phoneaos.places.GeofenceListTool(db.places()),
+        com.past9.phoneaos.places.GeofenceRemoveTool(context, db.places()),
+            planner.planDay, planner.planApply, planner.planShow,
             MemorySearchTool(db.memory()), MemorySaveTool(db.memory()), MemoryGetTool(db.memory()), MemoryUpdateTool(db.memory()),
-            TaskListTool(db.tasks()), TaskAddTool(db.tasks()), TaskUpdateTool(db.tasks()), TaskDeleteTool(db.tasks()),
+            TaskListTool(db.tasks()), TaskAddTool(db.tasks()), TaskUpdateTool(db.tasks()), TaskDeleteTool(db.tasks()), TaskBreakdownTool(),
+            com.past9.phoneaos.tools.ReminderSetTool(context),
             GoalCreateTool(db.tasks()), GoalUpdateTool(db.tasks()), GoalDeleteTool(db.tasks()),
             NotificationsTool(db.notifications()) { settings.state.value.notifApps }, com.past9.phoneaos.tools.NotificationActTool { settings.state.value.notifApps },
             ScheduleListTool(db.triggers()),
@@ -422,6 +445,9 @@ class AgentRuntime(
 
     /** A date, a person or a gift changed: arm or drop the reminders at once (the phone's own alarms, no routine). */
     suspend fun peopleChanged() { runCatching { com.past9.phoneaos.people.PersonReminders.syncAll(context) } }
+    /** One PayPal client for the app's life, so its token is reused; it reads the keys fresh on every call. */
+    val paypalApi by lazy { com.past9.phoneaos.paypal.PayPalApi({ settings.paypal() }) }
+    private val paypalLedger by lazy { com.past9.phoneaos.paypal.PayPalLedger(java.io.File(context.filesDir, "paypal/ledger.json")) }
 
     /** Everything that acts: what helpers and routines work with. */
     private fun workerTools(): List<Tool> {
@@ -450,6 +476,8 @@ class AgentRuntime(
             list += GuardedAppsRunTool(AppsRunTool(composio), appGuard)
             list += AppsConnectTool(composio) { _, url -> openSignIn(url) }
         }
+        // PayPal, when the user added their PayPal app: invoices, pay links, collecting and refunds. Money tools stop at an approval card.
+        if (settings.paypal() != null) list += com.past9.phoneaos.paypal.paypalTools(paypalApi, paypalLedger)
         list += AskUserTool(); list += ApprovalTool(); list += NotifyTool()
         list += com.past9.phoneaos.automation.AndroidIntentTool(context, settings.intentSettings); list += com.past9.phoneaos.automation.AndroidAppsTool(context)
         list += com.past9.phoneaos.automation.MacroDroidRunTool(context, settings.macroSettings)
@@ -535,7 +563,9 @@ class AgentRuntime(
                 }
                 appendLine("- ASSUME YOU ALREADY KNOW. Before asking the user anything, search memory (memory_search, then memory_get). Ask (ask_user, with buttons) only when you've checked and truly don't know, or it's a choice only they can make. Needless questions annoy them.")
                 appendLine("- Memory is your wiki about the user's life: one page per person, company, place, project or preference, in markdown, linking other pages as [[Name]], always tagged. Whenever you learn something durable (from them or from a helper's result), save or update the page right away (memory_get first to merge). Keep pages accurate and fix wrong ones. This is the most important thing you do.")
-                appendLine("- The user uses you as their to-do list. Things THEY must do or asked to be reminded of go on their list (task_add owner user). The work you hand out lives under goals (goal_create) with a task per step; tick them off as helper results come in, and when stuck mark the step blocked and say what would unblock it. Keep the list true: when a date moves, give the task its new due date (task_update); what no longer applies is removed (task_delete, goal_delete), never left with another status.")
+                appendLine("- The user uses you as their to-do list. Things THEY must do or asked to be reminded of go on their list (task_add owner user). The work you hand out lives under goals (goal_create) with a task per step; tick them off as helper results come in, and when stuck mark the step blocked and say what would unblock it. Keep the list true: when a date moves, give the task its new due date (task_update); what no longer applies is removed (task_delete, goal_delete), never left with another status. Reminders have three intensities: `gentle` for hydration and small routines (one soft notice, never repeats), `normal` for everyday tasks (repeats every 5 minutes, up to 3 times), `insistent` for medicine, flights, exams and anything with a hard deadline (full screen when the phone allows it, repeats every 2 minutes, up to 5 times). Set `urgent` only when a task must ring through quiet hours and through Do Not Disturb, including Total silence: an urgent insistent reminder still rings when the phone is silenced, and only when the user would want the phone to interrupt them. Only an insistent reminder rings: 3.5 seconds by default, and `ring_ms` chooses 1 second to 2 minutes, so never promise a longer or unbounded ring. Its `sound` picks the tone: `default` and `soft` give the phone's own notification sound, `alarm` its alarm tone. The ring stops as soon as the user opens the app, and that is not the same as answering it: the task stays open and the next attempt stays armed. `Saw it` is not `done`: when the user only acknowledges, never mark the task done; `Doing it now` moves the task to `doing`.")
+                appendLine("- Habits are the user's own small routines (habit_add, habit_list, habit_checkin). Mark one done only when the user says they did it, and never mark a failure on their behalf; partial, paused and not applicable are their own answers.")
+                appendLine("- Breaking down a task: when the user asks how to start, or a task is vague or clearly longer than 45 minutes, break it into 3 to 7 concrete steps and call task_breakdown. The first step must take 15 minutes or less. task_breakdown only shows the proposal card; add the steps with task_add when the user taps, keeping goal_id when the task has a goal.")
                 appendLine("- Routines: you come up with the ideas (a morning brief, watching a price, chasing a reply) and suggest them. When the user agrees, a helper creates it: delegate with the exact schedule and the instruction the routine should run. routine_list shows what exists. To change one, the helper edits it in place (routine_update) and keeps everything the user didn't ask to change.")
                 if (s.notifApps.isNotEmpty()) appendLine("- You can read the phone's notifications from the apps the user allowed (notifications_read): bank alerts, messages, deliveries. Read them when they help you understand what's going on.")
                 appendLine("- CARDS: the user can have live cards, small screens in the app's own look that open from Home or the chat (card_list shows them). When they want something to keep an eye on or see at a glance (a tracker, a dashboard, prices every day, a daily brief, search results they'll come back to), delegate building a CARD. Brief the helper: what it must show and in what order (the most important number first), where the data comes from, and that data should refresh by a SCRIPT whenever code can fetch it (an API, a page, counting emails in a connected app), with the agent filling it only when it needs judgement (a brief, a summary, via a routine calling card_update). Pin it to Home only if they asked for it there. card_show puts an existing card in the chat.")
@@ -566,6 +596,7 @@ class AgentRuntime(
             appendLine(com.past9.phoneaos.assist.AssistMessage.PROMPT)
             appendLine("- Files move between the phone, machines and websites: phone_files, machine_run (ls, find), machine_download, browser_upload, machine_upload, send_file (shows one to the user).")
             val ms = machines.store.machines.value
+            settings.paypal()?.let { pp -> appendLine("- PayPal is connected (${pp.label}): paypal_* tools draft and send invoices, make pay links, check who paid, collect payments and refund. Sending, collecting, cancelling and refunding each stop at an approval card built from PayPal's own data, so call them directly: no separate request_approval. PayPal has no rand: use USD unless told otherwise and say the conversion. 'The last order' or 'that invoice' resolves with paypal_recent.") }
             if (ms.isNotEmpty()) appendLine("- The user connected machines to work on over SSH: ${ms.joinToString { it.name + (if (it.about.isNotBlank()) " (" + it.about + ")" else "") }}. Heavy lifting goes there (building, compiling, installing, data crunching, long scripts, big downloads): machine_run for quick commands, machine_job_start for anything long, then machine_job_status. If a machine has a coding agent (claude, codex, opencode) it can run there in a job.")
             else appendLine("- No machines connected. If a task is too heavy for the phone, tell the user they can add any server or computer they can SSH into under Connections > Machines.")
             if (!s.composioEnabled) appendLine("- No apps are connected yet (Gmail, Calendar...). If a task needs one, tell the user they can connect apps in Connections.")
@@ -648,7 +679,7 @@ class AgentRuntime(
             val id = mainQuestions.maxOrNull()
             if (id != null) {
                 dictation?.let { com.past9.phoneaos.voice.Takes.of(context).discard(it) }
-                scope.launch { db.chat().insert(ChatItem(kind = "user", text = clean)) }
+                scope.launch { db.chat().insert(ChatItem(kind = "user", text = clean, meta = """{"own":true}""")) }
                 answer(id, clean)
                 return
             }
@@ -670,7 +701,7 @@ class AgentRuntime(
         var dictNote = ""
         if (dictation != null && fromCall == null && !quiet) {
             val takes = com.past9.phoneaos.voice.Takes.of(context)
-            dictRow = db.chat().insert(ChatItem(kind = "user", text = caption, meta = JSONObject().put("images", org.json.JSONArray(images.filter { !it.contains("/pdf-") }))
+            dictRow = db.chat().insert(ChatItem(kind = "user", text = caption, meta = JSONObject().put("own", true).put("images", org.json.JSONArray(images.filter { !it.contains("/pdf-") }))
                 .put("files", org.json.JSONArray(files)).put("voiceReply", voiceReply).put("dictation", JSONObject().put("id", dictation).put("state", "refining")).toString()))
             takes.submit(dictation)
             val got = takes.settled(dictation)
@@ -689,7 +720,7 @@ class AgentRuntime(
         val origin = if (fromCall != null) { db.chat().insert(ChatItem(kind = "activity", text = "On it: $fromCall", meta = JSONObject().put("tool", "call").toString())); null }
         else if (quiet) null // a button tap: the agent hears it, the chat shows nothing as the user's
         else if (dictRow > 0) dictRow
-        else db.chat().insert(ChatItem(kind = "user", text = clean, meta = JSONObject().put("images", org.json.JSONArray(images.filter { !it.contains("/pdf-") }))
+        else db.chat().insert(ChatItem(kind = "user", text = clean, meta = JSONObject().put("own", true).put("images", org.json.JSONArray(images.filter { !it.contains("/pdf-") }))
             .put("files", org.json.JSONArray(files)).put("voiceReply", voiceReply).toString()))
         val forModel = if (voiceReply) "$heard\n\n(The user is on the move: answer with a voice_note, then at most one short line of text. Don't repeat the voice note as text.)"
             else if (quiet) "[The user tapped a button on a card you drew. They did not type this and it is not in the chat as their message, so don't quote it back as something they said; just act on it.]\n$clean"
@@ -977,7 +1008,33 @@ class AgentRuntime(
     fun answer(itemId: Long, option: String) {
         remote?.let { it.answer(itemId, option); return }
         scope.launch {
-            db.chat().get(itemId)?.let { db.chat().update(it.copy(meta = JSONObject(it.meta).put("answer", option).toString())) }
+            val row = db.chat().get(itemId)
+            if (row != null) {
+                val meta = JSONObject(row.meta).put("answer", option)
+                db.chat().update(row.copy(meta = meta.toString()))
+                // A focus check-in carries its session: the answer is the outcome the history records, and
+                // "stuck" asks the agent for a real next step instead of leaving the person with the question.
+                val focusId = meta.optLong("focus", 0L)
+                if (focusId > 0L) {
+                    val outcome = when (option) {
+                        context.getString(com.past9.phoneaos.R.string.focus_advanced) -> "advanced"
+                        context.getString(com.past9.phoneaos.R.string.focus_stuck) -> "stuck"
+                        context.getString(com.past9.phoneaos.R.string.focus_partial) -> "partial"
+                        else -> null
+                    }
+                    if (outcome != null) {
+                        db.focus().session(focusId)?.let { s -> db.focus().update(s.copy(outcome = outcome)) }
+                    }
+                    if (outcome == "stuck") {
+                        val helped = runCatching {
+                            runBackground("Focus help", "A focus block just ended and the person says they are stuck. " +
+                                "Give one concrete next step of at most two sentences, in their language, for: " +
+                                meta.optString("label").ifBlank { context.getString(com.past9.phoneaos.R.string.focus_title) })
+                        }.getOrNull()?.trim()
+                        if (!helped.isNullOrBlank()) db.chat().insert(ChatItem(kind = "agent", text = helped))
+                    }
+                }
+            }
             pending.remove(itemId)?.complete(option); mainQuestions.remove(itemId)
         }
     }
@@ -1589,14 +1646,16 @@ class AgentRuntime(
                               /** What this run is: an instruction from an automation app runs as the main agent, a routine as a routine. */
                               role: PromptRole = PromptRole.ROUTINE,
                               /** Which route's model this run uses: routines and wake-ups the Routines route, watchers the Watchers route. */
-                              route: com.past9.phoneaos.data.ModelRoute = if (role == PromptRole.MAIN) com.past9.phoneaos.data.ModelRoute.CHAT else com.past9.phoneaos.data.ModelRoute.ROUTINE): String {
+                              route: com.past9.phoneaos.data.ModelRoute = if (role == PromptRole.MAIN) com.past9.phoneaos.data.ModelRoute.CHAT else com.past9.phoneaos.data.ModelRoute.ROUTINE,
+                              /** The routine this run belongs to: its reminder decides how the result is announced. */
+                              routine: TriggerRow? = null): String {
         ensureAppTools()
         val sub = subscriptionForBackground()
         val picked = if (sub == null) { try { routed(route) } catch (e: RouteFailure) {
             // Saved but unusable: the run fails and says so, it does not quietly use the default.
             val msg = context.getString(com.past9.phoneaos.R.string.rt_routine_failed, name, e.message.orEmpty())
             db.chat().insert(ChatItem(kind = "notice", text = msg))
-            phone.notify(context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), e.message.orEmpty().take(180))
+            announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), e.message.orEmpty().take(180))
             return e.message.orEmpty()
         } } else null
         val provider = if (sub != null) null else if (picked != null) routedProvider(picked) else providerFactory(settings)
@@ -1605,7 +1664,7 @@ class AgentRuntime(
                 context.getString(com.past9.phoneaos.R.string.rt_routine_no_sub, settings.state.value.subKind.label, name)
             else context.getString(com.past9.phoneaos.R.string.rt_routine_no_ai, name)
             db.chat().insert(ChatItem(kind = "notice", text = msg))
-            phone.notify(context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), msg)
+            announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), msg)
             return msg
         }
         val ctx = ChatContext("routine", interactive = false)
@@ -1617,13 +1676,23 @@ class AgentRuntime(
                 else onRoute(picked) { AgentLoop(provider!!, picked?.model ?: settings.state.value.model, routineTools()).run(sys, mutableListOf(Msg.user("Routine \"$name\": $prompt")), ctx) }
             if (silentIf?.invoke(out) == true) return out
             db.chat().insert(ChatItem(kind = "agent", text = out, meta = JSONObject().put("routine", name).toString()))
-            phone.notify(name, out.lineSequence().firstOrNull { it.isNotBlank() }?.take(180) ?: context.getString(com.past9.phoneaos.R.string.rt_done))
+            announce(routine, name, out.lineSequence().firstOrNull { it.isNotBlank() }?.take(180) ?: context.getString(com.past9.phoneaos.R.string.rt_done))
             out
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             val msg = friendlyError(e)
             db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_routine_failed, name, msg)))
             msg
         } finally { phone.workFinished() }
+    }
+
+    /**
+     * The one place a routine's result becomes an alert. With a reminder set it goes through the same escalation a
+     * task reminder uses (intensity, sound, tries, ring, Do Not Disturb); with none it is the plain notification
+     * routines have always posted.
+     */
+    private suspend fun announce(routine: TriggerRow?, title: String, body: String) {
+        if (routine != null && routine.reminder != ReminderEscalation.OFF) Reminders.alertRoutine(context, routine.id, body)
+        else phone.notify(title, body)
     }
 
     /** The subscription engine, when the agent runs on one. A process a routine just woke needs a moment before it is ready. */
@@ -1679,6 +1748,7 @@ class AgentRuntime(
         override suspend fun activity(text: String, meta: JSONObject): Long = 0
         override suspend fun updateActivity(id: Long, text: String, meta: JSONObject) {}
         override suspend fun ask(question: String, options: List<String>): String? = null
+        override suspend fun propose(title: String, steps: List<com.past9.phoneaos.tools.breakdown.ProposedStep>, goalId: Long?): Boolean = false
         override suspend fun notify(title: String, body: String) {}
     }
 
@@ -1700,6 +1770,37 @@ class AgentRuntime(
     fun clearConversation() = scope.launch { clearChat() }
 
     /**
+     * What a new conversation threw away, kept in memory only: the undo is a notice ten seconds long, not a file.
+     * Rows keep their ids, so the thread a turn belongs to and every reference from one row to another survive.
+     */
+    suspend fun snapshotConversation(): ConversationSnapshot = ConversationSnapshot(db.chat().items(), db.chat().turns())
+
+    /**
+     * Start over and hand back what was cleared, or null when this phone is paired: the chat on screen is then the
+     * computer's, and the phone cannot put back what the computer filed away. The caller asks first in that case,
+     * and offers no undo.
+     */
+    suspend fun newConversation(): ConversationSnapshot? {
+        if (runCatching { com.past9.phoneaos.remote.RemoteHub.session.value }.getOrNull() != null) return null
+        val before = snapshotConversation()
+        clearChat()
+        return before
+    }
+
+    /** Put a cleared conversation back exactly as it was, ids included. Anything the clear wrote goes with it. */
+    suspend fun restoreConversation(snapshot: ConversationSnapshot) {
+        // One transaction: a failure part-way (a linked session that changed under us) leaves the cleared
+        // conversation cleared rather than half restored.
+        db.withTransaction {
+            db.chat().clear(); db.chat().clearAllTurns()
+            snapshot.items.forEach { db.chat().insert(it) }
+            snapshot.turns.forEach { db.chat().insertTurn(it) }
+        }
+        settings.setExtra("branch_pending", null)
+        unmerged.set(0)
+    }
+
+    /**
      * The clear itself: the computer's chat, then this phone's copy, then a line when only half of it could happen.
      * The ask never throws out of here: a link that is down still clears the phone, and says which half it could not do.
      */
@@ -1711,7 +1812,7 @@ class AgentRuntime(
 
     /** What the phone itself keeps: the rows, both threads' turns, and every id a turn picks up from. */
     private suspend fun clearLocalChat() {
-        db.chat().clear(); db.chat().clearTurns("main"); db.chat().clearBranchTurns()
+        db.chat().clear(); db.chat().clearAllTurns()
         settings.setExtra("claude_session", null); settings.setExtra("conversation_id", null); settings.setExtra("branch_pending", null)
         unmerged.set(0)
     }
@@ -1733,6 +1834,18 @@ class AgentRuntime(
             // Helpers never reach the user directly: the main agent triages first.
             if (helperItem != null) return gatedAsk(helperItem, display, question, options, this)
             return askUser(question, options, null)
+        }
+
+        override suspend fun propose(title: String, steps: List<com.past9.phoneaos.tools.breakdown.ProposedStep>, goalId: Long?): Boolean {
+            if (!interactive || helperItem != null) return false
+            val meta = JSONObject().put("steps", org.json.JSONArray().apply {
+                steps.forEach { s -> put(JSONObject().put("title", s.title).put("estimate_min", s.estimateMin)
+                    .put("difficulty", s.difficulty).put("prereq", s.prereq)) }
+            })
+            goalId?.let { meta.put("goal_id", it) }
+            branchItem?.let { meta.put("branch", it) }
+            db.chat().insert(ChatItem(kind = "proposal", text = title, meta = meta.toString()))
+            return true
         }
 
         /** Put the question to the user (a card and a notification) and wait. @param why the main agent's reason, on a forwarded request. */
@@ -1922,3 +2035,6 @@ internal fun clearNotice(outcome: NewChatOutcome, context: Context? = null): Str
     NewChatOutcome.UNREACHABLE -> context?.getString(com.past9.phoneaos.R.string.rt_clear_unreachable) ?:
         "This phone's chat is cleared. Your computer could not be reached just now, so its chat is still there and will show again when it syncs. Clear again once it is back."
 }
+
+/** A conversation as it was before a new chat: every row and every turn, branches included. Memory only. */
+data class ConversationSnapshot(val items: List<ChatItem>, val turns: List<TurnRow>)

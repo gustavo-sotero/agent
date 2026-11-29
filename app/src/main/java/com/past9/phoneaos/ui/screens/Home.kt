@@ -10,41 +10,55 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.agent.AgentStatus
 import com.past9.phoneaos.data.ChatItem
 import com.past9.phoneaos.data.GoalRow
+import com.past9.phoneaos.data.InboxItemRow
 import com.past9.phoneaos.data.TaskRow
 import com.past9.phoneaos.data.TriggerRow
+import com.past9.phoneaos.plan.Block
 import com.past9.phoneaos.triggers.Routines
 import com.past9.phoneaos.ui.AgentAvatar
+import com.past9.phoneaos.ui.AppNotice
+import com.past9.phoneaos.ui.Lateness
+import com.past9.phoneaos.ui.MinTarget
 import com.past9.phoneaos.ui.SectionHeader
 import com.past9.phoneaos.ui.StatusPill
+import com.past9.phoneaos.ui.SubField
+import com.past9.phoneaos.ui.lateness
+import com.past9.phoneaos.ui.subFields
 import com.past9.phoneaos.ui.theme.Eyebrow
 import com.past9.phoneaos.ui.theme.LocalExtra
 import org.json.JSONObject
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.past9.phoneaos.R
 
 data class HomeState(
@@ -60,12 +74,31 @@ data class HomeState(
     val browserLive: Boolean = false,
     val now: Long = System.currentTimeMillis(),
     /** Live cards the user put on Home. */
+    val focusNextOnly: Boolean = false,
     val cards: List<com.past9.phoneaos.cards.Card> = emptyList(),
     /** Mini-apps from the linked computer (pinned ones show as a row, in the sidebar's order). */
     val miniApps: List<com.past9.phoneaos.miniapps.MiniAppInfo> = emptyList(),
     /** People (the personal CRM, issue #13), opened for the row on Home. */
     val people: List<com.past9.phoneaos.people.Person> = emptyList(),
+    /** New inbox items waiting for a look: one of the needs block's sources. Empty until the inbox arrives. */
+    val inbox: List<com.past9.phoneaos.data.InboxItemRow> = emptyList(),
+    /** The next commitment on the calendar, with the mark before it; null until the calendar knows one. */
+    val nextCommitment: CommitmentCard? = null,
+    /** Today's applied plan; when it has blocks the commitment slot shows the timeline instead. */
+    val timeline: List<com.past9.phoneaos.plan.Block> = emptyList(),
+    /** The habits the digest counts; loaded with the rest of the screen, never queried here. */
+    val habits: List<com.past9.phoneaos.data.HabitRow> = emptyList(),
+    /** The habit answers for the same window the habits screen reads. */
+    val habitMarks: HabitMarks = emptyMap(),
+    /** The person's quiet hours, so the digest names the same next reminder the scheduler would arm. */
+    val quiet: com.past9.phoneaos.triggers.QuietHours = com.past9.phoneaos.triggers.QuietHours(),
 )
+
+/**
+ * One commitment as Home shows it: what it is, when it begins, how long is left and which mark comes next
+ * ([nextMarkLabel] is already in the reader's language, or empty before the marks exist).
+ */
+data class CommitmentCard(val title: String, val begin: Long, val nextMarkLabel: String, val minutesLeft: Int)
 
 data class HomeActions(
     val onMiniApp: (String) -> Unit = {},
@@ -89,6 +122,20 @@ data class HomeActions(
     val onNeed: (NeedTarget) -> Unit = {},
     /** What he cleared and snoozed on Home, kept on the phone; null keeps it for this screen only. */
     val needs: NeedStore? = null,
+    /** The whole inbox, from the needs block's one row or its "all". */
+    val onInbox: () -> Unit = {},
+    /** The next commitment card. */
+    val onNextCommitment: () -> Unit = {},
+    /** "Plan my day", the commitment block's empty state (the planner fills it in). */
+    val onPlanMyDay: () -> Unit = {},
+    val onFocus: () -> Unit = {},
+    /** The quick capture above the digest: opens the same new-task sheet the list uses. */
+    val onCapture: () -> Unit = {},
+    /**
+     * The way back to the chat. The chat is the app's main page, so Home is a page beside it, not the root above it,
+     * and it always carries the arrow the other drawer pages carry. A host with nothing to go back to passes null.
+     */
+    val onBack: (() -> Unit)? = null,
 )
 
 /** What the agent is doing right now, in one human line. */
@@ -116,186 +163,254 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
     // here any more. What he cleared or snoozed is filtered out by card.
     val store = actions.needs ?: remember { NeedStore() }
     val hidden by store.hidden.collectAsState()
-    val needs = Needs.visible(Needs.needs(s.items, s.tasks), hidden, s.now)
-    val todoNeeds = Needs.visible(Needs.todos(s.tasks), hidden, s.now)
-    val myTodos = todoNeeds.mapNotNull { n -> s.tasks.firstOrNull { it.id == n.taskId } }
-    LaunchedEffect(s.items, s.tasks) { store.prune(s.items, s.tasks, s.now) }
+    // Five needs at a time, with the exact total and a way to see the rest (D5/D6): the silent take(5) hid cards.
+    var allNeeds by rememberSaveable { mutableStateOf(false) }
+    val needList = Needs.visible(Needs.needs(s.items, s.tasks, s.inbox), hidden, s.now)
+    val needs = if (allNeeds) needList else needList.take(2)
+    val allTodoNeeds = Needs.visible(Needs.todos(s.tasks), hidden, s.now)
+    // Focus mode shows one step, and says so, until "Show all" widens it for this screen.
+    var showAllSteps by rememberSaveable { mutableStateOf(false) }
+    val focused = s.focusNextOnly && !showAllSteps
+    val todoNeeds = if (focused) {
+        val next = com.past9.phoneaos.ui.NextStep.pick(s.tasks.filter { it.owner == "user" })
+        if (next == null) emptyList() else allTodoNeeds.filter { it.taskId == next.id }
+    } else allTodoNeeds
+    val myTodos = todoNeeds.mapNotNull { n -> s.tasks.firstOrNull { it.id == n.taskId }?.let { com.past9.phoneaos.ui.NextStep.shown(it, s.tasks) } }
+    LaunchedEffect(s.items, s.tasks, s.inbox) { store.prune(s.items, s.tasks, s.now, s.inbox) }
     var gone by remember { mutableStateOf(startGone) }
     var sheetFor by remember { mutableStateOf(startSheet) }
     val open: (Need) -> Unit = { n ->
-        when (val t = Needs.target(n, s.items, s.tasks)) { is NeedTarget.Gone -> gone = gone + (n.key to t.line); else -> actions.onNeed(t) }
+        when (val t = Needs.target(n, s.items, s.tasks, s.inbox)) { is NeedTarget.Gone -> gone = gone + (n.key to t.line); else -> actions.onNeed(t) }
     }
     fun clear(n: Need) { store.dismiss(n); gone = gone - n.key }
+    // What a swipe means, per kind: a to-do is done (with the bar's undo), a block is acknowledged, a card is dismissed.
+    val swipeUndo = stringResource(R.string.ui_undo)
+    val swipeGotIt = stringResource(R.string.home_need_got_it)
+    fun swipeAway(n: Need) {
+        when (n.key.firstOrNull()) {
+            't' -> s.tasks.firstOrNull { it.id == n.taskId }?.let(actions.onToggleTask)
+            'b' -> { store.dismiss(n); AppNotice.say(swipeGotIt) }
+            else -> {
+                store.dismiss(n)
+                AppNotice.say(n.title, swipeUndo) { store.restore(n.key) }
+            }
+        }
+    }
     val openGoals = s.goals.filter { it.status == "open" }
-    val lastAgent = s.items.lastOrNull { it.kind == "agent" }
-    val coming = comingUp(s)
-    // What the agent is doing and what needs you; then your list, goals and what's coming.
+    val focusGoal = openGoals.firstOrNull { g -> s.tasks.any { it.goalId == g.id && it.status == "doing" } } ?: openGoals.firstOrNull()
+    val latest = s.items.lastOrNull { it.kind == "agent" || it.kind == "voice" }
+    // A short date says the day without taking the width of the greeting; the long form was the first thing on a
+    // screen that should open with what the day asks, not with a calendar line (A.5).
+    val headerDate = Instant.ofEpochMilli(s.now).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE d MMM"))
+    val day = remember(s.tasks, s.habits, s.habitMarks, s.now, today) {
+        com.past9.phoneaos.ui.digest(s, s.habits, s.habitMarks, today)
+    }
+    // Four blocks, in this order: what needs you, the next commitment, three to-dos, the last answer. The greeting,
+    // the agent's line and your pinned live cards are the header above them.
     // A phone shows them in one column; a landscape tablet side by side.
     val primary: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
         item {
-            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM")).uppercase(), style = Eyebrow, color = cs.primary)
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                actions.onBack?.let { back ->
+                    IconButton(onClick = back) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.ui_back), tint = cs.onSurfaceVariant)
+                    }
+                }
+                Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                    Text(headerDate, style = MaterialTheme.typography.labelLarge, color = cs.primary)
                     Text(greeting(s.userName), style = MaterialTheme.typography.headlineMedium)
                 }
                 IconButton(onClick = actions.onSettings) { Icon(Icons.Rounded.Settings, stringResource(R.string.home_settings), tint = cs.onSurfaceVariant) }
             }
         }
-        // The agent, right now. Tap for its profile.
+        // The agent, right now: one line, not a card that pushes the day off the first screen. Tap for its profile.
         item {
             Surface(onClick = actions.onProfile, shape = MaterialTheme.shapes.extraLarge, color = cs.primaryContainer, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AgentAvatar(working = s.status.working, needsYou = pending.isNotEmpty(), size = 76.dp)
-                        Spacer(Modifier.width(18.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.home_right_now), style = Eyebrow, color = cs.onPrimaryContainer.copy(alpha = 0.75f))
-                            Text(if (s.agentName == "Your agent") stringResource(R.string.home_your_agent) else s.agentName, style = MaterialTheme.typography.titleLarge, color = cs.onPrimaryContainer)
-                            AnimatedContent(nowLine(s), transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) }, label = "now") {
-                                Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.onPrimaryContainer)
-                            }
-                        }
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.home_open_profile), tint = cs.onPrimaryContainer)
-                    }
-                    val focus = openGoals.firstOrNull { g -> s.tasks.any { it.goalId == g.id && it.status == "doing" } } ?: openGoals.firstOrNull()
-                    if (focus != null) {
-                        val gt = s.tasks.filter { it.goalId == focus.id }; val done = gt.count { it.status == "done" }
-                        Spacer(Modifier.height(16.dp))
-                        Text(stringResource(R.string.home_working_on), style = Eyebrow, color = cs.onPrimaryContainer.copy(alpha = 0.75f))
-                        Spacer(Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(focus.title, style = MaterialTheme.typography.titleMedium, color = cs.onPrimaryContainer, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("$done/${gt.size}", style = MaterialTheme.typography.labelLarge, color = cs.onPrimaryContainer)
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        LinearWavyProgressIndicator(progress = { if (gt.isEmpty()) 0f else done / gt.size.toFloat() }, modifier = Modifier.fillMaxWidth(), color = cs.onPrimaryContainer, trackColor = cs.onPrimaryContainer.copy(alpha = 0.2f))
-                    }
-                    // The running list's lines (all projects, the app's one fold): remote/RunningListUi.kt.
-                    com.past9.phoneaos.remote.HomeRunning(Modifier.padding(top = 14.dp))
-                    if (actions.onCall != null) {
-                        Spacer(Modifier.height(14.dp))
-                        Button(onClick = actions.onCall, shapes = ButtonDefaults.shapes(), colors = ButtonDefaults.buttonColors(containerColor = cs.onPrimaryContainer, contentColor = cs.primaryContainer)) {
-                            Icon(Icons.Rounded.Call, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(s.agentName.takeIf { it != "Your agent" }?.let { stringResource(R.string.home_call_agent, it) } ?: stringResource(R.string.home_call_your_agent))
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AgentAvatar(working = s.status.working, needsYou = pending.isNotEmpty(), size = 48.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.home_right_now), style = Eyebrow, color = cs.onPrimaryContainer.copy(alpha = 0.75f))
+                        Text(if (s.agentName == "Your agent") stringResource(R.string.home_your_agent) else s.agentName, style = MaterialTheme.typography.titleMedium, color = cs.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        AnimatedContent(nowLine(s), transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) }, label = "now") {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    if (s.browserLive) {
-                        Spacer(Modifier.height(14.dp))
-                        FilledTonalButton(onClick = actions.onBrowser, shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Language, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.home_watch_browse)) }
+                    if (s.browserLive) IconButton(onClick = actions.onBrowser) { Icon(Icons.Rounded.Language, stringResource(R.string.home_watch_browse), tint = cs.onPrimaryContainer) }
+                    actions.onCall?.let { call ->
+                        IconButton(onClick = call) {
+                            Icon(Icons.Rounded.Call, s.agentName.takeIf { it != "Your agent" }?.let { stringResource(R.string.home_call_agent, it) } ?: stringResource(R.string.home_call_your_agent), tint = cs.onPrimaryContainer)
+                        }
                     }
                 }
             }
         }
-        if (needs.isNotEmpty()) {
-            item { SectionHeader(stringResource(R.string.home_needs_you), stringResource(R.string.home_needs_you_hint), Modifier.padding(start = 4.dp, top = 6.dp)) }
-            items(needs, key = { it.key }) { n ->
-                val goneLine = gone[n.key]
-                if (goneLine != null) GoneNeedCard(n.title, goneLine) { clear(n) }
-                else NeedSwipe(n.title, onCleared = { clear(n) }) {
-                    Box(Modifier.fillMaxWidth().combinedClickable(onClick = { open(n) }, onLongClick = { sheetFor = n.key }, onLongClickLabel = stringResource(R.string.home_more_label), onClickLabel = stringResource(R.string.ui_open))) {
-                        val task = s.tasks.firstOrNull { it.id == n.taskId }
-                        val q = s.items.firstOrNull { it.id == n.itemId }
-                        if (task != null) BlockedNeedCard(task) { sheetFor = n.key }
-                        else if (q != null) NeedsYouCard(q, actions.copy(onChat = { open(n) }))
+        // The goal being worked on, on its own strip, so the agent row stays one line.
+        focusGoal?.let { focus ->
+            item {
+                val gt = s.tasks.filter { it.goalId == focus.id }
+                val done = gt.count { it.status == "done" }
+                Surface(onClick = { actions.onGoal(focus) }, shape = MaterialTheme.shapes.extraLarge, color = cs.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.home_working_on), style = Eyebrow, color = cs.onSecondaryContainer.copy(alpha = 0.75f), modifier = Modifier.weight(1f))
+                            Text("$done/${gt.size}", style = MaterialTheme.typography.labelLarge, color = cs.onSecondaryContainer)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(focus.title, style = MaterialTheme.typography.titleMedium, color = cs.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(8.dp))
+                        LinearWavyProgressIndicator(progress = { if (gt.isEmpty()) 0f else done / gt.size.toFloat() }, modifier = Modifier.fillMaxWidth(), color = cs.onSecondaryContainer, trackColor = cs.onSecondaryContainer.copy(alpha = 0.2f))
                     }
                 }
             }
-        } else item(key = "needs-none") { NothingNeedsYou(Modifier.padding(top = 2.dp)) }
+        }
+        // The running list's lines (all projects, the app's one fold): remote/RunningListUi.kt.
+        item { com.past9.phoneaos.remote.HomeRunning(Modifier.padding(top = 2.dp)) }
+        // Your pinned live cards stay part of the header, above the four blocks.
         if (s.cards.isNotEmpty()) {
             item { SectionHeader(stringResource(R.string.home_cards), stringResource(R.string.home_cards_sub), Modifier.padding(start = 4.dp, top = 6.dp)) }
             item { com.past9.phoneaos.ui.CardTiles(s.cards, actions.onCard, s.now) }
         }
+        // "Now": the day's commitment (or its timeline), and one tap into the full list.
+        if (s.timeline.isNotEmpty()) {
+            item { SectionHeader(stringResource(R.string.tasks_today), stringResource(R.string.home_timeline_sub), Modifier.padding(start = 4.dp, top = 6.dp)) }
+            item(key = "timeline") { TimelineBlock(s.timeline, actions.onPlanMyDay, actions.onTasks) }
+        } else {
+            // The next commitment, fed by the calendar (Phase IV); until then the block offers the planner.
+            item { SectionHeader(stringResource(R.string.home_next_commitment), stringResource(R.string.home_next_commitment_sub), Modifier.padding(start = 4.dp, top = 6.dp)) }
+            item(key = "commitment") { CommitmentBlock(s.nextCommitment, actions.onTasks, actions.onPlanMyDay) }
+        }
+        if (needs.isNotEmpty()) {
+            item {
+                SectionHeader(stringResource(R.string.home_needs_you), stringResource(R.string.home_needs_you_hint), Modifier.padding(start = 4.dp, top = 6.dp)) {
+                    // The inbox is one of the two ways in (V14); the block only shows three of its items.
+                    if (s.inbox.isNotEmpty()) TextButton(onClick = actions.onInbox) { Text(stringResource(R.string.inbox_title)) }
+                }
+            }
+            if (needList.size > 2) {
+                // The exact count and the way to the rest, said before the cards instead of after them (D5/D6).
+                item(key = "needs-count") {
+                    Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(R.string.home_needs_shown, needs.size, needList.size),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { allNeeds = !allNeeds }, modifier = Modifier.heightIn(min = MinTarget)) {
+                            Text(stringResource(if (allNeeds) R.string.home_show_fewer else R.string.home_show_all))
+                        }
+                    }
+                }
+            }
+            items(needs, key = { it.key }) { n ->
+                val goneLine = gone[n.key]
+                if (goneLine != null) GoneNeedCard(n.title, goneLine) { clear(n) }
+                else NeedSwipe(
+                    n.title,
+                    actionLabel = if (n.key.startsWith("q")) stringResource(R.string.camera_dismiss) else stringResource(R.string.home_need_got_it),
+                    icon = if (n.key.startsWith("q")) Icons.Rounded.Close else Icons.Rounded.TaskAlt,
+                    onSwiped = { swipeAway(n) },
+                ) {
+                    Box(Modifier.fillMaxWidth().combinedClickable(onClick = { open(n) }, onLongClick = { sheetFor = n.key }, onLongClickLabel = stringResource(R.string.home_more_label), onClickLabel = stringResource(R.string.ui_open))) {
+                        val task = s.tasks.firstOrNull { it.id == n.taskId }
+                        val q = s.items.firstOrNull { it.id == n.itemId }
+                        val inboxItem = if (n.kind == "inbox") s.inbox.firstOrNull { it.id == n.itemId } else null
+                        if (task != null) BlockedNeedCard(task) { sheetFor = n.key }
+                        else if (q != null) NeedsYouCard(q, actions.copy(onChat = { open(n) }), onMore = { sheetFor = n.key })
+                        else if (inboxItem != null) InboxNeedCard(inboxItem, onClick = { open(n) }, onMore = { sheetFor = n.key })
+                    }
+                }
+            }
+        } else item(key = "needs-none") { NothingNeedsYou(Modifier.padding(top = 2.dp)) }
     }
     val secondary: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
-        // His pinned mini-apps: one small row right before the to-dos (29 Oct 2026).
-        if (com.past9.phoneaos.miniapps.MiniAppRules.pinned(s.miniApps).isNotEmpty()) item(key = "miniapps") { com.past9.phoneaos.miniapps.PinnedAppsRow(s.miniApps, actions.onMiniApp, actions.onMiniApps) }
-        item { SectionHeader(stringResource(R.string.home_todos), if (myTodos.isEmpty()) stringResource(R.string.home_todos_empty) else pluralStringResource(R.plurals.home_todos_open, myTodos.size, myTodos.size), Modifier.padding(start = 4.dp, top = 6.dp)) {
-            TextButton(onClick = actions.onTasks) { Text(stringResource(R.string.home_all)) }
+        if (s.focusNextOnly) item(key = "focus-banner") {
+            // The one-step mode is a mode: it says so and offers the way out, instead of looking like a short list (D6).
+            Surface(shape = MaterialTheme.shapes.large, color = cs.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.FilterAlt, null, Modifier.size(18.dp), tint = cs.onSecondaryContainer)
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.home_focus_banner), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = cs.onSecondaryContainer)
+                    TextButton(onClick = { showAllSteps = !showAllSteps }, modifier = Modifier.heightIn(min = MinTarget)) {
+                        Text(stringResource(if (showAllSteps) R.string.home_show_one else R.string.home_show_all), color = cs.onSecondaryContainer)
+                    }
+                }
+            }
+        }
+        item { SectionHeader(stringResource(R.string.home_todos), if (myTodos.isEmpty()) stringResource(R.string.home_todos_empty) else pluralStringResource(R.plurals.home_todos_open, myTodos.size, myTodos.size), Modifier.padding(start = 4.dp, top = 6.dp), count = myTodos.size) {
+            // D6: a count and one visible control. Focus and the full list are the same decision — where this
+            // section continues — so they live in that control's menu instead of squeezing the header to two rows.
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.testTag("home-todos-menu")) {
+                    Icon(Icons.Rounded.MoreVert, stringResource(R.string.home_more_label))
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.home_open_focus)) },
+                        onClick = { menu = false; actions.onFocus() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.home_all)) },
+                        onClick = { menu = false; actions.onTasks() },
+                    )
+                }
+            }
         } }
         item {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(vertical = 6.dp)) {
                     if (myTodos.isEmpty()) Text(stringResource(R.string.home_todos_hint), Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-                    myTodos.take(5).forEach { t ->
+                    myTodos.take(3).forEach { t ->
                         val n = todoNeeds.first { it.taskId == t.id }
                         androidx.compose.runtime.key(n.key) {
                             val goneLine = gone[n.key]
                             if (goneLine != null) GoneNeedCard(n.title, goneLine) { clear(n) }
-                            else NeedSwipe(n.title, onCleared = { clear(n) }) {
-                                Surface(color = cs.surfaceContainerLow) { TodoLine(t, today, actions.onToggleTask, onOpen = { open(n) }, onMore = { sheetFor = n.key }) }
+                            else NeedSwipe(
+                                n.title,
+                                actionLabel = stringResource(R.string.tasks_done),
+                                icon = Icons.Rounded.TaskAlt,
+                                onSwiped = { swipeAway(n) },
+                            ) {
+                                Surface(color = cs.surfaceContainerLow) { TodoLine(t, today, actions.onToggleTask, onOpen = { open(n) }, onMore = { sheetFor = n.key }, emphasizeToday = false) }
                             }
                         }
                     }
-                    if (myTodos.size > 5) TextButton(onClick = actions.onTasks, modifier = Modifier.padding(start = 8.dp)) { Text(stringResource(R.string.home_more, myTodos.size - 5)) }
+                    if (myTodos.size > 3) TextButton(onClick = actions.onTasks, modifier = Modifier.padding(start = 8.dp)) { Text(stringResource(R.string.home_more, myTodos.size - 3)) }
                 }
             }
         }
-        // People: who is going quiet, and who has a birthday coming. Always here, so the screen is one tap away.
-        run {
-            val quiet = s.people.filter { com.past9.phoneaos.people.daysQuiet(it.lastLogAt, s.now) >= com.past9.phoneaos.people.QUIET_DAYS }
-            val dueSoon = s.people.mapNotNull { p -> com.past9.phoneaos.people.nextDate(p, java.time.Instant.ofEpochMilli(s.now).atZone(ZoneId.systemDefault()))?.let { p to it } }
-                .filter { it.second.inDays <= 30 }.sortedBy { it.second.inDays }
-            item(key = "people") {
-                SectionHeader("People", when {
-                    s.people.isEmpty() -> "Keep up with the people who matter"
-                    quiet.isNotEmpty() -> "${quiet.size} going quiet"
-                    else -> "${s.people.size} people, all in touch"
-                }, Modifier.padding(start = 4.dp, top = 6.dp)) { TextButton(onClick = actions.onPeople) { Text("All") } }
+        // Capture first, digest after: the one action the day usually needs is adding the thing it just told you.
+        item {
+            Button(onClick = actions.onCapture, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.home_capture))
             }
-            item(key = "people-card") {
-                Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(vertical = 6.dp)) {
-                        if (s.people.isEmpty()) Text("Add your family and friends and it keeps track of when you last spoke, their birthdays and what to buy them.",
-                            Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-                        val show = (dueSoon.map { it.first } + quiet).distinctBy { it.id }.take(3)
-                        show.forEach { p ->
-                            val next = dueSoon.firstOrNull { it.first.id == p.id }?.second
-                            Row(Modifier.fillMaxWidth().clickable { actions.onPerson(p) }.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(36.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
-                                    Text(p.name.take(1).uppercase(), style = MaterialTheme.typography.titleSmall, color = cs.onSecondaryContainer)
-                                }
-                                Spacer(Modifier.width(14.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(buildList {
-                                        add(com.past9.phoneaos.people.spokeLine(p.lastLogAt, s.now))
-                                        if (next != null) add("${next.date.label} in ${next.inDays} days")
-                                    }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
+        }
+        item { SectionHeader(stringResource(R.string.home_digest), null, Modifier.padding(start = 4.dp, top = 6.dp)) }
+        item(key = "digest") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                day.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { item ->
+                            val label = when (item.key) {
+                                com.past9.phoneaos.ui.DigestKeys.TASKS -> stringResource(R.string.home_digest_tasks)
+                                com.past9.phoneaos.ui.DigestKeys.OVERDUE -> stringResource(R.string.home_digest_overdue)
+                                com.past9.phoneaos.ui.DigestKeys.HABITS -> stringResource(R.string.home_digest_habits)
+                                else -> stringResource(R.string.home_digest_next)
                             }
+                            val value = when (item.key) {
+                                com.past9.phoneaos.ui.DigestKeys.HABITS -> "${item.value}/${item.target ?: item.value}"
+                                com.past9.phoneaos.ui.DigestKeys.NEXT -> if (item.value < 0) "—" else "%02d:%02d".format(item.value / 60, item.value % 60)
+                                else -> item.value.toString()
+                            }
+                            DigestChip(label, value, Modifier.weight(1f))
                         }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
         }
-        if (openGoals.isNotEmpty()) {
-            item { SectionHeader(stringResource(R.string.home_goals), stringResource(R.string.home_goals_sub), Modifier.padding(start = 4.dp, top = 6.dp)) }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(end = 16.dp)) {
-                    items(openGoals, key = { it.id }) { g -> GoalChipCard(g, s.tasks.filter { it.goalId == g.id }) { actions.onGoal(g) } }
-                }
-            }
-        }
-        if (coming.isNotEmpty()) {
-            item { SectionHeader(stringResource(R.string.home_coming), stringResource(R.string.home_coming_sub), Modifier.padding(start = 4.dp, top = 6.dp)) }
-            item {
-                Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(vertical = 6.dp)) { coming.take(6).forEach { (icon, title, line, urgent) -> ComingLine(icon, title, line, urgent, actions.onRoutines) } }
-                }
-            }
-        }
-        if (s.notifApps > 0) item {
-            Surface(onClick = actions.onNotifications, shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.NotificationsActive, null, tint = cs.primary)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(pluralStringResource(R.plurals.home_notifs_today, s.notifications24h, s.notifications24h), style = MaterialTheme.typography.titleSmall)
-                        Text(pluralStringResource(R.plurals.home_notifs_from, s.notifApps, s.notifApps), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                    }
-                }
-            }
-        }
-        val latest = s.items.lastOrNull { it.kind == "agent" || it.kind == "voice" }
         if (latest != null) {
             item { SectionHeader(stringResource(R.string.home_latest), stringResource(R.string.home_latest_sub), Modifier.padding(start = 4.dp, top = 6.dp)) }
             item {
@@ -340,6 +455,73 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
     }
 }
 
+/** Today's applied plan as a short timeline; the planner stays one tap away at its foot. */
+@Composable
+private fun TimelineBlock(blocks: List<Block>, onPlan: () -> Unit, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val zone = ZoneId.systemDefault()
+    val fmt = DateTimeFormatter.ofPattern("HH:mm")
+    Surface(onClick = onClick, shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(vertical = 6.dp)) {
+            blocks.forEachIndexed { i, b ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${fmt.format(Instant.ofEpochMilli(b.start).atZone(zone))}–${fmt.format(Instant.ofEpochMilli(b.end).atZone(zone))}", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+                    Spacer(Modifier.width(14.dp))
+                    Text(b.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                if (i != blocks.lastIndex) HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = cs.outlineVariant)
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onPlan) { Text(stringResource(R.string.home_plan_my_day)) }
+            }
+        }
+    }
+}
+
+/** The commitment block: the next event and the mark before it, or the planner's one tap while the day is empty. */
+@Composable
+private fun CommitmentBlock(c: CommitmentCard?, onOpen: () -> Unit, onPlan: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    if (c == null) {
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Event, null, tint = cs.primary)
+                Spacer(Modifier.width(14.dp))
+                Text(stringResource(R.string.home_commitment_none), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                TextButton(onClick = onPlan) { Text(stringResource(R.string.home_plan_my_day)) }
+            }
+        }
+        return
+    }
+    Surface(onClick = onOpen, shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Event, null, tint = cs.primary)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(c.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(buildList {
+                    add(dueLabel(c.begin))
+                    add(stringResource(R.string.home_commitment_minutes, c.minutesLeft))
+                    if (c.nextMarkLabel.isNotBlank()) add(c.nextMarkLabel)
+                }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = cs.onSurfaceVariant)
+        }
+    }
+}
+
+/** One number on the digest strip: the value first, the label under it. */
+@Composable
+private fun DigestChip(label: String, value: String, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Surface(shape = MaterialTheme.shapes.large, color = cs.surfaceContainerLow, modifier = modifier) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text(value, style = MaterialTheme.typography.titleLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 @Composable
 private fun greeting(name: String): String {
     val h = ZonedDateTime.now().hour
@@ -348,10 +530,27 @@ private fun greeting(name: String): String {
 }
 
 @Composable
-internal fun NeedsYouCard(q: ChatItem, actions: HomeActions) {
+internal fun InboxNeedCard(i: InboxItemRow, onClick: () -> Unit, onMore: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
-    val approval = q.text.startsWith("APPROVAL|")
-    val parts = q.text.split("|", limit = 3)
+    Surface(onClick = onClick, shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 18.dp, top = 18.dp, bottom = 18.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.inbox_title), style = Eyebrow, color = cs.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                Text(i.title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (i.app.isNotBlank()) Text(i.app, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            // Every card keeps a visible way in besides the long press (D6).
+            IconButton(onClick = onMore) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.home_more_label), tint = cs.onSurfaceVariant) }
+        }
+    }
+}
+
+@Composable
+internal fun NeedsYouCard(q: ChatItem, actions: HomeActions, onMore: () -> Unit = {}) {
+    val cs = MaterialTheme.colorScheme
+    val approval = Approval.isApproval(q)
+    val action = if (approval) Approval.of(q).summary else q.text
     val opts = JSONObject(q.meta).optJSONArray("options")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
     com.past9.phoneaos.tools.ConnectRequest.parse(q.text)?.let { req ->
         Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
@@ -363,11 +562,12 @@ internal fun NeedsYouCard(q: ChatItem, actions: HomeActions) {
                         Text(stringResource(R.string.home_connect_app), style = Eyebrow, color = cs.onTertiaryContainer)
                         Text(req.summary, style = MaterialTheme.typography.titleMedium, color = cs.onTertiaryContainer, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     }
+                    IconButton(onClick = onMore) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.home_more_label), tint = cs.onTertiaryContainer) }
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { actions.onAnswer(q.id, "Decline") }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(R.string.home_decline), color = cs.onTertiaryContainer) }
-                    Button(onClick = { actions.onAnswer(q.id, "Connect") }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1.4f).heightIn(min = 48.dp)) { Text(stringResource(R.string.home_connect)) }
+                    Button(onClick = { actions.onAnswer(q.id, "Connect") }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(R.string.home_connect)) }
                 }
             }
         }
@@ -377,120 +577,73 @@ internal fun NeedsYouCard(q: ChatItem, actions: HomeActions) {
         val meta = JSONObject(q.meta)
         val yourAgent = stringResource(R.string.home_your_agent)
         val why = meta.optString("why").takeIf { it.isNotBlank() }?.let { "${meta.optString("whyBy").ifBlank { yourAgent }}: $it" }
-        com.past9.phoneaos.ui.openui.AskCard(stringResource(R.string.home_needs_you), why, q.text, opts, onPick = { o -> actions.onAnswer(q.id, o) })
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                IconButton(onClick = onMore) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.home_more_label), tint = cs.onSurfaceVariant) }
+            }
+            com.past9.phoneaos.ui.openui.AskCard(stringResource(R.string.home_needs_you), why, q.text, opts, onPick = { o -> actions.onAnswer(q.id, o) })
+        }
         return
     }
     Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp)) {
-            Text(stringResource(R.string.home_approve_q), style = Eyebrow, color = cs.onTertiaryContainer)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.home_needs_you), style = Eyebrow, color = cs.onTertiaryContainer, modifier = Modifier.weight(1f))
+                IconButton(onClick = onMore) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.home_more_label), tint = cs.onTertiaryContainer) }
+            }
             Spacer(Modifier.height(4.dp))
-            Text(parts.getOrElse(1) { "" }, style = MaterialTheme.typography.titleMedium, color = cs.onTertiaryContainer, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(action, style = MaterialTheme.typography.titleMedium, color = cs.onTertiaryContainer, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(12.dp))
-            Button(onClick = actions.onChat, modifier = Modifier.fillMaxWidth().height(48.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.home_review_approve)) }
+            Button(onClick = actions.onChat, modifier = Modifier.fillMaxWidth().height(48.dp), shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.chat_review)) }
         }
     }
 }
 
 @Composable
 fun TodoLine(t: TaskRow, today: LocalDate, onToggle: (TaskRow) -> Unit,
-             /** On Home: a tap opens the task and a hold (or the more button) opens its sheet; the box alone ticks it. */
-             onOpen: (() -> Unit)? = null, onMore: (() -> Unit)? = null) {
+             /** A tap opens the task and a hold (or the more button) opens its sheet; the box alone ticks it. */
+             onOpen: () -> Unit, onMore: () -> Unit, modifier: Modifier = Modifier,
+             /** Home keeps amber for the needs block alone; the list still marks today with it. */
+             emphasizeToday: Boolean = true) {
     val cs = MaterialTheme.colorScheme
-    val due = t.dueAt?.let { dayKey(it) }
-    val (label, color) = when {
-        due == null -> null to cs.onSurfaceVariant
-        due.isBefore(today) -> stringResource(R.string.home_overdue_on, dueLabel(t.dueAt)) to cs.error
-        due == today -> dueLabel(t.dueAt).substringAfter(",", "").let { if (it.isBlank()) stringResource(R.string.home_due_today) else stringResource(R.string.home_due_today_at, it.trim()) } to cs.tertiary
-        due == today.plusDays(1) -> stringResource(R.string.home_due_tomorrow) to cs.onSurfaceVariant
-        else -> dueLabel(t.dueAt) to cs.onSurfaceVariant
-    }
-    Row(Modifier.fillMaxWidth().then(if (onOpen == null) Modifier.clickable { onToggle(t) } else Modifier.combinedClickable(onClick = onOpen, onLongClick = onMore, onClickLabel = stringResource(R.string.ui_open), onLongClickLabel = stringResource(R.string.home_more_label)))
-        .heightIn(min = 56.dp).padding(start = 8.dp, end = if (onMore == null) 8.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = t.status == "done", onCheckedChange = { onToggle(t) })
-        Column(Modifier.weight(1f)) {
-            Text(t.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (label != null) Text(label, style = MaterialTheme.typography.labelMedium, color = color)
-        }
-        if (t.status == "blocked") StatusPill(stringResource(R.string.home_task_blocked), cs.tertiaryContainer, cs.onTertiaryContainer, Modifier.padding(end = 8.dp))
-        if (onMore != null) IconButton(onClick = onMore) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.home_more_label), tint = cs.onSurfaceVariant) }
-    }
-}
-
-@Composable
-fun GoalChipCard(g: GoalRow, tasks: List<TaskRow>, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    val done = tasks.count { it.status == "done" }
-    val blocked = tasks.any { it.status == "blocked" }
-    val p = if (tasks.isEmpty()) 0f else done / tasks.size.toFloat()
-    Surface(onClick = onClick, shape = MaterialTheme.shapes.extraLarge, color = if (blocked) cs.tertiaryContainer else cs.surfaceContainerLow, modifier = Modifier.width(220.dp).height(150.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(contentAlignment = Alignment.Center) {
-                    CircularWavyProgressIndicator(progress = { p }, modifier = Modifier.size(44.dp))
-                    Text("${(p * 100).toInt()}", style = MaterialTheme.typography.labelSmall)
-                }
-                Spacer(Modifier.weight(1f))
-                if (blocked) StatusPill(stringResource(R.string.home_goal_blocked), cs.tertiary, cs.onTertiary) else Text("$done/${tasks.size}", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-            }
-            Spacer(Modifier.weight(1f))
-            Text(g.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, color = if (blocked) cs.onTertiaryContainer else cs.onSurface)
-        }
-    }
-}
-
-private data class Coming(val icon: ImageVector, val title: String, val line: String, val urgent: Boolean)
-
-@Composable
-private fun comingUp(s: HomeState): List<Coming> {
+    // The one source of a task's sub-line, everywhere it is drawn.
     val zone = ZoneId.systemDefault()
-    val now = java.time.Instant.ofEpochMilli(s.now).atZone(zone)
-    val out = mutableListOf<Pair<Long, Coming>>()
-    s.routines.filter { it.enabled }.forEach { r ->
-        val next = Routines.nextRunIn(r, now)
-        if (r.kind == "email" || r.kind == "notification") out += Long.MAX_VALUE - 1 to Coming(Icons.Rounded.Bolt, r.name, if (r.kind == "email") stringResource(R.string.home_when_email) else stringResource(R.string.home_when_notif), false)
-        else if (next != null) out += next to Coming(Icons.Rounded.Schedule, r.name, whenLabel(r) + " · " + inLabel(next), false)
+    val now = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+    val fields = subFields(t, now, zone)
+    val parts = mutableListOf<String>()
+    if (SubField.BLOCKED in fields) parts.add(stringResource(R.string.tasks_needs, t.blocker))
+    if (SubField.LATE in fields) { val due = t.dueAt; if (due != null) parts.add(stringResource(R.string.tasks_late, dueLabel(due))) }
+    else if (SubField.DUE in fields) { val due = t.dueAt; if (due != null) parts.add(dueLabel(due)) }
+    if (SubField.SCHEDULED in fields) { val at = t.scheduledAt; if (at != null) parts.add(stringResource(R.string.tasks_scheduled, dueLabel(at))) }
+    if (SubField.NOTES in fields) parts.add(t.notes)
+    if (SubField.YOURS in fields) parts.add(stringResource(R.string.tasks_you))
+    val label = parts.joinToString(" - ").takeIf { it.isNotBlank() }
+    val color = when (lateness(t.dueAt, now, zone)) {
+        Lateness.LATE -> cs.error
+        Lateness.TODAY -> if (emphasizeToday) cs.tertiary else cs.onSurface
+        else -> cs.onSurfaceVariant
     }
-    s.tasks.filter { it.status != "done" && it.dueAt != null && it.dueAt - s.now < 3 * 86_400_000L }.forEach { t ->
-        val ms = t.dueAt!! - s.now
-        out += ms to Coming(Icons.Rounded.Event, t.title, if (ms < 0) stringResource(R.string.home_overdue) else stringResource(R.string.home_due, dueLabel(t.dueAt)), ms < 86_400_000L)
-    }
-    return out.sortedBy { it.first }.map { it.second }
-}
-
-@Composable
-private fun ComingLine(icon: ImageVector, title: String, line: String, urgent: Boolean, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).clip(RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.sm)).background(if (urgent) cs.tertiaryContainer else cs.secondaryContainer), contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(20.dp), tint = if (urgent) cs.onTertiaryContainer else cs.onSecondaryContainer)
-        }
-        Spacer(Modifier.width(14.dp))
+    Row(modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = onMore, onClickLabel = stringResource(R.string.ui_open), onLongClickLabel = stringResource(R.string.home_more_label))
+        .heightIn(min = 56.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The box says what it does and to which task: a bare checkbox reads as "checkbox, checked" (D6).
+        val checkLabel = stringResource(
+            if (t.status == "done") R.string.tasks_check_reopen else R.string.tasks_check_done, t.title,
+        )
+        Checkbox(
+            checked = t.status == "done",
+            onCheckedChange = { onToggle(t) },
+            modifier = Modifier.semantics { contentDescription = checkLabel },
+        )
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(line, style = MaterialTheme.typography.bodySmall, color = if (urgent) cs.tertiary else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(t.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                textDecoration = if (t.status == "done") TextDecoration.LineThrough else null,
+                color = if (t.status == "done") cs.onSurfaceVariant else cs.onSurface)
+            if (label != null) Text(label, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        if (t.status == "blocked") StatusPill(stringResource(R.string.home_task_blocked), cs.surfaceContainerHighest, cs.onSurfaceVariant, Modifier.padding(end = 8.dp))
+        IconButton(onClick = onMore) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.home_more_label), tint = cs.onSurfaceVariant) }
     }
 }
 
-/** The floating bar: where you are, and one big button to talk to your agent. */
-@Composable
-fun HomeBar(current: String, onGo: (String) -> Unit, onTalk: () -> Unit, modifier: Modifier = Modifier) {
-    val tabs = listOf(Triple("home", Icons.Rounded.Home, stringResource(R.string.home_tab_home)), Triple("tasks", Icons.Rounded.TaskAlt, stringResource(R.string.home_tab_tasks)), Triple("memory", Icons.Rounded.Hub, stringResource(R.string.home_tab_memory)),
-        Triple("routines", Icons.Rounded.Schedule, stringResource(R.string.home_tab_routines)), Triple("connections", Icons.Rounded.Apps, stringResource(R.string.home_tab_apps)))
-    HorizontalFloatingToolbar(
-        expanded = true,
-        floatingActionButton = { FloatingToolbarDefaults.VibrantFloatingActionButton(onClick = onTalk, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) { Icon(Icons.AutoMirrored.Rounded.Chat, stringResource(R.string.home_talk)) } },
-        colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
-        modifier = modifier.navigationBarsPadding().padding(bottom = 16.dp),
-    ) {
-        tabs.forEach { (route, icon, label) ->
-            val on = route == current
-            ToggleButton(checked = on, onCheckedChange = { onGo(route) }, colors = ToggleButtonDefaults.colors(
-                containerColor = androidx.compose.ui.graphics.Color.Transparent, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                checkedContainerColor = MaterialTheme.colorScheme.onPrimaryContainer, checkedContentColor = MaterialTheme.colorScheme.primaryContainer)) {
-                // Five places + the talk button: icons only, so the bar fits a phone without clipping.
-                Icon(icon, label)
-            }
-        }
-    }
-}
+/** The floating bar: the four places you live in, with the one you are on marked. */
+

@@ -97,15 +97,50 @@ class HomeNeedsTest {
         store.dismiss(need("q2")); store.dismiss(need("b10"))
         store.snooze(need("t11"), now + 3_600_000L)
         assertEquals(listOf("q1", "q3", "q4"), shown(store))
-        // A restart reads the same thing back, and a fresh sync of the same rows brings nothing back.
+        // Everything he cleared or snoozed stays that way across a restart, the to-do included (D5).
         val again = NeedStore({ disk }, {})
         again.prune(items, tasks, now)
         assertEquals(listOf("q1", "q3", "q4"), shown(again))
         // Rows not loaded yet (start-up) must not forget what he cleared.
         again.prune(emptyList(), emptyList(), now)
         assertEquals(listOf("q1", "q3", "q4"), shown(again))
-        // The snooze runs out: the to-do is back, the cleared cards stay cleared.
+        // The snooze runs out: the to-do comes back by itself.
         assertEquals(listOf("q1", "q3", "q4", "t11"), shown(again, now + 3_600_001L))
+    }
+
+    @Test
+    fun taskSnoozeSurvivesRestart() {
+        var disk: String? = null
+        val store = NeedStore({ disk }, { disk = it })
+        store.snooze(need("t11"), now + 3_600_000L)
+        assertFalse(Needs.visible(Needs.todos(tasks), store.hidden.value, now).any { it.key == "t11" })
+        assertTrue(disk.orEmpty().contains("t11"))
+        val restart = NeedStore({ disk }, {})
+        assertFalse(Needs.visible(Needs.todos(tasks), restart.hidden.value, now).any { it.key == "t11" })
+        assertTrue(Needs.visible(Needs.todos(tasks), restart.hidden.value, now + 3_600_001L).any { it.key == "t11" })
+    }
+
+    @Test
+    fun aClearedTaskStaysClearedAcrossRestartUntilItsRowCloses() {
+        var disk: String? = null
+        val store = NeedStore({ disk }, { disk = it })
+        store.dismiss(need("t11"))
+        val restart = NeedStore({ disk }, {})
+        assertFalse(Needs.visible(Needs.todos(tasks), restart.hidden.value, now).any { it.key == "t11" })
+        // The row is ticked off elsewhere: the entry is forgotten, so opening the task again is a new need.
+        restart.prune(items, tasks.map { if (it.id == 11L) it.copy(status = "done") else it }, now)
+        assertFalse(restart.hidden.value.dismissed.containsKey("t11"))
+        assertTrue(Needs.visible(Needs.todos(tasks), restart.hidden.value, now).any { it.key == "t11" })
+    }
+
+    @Test
+    fun aCardDismissIsUndone() {
+        val store = NeedStore()
+        val card = need("q2")
+        store.dismiss(card)
+        assertFalse(Needs.visible(Needs.needs(items, tasks), store.hidden.value, now).any { it.key == "q2" })
+        store.restore(card.key)
+        assertTrue(Needs.visible(Needs.needs(items, tasks), store.hidden.value, now).any { it.key == "q2" })
     }
 
     @Test
@@ -124,8 +159,20 @@ class HomeNeedsTest {
     }
 
     @Test
-    fun snoozeTimesArePlain() {
-        val zone = ZoneId.of("Africa/Johannesburg")
+    fun needSheetShowsRequesterAndReason() {
+        // Who asked: the row's own name, never a helper id.
+        assertEquals("Ship the fixes", Needs.contextLine(need("q3")))
+        // A written reason is a line; the stock helper sentence explains nothing and is dropped.
+        val explained = q(5, "Which font for the cover?", JSONObject()
+            .put("whyBy", "Design the cover").put("why", "The printer needs it tomorrow"))
+        val n = Needs.needs(listOf(explained), emptyList()).single()
+        assertEquals("Design the cover · The printer needs it tomorrow", Needs.contextLine(n))
+        val stock = q(6, "Plug it in?", JSONObject().put("helper", "h1").put("why", "a helper is waiting on this"))
+        assertEquals("", Needs.contextLine(Needs.needs(listOf(stock), emptyList()).single()))
+    }
+
+    @Test
+    fun snoozeTimesArePlain() {        val zone = ZoneId.of("Africa/Johannesburg")
         val noon = ZonedDateTime.of(2026, 11, 9, 12, 0, 0, 0, zone)
         assertEquals(noon.plusHours(1).toInstant().toEpochMilli(), Needs.snoozeUntil("hour", noon))
         assertEquals(noon.withHour(18).toInstant().toEpochMilli(), Needs.snoozeUntil("evening", noon))

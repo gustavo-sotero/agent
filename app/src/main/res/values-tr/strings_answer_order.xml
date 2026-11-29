@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Yanıt veren cihaz yok.</string>
+    <string name="answer_order_first">sırada ilk</string>
+    <string name="answer_order_finishing">bu turu bitirip %1$s cihazına geri veriyor</string>
+    <string name="answer_order_handback">%1$s hazır; yanıt sırasına göre geri veriliyor</string>
+    <string name="answer_order_unavailable">%1$s bu telefondan gelen son denetime yanıt vermedi; sıradaki cihaz kullanılıyor</string>
+    <string name="answer_order_answering">%1$s yanıtlıyor: %2$s.</string>
+    <string name="answer_order_tied">Sırada eşit konumlar var; önce eşleştirme sırası, sonra cihaz kimliği kullanılır.</string>
+</resources>

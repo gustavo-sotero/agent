@@ -15,7 +15,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -24,6 +27,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.past9.phoneaos.agent.AgentStatus
 import com.past9.phoneaos.data.ChatItem
@@ -47,6 +51,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertIsNotEnabled
 
 /**
  * The approval card says WHAT is being approved and opens a slide-up sheet with all of it and Approve and Decline
@@ -153,6 +159,30 @@ class ApprovalSheetPillTest(private val dark: Boolean) {
         assertEquals(listOf("Decline"), picked)
     }
 
+    /** D9: one tap each, the same width, and no dominant button. */
+    @Test fun approveAndDeclineAreSingleTaps() {
+        val a = Approval.of(remoteApproval("Send the email to the venue team", "To: thabo@example.com"))
+        val picked = mutableListOf<String>()
+        start { CompositionLocalProvider(LocalSheetPreview provides true) { ApprovalSheet(a, onDecide = { picked += it }, onDismiss = {}) } }
+        val approve = rule.onNodeWithText("Approve").getUnclippedBoundsInRoot()
+        val decline = rule.onNodeWithText("Decline").getUnclippedBoundsInRoot()
+        assertEquals("the two answers share one width", decline.width.value, approve.width.value, 0.5f)
+        rule.onNodeWithText("Approve").performClick(); tick()
+        assertEquals(listOf("Approve"), picked)
+    }
+
+    @Test fun approvalActionsHaveEqualWidthAndSingleTapSemantics() {
+        val answers = mutableListOf<String>()
+        start { CompositionLocalProvider(LocalSheetPreview provides true) { ApprovalSheet(Approval.of(remoteApproval("Send it", "Details")), onDecide = { answers += it }, onDismiss = {}) } }
+        val approve = rule.onNodeWithTag("approval-approve").getUnclippedBoundsInRoot()
+        val decline = rule.onNodeWithTag("approval-decline").getUnclippedBoundsInRoot()
+        assertEquals("the two answers share one width", decline.width.value, approve.width.value, 1f)
+        rule.onNodeWithTag("approval-approve").performClick(); tick()
+        rule.onNodeWithTag("approval-approve").assertIsNotEnabled()
+        rule.onNodeWithTag("approval-approve").performClick()
+        assertEquals(listOf("Approve"), answers)
+    }
+
     @Test fun aCommandInTheSheet() {
         val a = Approval.of(item("question", "APPROVAL|Run a command on the build server|$ ssh build 'rm -rf /srv/builds/old && docker system prune --all --force --volumes' && echo cleaned | tee -a /var/log/cleanup.log"))
         start { CompositionLocalProvider(LocalSheetPreview provides true) { ApprovalSheet(a, onDecide = {}, onDismiss = {}) } }
@@ -229,5 +259,23 @@ class ApprovalSheetPillTest(private val dark: Boolean) {
         // He taps it: down to the latest, and nothing is new any more.
         rule.onNodeWithText("3 new messages", useUnmergedTree = true).performClick(); tick(2500)
         assertTrue(rule.onAllNodesWithText("3 new messages", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun factsAreOneAccessibleNodeAndBothActionsStayAt360LargeFont() {
+        RuntimeEnvironment.setQualifiers("w360dp-h780dp-xxhdpi")
+        val a = Approval.of(remoteApproval("Send the email", "Details") { put("by", "Venue research with an extremely long name that must wrap") })
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            AppTheme(dark = dark) {
+                val base = androidx.compose.ui.platform.LocalDensity.current
+                CompositionLocalProvider(LocalSheetPreview provides true, androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density, fontScale = 2f)) {
+                    ApprovalSheet(a, onDecide = {}, onDismiss = {})
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(900)
+        rule.onNodeWithContentDescription("Asked by: Venue research with an extremely long name that must wrap").assertExists()
+        rule.onNodeWithTag("approval-approve").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("approval-decline").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
     }
 }

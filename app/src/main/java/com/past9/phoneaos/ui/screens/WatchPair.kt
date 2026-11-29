@@ -1,6 +1,7 @@
 package com.past9.phoneaos.ui.screens
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -42,8 +45,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,6 +78,7 @@ import com.past9.phoneaos.App
 import com.past9.phoneaos.R
 import com.past9.phoneaos.remote.QrScanner
 import com.past9.phoneaos.ui.AppSheet
+import com.past9.phoneaos.ui.MinTarget
 import com.past9.phoneaos.ui.theme.Media
 import com.past9.phoneaos.wear.WatchPairing
 import com.past9.phoneaos.wearproto.PairCode
@@ -82,14 +88,31 @@ import com.past9.phoneaos.wearproto.PairReply
 import com.past9.phoneaos.wearproto.PairStep
 import kotlinx.coroutines.launch
 
+/** Whether the paired watch can be reached right now. */
+enum class WatchLink {
+    /** It answered the Data Layer this moment. */
+    CONNECTED,
+    /** Paired, but nothing is connected: the watch is off, out of range, or its app is asleep. */
+    AWAY,
+    /** The phone could not ask (no Play services, or the check itself failed). */
+    UNKNOWN,
+}
+
 /** Where the pairing sheet is. Every state has its own words; a failure says what is likely wrong, never just "no answer". */
 sealed interface WatchPairState {
     data object Ready : WatchPairState
     /** [steps] is what it is doing right now: reaching the watch over Bluetooth, trying Wi-Fi. */
     data class Pairing(val steps: List<PairStep> = listOf(PairStep.BLUETOOTH)) : WatchPairState
-    data class Paired(val name: String) : WatchPairState
+    /** The one watch this phone serves, and whether it can be reached now. */
+    data class Paired(val name: String, val link: WatchLink = WatchLink.UNKNOWN) : WatchPairState
     /** [cause] is what the phone worked out; [said] is the watch's own refusal (wrong code, expired, locked), shown as it is. */
     data class Problem(val cause: PairProblem?, val said: String = "") : WatchPairState
+}
+
+/** Camera denial: after the second "no", the system stops asking, so the sheet offers App settings instead. */
+object WatchCamera {
+    const val DENIALS_BEFORE_SETTINGS = 2
+    fun needsSettings(denials: Int, granted: Boolean): Boolean = !granted && denials >= DENIALS_BEFORE_SETTINGS
 }
 
 @StringRes private fun titleOf(p: PairProblem?): Int = when (p) {
@@ -123,13 +146,36 @@ fun WatchPairSheet(onDismiss: () -> Unit) {
     var code by remember { mutableStateOf("") }
     var torch by remember { mutableStateOf(false) }
     var attempt by remember { mutableStateOf<WatchPairState?>(null) }
+    // Pairing another watch replaces the one this phone serves, so the panel switches to the scan/type form first;
+    // nothing changes until a new watch accepts. One panel is on screen at a time, never a paired one and a form.
+    var pairingAnother by remember { mutableStateOf(false) }
     var camOk by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
-    val askCam = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { camOk = it }
+    // Android stops showing the dialog after two refusals: after the second, the only real way back is App settings.
+    var denials by remember { mutableIntStateOf(0) }
+    val askCam = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        camOk = ok
+        if (!ok) denials++
+    }
     // Reading the bound name once makes sure the binding is loaded before the first frame says "not paired".
     remember { WatchPairing.bound(g) }
+    // A new watch that accepted ends the "pair another" panel.
+    LaunchedEffect(bound) { if (bound != null) { pairingAnother = false; denials = 0 } }
 
     val steps by WatchPairing.steps.collectAsState()
-    val state: WatchPairState = bound?.let { WatchPairState.Paired(it) } ?: (attempt as? WatchPairState.Pairing)?.copy(steps = steps.ifEmpty { listOf(PairStep.BLUETOOTH) }) ?: attempt ?: WatchPairState.Ready
+    // Live status: while a watch is bound and the panel is not pairing another one, ask the Data Layer every few seconds.
+    var link by remember { mutableStateOf(WatchLink.UNKNOWN) }
+    LaunchedEffect(bound, pairingAnother) {
+        if (bound == null || pairingAnother) { link = WatchLink.UNKNOWN; return@LaunchedEffect }
+        while (true) {
+            link = WatchPairing.status(g)
+            kotlinx.coroutines.delay(5_000)
+        }
+    }
+    val state: WatchPairState = when {
+        pairingAnother -> (attempt as? WatchPairState.Pairing)?.copy(steps = steps.ifEmpty { listOf(PairStep.BLUETOOTH) }) ?: attempt ?: WatchPairState.Ready
+        bound != null -> WatchPairState.Paired(bound!!, link)
+        else -> (attempt as? WatchPairState.Pairing)?.copy(steps = steps.ifEmpty { listOf(PairStep.BLUETOOTH) }) ?: attempt ?: WatchPairState.Ready
+    }
 
     fun finish(o: WatchPairing.Outcome) {
         attempt = when (val r = o.reply) {
@@ -147,7 +193,15 @@ fun WatchPairSheet(onDismiss: () -> Unit) {
         state = state, code = code, onCode = { code = PairCode.clean(it) }, torch = torch, onTorch = { torch = it },
         cameraAllowed = camOk, onAllowCamera = { askCam.launch(Manifest.permission.CAMERA) },
         camera = { m -> QrScanner(m, torch = torch) { text -> start { WatchPairing.pairWithQr(g, text) } } },
+        cameraDenials = denials,
+        onOpenSettings = {
+            runCatching {
+                context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        },
         onPair = { start { WatchPairing.pairWithCode(g, code) } },
+        onPairAnother = { pairingAnother = true; attempt = null; code = "" },
         onUnpair = { WatchPairing.unpair(g); attempt = null },
         onRetry = { attempt = null },
         onDismiss = onDismiss,
@@ -160,7 +214,21 @@ fun WatchPairSheetView(
     state: WatchPairState, code: String, onCode: (String) -> Unit, torch: Boolean, onTorch: (Boolean) -> Unit,
     cameraAllowed: Boolean, onAllowCamera: () -> Unit, camera: @Composable (Modifier) -> Unit,
     onPair: () -> Unit, onUnpair: () -> Unit, onRetry: () -> Unit, onDismiss: () -> Unit,
+    /** How many times the camera was refused here; after the second, App settings is the only route left. */
+    cameraDenials: Int = 0,
+    onOpenSettings: () -> Unit = {},
+    /** Switch the single panel from the paired watch to the scan/type form. */
+    onPairAnother: () -> Unit = {},
 ) {
+    // Unpairing is irreversible for the person: the watch must be paired again from its own screen.
+    var confirmUnpair by remember { mutableStateOf(false) }
+    if (confirmUnpair) {
+        com.past9.phoneaos.ui.ConfirmSheet(Icons.Rounded.LinkOff, stringResource(R.string.watch_pair_title),
+            stringResource(R.string.watch_unpair_confirm_title), stringResource(R.string.watch_unpair_confirm_line),
+            confirm = stringResource(R.string.watch_pair_unpair),
+            onConfirm = { confirmUnpair = false; onUnpair() }, onDismiss = { confirmUnpair = false }, destructive = true)
+        return
+    }
     val title = when (state) {
         is WatchPairState.Ready -> stringResource(R.string.watch_sheet_title)
         is WatchPairState.Pairing -> stringResource(R.string.watch_sheet_pairing)
@@ -170,20 +238,20 @@ fun WatchPairSheetView(
     val primary = when (state) {
         is WatchPairState.Ready -> stringResource(R.string.watch_pair_pair)
         is WatchPairState.Pairing -> stringResource(R.string.watch_sheet_pairing)
-        is WatchPairState.Paired -> stringResource(R.string.watch_pair_unpair)
+        is WatchPairState.Paired -> stringResource(R.string.watch_pair_another)
         is WatchPairState.Problem -> stringResource(R.string.watch_sheet_retry)
     }
     AppSheet(Icons.Rounded.Watch, stringResource(R.string.watch_pair_title), title,
         onDismiss = onDismiss, primary = primary,
         primaryEnabled = when (state) { is WatchPairState.Ready -> PairCode.complete(code); is WatchPairState.Pairing -> false; else -> true },
-        onPrimary = { when (state) { is WatchPairState.Ready -> onPair(); is WatchPairState.Paired -> onUnpair(); is WatchPairState.Problem -> onRetry(); else -> Unit } },
+        onPrimary = { when (state) { is WatchPairState.Ready -> onPair(); is WatchPairState.Paired -> onPairAnother(); is WatchPairState.Problem -> onRetry(); else -> Unit } },
         secondary = { TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_close)) } }) {
         val cs = MaterialTheme.colorScheme
         when (state) {
             is WatchPairState.Ready -> {
                 Text(stringResource(R.string.watch_pair_intro), style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
                 Spacer(Modifier.height(16.dp))
-                ScanWindow(cameraAllowed, torch, onTorch, onAllowCamera, camera)
+                ScanWindow(cameraAllowed, torch, onTorch, onAllowCamera, WatchCamera.needsSettings(cameraDenials, cameraAllowed), onOpenSettings, camera)
                 Spacer(Modifier.height(20.dp))
                 Text(stringResource(R.string.watch_sheet_or_type), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
@@ -207,7 +275,24 @@ fun WatchPairSheetView(
                             Text(stringResource(R.string.watch_sheet_paired_body), style = MaterialTheme.typography.bodyLarge, color = cs.onPrimaryContainer)
                         }
                     }
+                    // Live status: the person can see whether the watch is answering right now, instead of guessing.
+                    Row(Modifier.fillMaxWidth().heightIn(min = MinTarget).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(when (state.link) {
+                            WatchLink.CONNECTED -> cs.primary
+                            WatchLink.AWAY -> cs.error
+                            WatchLink.UNKNOWN -> cs.onSurfaceVariant
+                        }))
+                        Text(stringResource(when (state.link) {
+                            WatchLink.CONNECTED -> R.string.watch_status_connected
+                            WatchLink.AWAY -> R.string.watch_status_away
+                            WatchLink.UNKNOWN -> R.string.watch_status_unknown
+                        }), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                    }
                     Text(stringResource(R.string.watch_pair_synced), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                    TextButton(onClick = { confirmUnpair = true }, modifier = Modifier.heightIn(min = MinTarget)) {
+                        Icon(Icons.Rounded.LinkOff, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.watch_pair_unpair), color = cs.error)
+                    }
                 }
             }
             is WatchPairState.Problem -> {
@@ -229,12 +314,12 @@ fun WatchPairSheetView(
 
 /** The camera window: a scan box so he knows where to aim, a torch, and the hint that matters (10 to 20 cm, tap to focus). */
 @Composable
-private fun ScanWindow(allowed: Boolean, torch: Boolean, onTorch: (Boolean) -> Unit, onAllow: () -> Unit, camera: @Composable (Modifier) -> Unit) {
+private fun ScanWindow(allowed: Boolean, torch: Boolean, onTorch: (Boolean) -> Unit, onAllow: () -> Unit, offerSettings: Boolean, onOpenSettings: () -> Unit, camera: @Composable (Modifier) -> Unit) {
     Box(Modifier.fillMaxWidth().aspectRatio(1.3f).clip(MaterialTheme.shapes.extraLarge).background(Media.stage), contentAlignment = Alignment.Center) {
         if (allowed) {
             camera(Modifier.fillMaxSize())
             ScanBrackets(Modifier.fillMaxSize())
-            IconButton(onClick = { onTorch(!torch) }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(44.dp).clip(CircleShape).background(Media.glass)) {
+            IconButton(onClick = { onTorch(!torch) }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(MinTarget).clip(CircleShape).background(Media.glass)) {
                 Icon(if (torch) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff, stringResource(R.string.watch_sheet_torch), tint = Media.onStage)
             }
             Text(stringResource(R.string.watch_sheet_hint), style = MaterialTheme.typography.labelLarge, color = Media.onStage, textAlign = TextAlign.Center,
@@ -242,8 +327,13 @@ private fun ScanWindow(allowed: Boolean, torch: Boolean, onTorch: (Boolean) -> U
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(24.dp)) {
                 Icon(Icons.Rounded.PhotoCamera, null, tint = Media.onStage)
-                Text(stringResource(R.string.watch_sheet_camera_why), style = MaterialTheme.typography.bodyMedium, color = Media.onStage, textAlign = TextAlign.Center)
-                TextButton(onClick = onAllow) { Text(stringResource(R.string.watch_pair_allow_camera)) }
+                Text(if (offerSettings) stringResource(R.string.watch_camera_off_again) else stringResource(R.string.watch_sheet_camera_why),
+                    style = MaterialTheme.typography.bodyMedium, color = Media.onStage, textAlign = TextAlign.Center)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onAllow, modifier = Modifier.heightIn(min = MinTarget)) { Text(stringResource(R.string.watch_pair_allow_camera)) }
+                    // After the second refusal Android will not show the dialog again: the app's own Settings page is the way back.
+                    if (offerSettings) TextButton(onClick = onOpenSettings, modifier = Modifier.heightIn(min = MinTarget)) { Text(stringResource(R.string.watch_camera_open_settings)) }
+                }
             }
         }
     }

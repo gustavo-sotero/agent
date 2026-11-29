@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,9 +35,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.past9.phoneaos.R
 import com.past9.phoneaos.ui.AgentAvatar
 import com.past9.phoneaos.ui.HelperCard
 import com.past9.phoneaos.ui.HelperSheet
@@ -95,7 +99,9 @@ class AgentsFold(private val prefs: SharedPreferences?) {
 @Composable
 fun rememberAgentsFold(): AgentsFold {
     val ctx = LocalContext.current
-    return remember { AgentsFold(ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)) }
+    // Opening the preferences file is disk work: it lands off-main, and a fold with no storage draws until then.
+    val prefs = com.past9.phoneaos.ui.rememberLoaded(Unit) { ctx.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    return remember(prefs) { AgentsFold(prefs) }
 }
 
 /**
@@ -214,29 +220,31 @@ fun LiveCardList(ui: LiveCardsUi, modifier: Modifier = Modifier, onCollapse: (()
 }
 
 /**
- * One card that swipes away, either way: a working one is stopped and leaves (the desktop X), a finished one just
- * leaves. Behind it, what the swipe does, in the theme's colours.
+ * One helper card with a visible action: a working one can be stopped, a finished one leaves the list. Both ask
+ * first in a sheet - the old swipe-away gesture destroyed work on a stray touch, so it is gone.
  */
 @Composable
 internal fun LiveSwipeCard(c: LiveCard, onSwiped: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val state = androidx.compose.material3.rememberSwipeToDismissBoxState()
-    val cs = MaterialTheme.colorScheme
     val stops = c.working && !c.waiting
-    androidx.compose.material3.SwipeToDismissBox(
-        state = state,
-        modifier = modifier.semantics { contentDescription = if (stops) "${c.label}. Swipe to stop it" else "${c.label}. Swipe to close it" },
-        onDismiss = { onSwiped() },
-        backgroundContent = {
-            val toStart = state.dismissDirection == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart
-            Surface(shape = MaterialTheme.shapes.large, color = if (stops) cs.errorContainer else cs.surfaceContainerHighest,
-                modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = if (toStart) Arrangement.End else Arrangement.Start) {
-                    Icon(if (stops) Icons.Rounded.Stop else Icons.Rounded.Close, null, Modifier.size(20.dp), tint = if (stops) cs.onErrorContainer else cs.onSurfaceVariant)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (stops) "Stop" else "Close", style = MaterialTheme.typography.labelLarge, color = if (stops) cs.onErrorContainer else cs.onSurfaceVariant)
-                }
+    var confirm by remember { mutableStateOf(false) }
+    Column(modifier) {
+        content()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { confirm = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Icon(if (stops) Icons.Rounded.Stop else Icons.Rounded.Close, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(if (stops) R.string.chat_stop else R.string.camera_dismiss), style = MaterialTheme.typography.labelLarge)
             }
-        },
-    ) { content() }
+        }
+    }
+    if (confirm) {
+        com.past9.phoneaos.ui.ConfirmSheet(
+            if (stops) Icons.Rounded.Stop else Icons.Rounded.Close,
+            c.label,
+            stringResource(R.string.profile_helper_stop_confirm_title, c.label),
+            stringResource(R.string.profile_helper_stop_confirm_line),
+            confirm = stringResource(if (stops) R.string.chat_stop else R.string.camera_dismiss),
+            onConfirm = { confirm = false; onSwiped() }, onDismiss = { confirm = false }, destructive = true,
+        )
+    }
 }

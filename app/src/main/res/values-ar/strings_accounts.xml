@@ -350,4 +350,8 @@
     </plurals>
     <string name="share_pause">إيقاف مؤقت</string>
     <string name="share_play">تشغيل</string>
+    <string name="svc_reminder_rings">يرن لمدة %1$s ث</string>
+    <string name="svc_reminder_every">كل %1$d دقيقة</string>
+    <string name="svc_reminder_dnd">يتجاوز عدم الإزعاج وساعات الهدوء</string>
+    <string name="svc_reminder_stream_full">يُشغَّل على مسار المنبّه بأقصى صوت للهاتف.</string>
 </resources>

@@ -84,12 +84,20 @@ class PeopleShotsTest(private val dark: Boolean) {
         shot("people-list") { PeopleScreen(listOf(thandi, sipho, mana, lerato), PeopleActions(), now = now) }
     }
 
+    /** Contacts are part of the row's story but stay masked until asked for. */
+    @Test fun peopleWithContactsFavoriteAndCorruptReport() {
+        shot("people-contacts") {
+            PeopleScreen(listOf(thandi.copy(phone = "+27 82 555 0101", email = "thandi@example.co.za", favorite = true), sipho, mana, lerato),
+                PeopleActions(), now = now, corruptIds = listOf(41, 42), totalCount = 6, scanCapped = true, importDenied = true)
+        }
+    }
+
     @Test fun peopleEmpty() {
         shot("people-empty") { PeopleScreen(emptyList(), PeopleActions(), now = now) }
     }
 
     @Test fun personPage() {
-        shot("person-page") { PersonScreen(thandi, logs, PersonActions(), now = now) }
+        shot("person-page") { PersonScreen(thandi.copy(phone = "+27 82 555 0101", email = "thandi@example.co.za", favorite = true), logs, PersonActions(), now = now) }
     }
 
     @Test fun personNoEntries() {
@@ -103,7 +111,7 @@ class PeopleShotsTest(private val dark: Boolean) {
     }
 
     @Test fun addPersonSheet() {
-        shot("sheet-add-person") { AddPersonSheet(onDismiss = {}, onImport = {}, onAdd = { _, _ -> }) }
+        shot("sheet-add-person") { AddPersonSheet(PeopleActions(), onDismiss = {}, onImport = {}) }
     }
 
     @Test fun logSheet() {

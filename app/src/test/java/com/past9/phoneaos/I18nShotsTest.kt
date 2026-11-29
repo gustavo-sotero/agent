@@ -11,6 +11,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -71,7 +73,7 @@ class I18nShotsTest(private val qualifier: String, private val dark: Boolean) {
         listOf(TaskRow(1, 1L, "Book the flights", owner = "user", status = "todo"), TaskRow(2, 2L, "Check the copy", owner = "agent", status = "doing")),
         listOf(TriggerRow(1, "Morning brief", "daily", "07:00", "Do it")))
 
-    @Test fun home() { start { HomeScreen(homeState, HomeActions()); Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { HomeBar("home", {}, {}) } }; cap("1-home") }
+    @Test fun home() { start { HomeScreen(homeState, HomeActions()) }; cap("1-home") }
 
     @Test fun chat() {
         val items = listOf(item("user", "Hello"), item("agent", "Hi Sam. What should I do today?"),
@@ -104,5 +106,67 @@ class I18nShotsTest(private val qualifier: String, private val dark: Boolean) {
             }
         }
         cap("6-language-sheet")
+    }
+
+    // ---- Appendix H surfaces, in RTL, CJK and a long Latin language only (not all 15, to keep the suite quick) ----
+
+    private val auditLocales = setOf("ar", "ja", "de")
+
+    @Test fun recordingWorkspace() {
+        if (qualifier !in auditLocales) return
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val f = com.past9.phoneaos.voice.Dictations.of(ctx)
+        f.list().forEach { f.forget(it.id) }
+        java.io.File(f.dir, "20261130-101010.wav").writeBytes(com.past9.phoneaos.voice.DictationTape.header(0) + ByteArray(3 * com.past9.phoneaos.voice.DictationTape.BYTES_PER_SECOND))
+        f.note("20261130-101010", now, 3_000, "A saved dictation with words that stay when the audio is deleted.", "done", "main", flush = true)
+        start { CompositionLocalProvider(LocalSheetPreview provides true) { RecordingsScreen("main", onBack = {}) } }
+        cap("7-recordings-usage")
+    }
+
+    @Test fun reportDocument() {
+        if (qualifier !in auditLocales) return
+        com.past9.phoneaos.ui.Loads.io = kotlinx.coroutines.Dispatchers.Unconfined
+        val f = java.io.File.createTempFile("i18n-report", ".md").apply { writeText("# Relatório São Tomé — 财务\n\n**Period:** 1–30 Nov 2026\n\nIntro line.\n\n## What they ask for\n\n- ISO 27001\n\n## The plan\n\n1. Partner.\n") }
+        start { ReportScreen(f.path, onBack = {}) }
+        cap("8-report-index")
+        com.past9.phoneaos.ui.Loads.io = kotlinx.coroutines.Dispatchers.IO
+    }
+
+    @Test fun helperRosterWithTheTagCounter() {
+        if (qualifier !in auditLocales) return
+        val nine = (1..9).map { com.past9.phoneaos.agent.ModelInfo("m$it", "Model $it", false, "") }
+        start { CompositionLocalProvider(LocalSheetPreview provides true) { HelperRosterSheet(nine, null, emptyList(), {}, {}, initialQuery = "zzz") } }
+        cap("9-helper-search")
+    }
+
+    @Test fun assistantDisabledReasons() {
+        if (qualifier !in auditLocales) return
+        start {
+            CompositionLocalProvider(LocalSheetPreview provides true) {
+                AssistantSheet("Nova", onDismiss = {}, held = false, readScreen = false, readPicture = false, liveVoice = false, liveSees = false,
+                    steps = com.past9.phoneaos.assist.AssistRole.guide("Agent"))
+            }
+        }
+        cap("10-assistant-disabled")
+    }
+
+    @Test fun approvalFacts() {
+        if (qualifier !in auditLocales) return
+        val a = Approval.of(item("question", "APPROVAL|Send the year-end email|The full details of the email, with a long explanation that must wrap rather than clip."))
+        start { CompositionLocalProvider(LocalSheetPreview provides true) { ApprovalSheet(a, onDecide = {}, onDismiss = {}) } }
+        cap("11-approval-facts")
+    }
+
+    @Test fun callTranscriptToggle() {
+        if (qualifier !in auditLocales) return
+        val q = item("question", "APPROVAL|Book the early flight|Window seat, card ending 4421")
+        start {
+            CallScreen("Nova", com.past9.phoneaos.voice.CallState(active = true, phase = "listening", startedAt = now - 61_000, lines = listOf("in" to "Book the early one", "out" to "It is held.")), {}, {}, {}, question = q)
+        }
+        cap("12-call-compact")
+        val labels = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        rule.onNodeWithText(labels.getString(R.string.voice_show_transcript)).performClick()
+        rule.mainClock.advanceTimeBy(600)
+        cap("13-call-transcript")
     }
 }

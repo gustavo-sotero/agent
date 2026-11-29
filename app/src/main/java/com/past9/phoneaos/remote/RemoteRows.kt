@@ -1,10 +1,12 @@
 package com.past9.phoneaos.remote
 
 import com.past9.phoneaos.data.ChatItem
+import com.past9.phoneaos.data.DEFAULT_RING_MS
 import com.past9.phoneaos.data.GoalRow
 import com.past9.phoneaos.data.MemoryRow
 import com.past9.phoneaos.data.TaskRow
 import com.past9.phoneaos.data.TriggerRow
+import com.past9.phoneaos.triggers.ReminderEscalation
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
@@ -18,9 +20,18 @@ class RemoteIds {
     private val toRemote = ConcurrentHashMap<Long, String>()
 
     @Synchronized
-    fun local(remoteId: String, createdAt: Long): Long {
+    fun local(remoteId: String, createdAt: Long): Long = localAfter(remoteId, createdAt, 0L)
+
+    /**
+     * A row that just arrived live: its number goes after [floor] (the newest row this phone already holds), and
+     * after its own time when that is later. The sender's clock alone never decides where a new reply lands: on 26 Nov
+     * 2026 the PC's clock was 35 minutes slow and every reply it sent landed 35 minutes up the chat, out of view.
+     * A row already known keeps its number.
+     */
+    @Synchronized
+    fun localAfter(remoteId: String, createdAt: Long, floor: Long): Long {
         toLocal[remoteId]?.let { return it }
-        var id = createdAt.coerceIn(1L, 9_000_000_000_000L) * 1000L + Math.floorMod(remoteId.hashCode(), 1000)
+        var id = maxOf(createdAt.coerceIn(1L, 9_000_000_000_000L) * 1000L + Math.floorMod(remoteId.hashCode(), 1000), floor + 1)
         while (toRemote.containsKey(id)) id++
         toLocal[remoteId] = id; toRemote[id] = remoteId
         return id
@@ -88,9 +99,35 @@ object RemoteRows {
     /** The computer's id rides in the row, so a restart can map the phone's number back to it (answering a card). */
     fun withRid(meta: String, rid: String): String = runCatching { JSONObject(meta).put("rid", rid).toString() }.getOrDefault(meta)
 
-    fun chat(o: JSONObject, ids: RemoteIds, notes: NoteAudio? = null): ChatItem {
+    /** The computer names the row of a message it takes after the send's id (desktop runtime/send-once.ts sendRowId). */
+    fun sentRowId(sendId: String): String = "send-$sendId"
+
+    /**
+     * His own message, on screen the moment he sends it (26 Nov 2026: he sent from the phone and saw nothing go out
+     * until a slow or frozen computer answered). It carries the id the computer will give the row, so when the real
+     * row arrives it lands on this one and replaces it: no second copy, no clock deciding where it goes.
+     */
+    fun sentEcho(sendId: String, words: String, at: Long, ids: RemoteIds): ChatItem =
+        ChatItem(ids.local(sentRowId(sendId), at), "user", words, JSONObject().put("pending", true).put("rid", sentRowId(sendId)).toString(), at)
+
+    /** How far back a row arriving live can be and still count as new (a sender clock this far off still sorts right). */
+    const val LIVE_SKEW_MS = 6L * 3_600_000L
+
+    /**
+     * Where a main-chat row that arrived live goes: after [newestId] (the newest row held here) when it is new to this
+     * phone, or null to place it by its own time (history: a row the phone never held, written more than
+     * [LIVE_SKEW_MS] before the newest one it holds, an old card answered elsewhere say). Rows from a full read and
+     * Load earlier keep their own order; only rows that land while the phone is listening are put at the bottom.
+     */
+    fun liveFloor(known: Boolean, createdAt: Long, newestId: Long?, newestAt: Long?): Long? = when {
+        known || newestId == null || newestId <= 0L -> null
+        newestAt != null && createdAt < newestAt - LIVE_SKEW_MS -> null
+        else -> newestId
+    }
+
+    fun chat(o: JSONObject, ids: RemoteIds, notes: NoteAudio? = null, after: Long? = null): ChatItem {
         val created = o.optLong("createdAt", System.currentTimeMillis())
-        val id = ids.local(o.getString("id"), created)
+        val id = if (after == null) ids.local(o.getString("id"), created) else ids.localAfter(o.getString("id"), created, after)
         val meta = o.optString("meta").ifBlank { "{}" }
         if (o.optString("kind") == "voice_note") return ChatItem(id, "voice", o.optString("text"), voiceMeta(meta, notes).put("rid", o.getString("id")).toString(), created)
         if (o.optString("kind") == "question" || o.optString("kind") == "approval") return card(o, id, meta, created)
@@ -231,8 +268,19 @@ object RemoteRows {
         val created = o.optLong("createdAt", System.currentTimeMillis())
         val goal = o.optString("goalId").takeIf { it.isNotBlank() && it != "null" }?.let { ids.localOrNull(it) }
         val due = if (o.isNull("dueAt")) null else o.optLong("dueAt").takeIf { it > 0 }
-        return TaskRow(ids.local(o.getString("id"), created), goal, o.optString("title"), o.optString("notes"), o.optString("status", "todo"),
-            due, o.optString("owner", "user"), o.optString("blocker"), created, o.optLong("updatedAt", created))
+        // A reminder set on the computer has to come back the same: intensity, tone, tries, gap and ring length.
+        return TaskRow(
+            id = ids.local(o.getString("id"), created), goalId = goal, title = o.optString("title"),
+            notes = o.optString("notes"), status = o.optString("status", "todo"), dueAt = due,
+            owner = o.optString("owner", "user"), blocker = o.optString("blocker"), createdAt = created,
+            updatedAt = o.optLong("updatedAt", created),
+            urgent = o.optBoolean("urgent", false),
+            reminder = o.optString("reminder").ifBlank { ReminderEscalation.NORMAL },
+            reminderSound = o.optString("reminderSound").takeIf { it.isNotBlank() && it != "null" },
+            reminderRepeatMin = if (o.isNull("reminderRepeatMin")) null else o.optInt("reminderRepeatMin"),
+            reminderMaxTries = if (o.isNull("reminderMaxTries")) null else o.optInt("reminderMaxTries"),
+            reminderRingMs = if (o.isNull("reminderRingMs")) DEFAULT_RING_MS else o.optInt("reminderRingMs").coerceIn(1, ReminderEscalation.RING_CAP),
+        )
     }
 
     fun trigger(o: JSONObject, ids: RemoteIds): TriggerRow {
@@ -303,6 +351,19 @@ object RemoteRows {
         return m
     }
 
+    /** A project card's answer and the RPC that carries it. The card's typed kind decides; display text never does. */
+    data class CardReply(val method: String, val value: String)
+
+    /** The words that mean yes on an approval; the same rule main-chat answers and project cards share. */
+    fun isYes(option: String): Boolean = option.trim().lowercase().let { s ->
+        listOf("approve", "yes", "allow", "ok", "go", "send", "do it", "confirm").any { s.startsWith(it) }
+    }
+
+    /** Approvals are decided, questions are answered; either way exactly one RPC is chosen by the typed kind. */
+    fun replyCall(remoteKind: String, option: String): CardReply =
+        if (remoteKind.equals("approval", ignoreCase = true)) CardReply("chat.decide", if (isYes(option)) "approve" else "decline")
+        else CardReply("chat.answer", option.trim())
+
     // ---- back to the computer: data.upsert rows. An id means update; none means create. ----
 
     fun taskInput(t: TaskRow, ids: RemoteIds): JSONObject = JSONObject().apply {
@@ -310,13 +371,20 @@ object RemoteRows {
         put("title", t.title); put("notes", t.notes); put("status", t.status); put("owner", t.owner); put("blocker", t.blocker)
         put("dueAt", t.dueAt ?: JSONObject.NULL)
         put("goalId", t.goalId?.let { ids.remote(it) } ?: JSONObject.NULL)
+        put("urgent", t.urgent); put("reminder", t.reminder)
+        put("reminderSound", t.reminderSound ?: JSONObject.NULL)
+        put("reminderRepeatMin", t.reminderRepeatMin ?: JSONObject.NULL)
+        put("reminderMaxTries", t.reminderMaxTries ?: JSONObject.NULL)
+        put("reminderRingMs", t.reminderRingMs)
         put("updatedAt", System.currentTimeMillis())
     }
 
     fun memoryInput(m: MemoryRow, ids: RemoteIds): JSONObject = JSONObject().apply {
         ids.remote(m.id)?.let { put("id", it) }
         put("title", m.title); put("body", m.body); put("kind", m.kind); put("topics", m.topics); put("pinned", m.pinned)
-        put("source", "user"); put("updatedAt", System.currentTimeMillis())
+        // The page's own provenance travels with it: a UI save is not always a "user" page.
+        put("source", m.source)
+        put("updatedAt", System.currentTimeMillis())
     }
 
     fun triggerInput(r: TriggerRow, ids: RemoteIds): JSONObject = JSONObject().apply {

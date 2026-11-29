@@ -39,7 +39,10 @@ import kotlinx.coroutines.withContext
 fun HandoffSheet(onDone: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var signedIn by remember { mutableStateOf(HandoffStore.peek(ctx)) }
+    val loadedSignedIn = com.past9.phoneaos.ui.rememberLoaded(Unit) { HandoffStore.peek(ctx).orEmpty() }
+    var signedInEdit by remember { mutableStateOf<String?>(null) }
+    var signedOut by remember { mutableStateOf(false) }
+    val signedIn = if (signedOut) null else signedInEdit ?: loadedSignedIn
     var url by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -51,7 +54,7 @@ fun HandoffSheet(onDone: () -> Unit) {
             try {
                 val token = withContext(Dispatchers.IO) { HandoffClient().signIn(url, email, password, create) }
                 HandoffStore(App.graph(ctx).settings).save(url.trim().trimEnd('/'), email.trim(), token)
-                signedIn = email.trim(); password = ""; Handoffs.onScreen(ctx)
+                signedOut = false; signedInEdit = email.trim(); password = ""; Handoffs.onScreen(ctx)
             } catch (e: HandoffException) { error = e.message } catch (e: Exception) { error = e.message ?: ctx.getString(R.string.handoff_failed) }
             busy = false
         }
@@ -66,7 +69,7 @@ fun HandoffSheet(onDone: () -> Unit) {
             if (signedIn != null) {
                 Text(stringResource(R.string.handoff_signed_in_as, signedIn ?: ""), style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(16.dp))
-                OutlinedButton(onClick = { Handoffs.offScreen(); HandoffStore(App.graph(ctx).settings).signOut(); signedIn = null }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text(stringResource(R.string.handoff_sign_out)) }
+                OutlinedButton(onClick = { Handoffs.offScreen(); HandoffStore(App.graph(ctx).settings).signOut(); signedOut = true; signedInEdit = null }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text(stringResource(R.string.handoff_sign_out)) }
             } else {
                 com.past9.phoneaos.ui.AppTextField(url, { url = it }, label = { Text(stringResource(R.string.handoff_url_label)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium)
                 Spacer(Modifier.height(8.dp))

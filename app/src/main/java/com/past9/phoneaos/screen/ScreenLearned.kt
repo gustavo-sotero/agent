@@ -21,6 +21,12 @@ import org.json.JSONObject
  */
 object ScreenLearned {
     const val MAX_VERSIONS = 5
+    /** The most steps one learned tool may hold: past this the person is told before they press Save, not after. */
+    const val MAX_STEPS = 60
+
+    /** Why this many steps cannot be saved, or null. Shared by the sheet (before Save) and the save itself. */
+    fun stepLimitProblem(steps: Int): String? =
+        if (steps > MAX_STEPS) "Not saved: $steps steps is too many for one tool (at most $MAX_STEPS). Close the screen, do the job again the short way, and save that." else null
 
     /** [tool] with [steps] as its steps, the ones it had kept as an earlier version. */
     fun withSteps(tool: LearnedTool, steps: JSONArray, why: String, at: Long): LearnedTool {
@@ -116,7 +122,7 @@ object ScreenLearned {
             ?: return "Not saved: the value to return as \"$n\" (\"${v.take(40)}\") is not on the screen now. Give its exact text as the screen shows it (screen_look).")
         val used = ScreenSkills.inputs(steps)
         inputs.entries.firstOrNull { it.key !in used }?.let { return "Not saved: the value of the input \"${it.key}\" (\"${it.value.take(40)}\") was not typed or pressed in this run, so it cannot be an input. Give the exact text that was used." }
-        if (steps.length() > 60) return "Not saved: ${steps.length()} steps is too many for one tool. Close the screen, do the job again the short way, and save that."
+        stepLimitProblem(steps.length())?.let { return it }
         val id = idFor(store, label, pkg)
         val existing = store.find(id)?.takeIf { it.isScreen }
         if (existing == null && store.apps.value.size >= LearnedStore.MAX_APPS) return "Not saved: too many learned apps (${LearnedStore.MAX_APPS}). Remove one first."
@@ -161,5 +167,23 @@ object ScreenLearned {
                     (if (t.versions.length() > 0) ", ${t.versions.length()} earlier version(s) kept" else "") + "]"
             }
         }
+    }
+
+    /** What the screen needs from a save: the tool is there, or the words saying why it is not. */
+    sealed interface SaveResult {
+        data class Saved(val message: String) : SaveResult
+        data class Failed(val message: String) : SaveResult
+    }
+
+    /**
+     * The typed answer for the save sheet. [save] still returns plain words for the tools and the tests that show
+     * them verbatim; the sheet asks here instead, so it never has to sniff a prefix to know what happened.
+     */
+    suspend fun saveResult(session: ScreenSession, store: LearnedStore, apps: ScreenApps, blocklist: ScreenBlocklist, ctx: ToolContext,
+                           name: String, description: String, inputs: Map<String, String>, readOnly: Boolean, by: String = "agent", expect: String = "",
+                           returns: Map<String, String> = emptyMap(), types: Map<String, String> = emptyMap(),
+                           autoApprove: Boolean = false): SaveResult {
+        val out = save(session, store, apps, blocklist, ctx, name, description, inputs, readOnly, by, expect, returns, types, autoApprove)
+        return if (out.startsWith("Saved")) SaveResult.Saved(out) else SaveResult.Failed(out)
     }
 }

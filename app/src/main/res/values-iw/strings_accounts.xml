@@ -328,4 +328,8 @@
     </plurals>
     <string name="share_pause">השהה</string>
     <string name="share_play">נגן</string>
+    <string name="svc_reminder_rings">מצלצל %1$s שניות</string>
+    <string name="svc_reminder_every">כל %1$d דקות</string>
+    <string name="svc_reminder_dnd">עובר מצב נא לא להפריע ושעות שקט</string>
+    <string name="svc_reminder_stream_full">מושמע בערוץ השעון המעורר בעוצמה המרבית של הטלפון.</string>
 </resources>

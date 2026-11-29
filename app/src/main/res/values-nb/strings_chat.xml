@@ -1,4 +1,6 @@
 <resources>
+    <string name="ui_drawer_your_day">Dagen din</string>
+    <string name="ui_drawer_agent">Agent</string>
     <string name="chat_earlier_messages">Tidligere meldinger</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d ny</item>
@@ -100,6 +102,9 @@
     <string name="chat_send">Send (sveip opp for talesvar)</string>
     <string name="ui_card_didnt_refresh">Ble ikke oppdatert</string>
     <string name="ui_open">Åpne</string>
+    <string name="ui_open_menu">Åpne meny</string>
+    <string name="ui_undo">Angre</string>
+    <string name="chat_new_conversation">Ny samtale</string>
     <string name="ui_card_updated">Oppdatert %1$s</string>
     <string name="ui_card_eyebrow">KORT</string>
     <string name="ui_card_deleted">Dette kortet er slettet</string>
@@ -191,4 +196,11 @@
     <string name="openui_sent">Sendt</string>
     <string name="openui_rated">Vurdert %1$s av 5</string>
     <string name="openui_rated_reviews">Vurdert %1$s av 5, %2$s anmeldelser</string>
+    <string name="chat_sending">Sender</string>
+    <string name="chat_preparing_voice">Forbereder talemeldingen din</string>
+    <string name="chat_photo_removed">Bilde fjernet.</string>
+    <string name="chat_document_removed">Dokument fjernet.</string>
+    <string name="chat_history_position">%1$d–%2$d av %3$d</string>
+    <string name="chat_history_beginning">Begynnelsen</string>
+    <string name="chat_history_later">Senere meldinger</string>
 </resources>

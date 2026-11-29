@@ -328,4 +328,8 @@
     </plurals>
     <string name="share_pause">Пауза</string>
     <string name="share_play">Воспроизвести</string>
+    <string name="svc_reminder_rings">Звонит %1$s с</string>
+    <string name="svc_reminder_every">каждые %1$d мин</string>
+    <string name="svc_reminder_dnd">Пробивается через «Не беспокоить» и тихие часы</string>
+    <string name="svc_reminder_stream_full">Звучит в канале будильника на максимальной громкости телефона.</string>
 </resources>

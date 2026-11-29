@@ -26,6 +26,7 @@ class PlaybackQueue(private val sink: Sink, private val onSpeaking: (Boolean) ->
     @Volatile private var epoch = 0
     private var turnDone = true
     private var speaking = false
+    private var suppressed = false
 
     /** Chunks still waiting to be played. */
     val pending: Int get() = queue.count { it.pcm.isNotEmpty() }
@@ -36,17 +37,27 @@ class PlaybackQueue(private val sink: Sink, private val onSpeaking: (Boolean) ->
 
     fun enqueue(pcm: ByteArray) {
         if (!open || pcm.isEmpty()) return
-        synchronized(lock) { turnDone = false; queue.offer(Chunk(epoch, pcm)) }
+        synchronized(lock) { if (suppressed) return; turnDone = false; queue.offer(Chunk(epoch, pcm)) }
     }
 
     /** The model has sent the whole reply: once the queue is played out, the agent is no longer speaking. */
     fun turnComplete() {
-        synchronized(lock) { turnDone = true; queue.offer(Chunk(epoch, EMPTY)) }
+        synchronized(lock) { suppressed = false; turnDone = true; queue.offer(Chunk(epoch, EMPTY)) }
     }
 
     /** The user talked over the agent: nothing queued is played, and the speaker goes quiet now. */
     fun interrupt() {
-        val changed = synchronized(lock) { epoch++; queue.clear(); turnDone = true; mark(false) }
+        val changed = synchronized(lock) { epoch++; queue.clear(); turnDone = true; suppressed = false; mark(false) }
+        runCatching { sink.flush() }
+        if (changed) onSpeaking(false)
+    }
+
+    /**
+     * Stop speaking for this turn: the current sound and everything queued go, and late chunks from the same turn are
+     * ignored until [turnComplete] says the model finished. The next turn plays normally.
+     */
+    fun stopTurn() {
+        val changed = synchronized(lock) { epoch++; suppressed = true; queue.clear(); turnDone = true; mark(false) }
         runCatching { sink.flush() }
         if (changed) onSpeaking(false)
     }

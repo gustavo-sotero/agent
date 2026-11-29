@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">אף מכשיר לא עונה.</string>
+    <string name="answer_order_first">ראשון בסדר</string>
+    <string name="answer_order_finishing">מסיים את התור הזה לפני החזרה אל %1$s</string>
+    <string name="answer_order_handback">%1$s מוכן; מחזיר לפי סדר התשובות</string>
+    <string name="answer_order_unavailable">%1$s לא ענה לבדיקה האחרונה מהטלפון הזה; משתמשים במכשיר הבא</string>
+    <string name="answer_order_answering">%1$s עונה: %2$s.</string>
+    <string name="answer_order_tied">בסדר יש מקומות בתיקו; משתמשים בסדר הצימוד ואז במזהה המכשיר.</string>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Ha ho sesebelisoa se arabang.</string>
+    <string name="answer_order_first">sa pele ka tatellano</string>
+    <string name="answer_order_finishing">e qeta nako ena pele e khutlisetsa ho %1$s</string>
+    <string name="answer_order_handback">%1$s se lokile; ho khutlisoa ka tatellano ea likarabo</string>
+    <string name="answer_order_unavailable">%1$s ha se a araba tlhahlobo ea morao-rao ho tsoa mohaleng ona; ho sebelisoa sesebelisoa se latelang</string>
+    <string name="answer_order_answering">%1$s se araba: %2$s.</string>
+    <string name="answer_order_tied">Tatellano e na le maemo a lekanang; ho sebelisoa tatellano ea ho kopanya, ebe id ea sesebelisoa.</string>
+</resources>

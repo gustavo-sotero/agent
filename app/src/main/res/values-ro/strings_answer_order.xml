@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Niciun dispozitiv nu răspunde.</string>
+    <string name="answer_order_first">primul în ordine</string>
+    <string name="answer_order_finishing">termină această rundă înainte de a o da înapoi la %1$s</string>
+    <string name="answer_order_handback">%1$s este gata; se dă înapoi în ordinea răspunsului</string>
+    <string name="answer_order_unavailable">%1$s nu a răspuns la ultima verificare de la acest telefon; se folosește dispozitivul următor</string>
+    <string name="answer_order_answering">%1$s răspunde: %2$s.</string>
+    <string name="answer_order_tied">Ordinea are poziții la egalitate; se folosește ordinea de împerechere, apoi id-ul dispozitivului.</string>
+</resources>

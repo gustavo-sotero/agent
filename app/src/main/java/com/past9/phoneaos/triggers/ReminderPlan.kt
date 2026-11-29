@@ -18,12 +18,13 @@ object ReminderPlan {
      * @param armed what is armed now (task id -> moment)
      * @param said reminders already shown (keys from [key])
      * @param force re-arm everything (after a reboot, alarms are gone)
+     * @param handled tasks already under escalation (their attempt is armed by the state row, not here)
      */
-    fun plan(open: List<Due>, armed: Map<Long, Long>, said: Set<String>, now: Long, force: Boolean = false): Plan {
+    fun plan(open: List<Due>, armed: Map<Long, Long>, said: Set<String>, now: Long, force: Boolean = false, handled: Set<Long> = emptySet()): Plan {
         val future = open.filter { it.dueAt > now }.associate { it.id to it.dueAt }
-        val arm = future.filter { (id, at) -> force || armed[id] != at }
-        val cancel = armed.keys.filter { it !in future }.toSet()
-        val missed = open.filter { it.dueAt <= now && now - it.dueAt < MISSED_WINDOW && key(it.id, it.dueAt) !in said }
+        val arm = future.filter { (id, at) -> id !in handled && (force || armed[id] != at) }
+        val cancel = armed.keys.filter { it !in future && it !in handled }.toSet()
+        val missed = open.filter { it.dueAt <= now && now - it.dueAt < MISSED_WINDOW && key(it.id, it.dueAt) !in said && it.id !in handled }
         return Plan(arm, cancel, missed)
     }
 }

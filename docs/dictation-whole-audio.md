@@ -59,3 +59,31 @@ plus the note). Takes older than a day are tidied; the audio goes as soon as a t
 
 Model: setting `dictation_model` (Settings extra), default `gemini-3.1-flash-lite` (the computer's default). A `*transcribe*` model
 uses the Interactions API; any other reads the file with the prompt, and if it fails the speech model gets the same audio.
+
+## Queue and storage, as delivered (26 Nov 2026)
+
+The queue is bounded and aged, and the recording folder never silently deletes user work.
+
+- **Queue admission:** one take may be at most 64 MiB; the pending queue (queued, running and failed) may hold at most
+  256 MiB and 20 records. Admission is checked before the microphone stops or any PCM/JSON is written. When it refuses,
+  the dictation finishes normally, keeps its WAV and words, `Send` goes with the live caption, and the person sees a
+  localized notice. `Send` never waits for room.
+- **Queue tidy:** done and handed takes lose their PCM immediately. Failed takes keep their PCM so `Retry` still has the
+  audio. Every terminal record (`done`, `handed`, `failed`) loses its JSON 24 hours after `acceptedAt`; a failed take's
+  PCM goes with it. A queued or running take older than 24 hours becomes `failed` with `acceptedAt = now`, keeps its PCM
+  for another 24 hours, and its hung job is cancelled first so it cannot overwrite the aged row. Delete failures are
+  returned as `failedIds`, surfaced in `TakeFlow.tidyProblems`, and retried on the next resume: a record is never aged
+  away falsely. `Retry` resets `acceptedAt`.
+- **Recording caps:** 50 audio files, 500 note records and 600 MiB of WAV audio (headers included). The screen shows
+  the exact counts and bytes, and warns at 80%: 40 audio files, 400 notes or 480 MiB.
+- **Preflight, not pruning:** starting a dictation asks `RecordingStorageDecision`. `Ready` starts. `NeedsCleanup`
+  shows the exact number of audio-only and whole-recording deletions and deletes nothing until confirmed. `Blocked`
+  explains the next action and returns to Recordings. The old silent `prune()` is gone.
+- **Blank audio is protected:** a tape with no words is never part of automatic cleanup. A cancellation is discarded
+  only when it has both no words and no speech; a retained cancellation is labelled "Cancelled — audio kept".
+- **The byte ceiling:** a take stops cleanly when the remaining 600 MiB budget is reached. The partial WAV is sealed and
+  valid, the microphone stops, transcription of what was captured finishes, the row is marked `storage_full`, and a
+  localized notice says the audio up to the limit is saved. No other take is deleted to keep recording.
+- **Names and deletion:** names are 1–80 Unicode code points, stored in an `<id>.name` sidecar so the recording id and
+  sync identity never change. Rename has a 10-second undo. "Delete audio" keeps the words and the name; "Delete
+  recording" removes audio, words and name. Both confirm; neither offers undo.

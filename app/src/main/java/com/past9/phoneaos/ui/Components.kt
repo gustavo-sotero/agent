@@ -9,6 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -16,34 +17,50 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,8 +71,13 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -64,6 +86,7 @@ import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import com.past9.phoneaos.R
 import com.past9.phoneaos.ui.theme.Eyebrow
+import androidx.compose.ui.platform.testTag
 
 /** Draws a [Morph] at a given progress, scaled to the layout bounds. */
 class MorphShape(private val morph: Morph, private val progress: Float) : Shape {
@@ -131,13 +154,50 @@ fun AgentAvatar(working: Boolean, modifier: Modifier = Modifier, size: Dp = 40.d
     }
 }
 
-/** Eyebrow + one line saying what the section is for. */
+/**
+ * Eyebrow + one line saying what the section is for.
+ *
+ * A section that can be counted says how many on the header itself, as a pill beside the eyebrow, so the line is left
+ * to explain the section. The line never wraps: a header that grows to three lines pushes the content it labels off the
+ * screen. `trailing` is meant for one control; a second one belongs in that control's menu.
+ */
 @Composable
-fun SectionHeader(eyebrow: String, line: String? = null, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
+fun SectionHeader(
+    eyebrow: String,
+    line: String? = null,
+    modifier: Modifier = Modifier,
+    count: Int? = null,
+    trailing: @Composable RowScope.() -> Unit = {},
+) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(1f)) {
-            Text(eyebrow.uppercase(), style = Eyebrow, color = MaterialTheme.colorScheme.primary)
-            if (line != null) Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(eyebrow.uppercase(java.util.Locale.getDefault()), style = Eyebrow, color = MaterialTheme.colorScheme.primary)
+                if (count != null) {
+                    Spacer(Modifier.width(8.dp))
+                    // The bare number is the visual; TalkBack hears the count with its meaning.
+                    val said = pluralStringResource(R.plurals.home_todos_open, count, count)
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = said },
+                    ) {
+                        Text(
+                            count.toString(),
+                            Modifier.padding(horizontal = 8.dp, vertical = 1.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+            }
+            if (line != null) Text(
+                line,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         trailing()
     }
@@ -150,14 +210,32 @@ fun AppCard(
     shape: Shape = MaterialTheme.shapes.large,
     padding: PaddingValues = PaddingValues(18.dp),
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(onClick = onClick ?: {}, modifier = modifier.fillMaxWidth(), enabled = onClick != null, shape = shape, color = container) {
-        Column(Modifier.padding(padding), content = content)
+    if (onLongClick != null) {
+        // A card can carry a second gesture (a habit's editor, behind a long press) without losing the first.
+        Surface(
+            modifier = modifier.fillMaxWidth().combinedClickable(onClick = { onClick?.invoke() }, onLongClick = onLongClick),
+            shape = shape,
+            color = container,
+        ) {
+            Column(Modifier.padding(padding), content = content)
+        }
+    } else {
+        Surface(onClick = onClick ?: {}, modifier = modifier.fillMaxWidth(), enabled = onClick != null, shape = shape, color = container) {
+            Column(Modifier.padding(padding), content = content)
+        }
     }
 }
 
-/** Press-to-squish: the container morphs and springs back. */
+/**
+ * Press-to-squish: the container morphs and springs back.
+ *
+ * The squishing visual keeps the caller's [size] (a 32dp pill stays 32dp), but the node that takes the tap and is
+ * announced to TalkBack is never smaller than the 48dp Android target: an icon button is reachable even when it looks
+ * small. The visual stays centred in that target.
+ */
 @Composable
 fun MorphIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 48.dp, container: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     rest: RoundedPolygon = MaterialShapes.Circle, pressed: RoundedPolygon = MaterialShapes.Cookie6Sided, enabled: Boolean = true, content: @Composable () -> Unit) {
@@ -166,22 +244,25 @@ fun MorphIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp
     val morph = remember(rest, pressed) { Morph(rest.unit(), pressed.unit()) }
     val p by animateFloatAsState(if (isPressed) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 800f), label = "press")
     Box(
-        modifier.size(size).graphicsLayer { val s = 1f - p * 0.06f; scaleX = s; scaleY = s }
-            .clip(MorphShape(morph, p)).background(container)
-            .clickable(enabled = enabled, interactionSource = source, indication = androidx.compose.material3.ripple(), onClick = onClick),
+        modifier.sizeIn(minWidth = MinTarget, minHeight = MinTarget)
+            .clickable(enabled = enabled, role = Role.Button, interactionSource = source, indication = androidx.compose.material3.ripple(), onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { content() }
+    ) {
+        Box(
+            Modifier.size(size).graphicsLayer { val s = 1f - p * 0.06f; scaleX = s; scaleY = s }
+                .clip(MorphShape(morph, p)).background(container),
+            contentAlignment = Alignment.Center,
+        ) { content() }
+    }
 }
 
-/**
- * Bottom padding a list needs so its last row clears the floating bar. [barHeight] is the bar as measured, with the
- * system navigation inset and its own bottom margin inside it; [navInset] is that inset. The result is counted from the
- * top of the inset, so a page that draws to the screen edge adds the inset on top. Never less than the old fixed 112dp.
- */
-fun barClearance(barHeight: androidx.compose.ui.unit.Dp, navInset: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp =
-    maxOf(112.dp, barHeight - navInset + 16.dp)
+/** The smallest tap target Android's accessibility guidance allows; a compact visual may sit inside it. */
+val MinTarget: Dp = 48.dp
 
-/** Secondary screens: a large flexible top bar that collapses as you scroll, and a back arrow. */
+/**
+ * Every screen but the chat: a large flexible top bar that collapses as you scroll, and the way back. The chat is the
+ * only screen that opens the drawer (it is the root of the back stack); these are pages you leave, so they lead back.
+ */
 @Composable
 fun SubScreen(title: String, subtitle: String?, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, fab: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -209,8 +290,12 @@ fun SubScreen(title: String, subtitle: String?, onBack: () -> Unit, actions: @Co
     )
 }
 
+/**
+ * Nothing here yet. [action] is the next valid thing to do, drawn under the line; a screen with nothing to offer
+ * passes null and the state stays exactly as it was.
+ */
 @Composable
-fun EmptyState(title: String, line: String, modifier: Modifier = Modifier, shape: RoundedPolygon = MaterialShapes.Clover4Leaf) {
+fun EmptyState(title: String, line: String, modifier: Modifier = Modifier, shape: RoundedPolygon = MaterialShapes.Clover4Leaf, action: (@Composable () -> Unit)? = null) {
     Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         val s = remember(shape) { Morph(shape.unit(), shape.unit()) }
         Box(Modifier.size(88.dp).clip(MorphShape(s, 0f)).background(MaterialTheme.colorScheme.secondaryContainer))
@@ -218,6 +303,65 @@ fun EmptyState(title: String, line: String, modifier: Modifier = Modifier, shape
         Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
         Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (action != null) {
+            Spacer(Modifier.height(16.dp))
+            action()
+        }
+    }
+}
+
+/**
+ * Something did not work, and what to do about it. The line says what happened in plain words; [detail] is the
+ * technical reason, reachable only on request, selectable and scrollable so a long stack never pushes the buttons off
+ * the screen. Retry is the main action, Dismiss only hides this presentation (nothing behind it is deleted), and the
+ * caller keeps whatever the user had typed or chosen.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ErrorState(
+    title: String,
+    line: String,
+    modifier: Modifier = Modifier,
+    shape: RoundedPolygon = MaterialShapes.Clover4Leaf,
+    detail: String? = null,
+    onRetry: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
+    retryTag: String? = null,
+) {
+    var showDetail by rememberSaveable(title, line, detail) { mutableStateOf(false) }
+    val hasDetail = !detail.isNullOrBlank()
+    Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        val s = remember(shape) { Morph(shape.unit(), shape.unit()) }
+        Box(Modifier.size(88.dp).clip(MorphShape(s, 0f)).background(MaterialTheme.colorScheme.errorContainer))
+        Spacer(Modifier.height(20.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (hasDetail && showDetail) {
+            Spacer(Modifier.height(12.dp))
+            SelectionContainer {
+                Text(
+                    detail.orEmpty(),
+                    Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (hasDetail || onRetry != null || onDismiss != null) {
+            Spacer(Modifier.height(16.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (onRetry != null) Button(onClick = onRetry, modifier = Modifier.heightIn(min = MinTarget).let { if (retryTag != null) it.testTag(retryTag) else it }) { Text(stringResource(R.string.ui_retry)) }
+                if (hasDetail) OutlinedButton(onClick = { showDetail = !showDetail }, modifier = Modifier.heightIn(min = MinTarget)) {
+                    Text(stringResource(if (showDetail) R.string.ui_show_less else R.string.sub_details))
+                }
+                if (onDismiss != null) TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = MinTarget)) { Text(stringResource(R.string.camera_dismiss)) }
+            }
+        }
     }
 }
 
@@ -228,21 +372,20 @@ fun StatusPill(text: String, container: Color, content: Color, modifier: Modifie
     }
 }
 
-fun relativeTime(ms: Long, now: Long = System.currentTimeMillis()): String {
+/**
+ * The same words as [relativeTimeL], for code outside the composition (an effect, a worker) where the resources
+ * still come from a context.
+ */
+fun relativeTimeText(context: android.content.Context, ms: Long, now: Long = System.currentTimeMillis()): String {
     val d = (now - ms) / 1000
     return when {
-        d < 60 -> "just now"; d < 3600 -> "${d / 60} min ago"; d < 86400 -> "${d / 3600} h ago"
-        d < 7 * 86400 -> "${d / 86400} d ago"
+        d < 60 -> context.getString(R.string.ui_just_now); d < 3600 -> context.getString(R.string.ui_min_ago, d / 60)
+        d < 86400 -> context.getString(R.string.ui_h_ago, d / 3600)
+        d < 7 * 86400 -> context.getString(R.string.ui_d_ago, d / 86400)
         else -> java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
     }
 }
 
 @Composable
-fun relativeTimeL(ms: Long, now: Long = System.currentTimeMillis()): String {
-    val d = (now - ms) / 1000
-    return when {
-        d < 60 -> stringResource(R.string.ui_just_now); d < 3600 -> stringResource(R.string.ui_min_ago, d / 60); d < 86400 -> stringResource(R.string.ui_h_ago, d / 3600)
-        d < 7 * 86400 -> stringResource(R.string.ui_d_ago, d / 86400)
-        else -> java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
-    }
-}
+fun relativeTimeL(ms: Long, now: Long = System.currentTimeMillis()): String =
+    relativeTimeText(androidx.compose.ui.platform.LocalContext.current, ms, now)

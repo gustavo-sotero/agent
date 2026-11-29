@@ -1,8 +1,28 @@
 build/
 .gradle/
 .kotlin/
+.idea/
 local.properties
 *.apk
+# build/test logs and Python bytecode: scratch output, never committed
+*.log
+__pycache__/
+*.pyc
 app/src/main/jniLibs/
 app/src/main/assets/runtime/node_modules.zip
 app/src/main/assets/runtime/cacert.pem
+
+# Secrets never go in the repo: keys live in the phone's encrypted storage or in env vars for tests.
+CREDENTIALS*
+*.env
+.env
+.env.*
+*.pem
+*.p12
+*.jks
+*.keystore
+signing.properties
+
+# Live sandbox run logs (order and invoice ids, pay links)
+docs/*-proof.txt
+*-sandbox-proof.txt

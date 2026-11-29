@@ -317,4 +317,8 @@
     </plurals>
     <string name="share_pause">Pause</string>
     <string name="share_play">Lecture</string>
+    <string name="svc_reminder_rings">Sonne %1$s s</string>
+    <string name="svc_reminder_every">toutes les %1$d min</string>
+    <string name="svc_reminder_dnd">Traverse Ne pas déranger et les heures calmes</string>
+    <string name="svc_reminder_stream_full">Diffusé sur le canal dalarme au volume maximal du téléphone.</string>
 </resources>

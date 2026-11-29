@@ -29,25 +29,36 @@ object Recall {
     }
     fun terms(q: String) = q.lowercase().split(Regex("[^\\p{L}\\p{N}@.]+")).filter { it.length > 1 && it !in stop }.map { stem(it.trimEnd('.')) }.filter { it.length > 1 }.toSet()
 
-    fun rank(query: String, rows: List<MemoryRow>, limit: Int): List<MemoryRow> {
-        val q = terms(query); if (q.isEmpty()) return rows.take(limit)
-        val now = System.currentTimeMillis()
+    fun rank(query: String, rows: List<MemoryRow>, limit: Int): List<MemoryRow> = rankAt(query, rows, limit, System.currentTimeMillis())
+
+    /** The same ranking with one fixed clock, so a paged search and a plain [rank] agree on recency. */
+    fun rankAt(query: String, rows: List<MemoryRow>, limit: Int, now: Long): List<MemoryRow> {
+        if (terms(query).isEmpty()) return rows.take(limit)
+        return rows.mapIndexedNotNull { i, m -> score(query, m, now).takeIf { it >= 1.0 }?.let { Triple(m, it, i) } }
+            .sortedWith(compareByDescending<Triple<MemoryRow, Double, Int>> { it.second }.thenBy { it.third })
+            .take(limit).map { it.first }
+    }
+
+    /**
+     * One page's score, the exact formula [rank] has always used. A caller walking pages keeps one [now] so the
+     * recency term cannot reorder rows between pages.
+     */
+    fun score(query: String, m: MemoryRow, now: Long): Double {
+        val q = terms(query); if (q.isEmpty()) return 0.0
         val words = " " + query.lowercase().replace(Regex("[^\\p{L}\\p{N}@.]+"), " ").trim() + " "
-        return rows.map { m ->
-            val title = terms(m.title); val body = terms(m.body); val topics = terms(m.topics)
-            var s = 0.0
-            q.forEach { t ->
-                if (t in title) s += 3; if (t in topics) s += 2; if (t in body) s += 1
-                if (t.length > 3 && (m.body.contains(t, true) || m.title.contains(t, true))) s += 0.5
-            }
-            // A whole tag (or alias) said in the question: "my vehicle insurance" against the tag "vehicle".
-            m.topics.split(',').map { it.trim().lowercase() }.filter { it.length > 2 }.distinct().forEach { tag ->
-                if (words.contains(" $tag ") || (tag.endsWith("s").not() && words.contains(" ${tag}s "))) s += 2.5
-            }
-            if (m.pinned) s += 0.5
-            s += 0.3 / (1 + (now - m.updatedAt) / 86_400_000.0)
-            m to s
-        }.filter { it.second >= 1.0 }.sortedByDescending { it.second }.take(limit).map { it.first }
+        val title = terms(m.title); val body = terms(m.body); val topics = terms(m.topics)
+        var s = 0.0
+        q.forEach { t ->
+            if (t in title) s += 3; if (t in topics) s += 2; if (t in body) s += 1
+            if (t.length > 3 && (m.body.contains(t, true) || m.title.contains(t, true))) s += 0.5
+        }
+        // A whole tag (or alias) said in the question: "my vehicle insurance" against the tag "vehicle".
+        m.topics.split(',').map { it.trim().lowercase() }.filter { it.length > 2 }.distinct().forEach { tag ->
+            if (words.contains(" $tag ") || (tag.endsWith("s").not() && words.contains(" ${tag}s "))) s += 2.5
+        }
+        if (m.pinned) s += 0.5
+        s += 0.3 / (1 + (now - m.updatedAt) / 86_400_000.0)
+        return s
     }
 
     fun format(m: MemoryRow) = "#${m.id} [${m.kind}${if (m.pinned) ", pinned" else ""}] ${m.title}: ${m.body}" + if (m.topics.isNotBlank()) " (topics: ${m.topics})" else ""

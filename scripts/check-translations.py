@@ -20,6 +20,11 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
+# A Windows console or pipe defaults to a legacy code page (cp1252), where the first non-Latin character in a
+# reported problem raises UnicodeEncodeError and hides every problem line after it. Print UTF-8 regardless.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_RES = os.path.join(HERE, "..", "app", "src", "main", "res")
 
@@ -226,6 +231,11 @@ def words(s):
     return re.findall(r"[A-Za-z][A-Za-z'’]*", s)
 
 
+# PEM armor is a fixed technical token, never prose: a key header stays verbatim in every language, so the
+# English-run check must not read it (machines_key_envelope quotes the header to show its shape).
+ARMOR = re.compile(r"-----+\s*(?:BEGIN|END)[^-]*-----+", re.I)
+
+
 def english_leak(lang, en, tr, key, brands, identical):
     """Return a message or None."""
     ws = wrong_script(lang, tr)
@@ -243,7 +253,7 @@ def english_leak(lang, en, tr, key, brands, identical):
         return "identical to English (case aside)"
     if lang in NON_LATIN:
         run = best = 0
-        for tok in re.findall(r"[^\s]+", PLACEHOLDER.sub(" ", TAG.sub(" ", tr))):
+        for tok in re.findall(r"[^\s]+", ARMOR.sub(" ", PLACEHOLDER.sub(" ", TAG.sub(" ", tr)))):
             core = re.sub(r"[^A-Za-z'’]", "", tok)
             if core and core == re.sub(r"[^\w'’]", "", tok) and core.lower() not in brands and re.fullmatch(r"[A-Za-z'’]+", core):
                 run += 1
@@ -255,7 +265,7 @@ def english_leak(lang, en, tr, key, brands, identical):
         return None
     # Latin script: runs of words that only English uses
     run = best = 0
-    for w in re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)*", PLACEHOLDER.sub(" ", TAG.sub(" ", tr)), re.U):
+    for w in re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)*", ARMOR.sub(" ", PLACEHOLDER.sub(" ", TAG.sub(" ", tr))), re.U):
         if w.lower() in ENGLISH_STOP and w.lower() not in brands:
             run += 1
             best = max(best, run)

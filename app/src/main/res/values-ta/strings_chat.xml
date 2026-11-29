@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">உங்கள் நாள்</string>
+    <string name="ui_drawer_agent">முகவர்</string>
     <string name="chat_earlier_messages">முந்தைய செய்திகள்</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d புதியது</item>
@@ -101,6 +103,9 @@
     <string name="chat_send">அனுப்பு (குரல் பதிலுக்கு மேலே ஸ்வைப் செய்யவும்)</string>
     <string name="ui_card_didnt_refresh">புதுப்பிக்கப்படவில்லை</string>
     <string name="ui_open">திற</string>
+    <string name="ui_open_menu">மெனுவைத் திற</string>
+    <string name="ui_undo">செயல்நீக்கு</string>
+    <string name="chat_new_conversation">புதிய உரையாடல்</string>
     <string name="ui_card_updated">%1$s புதுப்பிக்கப்பட்டது</string>
     <string name="ui_card_eyebrow">கார்டு</string>
     <string name="ui_card_deleted">இந்தக் கார்டு நீக்கப்பட்டது</string>
@@ -193,4 +198,11 @@
     <string name="openui_sent">அனுப்பப்பட்டது</string>
     <string name="openui_rated">5-இல் %1$s மதிப்பீடு</string>
     <string name="openui_rated_reviews">5-இல் %1$s மதிப்பீடு, %2$s மதிப்புரைகள்</string>
+    <string name="chat_sending">அனுப்பப்படுகிறது</string>
+    <string name="chat_preparing_voice">உங்கள் குரல் செய்தி தயாராகிறது</string>
+    <string name="chat_photo_removed">புகைப்படம் நீக்கப்பட்டது.</string>
+    <string name="chat_document_removed">ஆவணம் நீக்கப்பட்டது.</string>
+    <string name="chat_history_position">%3$d இல் %1$d–%2$d</string>
+    <string name="chat_history_beginning">தொடக்கம்</string>
+    <string name="chat_history_later">பிந்தைய செய்திகள்</string>
 </resources>

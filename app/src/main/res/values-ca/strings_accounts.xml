@@ -317,4 +317,8 @@
     </plurals>
     <string name="share_pause">Pausa</string>
     <string name="share_play">Reprodueix</string>
+    <string name="svc_reminder_rings">Sona %1$s s</string>
+    <string name="svc_reminder_every">cada %1$d min</string>
+    <string name="svc_reminder_dnd">Travessa No molestar i les hores de silenci</string>
+    <string name="svc_reminder_stream_full">Es reprodueix al flux dalarma amb el volum maxim del telefon.</string>
 </resources>

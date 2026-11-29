@@ -295,4 +295,8 @@
     </plurals>
     <string name="share_pause">Tạm dừng</string>
     <string name="share_play">Phát</string>
+    <string name="svc_reminder_rings">Đổ chuông %1$s giây</string>
+    <string name="svc_reminder_every">mỗi %1$d phút</string>
+    <string name="svc_reminder_dnd">Xuyên qua Không làm phiền và giờ yên tĩnh</string>
+    <string name="svc_reminder_stream_full">Phát trên luồng báo thức ở mức âm lượng tối đa của điện thoại.</string>
 </resources>

@@ -317,4 +317,8 @@
     </plurals>
     <string name="share_pause">Pausa</string>
     <string name="share_play">Riproduci</string>
+    <string name="svc_reminder_rings">Suona per %1$s s</string>
+    <string name="svc_reminder_every">ogni %1$d min</string>
+    <string name="svc_reminder_dnd">Supera Non disturbare e le ore silenziose</string>
+    <string name="svc_reminder_stream_full">Riprodotto sul canale sveglia al volume massimo del telefono.</string>
 </resources>

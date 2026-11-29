@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">Nenhum dispositivo está respondendo.</string>
+    <string name="answer_order_first">primeiro na ordem</string>
+    <string name="answer_order_finishing">terminando este turno antes de devolver para %1$s</string>
+    <string name="answer_order_handback">%1$s está pronto; devolvendo na ordem de resposta</string>
+    <string name="answer_order_unavailable">%1$s não respondeu à última verificação deste telefone; usando o próximo dispositivo</string>
+    <string name="answer_order_answering">%1$s está respondendo: %2$s.</string>
+    <string name="answer_order_tied">A ordem tem posições empatadas; usa-se a ordem de pareamento e depois o id do dispositivo.</string>
+</resources>

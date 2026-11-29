@@ -1,4 +1,6 @@
 <resources>
+    <string name="ui_drawer_your_day">Ranarka</string>
+    <string name="ui_drawer_agent">Wakili</string>
     <string name="chat_earlier_messages">Saƙonnin da suka gabata</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d sabo</item>
@@ -100,6 +102,9 @@
     <string name="chat_send">Aika (zura sama don amsar murya)</string>
     <string name="ui_card_didnt_refresh">Bai wartsake ba</string>
     <string name="ui_open">Buɗe</string>
+    <string name="ui_open_menu">Buɗe menu</string>
+    <string name="ui_undo">Mayar da baya</string>
+    <string name="chat_new_conversation">Sabuwar tattaunawa</string>
     <string name="ui_card_updated">An sabunta %1$s</string>
     <string name="ui_card_eyebrow">KATI</string>
     <string name="ui_card_deleted">An share wannan katin</string>
@@ -191,4 +196,11 @@
     <string name="openui_sent">An aika</string>
     <string name="openui_rated">An ƙididdige %1$s cikin 5</string>
     <string name="openui_rated_reviews">An ƙididdige %1$s cikin 5, bita %2$s</string>
+    <string name="chat_sending">Ana aikawa</string>
+    <string name="chat_preparing_voice">Ana shirya saƙon muryarka</string>
+    <string name="chat_photo_removed">An cire hoto.</string>
+    <string name="chat_document_removed">An cire takarda.</string>
+    <string name="chat_history_position">%1$d–%2$d cikin %3$d</string>
+    <string name="chat_history_beginning">Farko</string>
+    <string name="chat_history_later">Saƙonni na gaba</string>
 </resources>

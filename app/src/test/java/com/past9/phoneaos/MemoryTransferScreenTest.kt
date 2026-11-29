@@ -2,6 +2,10 @@ package com.past9.phoneaos
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -12,10 +16,13 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.past9.phoneaos.data.MemoryRow
 import com.past9.phoneaos.data.MemoryTransfer
 import com.past9.phoneaos.ui.screens.MemoryActions
+import com.past9.phoneaos.ui.screens.MemoryListState
+import com.past9.phoneaos.ui.screens.MemoryQueryState
 import com.past9.phoneaos.ui.screens.MemoryScreen
 import com.past9.phoneaos.ui.screens.TransferNote
 import com.past9.phoneaos.ui.screens.exported
 import com.past9.phoneaos.ui.screens.imported
+import com.past9.phoneaos.ui.screens.isUnsorted
 import com.past9.phoneaos.ui.theme.AppTheme
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertCountEquals
@@ -45,7 +52,15 @@ class MemoryTransferScreenTest {
 
     private fun show(dark: Boolean, memories: List<MemoryRow>, note: TransferNote?) {
         RuntimeEnvironment.setQualifiers("w390dp-h1000dp-port-${if (dark) "night" else "notnight"}-xxhdpi")
-        rule.setContent { AppTheme(dark = dark) { Surface(color = MaterialTheme.colorScheme.surface) { MemoryScreen(memories, MemoryActions(), 24.dp, initialNote = note) } } }
+        rule.setContent { AppTheme(dark = dark) { Surface(color = MaterialTheme.colorScheme.surface) { StatefulMemory(memories, note) } } }
+    }
+
+    /** The route owns the filter; the screen reports the new one and renders what it is handed. */
+    @androidx.compose.runtime.Composable
+    private fun StatefulMemory(memories: List<MemoryRow>, note: TransferNote?) {
+        var q by remember { mutableStateOf(MemoryQueryState()) }
+        val rows = memories.filter { (q.kind == null || it.kind == q.kind) && (!q.unsortedOnly || isUnsorted(it)) }
+        MemoryScreen(MemoryListState(rows = rows, total = memories.size), q, { q = it }, MemoryActions(), 24.dp, initialNote = note)
     }
     private fun shot(name: String) { File("build/screens-memory").mkdirs(); rule.onRoot().captureRoboImage("build/screens-memory/$name.png") }
 

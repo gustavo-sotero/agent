@@ -15,9 +15,27 @@ object IsolatedOrigins {
     val DEFAULT = listOf("https://web.whatsapp.com")
     const val MAX = 40
 
+    /** Why a typed address cannot become an exact origin. The UI supplies the words. */
+    enum class Error { EMPTY, WHITESPACE, WILDCARD, HTTPS_ONLY, INVALID, USER_INFO, PATH, PORT, DUPLICATE, FULL }
+
     sealed interface Parsed {
         data class Ok(val origin: String) : Parsed
-        data class Bad(val why: String) : Parsed
+        data class Bad(val reason: Error, val detail: String? = null, val host: String? = null) : Parsed {
+            /** The agent-facing English line. Settings uses [reason] through resources. */
+            val why: String
+                get() = when (reason) {
+                    Error.EMPTY -> "Type a site address, like https://example.com."
+                    Error.WHITESPACE -> "A site address has no spaces."
+                    Error.WILDCARD -> "No wildcards. Add each site by its exact address."
+                    Error.HTTPS_ONLY -> "Only https sites can be added."
+                    Error.INVALID -> "That is not a site address."
+                    Error.USER_INFO -> "Leave out the sign-in part before the @."
+                    Error.PATH -> "Only the site itself, with nothing after the name. Try https://${host ?: detail.orEmpty()}."
+                    Error.PORT -> "That port is not valid."
+                    Error.DUPLICATE -> "${detail.orEmpty()} is already on the list."
+                    Error.FULL -> "The list is full. Remove a site first."
+                }
+        }
     }
 
     private val HOST = Regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$")
@@ -25,22 +43,21 @@ object IsolatedOrigins {
     /** What the user typed, as an exact origin ("https://host" or "https://host:port"), or why it can't be one. */
     fun normalise(input: String): Parsed {
         var s = input.trim()
-        if (s.isEmpty()) return Parsed.Bad("Type a site address, like https://example.com.")
-        if (s.any { it.isWhitespace() }) return Parsed.Bad("A site address has no spaces.")
-        if ('*' in s) return Parsed.Bad("No wildcards. Add each site by its exact address.")
+        if (s.isEmpty()) return Parsed.Bad(Error.EMPTY)
+        if (s.any { it.isWhitespace() }) return Parsed.Bad(Error.WHITESPACE)
+        if ('*' in s) return Parsed.Bad(Error.WILDCARD)
         if (!s.contains("://")) s = "https://$s"
         val scheme = s.substringBefore("://").lowercase()
-        if (scheme == "http") return Parsed.Bad("Only https sites can be added.")
-        if (scheme != "https") return Parsed.Bad("Only https sites can be added.")
-        val uri = runCatching { URI(s) }.getOrNull() ?: return Parsed.Bad("That is not a site address.")
-        if (uri.rawUserInfo != null) return Parsed.Bad("Leave out the sign-in part before the @.")
-        val host = uri.host?.lowercase()?.trimEnd('.') ?: return Parsed.Bad("That is not a site address.")
-        if (!HOST.matches(host)) return Parsed.Bad("That is not a site address.")
+        if (scheme != "https") return Parsed.Bad(Error.HTTPS_ONLY)
+        val uri = runCatching { URI(s) }.getOrNull() ?: return Parsed.Bad(Error.INVALID)
+        if (uri.rawUserInfo != null) return Parsed.Bad(Error.USER_INFO)
+        val host = uri.host?.lowercase()?.trimEnd('.') ?: return Parsed.Bad(Error.INVALID)
+        if (!HOST.matches(host)) return Parsed.Bad(Error.INVALID)
         val path = uri.rawPath.orEmpty()
         if ((path.isNotEmpty() && path != "/") || uri.rawQuery != null || uri.rawFragment != null)
-            return Parsed.Bad("Only the site itself, with nothing after the name. Try https://$host.")
+            return Parsed.Bad(Error.PATH, host = host)
         val port = uri.port
-        if (port == 0 || port > 65535) return Parsed.Bad("That port is not valid.")
+        if (port == 0 || port > 65535) return Parsed.Bad(Error.PORT)
         return Parsed.Ok("https://$host" + if (port == -1 || port == 443) "" else ":$port")
     }
 
@@ -53,16 +70,26 @@ object IsolatedOrigins {
     fun encode(origins: List<String>): String = origins.joinToString("\n")
 
     /** [list] with [input] added. The error is null when it was added. */
-    fun add(list: List<String>, input: String): Pair<List<String>, String?> = when (val p = normalise(input)) {
-        is Parsed.Bad -> list to p.why
+    fun add(list: List<String>, input: String): Pair<List<String>, Parsed.Bad?> = when (val p = normalise(input)) {
+        is Parsed.Bad -> list to p
         is Parsed.Ok -> when {
-            p.origin in list -> list to "${p.origin.removePrefix("https://")} is already on the list."
-            list.size >= MAX -> list to "The list is full. Remove a site first."
+            p.origin in list -> list to Parsed.Bad(Error.DUPLICATE, detail = p.origin.removePrefix("https://"))
+            list.size >= MAX -> list to Parsed.Bad(Error.FULL)
             else -> (list + p.origin) to null
         }
     }
 
+    /** [list] with [input] added, reporting the English line (kept for existing callers and the agent). */
+    fun addLine(list: List<String>, input: String): Pair<List<String>, String?> = add(list, input).let { (l, bad) -> l to bad?.why }
+
     fun remove(list: List<String>, origin: String): List<String> = list.filterNot { it.equals(origin.trim(), ignoreCase = true) }
+
+    /** Puts [origin] back at its old place, unless it is already there. False when it was left alone. */
+    fun restore(list: List<String>, origin: String, index: Int): Pair<List<String>, Boolean> {
+        if (list.any { it.equals(origin, ignoreCase = true) }) return list to false
+        val at = index.coerceIn(0, list.size)
+        return (list.take(at) + origin + list.drop(at)) to true
+    }
 
     /**
      * Hands the list to the browser when it can take one. An older WebView ([supported] false) is left alone, and a

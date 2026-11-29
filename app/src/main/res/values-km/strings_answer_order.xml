@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="answer_order_none">គ្មានឧបករណ៍ឆ្លើយតបទេ។</string>
+    <string name="answer_order_first">ទីមួយក្នុងលំដាប់</string>
+    <string name="answer_order_finishing">កំពុងបញ្ចប់វេននេះមុននឹងប្រគល់ត្រឡប់ទៅ %1$s</string>
+    <string name="answer_order_handback">%1$s រួចរាល់; កំពុងប្រគល់ត្រឡប់តាមលំដាប់ចម្លើយ</string>
+    <string name="answer_order_unavailable">%1$s មិនបានឆ្លើយតបការត្រួតពិនិត្យចុងក្រោយពីទូរសព្ទនេះទេ; កំពុងប្រើឧបករណ៍បន្ទាប់</string>
+    <string name="answer_order_answering">%1$s កំពុងឆ្លើយ: %2$s។</string>
+    <string name="answer_order_tied">លំដាប់មានចំណាត់ថ្នាក់ស្មើ; ប្រើលំដាប់ផ្គូផ្គង បន្ទាប់មកលេខសម្គាល់ឧបករណ៍។</string>
+</resources>

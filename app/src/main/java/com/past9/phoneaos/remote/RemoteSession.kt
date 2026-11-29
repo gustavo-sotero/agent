@@ -88,6 +88,16 @@ internal fun linkReason(problem: LinkProblem, name: String): String = when (prob
 }
 
 /** The phone's link to its brains. One per link; [RemoteHub] owns it. */
+/** The outcome of answering a project card: sent, refused because someone else already decided, or a transport failure. */
+sealed interface CardReplyResult {
+    data object Sent : CardReplyResult
+    data class Conflict(val text: String, val answer: String) : CardReplyResult
+    data class Failed(val detail: String?) : CardReplyResult
+}
+
+/** Pictures of a project row: the local copies, how many failed, and how many wait for a tap on mobile data. */
+data class PictureFetch(val local: List<String>, val failed: Int, val deferred: Int)
+
 class RemoteSession(private val app: Context, link: Link, val db: AppDb) : RemoteSink {
     @Volatile var link: Link = link
         private set
@@ -169,8 +179,14 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     /** Jobs the computer has on this phone right now: the link is kept up, and the Wi-Fi and wake locks are held, while any runs. */
     private val jobsRunning = java.util.concurrent.atomic.AtomicInteger()
     private val jobLocks by lazy { JobLocks(app) }
-    fun jobStarted() { jobsRunning.incrementAndGet(); pauseJob?.cancel(); jobLocks.acquire() }
-    fun jobEnded() { jobLocks.release(); jobsRunning.updateAndGet { maxOf(0, it - 1) } }
+    fun jobStarted(): InFlight.Lease {
+        val lease = inFlight.acquire()
+        jobsRunning.incrementAndGet()
+        return try { pauseJob?.cancel(); jobLocks.acquire(); lease } catch (e: Exception) { jobEnded(lease); throw e }
+    }
+    fun jobEnded(lease: InFlight.Lease) {
+        if (lease.release()) { jobLocks.release(); jobsRunning.updateAndGet { maxOf(0, it - 1) } }
+    }
     private fun mayPause() = mayPauseLink(foreground, turnRunning, jobsRunning.get(), metered)
     private fun readMetered(): Boolean = runCatching { cm?.isActiveNetworkMetered ?: false }.getOrDefault(false)
     init {
@@ -206,6 +222,12 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     /** Brains that left a message unanswered, until when they are passed over. */
     private val notAnswering = ConcurrentHashMap<String, Long>()
     /** Messages on their way to a brain now. */
+    private val chooseMutex = Mutex()
+    val inFlight = InFlight()
+    private var lastPreferredProbe = 0L
+    private fun busy() = turnRunning || inFlight.isBusy
+    private fun shouldRecheck() = !busy() && BrainChooser.hasPreferred(link.brains, current?.brain?.id)
+    private val statusCache = NodeStatusCache()
     private val pendingSends = java.util.concurrent.atomic.AtomicInteger()
     /** The brain the chat was last told is standing in, so it says so once. */
     @Volatile private var standIn: String? = null
@@ -221,7 +243,8 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 // An open socket is its own health check: on mobile data nothing else is asked (each check is a new TLS
                 // handshake and a request). Off mobile data an open link is looked at once a minute, not every 15 s.
                 val open = rpc?.isOpen == true && current != null
-                if (!(open && metered)) runCatching { probeAndMove() }
+                val prefer = shouldRecheck()
+                if (!(open && metered) || prefer) runCatching { probeAndMove(prefer) }
                 withTimeoutOrNull(if (open) (if (metered) 300_000L else 60_000L) else 15_000L) { kick.receive() }
             }
         }
@@ -250,8 +273,17 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     /** Words a person can act on, for the strip and Settings. */
     internal fun reasonFor(problem: LinkProblem, name: String): String = linkReason(problem, name)
 
-    private suspend fun probeAndMove() {
-        val brains = link.brains
+    private suspend fun probeAndMove(recheckPreferred: Boolean = false) = chooseMutex.withLock { probeAndMoveUnlocked(recheckPreferred) }
+
+    private suspend fun probeAndMoveUnlocked(recheckPreferred: Boolean) {
+        val nowProbe = android.os.SystemClock.elapsedRealtime()
+        if (recheckPreferred && metered && rpc?.isOpen == true) {
+            if (nowProbe - lastPreferredProbe < 60_000L && lastPreferredProbe != 0L) return
+            lastPreferredProbe = nowProbe
+        }
+        val brains = if (recheckPreferred && metered && rpc?.isOpen == true) {
+            BrainChooser.ordered(link.brains).takeWhile { it.id != current?.brain?.id }
+        } else link.brains
         val seen = HashMap<String, Health?>()
         val now = System.currentTimeMillis()
         val skip = notAnswering.filterValues { it > now }.keys.toSet()
@@ -265,9 +297,10 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             h?.let { HelperLive.heardFrom(b.id, b.name) }
             h != null && h.ready && (h.meshId.isBlank() || link.meshId.isBlank() || h.meshId == link.meshId)
         }
+        if (metered) _health.value = _health.value + synchronized(seen) { HashMap(seen) }
         // Brains after the chosen one were not asked this round: ask them too, so Settings shows every brain's state,
         // beside the move and not before it.
-        scope.launch {
+        if (!metered) scope.launch {
             val all = synchronized(seen) { HashMap(seen) }
             for (b in brains) if (!all.containsKey(b.id)) all[b.id] = (if (b.id in skip) null else b.urls.firstNotNullOfOrNull { u -> RemoteApi(clientFor(b.fp)).health(u, 2_000) })
                 ?.also { HelperLive.heardFrom(b.id, b.name) }
@@ -280,22 +313,27 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         if (r != null && !r.isOpen && System.currentTimeMillis() - connectStartedAt < CONNECT_GRACE_MS) return
         // An open socket is the best sign the brain is there: one missed health check does not drop it, a brain
         // that says it is not ready does.
-        val curOk = cur != null && r?.isOpen == true && curSeen?.ready != false
-        when (val m = BrainChooser.decide(brains, cur, curOk, best, turnRunning)) {
-            is BrainChooser.Move.To -> connectTo(m.pick)
-            BrainChooser.Move.NoneAvailable -> {
-                detach(); current = null
-                val certChanged = brains.firstOrNull { trusts[it.fp]?.refused == true }
-                _state.value = when {
-                    certChanged != null -> LinkState.NoAgents(reasonFor(LinkProblem.CertChanged, certChanged.name.ifBlank { nameOf(null) }), rescan = true)
-                    brains.size <= 1 -> LinkState.NoAgents(reasonFor(LinkProblem.Unreachable, brains.firstOrNull()?.name?.ifBlank { null } ?: nameOf(null)))
-                    // A message on its way: he hears that it is safe, and that the computers are the problem (an overloaded server is one).
-                    pendingSends.get() > 0 -> LinkState.NoAgents("None of your computers are answering right now. Still trying; your message is safe.")
-                    else -> LinkState.NoAgents("None of your computers answered. Are the Agent apps open there, with Devices on, on the same network?")
+        inFlight.guarded {
+            val active = busy()
+            // Health can turn unready while a command is waiting for its approval.
+            // Preserve a live origin socket until its work finishes.
+            val curOk = cur != null && r?.isOpen == true && (inFlight.isBusy || curSeen?.ready != false)
+            when (val m = BrainChooser.decide(link.brains, cur, curOk, best, active)) {
+                is BrainChooser.Move.To -> connectTo(m.pick)
+                BrainChooser.Move.NoneAvailable -> {
+                    detach(); current = null
+                    val certChanged = brains.firstOrNull { trusts[it.fp]?.refused == true }
+                    _state.value = when {
+                        certChanged != null -> LinkState.NoAgents(reasonFor(LinkProblem.CertChanged, certChanged.name.ifBlank { nameOf(null) }), rescan = true)
+                        brains.size <= 1 -> LinkState.NoAgents(reasonFor(LinkProblem.Unreachable, brains.firstOrNull()?.name?.ifBlank { null } ?: nameOf(null)))
+                        // A message on its way: he hears that it is safe, and that the computers are the problem (an overloaded server is one).
+                        pendingSends.get() > 0 -> LinkState.NoAgents("None of your computers are answering right now. Still trying; your message is safe.")
+                        else -> LinkState.NoAgents("None of your computers answered. Are the Agent apps open there, with Devices on, on the same network?")
+                    }
+                    _status.value = AgentStatus()
                 }
-                _status.value = AgentStatus()
+                BrainChooser.Move.Stay -> {}
             }
-            BrainChooser.Move.Stay -> {}
         }
     }
 
@@ -324,11 +362,19 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 if (this@RemoteSession.rpc !== rpc) return
                 _state.value = LinkState.Connected(pick.brain, pick.url)
                 syncJob?.cancel()
-                syncJob = scope.launch { connectSync(pick); runCatching { readRunState() }; pushDictations() }
+                syncJob = scope.launch {
+                    // The link can drop while the first read is in flight (a pause, a brain handback): that is a
+                    // closed socket, not a crash, so nothing may escape this coroutine.
+                    runCatching { connectSync(pick) }
+                    runCatching { readRunState() }
+                    runCatching { pushDictations() }
+                }
                 // Answers to the computer's commands that a drop kept from arriving go now.
                 scope.launch { runCatching { commands.resendUndelivered() } }
             }
-            override fun onEvent(rpc: RpcClient, name: String, payload: Any?) { if (this@RemoteSession.rpc === rpc) onEvent(name, payload) }
+            override fun onEvent(rpc: RpcClient, name: String, payload: Any?) {
+                inFlight.guarded { if (this@RemoteSession.rpc === rpc) onEvent(name, payload) }
+            }
             override fun onClosed(rpc: RpcClient, why: String, opened: Boolean, problem: LinkProblem) {
                 if (this@RemoteSession.rpc !== rpc) return
                 this@RemoteSession.rpc = null
@@ -497,23 +543,43 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
 
     // ---- calls --------------------------------------------------------------------------------
 
-    suspend fun call(method: String, args: List<Any?>, timeoutMs: Long = 30_000): Any? {
+    suspend fun call(method: String, args: List<Any?>, timeoutMs: Long = 30_000): Any? = inFlight.during {
         val r = rpc ?: run { kick.trySend(Unit); throw RpcException("Not connected to a computer right now.") }
-        val out = try { r.call(method, args, timeoutMs) } catch (e: RpcException) {
+        try {
+            val out = r.call(method, args, timeoutMs)
+            current?.brain?.let { b -> HelperLive.heardFrom(b.id, b.name) }
+            out
+        } catch (e: RpcException) {
             if (!r.isOpen) kick.trySend(Unit)
             throw e
         }
-        // A computer that just answered is a computer that is there: the helpers it owns may count as working (HelperLive).
-        current?.brain?.let { b -> HelperLive.heardFrom(b.id, b.name) }
-        return out
     }
 
     /** Never a machine name in errors and status: which computer answers lives in Settings > Linked devices. Only a stand-in says its name, once. */
     private fun brainName(): String = "your computer"
 
-    /** A line in the chat when something the person did couldn't reach the computer. */
+    /** The chat line the same trouble keeps writing, and the row it is in, so a repeat folds in instead of piling up. */
+    private val noticeLine = NoticeLine()
+    private val noticeMutex = Mutex()
+    private var noticeRow = 0L
+
+    /**
+     * A line in the chat when something the person did couldn't reach the computer. The same words again go into the
+     * line already there, with a count (27 Nov 2026: a full computer turned the chat into a wall of identical errors).
+     */
     private fun notice(text: String) = scope.launch {
-        db.chat().insert(ChatItem(id = ids.local("phone-notice-" + System.nanoTime(), System.currentTimeMillis()), kind = "notice", text = text))
+        noticeMutex.withLock {
+            val folded = noticeLine.lineFor(text)
+            if (folded != null) {
+                val row = db.chat().get(noticeRow)
+                if (row != null) {
+                    db.chat().update(row.copy(text = folded))
+                    return@withLock
+                }
+            }
+            noticeRow = ids.local("phone-notice-" + System.nanoTime(), System.currentTimeMillis())
+            db.chat().insert(ChatItem(id = noticeRow, kind = "notice", text = folded ?: text))
+        }
     }
 
     /**
@@ -521,8 +587,17 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
      * computer before 0.2.115 (the old chat.send) means once its turn has ended, as it always did.
      */
     private suspend fun deliver(words: String, images: List<String>, chat: String? = null, replyIn: String? = null, files: List<String> = emptyList()) {
-        pendingSends.incrementAndGet()
-        try { deliverNow(words, images, chat, replyIn, files) } finally { pendingSends.decrementAndGet() }
+        // Only selection and reservation are serialized. A send waiting for an absent brain
+        // cannot hold another chat behind it.
+        val lease = chooseMutex.withLock {
+            if (shouldRecheck()) probeAndMoveUnlocked(true)
+            inFlight.guarded {
+                pendingSends.incrementAndGet()
+                if (chat == null && replyIn == null) { turnRunning = true; publishStatus() }
+                inFlight.acquire()
+            }
+        }
+        try { deliverNow(words, images, chat, replyIn, files) } finally { pendingSends.decrementAndGet(); lease.close() }
     }
 
     private suspend fun deliverNow(words: String, images: List<String>, chat: String?, replyIn: String?, files: List<String> = emptyList()) {
@@ -532,6 +607,8 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         // and the computer replaces the message in place and holds the agent's turn for the clean text.
         val takeId = kotlin.coroutines.coroutineContext[com.past9.phoneaos.voice.TakeContext]?.id
         if (takeId != null) runCatching { com.past9.phoneaos.voice.Takes.of(app).submit(takeId, chat) }
+        // On screen at once, whichever computer is slow (26 Nov 2026): the real row replaces it when a brain takes the message.
+        val echo = if (chat == null && replyIn == null) runCatching { RemoteRows.sentEcho(sendId, words, sentAt, ids).also { putChat(it) } }.getOrNull() else null
         var attachments = JSONArray()
         var uploadedTo: String? = null
         // The same pictures and files go up once per brain, however many times the send has to be tried.
@@ -554,7 +631,13 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             socketOpen = { rpc?.isOpen == true },
             leave = ::leaveUnanswering,
             legacy = { handOver(words, attachments, chat, replyIn) },
-        ).run()
+        ).let { flow ->
+            try { flow.run() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                // Never taken: the words are back in the box, so the echo goes (a second copy would read as sent twice).
+                echo?.let { runCatching { db.chat().delete(it.id) } }
+                throw e
+            }
+        }
         sayWhoIsStandingIn()
     }
 
@@ -597,7 +680,6 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         // His words as they are: photos or files with no words go out with empty text.
         val clean = Outgoing.words(text, images, files) ?: return
         try {
-            turnRunning = true; publishStatus()
             deliver(clean, images, null, null, files)
             runCatching { readRunState() }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e
@@ -620,7 +702,6 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         val clean = Outgoing.words(text, images, files) ?: return
         scope.launch {
             try {
-                turnRunning = true; publishStatus()
                 deliver(clean, images, null, null, files)
                 // A message the computer sent on to a project chat ('@Acme ...') starts no run here: read the real state,
                 // or the chat stays on "Working" with a Stop button (29 Oct 2026, seen on his phone).
@@ -643,9 +724,10 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             val item = db.chat().get(itemId)
             item?.let { db.chat().update(it.copy(meta = JSONObject(it.meta).put("answer", option).apply { remove("decideFailed"); remove("decideNote") }.toString())) }
             runCatching {
-                val approval = item?.kind == "approval" || item?.let { runCatching { JSONObject(it.meta).optString("remoteKind") }.getOrNull() } == "approval"
-                if (approval) call("chat.decide", listOf(rid, if (isYes(option)) "approve" else "decline"))
-                else call("chat.answer", listOf(rid, option))
+                val kind = item?.let { runCatching { JSONObject(it.meta).optString("remoteKind") }.getOrNull() }
+                    ?: item?.kind.orEmpty()
+                val reply = RemoteRows.replyCall(if (kind == "approval") "approval" else "question", option)
+                call(reply.method, listOf(rid, reply.value))
             }.onFailure { e ->
                 // It did not reach the computer: the card waits again with its buttons, and says so (ui/screens/ApprovalCard.kt).
                 // Someone else decided this card first: not a failure. The card shows the winning answer and the computer's sentence.
@@ -687,7 +769,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         runCatching { App.graph(app).phone.notify(title, body, lid, if (approval) listOf("Approve", "Decline") else opts) }
     }
 
-    private fun isYes(o: String): Boolean = o.trim().lowercase().let { s -> listOf("approve", "yes", "allow", "ok", "go", "send", "do it", "confirm").any { s.startsWith(it) } }
+    private fun isYes(o: String): Boolean = RemoteRows.isYes(o)
 
     override fun stop() { scope.launch { runCatching { call("chat.stop", listOf()) } } }
 
@@ -901,7 +983,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 if (c != "main" && (RemoteRows.isOpenCard(row) || (row.optString("kind") in setOf("question", "approval") && ids.localOrNull(row.optString("id")) != null))) {
                     putChat(RemoteRows.chat(row, ids, notes))
                 }
-                if (c == "main") { noteBrainRow(row); putChat(RemoteRows.chat(row, ids, notes)); fetchMedia(row) }
+                if (c == "main") { noteBrainRow(row); putChat(RemoteRows.chat(row, ids, notes, liveFloor(row))); fetchMedia(row) }
                 else if (projectOf.containsKey(c)) {
                     val list = projectRows.getOrPut(c) { ArrayList() }
                     list.removeAll { it.optString("id") == row.optString("id") }; list += row
@@ -996,8 +1078,14 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 runEvent(e.optString("type"))
             }
             EVT_CARDS -> onCards(payload)
-            EVT_DEVICES -> current?.let { p -> scope.launch { runCatching { refreshBrains(p) } } }
-            EVT_COMMAND -> (payload as? JSONObject)?.let { c -> scope.launch { commands.handle(c) } }
+            EVT_DEVICES -> current?.let { p -> scope.launch { runCatching {
+                refreshBrains(p)
+                if (shouldRecheck()) probeAndMove(true)
+            } } }
+            EVT_COMMAND -> (payload as? JSONObject)?.let { c ->
+                val lease = inFlight.acquire()
+                scope.launch { commands.handle(c) }.invokeOnCompletion { lease.close(); kick.trySend(Unit) }
+            }
         }
     }
 
@@ -1026,7 +1114,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
 
     /** A project chat's newest messages, oldest first (data.where by chat: a few rows, never the whole chat table). */
     suspend fun chatRows(chat: String, limit: Int = 40): List<JSONObject> {
-        val where = JSONObject().put("chat", chat).put("kinds", JSONArray(listOf("user", "agent", "notice"))).put("limit", limit).put("newestFirst", true)
+        val where = Mentions.previewWhere(chat, limit)
         val a = call("data.where", listOf("chat_item", where), 30_000) as? JSONArray ?: return emptyList()
         val rows = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
         return RemoteRows.openIn(rows, chat).sortedBy { it.optLong("createdAt") }
@@ -1109,7 +1197,11 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         val raw = call("devices.list", listOf(), 20_000)
         val answering = (state.value as? LinkState.Connected)?.brain?.id
         val ready = health.value.filterValues { it?.ready == true }.keys
-        val list = MeshDevice.parse(raw, link.deviceId, answering, ready)
+        val line = BrainChooser.answeringLine(app, link.brains, answering, ready, busy())
+        val availability = statusCache.warning(answering.orEmpty()) { call("devices.status", listOf(), 1_500) as? JSONObject }
+        val list = MeshDevice.parse(raw, link.deviceId, answering, ready).map { device ->
+            if (device.state == MeshDevice.State.ANSWERING) device.copy(line = if (availability.isNotBlank()) "$line $availability" else line) else device
+        }
         // What the link says about each device's last sign of life, so HelperLive knows which computers are gone.
         list.forEach { d -> HelperLive.heardFrom(d.id, d.name, if (d.lastSeen > 0) d.lastSeen else 0L) }
         return list
@@ -1122,20 +1214,38 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
      * The pictures of a row of another chat (a project chat the phone only looks into): each fetched once into the
      * same cache the main chat uses, path on the computer -> path here. On mobile data only when [force] (he tapped).
      */
-    suspend fun picturesOf(meta: JSONObject, force: Boolean): Map<String, String> {
+    suspend fun picturesOf(meta: JSONObject, force: Boolean): PictureFetch {
         val paths = RemoteRows.mediaPaths(meta)
-        if (paths.isEmpty()) return emptyMap()
+        if (paths.isEmpty()) return PictureFetch(emptyList(), 0, 0)
         val dir = File(app.cacheDir, "linked-media").apply { mkdirs() }
-        val out = LinkedHashMap<String, String>()
-        val (api, url) = downloader() ?: return emptyMap()
+        val local = ArrayList<String>()
+        var failed = 0
+        var deferred = 0
+        val (api, url) = downloader() ?: return PictureFetch(emptyList(), paths.size, 0)
         for (p in paths) {
             val ext = p.substringAfterLast('.', "jpg").take(5).lowercase()
             val f = File(dir, Integer.toHexString(p.hashCode()) + "-" + p.length + "." + ext)
-            if (f.exists() && f.length() > 0L) { out[p] = f.absolutePath; continue }
-            if (metered && !force) continue
-            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { api.download(url, p, pass) { input, _ -> f.outputStream().use { input.copyTo(it) } } }; out[p] = f.absolutePath }
+            if (f.exists() && f.length() > 0L) { local += f.absolutePath; continue }
+            if (metered && !force) { deferred++; continue }
+            val ok = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { api.download(url, p, pass) { input, _ -> f.outputStream().use { input.copyTo(it) } } } }.isSuccess
+            if (ok && f.length() > 0L) local += f.absolutePath else failed++
         }
-        return out
+        return PictureFetch(local, failed, deferred)
+    }
+
+    /**
+     * A project card's answer, without touching the phone's DB (project rows are not mirrored here). Uses the same
+     * conflict parser as the main chat, so a card already decided elsewhere shows the winner instead of a failure.
+     */
+    suspend fun replyToChatCard(remoteId: String, remoteKind: String, option: String): CardReplyResult {
+        val reply = RemoteRows.replyCall(remoteKind, option)
+        return try {
+            call(reply.method, listOf(remoteId, reply.value), 15_000)
+            CardReplyResult.Sent
+        } catch (e: Exception) {
+            val conflict = com.past9.phoneaos.ui.screens.CardConflict.parse(e)
+            if (conflict != null) CardReplyResult.Conflict(conflict.text, conflict.answer) else CardReplyResult.Failed(e.message)
+        }
     }
 
     // ---- the small way to sync (protocol v2) ------------------------------------------------------------------------
@@ -1150,6 +1260,18 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         if (seq <= lastSeq) return
         lastSeq = seq
         current?.let { p -> App.graph(app).settings.setExtra(seqKey(p), seq.toString()) }
+    }
+
+    /** A live main-chat row goes after the newest row held here (RemoteRows.liveFloor), never by its sender's clock alone. */
+    private fun liveFloor(row: JSONObject): Long? {
+        val known = ids.localOrNull(row.optString("id")) != null
+        if (known) return null
+        val (newestId, newestAt) = runCatching {
+            db.query("SELECT MAX(id), MAX(createdAt) FROM chat_items", null).use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) to (if (c.isNull(1)) null else c.getLong(1)) else null to null
+            }
+        }.getOrDefault(null to null)
+        return RemoteRows.liveFloor(false, row.optLong("createdAt", System.currentTimeMillis()), newestId, newestAt)
     }
 
     private fun chatRowCount(): Int = db.query("SELECT COUNT(*) FROM chat_items WHERE kind IN ('user','agent')", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
@@ -1335,7 +1457,10 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     suspend fun connectApp(app: String, profileId: String): String {
         val v = call("apps.connectLink", listOf(app, profileId), 60_000) as? JSONObject ?: throw RpcException("The computer didn't answer.")
         if (!v.optBoolean("ok")) throw RpcException(v.optString("message").ifBlank { "The computer could not start the sign-in." })
-        return v.optString("link")
+        val link = v.optString("link")
+        // Never open a malformed or insecure link, even when the computer sent one.
+        if (!com.past9.phoneaos.connections.PendingAuthStore.isValidHttpsUrl(link)) throw RpcException("The computer sent an invalid sign-in link.")
+        return link
     }
 
     /** The apps connected on the computer (Settings > Connections of the linked computer), read when the screen opens. */
@@ -1611,7 +1736,7 @@ object RemoteHub {
     @Volatile private var loaded = false
 
     private fun linkedDb(app: Context): AppDb = db ?: synchronized(this) {
-        db ?: androidx.room.Room.databaseBuilder(app, AppDb::class.java, "linked.db").fallbackToDestructiveMigration(true).build().also { db = it }
+        db ?: androidx.room.Room.databaseBuilder(app, AppDb::class.java, "linked.db").addMigrations(AppDb.MIGRATION_5_6).fallbackToDestructiveMigration(true).build().also { db = it }
     }
 
     @Synchronized

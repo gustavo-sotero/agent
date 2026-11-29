@@ -52,10 +52,9 @@ import com.past9.phoneaos.remote.SwitchRow
  */
 val LocalNewProject = compositionLocalOf<(() -> Unit)?> { null }
 
-/** The line under a name in the switcher: what was last said there and when, from the newest message of that chat. */
-fun switcherLine(text: String, at: Long, now: Long = System.currentTimeMillis()): String {
+/** The line under a name in the switcher: what was last said there and when. Both halves arrive already localized. */
+fun switcherLine(text: String, time: String): String {
     val said = text.lineSequence().map { it.trim().trimStart('#', '-', '*', '>', ' ') }.firstOrNull { it.isNotEmpty() }.orEmpty().take(90)
-    val time = if (at > 0) relativeTime(at, now) else ""
     return listOf(time, said).filter { it.isNotBlank() }.joinToString(" · ")
 }
 
@@ -141,7 +140,7 @@ fun ProjectSwitcher(current: String, onOpenChat: (chat: String, name: String) ->
         for (r in rows) {
             if (r.chat.isBlank() || r.chat == RunningList.MAIN || lines.containsKey(r.key)) continue
             val last = runCatching { s.chatRows(r.chat, 1).lastOrNull() }.getOrNull() ?: continue
-            lines[r.key] = switcherLine(last.optString("text"), last.optLong("createdAt"))
+            lines[r.key] = switcherLine(last.optString("text"), last.optLong("createdAt").takeIf { it > 0 }?.let { relativeTimeText(ctx, it) }.orEmpty())
         }
     }
     ProjectSwitcherSheet(rows, lines, onPick = { r ->
