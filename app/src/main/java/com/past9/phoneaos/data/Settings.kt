@@ -76,7 +76,7 @@ data class AgentSettings(
     val ttsVoice: String = "",
     /** Live voice calls with the agent (needs a provider with a realtime model, e.g. Gemini Live). */
     val liveEnabled: Boolean = false,
-    /** Play voice notes (and read replies) automatically while earphones are in. */
+    /** Agent voice notes play by themselves when they arrive (music dips under them). On unless he turns it off. */
     val autoPlayEarphones: Boolean = true,
     /** Which account and model each kind of turn runs on (issue #64). A kind with no entry runs on the default above. */
     val routes: Map<ModelRoute, RouteChoice> = emptyMap(),
@@ -141,7 +141,7 @@ class SettingsStore(
             ttsProvider = prefs.getString("ttsProvider", "system") ?: "system",
             ttsVoice = prefs.getString("ttsVoice", "") ?: "",
             liveEnabled = prefs.getBoolean("liveEnabled", false),
-            autoPlayEarphones = prefs.getBoolean("autoPlayEarphones", true),
+            autoPlayEarphones = prefs.getBoolean("autoPlayVoiceNotes", true),
             notifApps = prefs.getStringSet("notifApps", emptySet()) ?: emptySet(),
             browserProfiles = (prefs.getString("browserProfiles", null) ?: "Personal").split("\n").filter { it.isNotBlank() }.ifEmpty { listOf("Personal") },
             subKind = runCatching { SubKind.valueOf(prefs.getString("subKind", "CLAUDE")!!) }.getOrDefault(SubKind.CLAUDE),
@@ -179,7 +179,7 @@ class SettingsStore(
     fun setSubModel(m: String) = edit { putString("subModel_" + _state.value.subKind.name, m) }
     fun setSubHelperModel(m: String) = edit { putString("subHelperModel_" + _state.value.subKind.name, m) }
     fun setTts(provider: String, voice: String) = edit { putString("ttsProvider", provider); putString("ttsVoice", voice) }
-    fun setAutoPlayEarphones(on: Boolean) = edit { putBoolean("autoPlayEarphones", on) }
+    fun setAutoPlayEarphones(on: Boolean) = edit { putBoolean("autoPlayVoiceNotes", on) }
     /**
      * Run this kind of turn on [provider]'s [model] (issue #64). Written to disk before it returns, and kept when the main
      * power source changes: a route is its own choice. A blank model clears the route.
@@ -388,6 +388,19 @@ class SettingsStore(
         val all = composioApps().toMutableMap()
         apps.forEach { (slug, about) -> if (about.isNotBlank() || slug !in all) all[slug] = about }
         prefs.edit().putString("composio_apps", org.json.JSONObject(all as Map<*, *>).toString()).apply()
+    }
+
+    /** The user's own PayPal REST app (client ID and secret). Sandbox only for now: live mode isn't offered in the app yet. */
+    fun paypal(): com.past9.phoneaos.paypal.PayPalCreds? {
+        val id = secrets.getString("paypal_id", null)?.takeIf { it.isNotBlank() } ?: return null
+        val secret = secrets.getString("paypal_secret", null)?.takeIf { it.isNotBlank() } ?: return null
+        return com.past9.phoneaos.paypal.PayPalCreds(id, secret, live = false)
+    }
+    fun setPayPal(clientId: String?, secret: String?) {
+        secrets.edit().apply {
+            if (clientId.isNullOrBlank() || secret.isNullOrBlank()) { remove("paypal_id"); remove("paypal_secret") }
+            else { putString("paypal_id", clientId.trim()); putString("paypal_secret", secret.trim()) }
+        }.apply(); _state.value = read()
     }
 
     /** Stable per-install id: our Composio user id, so connections survive restarts. */

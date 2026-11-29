@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
@@ -69,12 +70,21 @@ data class AssistActions(
     /** He picked which waiting question his words answer (the choice sheet), or closed it without picking. */
     val onPickAsk: (CtxAsk, String) -> Unit = { _, _ -> },
     val onDismissChoice: () -> Unit = {},
+    /**
+     * Switch this sheet to Live voice (real-time talk, Gemini Live). Always offered while he could start talking,
+     * whether or not the Live setting is on (27 Nov 2026: the sheet gave him no way into Live). Null hides it.
+     */
+    val onTalkLive: (() -> Unit)? = null,
 )
 
 /** What the sheet says it knows about the screen: a line and whether anything is being read. */
 data class ScreenLine(val text: String, val reading: Boolean)
 
 object AssistWords {
+    /** When the sheet offers "Talk live": whenever he could start talking (not while a turn is on its way or locked). */
+    fun offersLive(phase: AssistPhase): Boolean = phase == AssistPhase.LISTENING || phase == AssistPhase.TYPING ||
+        phase == AssistPhase.ANSWERING || phase == AssistPhase.ERROR
+
     /** The line under the agent's name. */
     @Composable
     fun caption(v: AssistView): String = when (v.phase) {
@@ -163,7 +173,7 @@ fun AssistSheetBody(view: AssistView, agentName: String, screen: ScreenLine?, ac
                     Spacer(Modifier.height(10.dp))
                     Markdown(com.past9.phoneaos.voice.Tts.stripEmoji(view.answer), style = MaterialTheme.typography.bodyLarge)
                 }
-                AssistPhase.APPROVAL -> { Heard(view.heard); Spacer(Modifier.height(10.dp)); view.card?.let { ApprovalInSheet(it, actions.onAnswer) } }
+                AssistPhase.APPROVAL -> { Heard(view.heard); Spacer(Modifier.height(10.dp)); view.card?.let { ApprovalInSheet(it, actions.onAnswer, agentName) } }
                 AssistPhase.ASKING -> { Heard(view.heard); Spacer(Modifier.height(10.dp)); view.card?.let { QuestionCard(it, actions.onAnswer, onBrowser = actions.onOpenApp) } }
                 AssistPhase.ERROR -> {
                     Heard(view.heard)
@@ -181,6 +191,13 @@ fun AssistSheetBody(view: AssistView, agentName: String, screen: ScreenLine?, ac
                 Icon(if (screen.reading) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
                 Spacer(Modifier.width(6.dp))
                 Text(screen.text, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (actions.onTalkLive != null && AssistWords.offersLive(view.phase)) {
+            Spacer(Modifier.height(12.dp))
+            FilledTonalButton(onClick = actions.onTalkLive, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                Icon(Icons.Rounded.GraphicEq, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.assist_talk_live), style = MaterialTheme.typography.titleSmall)
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -249,7 +266,10 @@ private fun ListeningBars() {
  * The same row and the same answer as the card in the chat; "Read all of it" opens the full approval sheet.
  */
 @Composable
-fun ApprovalInSheet(item: ChatItem, onAnswer: (Long, String) -> Unit) {
+fun ApprovalInSheet(item: ChatItem, onAnswer: (Long, String) -> Unit) { ApprovalInSheet(item, onAnswer, "Your agent") }
+
+@Composable
+fun ApprovalInSheet(item: ChatItem, onAnswer: (Long, String) -> Unit, agentName: String) {
     val a = remember(item.id, item.text, item.meta) { Approval.of(item) }
     val cs = MaterialTheme.colorScheme
     var open by remember(item.id) { mutableStateOf(false) }
@@ -264,6 +284,7 @@ fun ApprovalInSheet(item: ChatItem, onAnswer: (Long, String) -> Unit) {
             Spacer(Modifier.height(8.dp))
             Text(a.summary, style = MaterialTheme.typography.titleMedium, color = cs.onTertiaryContainer)
             Text(stringResource(R.string.assist_asked_by, a.askedBy) + if (a.target.isNotBlank()) stringResource(R.string.assist_on_target, a.target) else "", style = MaterialTheme.typography.bodySmall, color = cs.onTertiaryContainer.copy(alpha = 0.8f))
+            com.past9.phoneaos.ui.screens.RequestContext(a, agentName, full = false)
             if (a.details.isNotBlank()) { Spacer(Modifier.height(10.dp)); ApprovalBody(a.details, full = false) }
             if (a.failed) { Spacer(Modifier.height(8.dp)); Text(Approval.FAILED, style = MaterialTheme.typography.bodyMedium, color = cs.error) }
             Spacer(Modifier.height(12.dp))
@@ -273,5 +294,5 @@ fun ApprovalInSheet(item: ChatItem, onAnswer: (Long, String) -> Unit) {
             }
         }
     }
-    if (open) ApprovalSheet(item, onAnswer = onAnswer, onDismiss = { open = false })
+    if (open) ApprovalSheet(item, onAnswer = onAnswer, onDismiss = { open = false }, agentName = agentName)
 }

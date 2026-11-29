@@ -139,6 +139,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (com.past9.phoneaos.voice.shouldPauseNotesOnStop(isChangingConfigurations,
+                getSystemService(android.os.PowerManager::class.java).isInteractive)) {
+            App.graph(this).voiceNotes.stopAll()
+        }
         com.past9.phoneaos.handoff.Handoffs.offScreen()
         com.past9.phoneaos.remote.RemoteHub.onBackground()
         // Swap the home-screen icon to the user's character only once they've left the app.
@@ -452,17 +456,7 @@ class MainActivity : ComponentActivity() {
         }
         // The background screen's sheets (peek, setup, recordings): slide-up, drawn once here.
         com.past9.phoneaos.ui.screens.ScreenSheetsHost(settings.agentName.ifBlank { getString(R.string.svc_your_agent) })
-        // Read new replies aloud when the user asked for that.
-        // Only replies that arrive from now on are read out; the history never is.
-        var primed by remember { mutableStateOf(false) }
-        LaunchedEffect(items.lastOrNull()?.id) {
-            if (!primed) { g.markHeard(dataDb.chat().all().first().map { it.id }); primed = true; return@LaunchedEffect }
-            val last = items.lastOrNull() ?: return@LaunchedEffect
-            if (org.json.JSONObject(last.meta).optBoolean("call")) return@LaunchedEffect // already heard it on the call
-            val ears = settings.autoPlayEarphones && g.earphonesIn()
-            // Text replies are never read out (his ruling 5 Oct 17:49): voice comes as voice notes only.
-            if (last.kind == "voice" && ears) g.autoPlayVoice(org.json.JSONObject(last.meta).optString("path"), last.id)
-        }
+        // Agent voice notes play by themselves from the app's own scope (Graph.watchVoiceNotes), in front or not.
 
         // Start CameraX early (no camera is opened, no permission is asked) so the camera card opens fast.
         LaunchedEffect(route) { if (route == "chat") com.past9.phoneaos.camera.CameraWarm.warm(this@MainActivity) }
@@ -525,6 +519,7 @@ class MainActivity : ComponentActivity() {
             cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         }.getOrDefault(false)
         fun startDictation() {
+            g.stopSpeaking()
             val box = dictBox ?: mainBox
             // Only ever adds: a shorter result is ignored, and what he typed or sent since is left alone (voice/Words.kt).
             val writer = com.past9.phoneaos.voice.BoxWriter(box.draft) { android.util.Log.i("AosDictation", it) }
@@ -1443,12 +1438,13 @@ class MainActivity : ComponentActivity() {
                             } } },
                             onDismiss = { pendingRemote = null }, line = getString(R.string.main_which_profile_line))
                     }
+                    var paypalLabel by remember { mutableStateOf(g.settings.paypal()?.let { "Sandbox · " + it.clientId.take(6) + "…" }) }
                     val machines by g.runtime.machines.store.machines.collectAsStateWithLifecycle()
                     val learnedApps by g.runtime.learned.apps.collectAsStateWithLifecycle()
                     // Re-read on every return to this screen: the user may have just switched All files access on.
                     val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle().value
                     val phoneFiles = com.past9.phoneaos.ui.rememberLoaded(resumed) { com.past9.phoneaos.tools.phoneFilesAllowed() } ?: false
-                    ConnectionsScreen(conn.copy(machines = machines, phoneFiles = phoneFiles, profiles = profileList, rules = accountRules, browserProfiles = settings.browserProfiles, learned = if (conn.remote) conn.learned else learnedApps, miniApps = miniApps), bottomPadding = listPad, actions = ConnectionsActions(
+                    ConnectionsScreen(conn.copy(machines = machines, phoneFiles = phoneFiles, profiles = profileList, rules = accountRules, browserProfiles = settings.browserProfiles, learned = if (conn.remote) conn.learned else learnedApps, miniApps = miniApps, paypal = paypalLabel), bottomPadding = listPad, actions = ConnectionsActions(
                         onMiniApps = { nav.navigate("miniapps") { launchSingleTop = true } }, onLinkedDevices = { nav.navigate("linked") { launchSingleTop = true } },
                         profile = profileActions,
                         onTrustLearned = { id, on -> g.runtime.learned.setTrusted(id, on) },
@@ -1480,6 +1476,13 @@ class MainActivity : ComponentActivity() {
                         onSaveKey = { k -> saveComposio(g, k).also { if (it == null) refreshConnections() } },
                         onRemoveKey = { g.settings.setComposioKey(null); conn = ConnectionsState(hasKey = false) },
                         onLoadCatalog = { com.past9.phoneaos.remote.RemoteHub.session.value?.let { rs -> scope.launch { runCatching { rs.appCatalog() }.onSuccess { c -> conn = conn.copy(consumer = true, toolkits = (c + conn.toolkits).distinctBy { it.slug }) } } } },
+                        onSavePayPal = { id, secret ->
+                            // Prove the pair works (a token call to the sandbox) before keeping it.
+                            val probe = com.past9.phoneaos.paypal.PayPalApi({ com.past9.phoneaos.paypal.PayPalCreds(id, secret) })
+                            val err = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { probe.accessToken() }.exceptionOrNull() }
+                            if (err != null) err.message ?: "PayPal didn't accept those." else { g.settings.setPayPal(id, secret); paypalLabel = "Sandbox · " + id.take(6) + "…"; null }
+                        },
+                        onRemovePayPal = { g.settings.setPayPal(null, null); paypalLabel = null },
                         onConnect = { slug -> scope.launch {
                             val linkedRs = com.past9.phoneaos.remote.RemoteHub.session.value
                             if (linkedRs != null) {

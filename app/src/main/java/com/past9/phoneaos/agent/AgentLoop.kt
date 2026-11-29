@@ -20,6 +20,8 @@ interface ToolContext {
     suspend fun ask(question: String, options: List<String>): String?
     /** Post a step proposal card in the chat. False when nobody is looking (a background run). */
     suspend fun propose(title: String, steps: List<com.past9.phoneaos.tools.breakdown.ProposedStep>, goalId: Long? = null): Boolean = false
+    /** App-stamped inner tool call, independent of the model arguments. */
+    suspend fun askWithOrigin(question: String, options: List<String>, origin: JSONObject): String? = ask(question, options)
     /** Post a phone notification. */
     suspend fun notify(title: String, body: String)
     /** Same, callable from non-suspending callbacks. */
