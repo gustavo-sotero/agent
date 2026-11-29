@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">Uminom ng tubig</string>
+    <string name="habits_template_walk">Maglakad</string>
+    <string name="habits_template_read">Magbasa</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Gumawa ng ugali</string>
+    <string name="habits_water_unit">baso</string>
+    <string name="home_digest">Ang iyong araw sa bilang</string>
+    <string name="home_digest_tasks">Mga gawain</string>
+    <string name="home_digest_overdue">Nalampasan</string>
+    <string name="home_digest_habits">Mga ugali</string>
+    <string name="home_digest_next">Susunod na paalala</string>
+    <string name="home_capture">Magdagdag ng gawain</string>
     <string name="home_settings">Settings</string>
     <string name="home_right_now">NGAYON</string>
     <string name="home_open_profile">Buksan ang profile</string>
@@ -64,7 +76,7 @@
     <string name="home_when_notif">Kapag dumating ang katugmang notification</string>
     <string name="home_overdue">Lampas na</string>
     <string name="home_due">Hanggang %1$s</string>
-    <string name="home_tab_home">Home</string>
+    <string name="home_tab_home">Pangkalahatang-ideya</string>
     <string name="home_tab_tasks">Mga gawain</string>
     <string name="home_tab_memory">Memorya</string>
     <string name="home_tab_routines">Mga routine</string>
@@ -481,4 +493,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">Hindi palaging pinapayagan ang lokasyon, kaya hindi ka maipapaalala ng mga lugar.</string>
+    <string name="tasks_when_exact">Itakda ang petsa at oras</string>
+    <string name="habits_time_invalid">Gumamit ng oras tulad ng 07:30.</string>
+    <string name="tasks_other_date">Ibang petsa…</string>
+    <string name="tasks_more_options">Higit pang opsyon</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Araw-araw na target</string>
+    <string name="habits_unit">Yunit</string>
+    <string name="habits_window">Window</string>
+    <string name="habits_every">Tuwing</string>
+    <string name="habits_preview">Ngayon: %1$s</string>
+    <string name="habits_target_suggested">Gamitin ang %1$d</string>
+    <string name="habits_target_mismatch">Mas mataas ang target kaysa sa mga paalala na maipapadala ng window na ito.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 paalala</item>
+        <item quantity="other">%1$d paalala</item>
+    </plurals>
+    <string name="habits_silence_today">I-silence ngayon</string>
+    <string name="habits_progress">%1$d ng %2$d</string>
 </resources>

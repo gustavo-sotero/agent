@@ -22,6 +22,7 @@ import com.past9.phoneaos.screen.ScreenRuns
 import com.past9.phoneaos.screen.ScreenSession
 import com.past9.phoneaos.screen.ScreenSkills
 import com.past9.phoneaos.screen.ScreenTree
+import com.past9.phoneaos.screen.ScreenTouch
 import com.past9.phoneaos.tools.ScreenLearning
 import com.past9.phoneaos.tools.screenSkillTools
 import com.past9.phoneaos.tools.screenTools
@@ -630,6 +631,48 @@ class ScreenSessionTest {
         assertTrue(WebAppRun.call(app, app.tools[0], JSONObject().put("title", "Soap"), ctx, l.runner).contains("\"Soap\""))
         // Showing a banking app is refused like everything else.
         assertTrue(session.userShow("Capitec")!!.contains("banking or money app"))
+    }
+
+    @Test fun moveEventsAreCoalesced() {
+        // One move per display frame; DOWN and UP always go, whatever the gap.
+        assertTrue(ScreenTouch.worthSending(ScreenTouch.MOVE, nowMs = 1_000, lastSentMs = 0))
+        assertFalse("a second move in the same frame has nothing new", ScreenTouch.worthSending(ScreenTouch.MOVE, nowMs = 1_005, lastSentMs = 1_000))
+        assertTrue(ScreenTouch.worthSending(ScreenTouch.MOVE, nowMs = 1_016, lastSentMs = 1_000))
+        assertTrue(ScreenTouch.worthSending(ScreenTouch.DOWN, nowMs = 1_001, lastSentMs = 1_000))
+        assertTrue(ScreenTouch.worthSending(ScreenTouch.UP, nowMs = 1_001, lastSentMs = 1_000))
+    }
+
+    @Test fun theSessionDropsStaleMovesButNeverThePressOrRelease() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        var clock = 10_000L
+        val timed = ScreenSession(phone, apps, ::config, File(ctx.cacheDir, "screen-touch-" + System.nanoTime()),
+            start = { phone.alive = true; null }, runs = runs, now = { clock })
+        timed.open(ScreenCtx(), "Notes")
+        timed.userTakeOver()
+        timed.userTouch(phone, ScreenTouch.DOWN, 650f, 1450f)
+        assertEquals(1, phone.did("touch"))
+        clock += 4; timed.userTouch(phone, ScreenTouch.MOVE, 660f, 1450f); assertEquals(2, phone.did("touch"))
+        clock += 4; timed.userTouch(phone, ScreenTouch.MOVE, 670f, 1450f); assertEquals("inside the frame: dropped", 2, phone.did("touch"))
+        clock += 4; timed.userTouch(phone, ScreenTouch.MOVE, 680f, 1450f); assertEquals("still inside the frame", 2, phone.did("touch"))
+        clock += 8; timed.userTouch(phone, ScreenTouch.MOVE, 690f, 1450f); assertEquals(3, phone.did("touch"))
+        clock += 1; timed.userTouch(phone, ScreenTouch.UP, 690f, 1450f); assertEquals("the release always goes", 4, phone.did("touch"))
+    }
+
+    @Test fun sixtyStepLimitIsShownBeforeAction() {
+        assertEquals(60, ScreenLearned.MAX_STEPS)
+        assertNull(ScreenLearned.stepLimitProblem(60))
+        val why = ScreenLearned.stepLimitProblem(61)
+        assertTrue(why, why != null && why.contains("60"))
+    }
+
+    @Test fun saveFailureIsTypedAndComesBackAtTheAction() = runBlocking {
+        // A bad name is known from the save's own answer, not from the wording of a message: the sheet shows it in place.
+        val failed = ScreenLearned.saveResult(session, store, apps, config().blocklist, ScreenCtx(), "Bad Name", "Adds a note.", emptyMap(), readOnly = false)
+        assertTrue(failed is ScreenLearned.SaveResult.Failed)
+        assertTrue((failed as ScreenLearned.SaveResult.Failed).message.contains("Not saved"))
+        assertTrue(store.apps.value.isEmpty())
+        val tooMany = ScreenLearned.saveResult(session, store, apps, config().blocklist, ScreenCtx(), "add_note", "Adds a note.", emptyMap(), readOnly = false)
+        assertTrue("nothing was done in this run, so it cannot be learned yet", tooMany is ScreenLearned.SaveResult.Failed)
     }
 }
 

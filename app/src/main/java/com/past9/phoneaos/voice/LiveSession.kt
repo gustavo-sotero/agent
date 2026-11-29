@@ -609,6 +609,20 @@ class LiveSession(
     /** Moves the sound to the next place it can go (earphones, loudspeaker, earpiece). The new route arrives as [Event.Route]. */
     fun nextRoute() { router?.next() }
 
+    /**
+     * Stop the current reply without ending the call: the queue's current turn goes quiet and late chunks from it are
+     * ignored until the model marks the turn complete. With sound outside the phone, that output is flushed instead.
+     */
+    fun stopSpeaking() {
+        val q = speaker
+        if (q != null) q.stopTurn()
+        else {
+            runCatching { external?.flush() }
+            runCatching { track?.pause(); track?.flush(); track?.play() }
+        }
+        onEvent(Event.Speaking(false))
+    }
+
     /** Other sound (music, a podcast) pauses for the call and comes back after it. */
     private fun requestFocus(am: AudioManager) {
         runCatching {

@@ -36,7 +36,8 @@ def run(files):
             os.makedirs(os.path.join(res, folder))
             with open(os.path.join(res, folder, "strings.xml"), "w", encoding="utf-8") as f:
                 f.write(text)
-        r = subprocess.run([sys.executable, "-I", CHECK, "--res", res], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, "-I", CHECK, "--res", res], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
         return r.returncode, r.stdout
 
 

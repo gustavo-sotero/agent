@@ -1,5 +1,8 @@
 package com.past9.phoneaos.ui.screens
 
+import android.app.NotificationManager
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,10 +27,13 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Loop
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,18 +45,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.R
 import com.past9.phoneaos.data.HabitRow
+import com.past9.phoneaos.habits.HabitMark
 import com.past9.phoneaos.habits.HabitPlan
+import com.past9.phoneaos.habits.HabitSchedule
+import com.past9.phoneaos.triggers.QuietHours
 import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.AppSheet
 import com.past9.phoneaos.ui.ChoiceChips
+import com.past9.phoneaos.ui.EmptyState
+import com.past9.phoneaos.ui.HabitProgress
 import com.past9.phoneaos.ui.SectionHeader
 import com.past9.phoneaos.ui.SheetField
 import com.past9.phoneaos.ui.SubScreen
+import com.past9.phoneaos.ui.TimeSheet
 import com.past9.phoneaos.ui.sidePad
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -62,12 +77,14 @@ data class HabitActions(
     val onBack: () -> Unit = {},
     val onCheck: (HabitRow, LocalDate, String) -> Unit = { _, _, _ -> },
     val onUndo: (HabitRow, LocalDate) -> Unit = { _, _ -> },
+    val onStep: (HabitRow, LocalDate, Int) -> Unit = { _, _, _ -> },
+    val onSilence: (HabitRow, LocalDate) -> Unit = { _, _ -> },
     val onSave: (HabitRow) -> Unit = {},
     val onArchive: (HabitRow) -> Unit = {},
 )
 
 /** One habit's marks, keyed by its local date. */
-typealias HabitMarks = Map<Long, Map<LocalDate, String>>
+typealias HabitMarks = Map<Long, Map<LocalDate, HabitMark>>
 
 @Composable
 fun HabitsScreen(
@@ -78,17 +95,39 @@ fun HabitsScreen(
     bottomPadding: Dp = 120.dp,
     startTab: Int = 0,
     today: LocalDate = LocalDate.now(),
+    quiet: QuietHours = QuietHours(),
 ) {
-    val cs = MaterialTheme.colorScheme
     var tab by rememberSaveable { mutableStateOf(startTab) }
     var adding by remember { mutableStateOf(false) }
+    var template by remember { mutableStateOf<HabitRow?>(null) }
     var editing by remember { mutableStateOf<HabitRow?>(null) }
     var detail by remember { mutableStateOf<HabitRow?>(null) }
     val active = habits.filter { it.active }
-    val dueToday = active.filter { HabitPlan.applies(it, today) }.sortedBy { it.preferredTime }
+    // B17: an applicable day is one the frequency predicts and that is not answered "paused" or
+    // "not applicable" — otherwise a habit the user already answered today comes back as due.
+    val dueHabits = active.filter { HabitPlan.applies(it, today) }
+    val dueToday = dueHabits.filter { h ->
+        marks[h.id]?.get(today)?.answered != true
+    }.sortedBy { it.preferredTime }
+    val doneToday = dueHabits.count { HabitPlan.reached(it, marks[it.id]?.get(today)) }
+    val dayCount = stringResource(R.string.habits_day_count, doneToday, dueHabits.size)
+    val waterTitle = stringResource(R.string.habits_template_water)
+    val walkTitle = stringResource(R.string.habits_template_walk)
+    val readTitle = stringResource(R.string.habits_template_read)
+    val waterUnit = stringResource(R.string.habits_water_unit)
+    fun templateRow(title: String, time: String, end: String, every: Int, target: Int, unit: String = "") = HabitRow(
+        title = title,
+        frequency = "daily",
+        preferredTime = time,
+        windowEnd = end,
+        everyMin = every,
+        dailyTarget = target,
+        unit = unit,
+        createdAt = System.currentTimeMillis(),
+    )
     SubScreen(
         stringResource(R.string.habits_title),
-        stringResource(R.string.habits_sub),
+        stringResource(R.string.habits_sub) + " · " + dayCount,
         actions.onBack,
         actions = {
             IconButton(onClick = { adding = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.habits_new)) }
@@ -111,11 +150,28 @@ fun HabitsScreen(
             }
             if (active.isEmpty()) {
                 item {
-                    Text(
-                        stringResource(R.string.habits_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = cs.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+                    // C: three ready-made habits sit right where the list would start, so an empty screen still
+                    // offers a first step without making the user invent one.
+                    EmptyState(
+                        title = stringResource(R.string.habits_empty),
+                        line = stringResource(R.string.habits_sub),
+                        action = {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Row(
+                                    Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    AssistChip(onClick = { template = templateRow(waterTitle, "08:00", "22:00", 120, 8, waterUnit) }, label = { Text(waterTitle) })
+                                    AssistChip(onClick = { template = templateRow(walkTitle, "18:00", "", 0, 1) }, label = { Text(walkTitle) })
+                                    AssistChip(onClick = { template = templateRow(readTitle, "21:00", "", 0, 1) }, label = { Text(readTitle) })
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Button(
+                                    onClick = { adding = true },
+                                    modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget),
+                                ) { Text(stringResource(R.string.habits_empty_action)) }
+                            }
+                        },
                     )
                 }
             } else if (tab == 1) {
@@ -128,7 +184,7 @@ fun HabitsScreen(
                         Text(
                             stringResource(R.string.habits_not_today),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = cs.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(start = 4.dp, top = 8.dp),
                         )
                     }
@@ -138,6 +194,7 @@ fun HabitsScreen(
                         habit = habit,
                         today = today,
                         mark = marks[habit.id]?.get(today),
+                        onStep = { actions.onStep(habit, today, 1) },
                         onCheck = { actions.onCheck(habit, today, "done") },
                         onUndo = { actions.onUndo(habit, today) },
                         onOpen = { detail = habit },
@@ -146,8 +203,9 @@ fun HabitsScreen(
             }
         }
     }
-    if (adding) HabitEditor(null, onSave = { actions.onSave(it); adding = false }, onDismiss = { adding = false })
-    editing?.let { habit -> HabitEditor(habit, onSave = { actions.onSave(it); editing = null }, onDismiss = { editing = null }) }
+    if (adding) HabitEditor(null, onSave = { actions.onSave(it); adding = false }, onDismiss = { adding = false }, quiet = quiet)
+    template?.let { row -> HabitEditor(row, onSave = { actions.onSave(it); template = null }, onDismiss = { template = null }, quiet = quiet) }
+    editing?.let { habit -> HabitEditor(habit, onSave = { actions.onSave(it); editing = null }, onDismiss = { editing = null }, quiet = quiet) }
     detail?.let { habit ->
         HabitDetailSheet(
             habit = habit,
@@ -156,6 +214,9 @@ fun HabitsScreen(
             today = today,
             onEdit = { detail = null; editing = habit },
             onArchive = { detail = null; actions.onArchive(habit) },
+            onStep = { delta -> actions.onStep(habit, today, delta) },
+            onComplete = { actions.onCheck(habit, today, "done") },
+            onSilence = { actions.onSilence(habit, today) },
             onDismiss = { detail = null },
         )
     }
@@ -165,35 +226,65 @@ fun HabitsScreen(
 private fun TodayCard(
     habit: HabitRow,
     today: LocalDate,
-    mark: String?,
+    mark: HabitMark?,
+    onStep: () -> Unit,
     onCheck: () -> Unit,
     onUndo: () -> Unit,
     onOpen: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val done = mark == "done"
-    AppCard(padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), onClick = { if (done) onUndo() else onCheck() }) {
+    val target = habit.dailyTarget.coerceIn(1, 99)
+    val count = HabitPlan.count(mark).coerceAtMost(target)
+    val done = HabitPlan.reached(habit, mark)
+    val subtitle = buildString {
+        append(scheduleLabel(habit))
+        if (target > 1) {
+            if (habit.windowEnd.isNotBlank()) {
+                append(" · ")
+                append(habit.preferredTime)
+                append("–")
+                append(habit.windowEnd)
+                if (habit.everyMin > 0) {
+                    append(" · ")
+                    append(stringResource(R.string.habits_every))
+                    append(" ")
+                    append(intervalLabel(habit.everyMin))
+                }
+            }
+            append(" · ")
+            append(stringResource(R.string.habits_progress, count, target))
+            if (habit.unit.isNotBlank()) {
+                append(" ")
+                append(habit.unit)
+            }
+        } else {
+            append(" · ")
+            append(markLabel(habit, mark))
+        }
+    }
+    AppCard(
+        padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        // A target day is a counter: the tap that is repeated is +1; at the target the same tap opens the card, so
+        // the last glass is never a hidden undo and "Concluir"/−1 stay where the numbers are.
+        onClick = {
+            when {
+                target > 1 && !done -> onStep()
+                target > 1 -> onOpen()
+                done -> onUndo()
+                else -> onCheck()
+            }
+        },
+        onLongClick = onOpen,
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Loop, null, Modifier.size(22.dp), tint = cs.primary)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(habit.title, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "${scheduleLabel(habit)} · ${markLabel(habit, mark)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant,
-                )
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
             Spacer(Modifier.width(8.dp))
-            Icon(
-                if (done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                contentDescription = stringResource(if (done) R.string.habits_done_today else R.string.rt_done),
-                Modifier.size(26.dp),
-                tint = if (done) cs.primary else cs.onSurfaceVariant,
-            )
-            IconButton(onClick = onOpen) {
-                Icon(Icons.Rounded.MoreVert, null, Modifier.size(20.dp))
-            }
+            HabitProgress(count, target)
         }
     }
 }
@@ -201,14 +292,14 @@ private fun TodayCard(
 @Composable
 private fun WeekCard(
     habit: HabitRow,
-    marks: Map<LocalDate, String>,
+    marks: Map<LocalDate, HabitMark>,
     weekStart: DayOfWeek,
     today: LocalDate,
     onOpen: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val first = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(weekStart))
-    val done = (0..6).count { marks[first.plusDays(it.toLong())] == "done" }
+    val done = (0..6).count { HabitPlan.reached(habit, marks[first.plusDays(it.toLong())]) }
     val target = HabitPlan.weeklyProgress(habit, marks, today, weekStart).second
     AppCard(padding = PaddingValues(16.dp), onClick = onOpen) {
         Text(habit.title, style = MaterialTheme.typography.titleMedium)
@@ -227,7 +318,7 @@ private fun WeekCard(
 @Composable
 fun HabitWeekGrid(
     habit: HabitRow,
-    marks: Map<LocalDate, String>,
+    marks: Map<LocalDate, HabitMark>,
     weekStart: DayOfWeek,
     today: LocalDate,
     modifier: Modifier = Modifier,
@@ -239,10 +330,10 @@ fun HabitWeekGrid(
         (0..6).forEach { offset ->
             val date = first.plusDays(offset.toLong())
             val mark = marks[date]
-            val fill = when (mark) {
-                "done" -> cs.primary
-                "partial" -> cs.primaryContainer
-                "paused", "not_applicable" -> cs.outline
+            val fill = when {
+                HabitPlan.reached(habit, mark) -> cs.primary
+                mark?.state == HabitPlan.PARTIAL -> cs.primaryContainer
+                mark?.answered == true -> cs.outline
                 else -> cs.surfaceContainerHighest
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -262,16 +353,21 @@ fun HabitWeekGrid(
 @Composable
 fun HabitDetailSheet(
     habit: HabitRow,
-    marks: Map<LocalDate, String>,
+    marks: Map<LocalDate, HabitMark>,
     weekStart: DayOfWeek,
     today: LocalDate,
     onEdit: () -> Unit,
     onArchive: () -> Unit,
+    onStep: (Int) -> Unit = {},
+    onComplete: () -> Unit = {},
+    onSilence: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     var range by rememberSaveable { mutableStateOf(7) }
     val rate = HabitPlan.rate(habit, marks, range, today)
+    val target = habit.dailyTarget.coerceIn(1, 99)
+    val count = HabitPlan.count(marks[today]).coerceAtMost(target)
     AppSheet(
         Icons.Rounded.Loop, stringResource(R.string.habits_title), habit.title, onDismiss,
         primary = stringResource(R.string.habits_edit),
@@ -284,6 +380,13 @@ fun HabitDetailSheet(
         },
     ) {
         Text(scheduleLabel(habit), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+        Spacer(Modifier.height(10.dp))
+        // B3: the two counter moves and today's "Silenciar hoje" live with the history, not behind a long press.
+        Row(Modifier.fillMaxWidth()) {
+            TextButton(onClick = { onStep(-1) }, enabled = count > 0, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) { Text("−1") }
+            TextButton(onClick = onComplete, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) { Text(stringResource(R.string.tasks_done)) }
+            TextButton(onClick = onSilence, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) { Text(stringResource(R.string.habits_silence_today)) }
+        }
         Spacer(Modifier.height(14.dp))
         HabitWeekGrid(habit, marks, weekStart, today)
         Spacer(Modifier.height(16.dp))
@@ -310,9 +413,14 @@ fun HabitDetailSheet(
         if (past.isEmpty()) {
             Text("—", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
         }
+        val historyDate = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
         past.forEach { (date, mark) ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(date.toString(), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text(
+                    if (date == today) stringResource(R.string.tasks_today) else date.format(historyDate),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
                 Text(markLabel(habit, mark, isToday = date == today), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
             }
         }
@@ -321,32 +429,73 @@ fun HabitDetailSheet(
 
 /** Create or change one habit; no free-form copy, only the fields the model also uses. */
 @Composable
-fun HabitEditor(existing: HabitRow?, onSave: (HabitRow) -> Unit, onDismiss: () -> Unit) {
+fun HabitEditor(existing: HabitRow?, onSave: (HabitRow) -> Unit, onDismiss: () -> Unit, quiet: QuietHours = QuietHours()) {
     var title by rememberSaveable(existing?.id) { mutableStateOf(existing?.title.orEmpty()) }
     var frequency by rememberSaveable(existing?.id) { mutableStateOf(existing?.frequency ?: "daily") }
     var days by rememberSaveable(existing?.id) { mutableStateOf(existing?.daysOfWeek.orEmpty()) }
     var perWeek by rememberSaveable(existing?.id) { mutableStateOf(existing?.perWeek?.takeIf { it > 0 } ?: 3) }
     var time by rememberSaveable(existing?.id) { mutableStateOf(existing?.preferredTime ?: "08:00") }
-    var intensity by rememberSaveable(existing?.id) { mutableStateOf(existing?.reminderIntensity ?: "normal") }
+    var intensity by rememberSaveable(existing?.id) { mutableStateOf(existing?.reminderIntensity?.takeIf { it != "none" } ?: "normal") }
+    var urgent by rememberSaveable(existing?.id) { mutableStateOf(existing?.urgent == true) }
+    var target by rememberSaveable(existing?.id) { mutableStateOf(existing?.dailyTarget ?: 1) }
+    var customTarget by rememberSaveable(existing?.id) { mutableStateOf("") }
+    var customOpen by rememberSaveable(existing?.id) { mutableStateOf(false) }
+    var unit by rememberSaveable(existing?.id) { mutableStateOf(existing?.unit.orEmpty()) }
+    var mode by rememberSaveable(existing?.id) {
+        mutableStateOf(
+            when {
+                existing?.reminderIntensity == "none" -> "off"
+                existing != null && existing.windowEnd.isNotBlank() && existing.everyMin >= 15 -> "window"
+                else -> "once"
+            },
+        )
+    }
+    var windowStart by rememberSaveable(existing?.id) { mutableStateOf(existing?.preferredTime ?: "08:00") }
+    var windowEnd by rememberSaveable(existing?.id) { mutableStateOf(existing?.windowEnd?.takeIf { it.isNotBlank() } ?: "22:00") }
+    var everyMin by rememberSaveable(existing?.id) { mutableStateOf(existing?.everyMin?.takeIf { it >= 15 } ?: 120) }
+    var whenOpen by remember { mutableStateOf(false) }
     val chosen = days.split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
+    val startText = if (mode == "window") windowStart else time
+    val clock = remember(startText) { parseClock(startText) }
+    val endClock = remember(windowEnd) { parseClock(windowEnd) }
+    val windowValid = mode != "window" || (clock != null && endClock != null && endClock.isAfter(clock) && everyMin in 15..720)
+    val previewRow = remember(mode, time, windowStart, windowEnd, everyMin, intensity, urgent) {
+        HabitRow(
+            title = "", frequency = "daily",
+            preferredTime = if (mode == "window") windowStart else time,
+            windowEnd = if (mode == "window") windowEnd else "",
+            everyMin = if (mode == "window") everyMin else 0,
+            reminderIntensity = intensity,
+            urgent = urgent,
+            createdAt = 0,
+        )
+    }
+    val slotCount = remember(mode, previewRow, quiet) {
+        if (mode == "off") 0 else HabitSchedule.slots(previewRow, LocalDate.now(), quiet).size
+    }
     AppSheet(
         Icons.Rounded.Loop,
         stringResource(R.string.habits_title),
-        stringResource(if (existing == null) R.string.habits_new else R.string.habits_edit),
+        stringResource(if (existing == null || existing.id == 0L) R.string.habits_new else R.string.habits_edit),
         onDismiss,
         primary = stringResource(R.string.settings_save),
-        primaryEnabled = title.isNotBlank(),
+        primaryEnabled = title.isNotBlank() && clock != null && windowValid,
         onPrimary = {
-            val parsed = runCatching { LocalTime.parse(time) }.getOrNull() ?: LocalTime.of(8, 0)
+            val at = clock ?: return@AppSheet
             val row = (existing ?: HabitRow(title = title.trim(), frequency = frequency, createdAt = System.currentTimeMillis())).copy(
                 title = title.trim(),
                 frequency = frequency,
                 daysOfWeek = if (frequency == "weekly") chosen.sorted().joinToString(",") else "",
                 perWeek = if (frequency == "times_per_week") perWeek else 0,
-                preferredTime = "%02d:%02d".format(parsed.hour, parsed.minute),
-                reminderIntensity = intensity,
+                preferredTime = "%02d:%02d".format(at.hour, at.minute),
+                windowEnd = if (mode == "window") windowEnd else "",
+                everyMin = if (mode == "window") everyMin else 0,
+                dailyTarget = target.coerceIn(1, 99),
+                unit = unit.trim().take(12),
+                reminderIntensity = if (mode == "off") "none" else intensity,
+                urgent = urgent,
             )
-            onSave(row)
+            onSave(HabitSchedule.normalise(row))
         },
     ) {
         SheetField(title, { title = it }, stringResource(R.string.tasks_title), "", singleLine = true)
@@ -385,22 +534,185 @@ fun HabitEditor(existing: HabitRow?, onSave: (HabitRow) -> Unit, onDismiss: () -
             ChoiceChips((1..7).map { Triple(it.toString(), it.toString(), null) }, perWeek.toString(), { perWeek = it.toIntOrNull() ?: 3 })
         }
         Spacer(Modifier.height(14.dp))
-        SheetField(time, { time = it }, stringResource(R.string.habits_at), "08:00", singleLine = true)
+        // B1: how many times the day asks for, from the common counts or a typed one, and what is counted.
+        Text(stringResource(R.string.habits_target), style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.height(6.dp))
+        val commonTargets = listOf(1, 2, 3, 5, 8)
+        ChoiceChips(
+            commonTargets.map { Triple(it.toString(), it.toString(), null) } + Triple("other", "…", null),
+            if (target in commonTargets && !customOpen) target.toString() else "other",
+            { id ->
+                if (id == "other") {
+                    customOpen = true
+                    customTarget = target.toString()
+                } else {
+                    customOpen = false
+                    id.toIntOrNull()?.let { target = it }
+                }
+            },
+        )
+        if (customOpen) {
+            Spacer(Modifier.height(8.dp))
+            SheetField(customTarget, { text ->
+                customTarget = text.filter { it.isDigit() }.take(2)
+                customTarget.toIntOrNull()?.let { if (it in 1..99) target = it }
+            }, stringResource(R.string.habits_target), "", singleLine = true,
+                keyboard = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+        }
+        Spacer(Modifier.height(8.dp))
+        SheetField(unit, { unit = it.take(12) }, stringResource(R.string.habits_unit), "", singleLine = true)
         Spacer(Modifier.height(14.dp))
+        // B1: one mode decides whether there is a time, a window with a cadence, or nothing at all.
         Text(stringResource(R.string.habits_reminder), style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.height(6.dp))
         ChoiceChips(
             listOf(
-                Triple("gentle", stringResource(R.string.svc_reminder_intensity_gentle), null),
-                Triple("normal", stringResource(R.string.svc_reminder_intensity_normal), null),
-                Triple("insistent", stringResource(R.string.svc_reminder_intensity_insistent), null),
-                Triple("none", stringResource(R.string.habits_off), null),
+                Triple("once", stringResource(R.string.habits_at), null),
+                Triple("window", stringResource(R.string.habits_window), null),
+                Triple("off", stringResource(R.string.habits_off), null),
             ),
-            intensity,
-            { intensity = it },
+            mode,
+            { mode = it },
         )
+        if (mode == "window") {
+            Spacer(Modifier.height(8.dp))
+            Surface(
+                onClick = { whenOpen = true },
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth().heightIn(min = com.past9.phoneaos.ui.MinTarget),
+            ) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.habits_window), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "$windowStart–$windowEnd · ${stringResource(R.string.habits_every)} ${intervalLabel(everyMin)}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (windowValid) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    TextButton(onClick = { whenOpen = true }, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) {
+                        Text(stringResource(R.string.tasks_when_exact))
+                    }
+                }
+            }
+        }
+        if (mode == "once") {
+            Spacer(Modifier.height(14.dp))
+            var pickingTime by rememberSaveable { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.habits_at), style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        clock?.let { "%02d:%02d".format(it.hour, it.minute) } ?: stringResource(R.string.habits_time_invalid),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (clock == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                TextButton(onClick = { pickingTime = true }, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) {
+                    Text(stringResource(R.string.routines_pick_time))
+                }
+            }
+            if (pickingTime) TimeSheet(clock ?: java.time.LocalTime.of(8, 0), stringResource(R.string.habits_at), stringResource(R.string.habits_at)) { picked ->
+                pickingTime = false
+                if (picked != null) time = "%02d:%02d".format(picked.hour, picked.minute)
+            }
+        }
+        if (mode != "off") {
+            Spacer(Modifier.height(10.dp))
+            // The anti-spam line: what today really means, before Save.
+            val where = if (mode == "window") "$windowStart–$windowEnd" else clock?.let { "%02d:%02d".format(it.hour, it.minute) }.orEmpty()
+            val cadence = buildString {
+                append(stringResource(R.string.habits_preview, where))
+                if (mode == "window") {
+                    append(", ")
+                    append(stringResource(R.string.habits_every))
+                    append(" ")
+                    append(intervalLabel(everyMin))
+                }
+                append(" · ")
+                append(pluralStringResource(R.plurals.habits_cadence_count, slotCount, slotCount))
+                append(" · ")
+                append(stringResource(R.string.habits_target))
+                append(" ")
+                append(target)
+                if (unit.isNotBlank()) {
+                    append(" ")
+                    append(unit.trim())
+                }
+            }
+            Text(cadence, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!windowValid) {
+                Text(stringResource(R.string.habits_time_invalid), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            if (slotCount in 1..99 && slotCount != target) {
+                TextButton(onClick = { target = slotCount }, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) {
+                    Text(stringResource(R.string.habits_target_suggested, slotCount))
+                }
+            }
+            if (target > slotCount) {
+                Text(stringResource(R.string.habits_target_mismatch), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            Spacer(Modifier.height(14.dp))
+            ChoiceChips(
+                listOf(
+                    Triple("gentle", stringResource(R.string.svc_reminder_intensity_gentle), null),
+                    Triple("normal", stringResource(R.string.svc_reminder_intensity_normal), null),
+                    Triple("insistent", stringResource(R.string.svc_reminder_intensity_insistent), null),
+                ),
+                intensity,
+                { intensity = it },
+            )
+            Spacer(Modifier.height(6.dp))
+            if (intensity == "insistent") {
+                // The switch exists only where it can act: gentle and normal have no urgent profile.
+                val context = LocalContext.current
+                com.past9.phoneaos.ui.BreakThroughSwitch(urgent) { on ->
+                    urgent = on
+                    // Turning it on without access would be a promise the system ignores: ask for it once.
+                    if (on && context.getSystemService(NotificationManager::class.java)
+                            ?.isNotificationPolicyAccessGranted != true
+                    ) {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                com.past9.phoneaos.ui.ReminderContract.habitSummary(intensity, urgent),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
+    if (whenOpen) com.past9.phoneaos.ui.HabitWhenSheet(
+        start = windowStart,
+        end = windowEnd,
+        everyMin = everyMin,
+        slotCount = slotCount,
+        onDismiss = { whenOpen = false },
+        onSave = { s, e, every ->
+            windowStart = s
+            windowEnd = e
+            everyMin = every
+            whenOpen = false
+        },
+        urgent = urgent,
+        intensity = intensity,
+        quiet = quiet,
+    )
 }
+
+/** "30 min", "2 h", "1 h 30 min": the one cadence label the window row and the preview share. */
+@Composable
+private fun intervalLabel(minutes: Int): String = when {
+    minutes < 60 -> stringResource(R.string.ui_span_min, minutes)
+    minutes % 60 == 0 -> stringResource(R.string.ui_span_h, minutes / 60)
+    else -> stringResource(R.string.ui_span_h_min, minutes / 60, minutes % 60)
+}
+
 
 @Composable
 private fun scheduleLabel(habit: HabitRow): String = when (habit.frequency) {
@@ -410,12 +722,18 @@ private fun scheduleLabel(habit: HabitRow): String = when (habit.frequency) {
 }
 
 @Composable
-private fun markLabel(habit: HabitRow, mark: String?, isToday: Boolean = true): String = when (mark) {
-    "done" -> stringResource(if (isToday) R.string.habits_done_today else R.string.rt_done)
-    "partial" -> stringResource(R.string.focus_partial)
-    "paused" -> stringResource(R.string.focus_paused)
-    "not_applicable" -> stringResource(R.string.habits_not_today)
-    else -> habit.preferredTime
+private fun markLabel(habit: HabitRow, mark: HabitMark?, isToday: Boolean = true): String {
+    // B3: a target day reads as a count, so history and today agree with the card.
+    if (mark != null && habit.dailyTarget > 1 && !mark.answered) {
+        return stringResource(R.string.habits_progress, mark.count, habit.dailyTarget)
+    }
+    return when (mark?.state) {
+        "done" -> stringResource(if (isToday) R.string.habits_done_today else R.string.rt_done)
+        "partial" -> stringResource(R.string.focus_partial)
+        "paused" -> stringResource(R.string.focus_paused)
+        "not_applicable" -> stringResource(R.string.habits_not_today)
+        else -> habit.preferredTime
+    }
 }
 
 private fun dayNames(days: String): String {
@@ -428,4 +746,19 @@ private fun dayNames(days: String): String {
 private fun todayFor(day: DayOfWeek): LocalDate {
     val monday = LocalDate.of(2024, 1, 1)
     return monday.plusDays((day.value - monday.dayOfWeek.value).toLong())
+}
+
+/**
+ * "7:05", "07:05" and "7.05" are all 07:05; anything else is not a time.
+ *
+ * The editor used to fall back to 08:00 on a typo, which silently moved a habit's reminder without saying so
+ * (audit item 3 / Appendix B task A11).
+ */
+internal fun parseClock(text: String): LocalTime? {
+    val t = text.trim().replace('.', ':').replace(Char(0x00A0), ' ')
+    if (!t.matches(Regex("[0-9]{1,2}:[0-9]{2}"))) return null
+    val h = t.substringBefore(':').toIntOrNull() ?: return null
+    val m = t.substringAfter(':').toIntOrNull() ?: return null
+    if (h !in 0..23 || m !in 0..59) return null
+    return LocalTime.of(h, m)
 }

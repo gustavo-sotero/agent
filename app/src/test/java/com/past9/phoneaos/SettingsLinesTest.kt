@@ -3,9 +3,12 @@ package com.past9.phoneaos
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import com.past9.phoneaos.data.AgentSettings
 import com.past9.phoneaos.ui.Loads
 import com.past9.phoneaos.ui.screens.RuntimeInfo
@@ -39,7 +42,7 @@ class SettingsLinesTest {
         val loaders = SettingsLoaders(
             macro = { macro++; "Two macros allowed" },
             media = { media++; "Spotify" },
-            browser = { browser++; "example.com" },
+            browser = { browser++; listOf("https://example.com") },
         )
         val tick = mutableIntStateOf(0)
         rule.setContent {
@@ -54,6 +57,7 @@ class SettingsLinesTest {
         assertEquals(1, macro)
         assertEquals(1, media)
         assertEquals(1, browser)
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Spotify"))
         rule.onNodeWithText("Spotify").assertExists()
     }
 
@@ -64,7 +68,7 @@ class SettingsLinesTest {
         val loaders = SettingsLoaders(
             macro = { macro++; "Two macros allowed" },
             media = { media++; "Spotify" },
-            browser = { browser++; "example.com" },
+            browser = { browser++; listOf("https://example.com") },
         )
         val tick = mutableIntStateOf(0)
         rule.setContent {
@@ -113,6 +117,7 @@ class SettingsLinesTest {
                 }
             }
         }
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Automation from other apps"))
         rule.onNodeWithText("Automation from other apps").performScrollTo().performClick()
         rule.onNodeWithText("New token").performScrollTo().performClick()
         rule.onNodeWithText("Make a new token").performScrollTo().performClick()

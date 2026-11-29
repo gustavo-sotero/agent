@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">నీరు తాగండి</string>
+    <string name="habits_template_walk">నడవండి</string>
+    <string name="habits_template_read">చదవండి</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">అలవాటు సృష్టించండి</string>
+    <string name="habits_water_unit">గ్లాసులు</string>
+    <string name="home_digest">సంఖ్యల్లో మీ రోజు</string>
+    <string name="home_digest_tasks">పనులు</string>
+    <string name="home_digest_overdue">ఆలస్యమైనవి</string>
+    <string name="home_digest_habits">అలవాట్లు</string>
+    <string name="home_digest_next">తదుపరి రిమైండర్</string>
+    <string name="home_capture">పనిని జోడించండి</string>
     <string name="home_settings">సెట్టింగ్‌లు</string>
     <string name="home_right_now">ఇప్పుడే</string>
     <string name="home_open_profile">ప్రొఫైల్ తెరవండి</string>
@@ -64,7 +76,7 @@
     <string name="home_when_notif">సరిపోలే నోటిఫికేషన్ వచ్చినప్పుడు</string>
     <string name="home_overdue">గడువు దాటింది</string>
     <string name="home_due">గడువు %1$s</string>
-    <string name="home_tab_home">హోమ్</string>
+    <string name="home_tab_home">అవలోకనం</string>
     <string name="home_tab_tasks">పనులు</string>
     <string name="home_tab_memory">జ్ఞాపకాలు</string>
     <string name="home_tab_routines">రొటీన్లు</string>
@@ -481,4 +493,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">స్థానం ఎల్లప్పుడూ అనుమతించబడదు, కాబట్టి స్థలాలు మీకు గుర్తు చేయలేవు.</string>
+    <string name="tasks_when_exact">తేదీ మరియు సమయాన్ని సెట్ చేయండి</string>
+    <string name="habits_time_invalid">07:30 వంటి సమయాన్ని ఉపయోగించండి.</string>
+    <string name="tasks_other_date">మరో తేదీ…</string>
+    <string name="tasks_more_options">మరిన్ని ఎంపికలు</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">రోజువారీ లక్ష్యం</string>
+    <string name="habits_unit">యూనిట్</string>
+    <string name="habits_window">విండో</string>
+    <string name="habits_every">ప్రతి</string>
+    <string name="habits_preview">ఈరోజు: %1$s</string>
+    <string name="habits_target_suggested">%1$d ఉపయోగించండి</string>
+    <string name="habits_target_mismatch">ఈ విండో పంపగల రిమైండర్ల కంటే లక్ష్యం ఎక్కువ.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 రిమైండర్</item>
+        <item quantity="other">%1$d రిమైండర్లు</item>
+    </plurals>
+    <string name="habits_silence_today">ఈరోజు నిశ్శబ్దం</string>
+    <string name="habits_progress">%2$dలో %1$d</string>
 </resources>

@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">آب بنوش</string>
+    <string name="habits_template_walk">پیاده‌روی</string>
+    <string name="habits_template_read">بخوان</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">ساخت عادت</string>
+    <string name="habits_water_unit">لیوان</string>
+    <string name="home_digest">روز شما در اعداد</string>
+    <string name="home_digest_tasks">کارها</string>
+    <string name="home_digest_overdue">عقب‌افتاده</string>
+    <string name="home_digest_habits">عادت‌ها</string>
+    <string name="home_digest_next">یادآوری بعدی</string>
+    <string name="home_capture">افزودن یک کار</string>
     <string name="home_settings">تنظیمات</string>
     <string name="home_right_now">همین الان</string>
     <string name="home_open_profile">باز کردن نمایه</string>
@@ -64,7 +76,7 @@
     <string name="home_when_notif">وقتی اعلان مطابقی برسد</string>
     <string name="home_overdue">عقب‌افتاده</string>
     <string name="home_due">موعد %1$s</string>
-    <string name="home_tab_home">خانه</string>
+    <string name="home_tab_home">نمای کلی</string>
     <string name="home_tab_tasks">کارها</string>
     <string name="home_tab_memory">حافظه</string>
     <string name="home_tab_routines">روال‌ها</string>
@@ -481,4 +493,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">مکان همیشه مجاز نیست، بنابراین مکان‌ها نمی‌توانند به شما یادآوری کنند.</string>
+    <string name="tasks_when_exact">تنظیم تاریخ و زمان</string>
+    <string name="habits_time_invalid">زمانی مانند 07:30 وارد کنید.</string>
+    <string name="tasks_other_date">تاریخ دیگر…</string>
+    <string name="tasks_more_options">گزینه‌های بیشتر</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">هدف روزانه</string>
+    <string name="habits_unit">واحد</string>
+    <string name="habits_window">بازه</string>
+    <string name="habits_every">هر</string>
+    <string name="habits_preview">امروز: %1$s</string>
+    <string name="habits_target_suggested">استفاده از %1$d</string>
+    <string name="habits_target_mismatch">هدف بیشتر از یادآوری‌هایی است که این بازه می‌تواند بفرستد.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">۱ یادآوری</item>
+        <item quantity="other">%1$d یادآوری</item>
+    </plurals>
+    <string name="habits_silence_today">امروز ساکت کن</string>
+    <string name="habits_progress">%1$d از %2$d</string>
 </resources>

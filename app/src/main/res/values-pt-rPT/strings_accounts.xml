@@ -317,4 +317,8 @@
     </plurals>
     <string name="share_pause">Pausar</string>
     <string name="share_play">Reproduzir</string>
+    <string name="svc_reminder_rings">Toca durante %1$s s</string>
+    <string name="svc_reminder_every">a cada %1$d min</string>
+    <string name="svc_reminder_dnd">Atravessa Não incomodar e as horas de silêncio</string>
+    <string name="svc_reminder_stream_full">Toca no canal de alarme no volume máximo do telemóvel.</string>
 </resources>

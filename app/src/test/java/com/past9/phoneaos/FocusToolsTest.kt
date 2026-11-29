@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.focus.FocusPlan
+import com.past9.phoneaos.tools.FocusExtendTool
 import com.past9.phoneaos.tools.FocusStartTool
 import com.past9.phoneaos.tools.FocusStatusTool
 import com.past9.phoneaos.tools.FocusStopTool
@@ -82,6 +83,20 @@ class FocusToolsTest {
     @Test fun startClampsTheSize() = runBlocking {
         val started = JSONObject(FocusStartTool(ctx).run(JSONObject().put("label", "estudo").put("minutes", 999), toolCtx))
         assertEquals(FocusPlan.MAX_MINUTES, started.getInt("planned_min"))
+    }
+
+    /** D3: the model can grow a block by five, and is told when 120 leaves no room. */
+    @Test fun extendAddsFiveAndStopsAtTheCeiling() = runBlocking {
+        FocusStartTool(ctx).run(JSONObject().put("label", "estudo").put("minutes", 25), toolCtx)
+        val one = JSONObject(FocusExtendTool(ctx).run(JSONObject(), toolCtx))
+        assertEquals(true, one.getBoolean("ok"))
+        assertEquals(30, one.getInt("planned_min"))
+        // A 120-minute block has no +5 left: the tool says so instead of a silent no-op.
+        db.focus().running()?.let { db.focus().update(it.copy(state = "abandoned", endedAt = 1, pausedAt = null)) }
+        FocusStartTool(ctx).run(JSONObject().put("label", "longo").put("minutes", 120), toolCtx)
+        val ceiling = JSONObject(FocusExtendTool(ctx).run(JSONObject(), toolCtx))
+        assertEquals(true, ceiling.getBoolean("at_ceiling"))
+        assertEquals(120, db.focus().running()!!.plannedMin)
     }
 }
 

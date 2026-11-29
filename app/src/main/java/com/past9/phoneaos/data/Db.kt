@@ -12,6 +12,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** One row in the chat the user sees. `kind` decides how it renders. */
@@ -44,7 +46,7 @@ data class MemoryRow(
     val kind: String = "fact",
     val topics: String = "",
     val pinned: Boolean = false,
-    /** agent | user */
+    /** agent | user | import (MemoryTransfer writes "import"); anything else is shown as Unknown, never guessed. */
     val source: String = "agent",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
@@ -59,6 +61,9 @@ data class GoalRow(
     val status: String = "open",
     val createdAt: Long = System.currentTimeMillis(),
 )
+
+/** The ring length a task starts with: 3.5 s, the delivered default (see [com.past9.phoneaos.triggers.ReminderDnd]). */
+const val DEFAULT_RING_MS: Int = 3_500
 
 @Entity(tableName = "tasks")
 data class TaskRow(
@@ -85,6 +90,8 @@ data class TaskRow(
     val reminderRepeatMin: Int? = null,
     /** Attempts before it stops; null keeps the intensity's default. */
     val reminderMaxTries: Int? = null,
+    /** How long one ring plays, in milliseconds. Clamped to 1..120000 where a ring is started. */
+    val reminderRingMs: Int = DEFAULT_RING_MS,
     /** Minutes the task should take; null = unknown. */
     val estimateMin: Int? = null,
     /** easy | medium | hard */
@@ -100,8 +107,9 @@ data class TaskRow(
 )
 
 /**
- * One open reminder's escalation, so the attempt sequence survives reboot and app update. A task has at
- * most one reminder, so the task id is the key; the row is deleted when the task closes or is snoozed.
+ * One open reminder's escalation, so the attempt sequence survives reboot and app update. A task or a
+ * routine has at most one reminder, so its id is the key (see [com.past9.phoneaos.triggers.Reminders.routineKey]
+ * for the routine key space); the row is deleted when the thing closes, is snoozed or is turned off.
  */
 @Entity(tableName = "reminder_state")
 data class ReminderStateRow(
@@ -117,6 +125,8 @@ data class ReminderStateRow(
     val ack: String = "pending",
     val lastFiredAt: Long = 0L,
     val updatedAt: Long = System.currentTimeMillis(),
+    /** What a routine's run reported, so a later attempt can repeat it after a restart. Empty for tasks. */
+    val body: String = "",
 )
 
 /** A workflow: WHEN (a time or an event) + WHAT (a prompt the agent runs). */
@@ -135,6 +145,18 @@ data class TriggerRow(
     /** event triggers remember what they already saw (e.g. newest Gmail message id) */
     val cursor: String = "",
     val createdAt: Long = System.currentTimeMillis(),
+    /** The alert this routine fires when it runs: gentle | normal | insistent | none. `none` = a plain notification. */
+    val reminder: String = "none",
+    /** default | soft | alarm; null keeps the intensity's own sound. */
+    val reminderSound: String? = null,
+    /** Minutes between attempts; null keeps the intensity's default. */
+    val reminderRepeatMin: Int? = null,
+    /** Attempts before it stops; null keeps the intensity's default. */
+    val reminderMaxTries: Int? = null,
+    /** How long one ring plays, in milliseconds. Clamped to 1..120000 where a ring is started. */
+    val reminderRingMs: Int = DEFAULT_RING_MS,
+    /** Rings through quiet hours and, when insistent, through Do Not Disturb. */
+    val urgent: Boolean = false,
 )
 
 /** A phone notification from an app the user allowed the agent to read. */
@@ -160,8 +182,20 @@ data class HabitRow(
     /** times_per_week only */
     val perWeek: Int = 0,
     val preferredTime: String = "08:00",
+    /** Window start when [windowEnd] is set; "" when there is no window. */
+    val windowEnd: String = "",
+    /** 0 = one reminder; 15..720 = a slot every N minutes inside the window. */
+    val everyMin: Int = 0,
+    /** 1 = done/not done (today's behaviour); 8 = eight glasses. */
+    val dailyTarget: Int = 1,
+    /** "glasses", "pages"; "" = no unit. */
+    val unit: String = "",
+    /** 0 = derive from the window, never above 96. */
+    val maxPerDay: Int = 0,
     /** gentle | normal | insistent | none */
     val reminderIntensity: String = "normal",
+    /** Insistent only: the alert breaks through Do Not Disturb and quiet hours. */
+    val urgent: Boolean = false,
     val active: Boolean = true,
     val createdAt: Long,
     val archivedAt: Long? = null,
@@ -176,6 +210,8 @@ data class HabitCheckinRow(
     val date: String,
     /** done | partial | paused | not_applicable */
     val state: String,
+    /** The truth for dailyTarget > 1; done/partial are presentation. */
+    val count: Int = 0,
     val note: String = "",
     val at: Long,
 )
@@ -267,6 +303,8 @@ data class GeofenceTriggerRow(
 @Dao
 interface NotificationDao {
     @Query("SELECT * FROM notifications ORDER BY postedAt DESC LIMIT :limit") fun recent(limit: Int = 200): Flow<List<NotificationRow>>
+    @Query("SELECT * FROM notifications WHERE id = :id") suspend fun byId(id: Long): NotificationRow?
+    @Query("SELECT * FROM notifications WHERE app = :app ORDER BY postedAt DESC LIMIT 1") suspend fun latestByLabel(app: String): NotificationRow?
     @Query("SELECT * FROM notifications WHERE postedAt > :since ORDER BY postedAt DESC LIMIT :limit") suspend fun since(since: Long, limit: Int = 300): List<NotificationRow>
     @Insert suspend fun insert(n: NotificationRow): Long
     @Query("DELETE FROM notifications WHERE postedAt < :before") suspend fun prune(before: Long)
@@ -300,6 +338,8 @@ interface ChatDao {
     @Insert suspend fun insertTurn(t: TurnRow): Long
     @Query("DELETE FROM turns WHERE thread = :thread") suspend fun clearTurns(thread: String)
     @Query("DELETE FROM turns WHERE thread LIKE 'branch-%'") suspend fun clearBranchTurns()
+    /** A new conversation clears every thread, helpers included: their turns carry ids the undo puts back. */
+    @Query("DELETE FROM turns") suspend fun clearAllTurns()
 }
 
 @Dao
@@ -312,6 +352,40 @@ interface MemoryDao {
     @Insert suspend fun insert(m: MemoryRow): Long
     @Update suspend fun update(m: MemoryRow)
     @Query("DELETE FROM memories WHERE id = :id") suspend fun delete(id: Long)
+
+    /** The whole table's size, for the Memory header and Profile totals: never the rows themselves. */
+    @Query("SELECT COUNT(*) FROM memories") fun countFlow(): Flow<Int>
+    @Query("SELECT COUNT(*) FROM memories") suspend fun count(): Int
+    /** Profile stats: exact memory count touched at or after [from] (0 = all time). */
+    @Query("SELECT COUNT(*) FROM memories WHERE updatedAt >= :from") suspend fun countUpdatedSince(from: Long): Int
+
+    /**
+     * One filtered keyset page. Order is pinned, then newest, then id, and the cursor carries all three so a page
+     * never repeats or skips a row while other rows change. Nothing user-written is concatenated into this SQL.
+     */
+    @Query(
+        "SELECT * FROM memories WHERE (:kind IS NULL OR kind = :kind) " +
+            "AND (:unsorted = 0 OR (',' || lower(replace(topics, ' ', '')) || ',') LIKE '%,unsorted,%') " +
+            "AND (:afterId = 0 OR pinned < :afterPinned OR (pinned = :afterPinned AND (updatedAt < :afterUpdated OR (updatedAt = :afterUpdated AND id < :afterId)))) " +
+            "ORDER BY pinned DESC, updatedAt DESC, id DESC LIMIT :limit"
+    )
+    suspend fun pageFiltered(kind: String?, unsorted: Int, afterId: Long, afterPinned: Int, afterUpdated: Long, limit: Int): List<MemoryRow>
+
+    @Query(
+        "SELECT COUNT(*) FROM memories WHERE (:kind IS NULL OR kind = :kind) " +
+            "AND (:unsorted = 0 OR (',' || lower(replace(topics, ' ', '')) || ',') LIKE '%,unsorted,%')"
+    )
+    suspend fun countFiltered(kind: String?, unsorted: Int): Int
+
+    /** Exact-title matches, in id order: the app UI's duplicate-title authority (no unique index exists). */
+    @Query("SELECT * FROM memories WHERE lower(title) = lower(:title) ORDER BY id LIMIT :limit") suspend fun titleMatches(title: String, limit: Int): List<MemoryRow>
+
+    /** Candidate backlinks by exact `[[title]]` / `[[title|...]]` text; the caller verifies them with linksIn. */
+    @Query("SELECT * FROM memories WHERE id > :afterId AND id != :pageId AND (body LIKE :exact ESCAPE '\\' OR body LIKE :prefixed ESCAPE '\\') ORDER BY id LIMIT :limit")
+    suspend fun backlinkCandidates(pageId: Long, afterId: Long, exact: String, prefixed: String, limit: Int): List<MemoryRow>
+
+    /** A bounded batch read used by bulk delete/restore and the selection snapshot. */
+    @Query("SELECT * FROM memories WHERE id IN (:ids) ORDER BY id") suspend fun byIds(ids: List<Long>): List<MemoryRow>
 }
 
 @Dao
@@ -322,12 +396,6 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE status != 'done' ORDER BY createdAt") suspend fun openTasks(): List<TaskRow>
     @Query("SELECT * FROM tasks ORDER BY createdAt") suspend fun allTasks(): List<TaskRow>
     @Query("SELECT * FROM tasks WHERE goalId = :goalId") suspend fun tasksFor(goalId: Long): List<TaskRow>
-    /**
-     * The goal's next step, in SQL for callers that have many goals: not done, not blocked, and with its
-     * prerequisite (the title of an earlier step of the same goal) already done. `order` is a SQLite keyword.
-     */
-    @Query("SELECT * FROM tasks t WHERE t.goalId = :goalId AND t.status NOT IN ('done', 'blocked') AND (trim(t.prereq) = '' OR EXISTS (SELECT 1 FROM tasks p WHERE p.goalId = t.goalId AND p.status = 'done' AND lower(trim(p.title)) = lower(trim(t.prereq)))) ORDER BY t.`order`, t.id LIMIT 1")
-    suspend fun nextStep(goalId: Long): TaskRow?
     @Query("SELECT * FROM tasks WHERE id = :id") suspend fun task(id: Long): TaskRow?
     @Query("SELECT * FROM goals WHERE id = :id") suspend fun goal(id: Long): GoalRow?
     @Insert suspend fun insertGoal(g: GoalRow): Long
@@ -372,7 +440,7 @@ interface HabitDao {
     /** One window read for the whole screen, never a query per habit. */
     @Query("SELECT * FROM habit_checkins WHERE date >= :from ORDER BY habitId, date") suspend fun checkinsSince(from: String): List<HabitCheckinRow>
     /** The whole history for the screen, one subscription instead of a query per habit. */
-    @Query("SELECT * FROM habit_checkins ORDER BY habitId, date") fun checkinsFlow(): Flow<List<HabitCheckinRow>>
+    @Query("SELECT * FROM habit_checkins WHERE date >= :from ORDER BY habitId, date") fun checkinsFlow(from: String = ""): Flow<List<HabitCheckinRow>>
 }
 
 @Dao
@@ -396,7 +464,8 @@ interface InboxDao {
     @Query("SELECT * FROM inbox_items WHERE state = :state AND (:after = 0 OR id < :after) ORDER BY receivedAt DESC LIMIT :limit")
     suspend fun page(state: String, limit: Int, after: Long = 0): List<InboxItemRow>
     @Query("SELECT * FROM inbox_items WHERE state = 'new' ORDER BY receivedAt DESC LIMIT :limit") fun needsFlow(limit: Int = 3): Flow<List<InboxItemRow>>
-    @Query("SELECT * FROM inbox_items ORDER BY receivedAt DESC LIMIT 300") fun flow(): Flow<List<InboxItemRow>>
+    @Query("SELECT * FROM inbox_items WHERE state = 'new' AND triagedAt = 0 ORDER BY receivedAt DESC LIMIT :limit") suspend fun untriaged(limit: Int): List<InboxItemRow>
+    @Query("SELECT * FROM inbox_items ORDER BY receivedAt DESC LIMIT :limit") fun flow(limit: Int = 300): Flow<List<InboxItemRow>>
     @Query("SELECT * FROM inbox_items ORDER BY receivedAt DESC LIMIT :limit") suspend fun recent(limit: Int): List<InboxItemRow>
     @Query("SELECT COUNT(*) FROM inbox_items WHERE state = :state") suspend fun count(state: String): Int
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(item: InboxItemRow): Long
@@ -432,7 +501,7 @@ interface PlaceDao {
         HabitRow::class, HabitCheckinRow::class, FocusSessionRow::class, DayPlanRow::class, InboxItemRow::class,
         PlaceRow::class, GeofenceTriggerRow::class,
     ],
-    version = 5,
+    version = 9,
     exportSchema = true,
 )
 abstract class AppDb : RoomDatabase() {
@@ -450,9 +519,66 @@ abstract class AppDb : RoomDatabase() {
     abstract fun places(): PlaceDao
 
     companion object {
+        /**
+         * 5 → 6: a task can say how long its own reminder rings. Additive and defaulted, so every existing task keeps
+         * the 3.5 second ring it already had; the linked mirror runs the same step.
+         */
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN reminderRingMs INTEGER NOT NULL DEFAULT $DEFAULT_RING_MS")
+            }
+        }
+
+        /**
+         * 6 → 7: a habit can ask for a target, a window and a cadence, and a check-in can count. Every column is
+         * defaulted, so existing rows keep today's behaviour exactly; a done check-in becomes one count.
+         */
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE habits ADD COLUMN windowEnd TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE habits ADD COLUMN everyMin INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE habits ADD COLUMN dailyTarget INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE habits ADD COLUMN unit TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE habits ADD COLUMN maxPerDay INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE habit_checkins ADD COLUMN `count` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE habit_checkins SET `count` = 1 WHERE state = 'done'")
+            }
+        }
+
+        /**
+         * 7 → 8: a routine can escalate the alert it posts when it runs, with the same values a task reminder
+         * has, and an escalation keeps the routine's text so later attempts can repeat it. Every column is
+         * defaulted: an existing routine keeps today's plain notification (`none`) and no task changes.
+         */
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE triggers ADD COLUMN reminder TEXT NOT NULL DEFAULT 'none'")
+                db.execSQL("ALTER TABLE triggers ADD COLUMN reminderSound TEXT")
+                db.execSQL("ALTER TABLE triggers ADD COLUMN reminderRepeatMin INTEGER")
+                db.execSQL("ALTER TABLE triggers ADD COLUMN reminderMaxTries INTEGER")
+                db.execSQL("ALTER TABLE triggers ADD COLUMN reminderRingMs INTEGER NOT NULL DEFAULT $DEFAULT_RING_MS")
+                db.execSQL("ALTER TABLE triggers ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE reminder_state ADD COLUMN body TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /**
+         * 8 → 9: an insistent habit can ask to break through Do Not Disturb and quiet hours, the same word a
+         * task reminder uses. Defaulted, so every existing habit keeps today's behaviour.
+         */
+        val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE habits ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun open(context: Context): AppDb =
-            // Pre-release: no installed users yet, so schema changes simply rebuild. Real migrations from 1.0.
-            Room.databaseBuilder(context, AppDb::class.java, "agent.db").fallbackToDestructiveMigration(true).build()
+            // Pre-release: no installed users yet, so a schema gap older than the last step simply rebuilds.
+            // The shipped step itself is additive, so an upgrade keeps tasks, memory and routines.
+            Room.databaseBuilder(context, AppDb::class.java, "agent.db")
+                .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .fallbackToDestructiveMigration(true)
+                .build()
         fun inMemory(context: Context): AppDb =
             Room.inMemoryDatabaseBuilder(context, AppDb::class.java).allowMainThreadQueries().build()
     }

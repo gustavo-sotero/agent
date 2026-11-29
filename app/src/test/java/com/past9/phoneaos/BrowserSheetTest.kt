@@ -59,13 +59,17 @@ class BrowserSheetTest(private val dark: Boolean) {
     private class Fake(var list: List<String> = IsolatedOrigins.DEFAULT, var voice: Boolean = false, var numbers: List<String> = emptyList(), var testOn: Boolean = false) {
         val actions = BrowserSettingsActions(
             origins = { list },
-            addOrigin = { typed -> IsolatedOrigins.add(list, typed).let { (l, why) -> list = l; why } },
+            addOrigin = { typed -> IsolatedOrigins.add(list, typed).let { (l, bad) -> list = l; bad } },
             removeOrigin = { o -> list = IsolatedOrigins.remove(list, o) },
             callVoiceOn = { voice }, setCallVoiceOn = { voice = it },
             testNumbers = { numbers },
-            addTestNumber = { typed -> CallTestAccounts.add(numbers, typed).let { (l, why) -> numbers = l; why } },
+            addTestNumber = { typed -> CallTestAccounts.addTyped(numbers, typed).let { (l, bad) -> numbers = l; bad } },
             removeTestNumber = { n -> numbers = CallTestAccounts.remove(numbers, n); if (numbers.isEmpty()) testOn = false },
             testCallingOn = { testOn && numbers.isNotEmpty() }, setTestCallingOn = { on -> if (!on || numbers.isNotEmpty()) testOn = on },
+            canRestore = { true },
+            restoreOrigin = { o, i -> val (l, ok) = IsolatedOrigins.restore(list, o, i); list = l; ok },
+            canRestoreTestNumber = { true },
+            restoreTestNumber = { n, i, wasOn -> val (l, ok) = CallTestAccounts.restore(numbers, n, i); numbers = l; if (ok) testOn = wasOn; ok },
         )
     }
 

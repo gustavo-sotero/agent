@@ -129,10 +129,15 @@ class ComposioClient(
         return created.optJSONObject("auth_config")?.optString("id")?.takeIf { it.isNotBlank() } ?: created.getString("id")
     }
 
-    /** Start connecting an app. Returns the link the user opens to sign in to that app. */
-    suspend fun connect(toolkit: String): String {
+    /** Start connecting an app. Returns the valid local link and, when the service gave one, its account id. */
+    suspend fun connect(toolkit: String): com.past9.phoneaos.connections.ConnectStart {
         val res = post("/connected_accounts/link", JSONObject().put("auth_config_id", authConfigFor(toolkit)).put("user_id", userId))
-        return res.optString("redirect_url").ifBlank { throw ProviderException("Composio returned no sign-in link for $toolkit") }
+        val url = res.optString("redirect_url").trim()
+        if (!com.past9.phoneaos.connections.PendingAuthStore.isValidHttpsUrl(url)) {
+            throw ProviderException("Composio returned no valid sign-in link for $toolkit")
+        }
+        val account = listOf("connected_account_id", "account_id", "id").firstNotNullOfOrNull { k -> res.optString(k).takeIf { it.isNotBlank() && it != "null" } }.orEmpty()
+        return com.past9.phoneaos.connections.ConnectStart(url, account)
     }
 
     suspend fun disconnect(connectionId: String) = withContext(Dispatchers.IO) {
@@ -180,7 +185,8 @@ class AppsConnectTool(private val c: ComposioClient, private val openLink: suspe
         val name = req.name
         val a = ctx.ask(req.text, ConnectRequest.OPTIONS)
         if (a != "Connect") return if (a == null) "Nobody around to approve connecting $slug." else "The user doesn't want to connect $slug right now."
-        val link = c.connect(slug)
+        val start = c.connect(slug)
+        val link = start.redirectUrl
         openLink(slug, link)
         val id = ctx.activity("Waiting for you to sign in to $name", JSONObject().put("tool", "apps").put("link", link))
         val deadline = System.currentTimeMillis() + 5 * 60_000

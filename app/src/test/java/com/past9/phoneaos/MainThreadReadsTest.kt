@@ -29,6 +29,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 
 /**
  * The regression this catches: a screen kept the blocking call in its own body and only wrapped a copy in a loader.
@@ -131,5 +132,21 @@ class MainThreadReadsTest {
         assertEquals("the runs list must not scan apps in composition", 0, afterScreen)
         rule.waitForIdle()
         assertEquals(firstAsk, 0, pmCalls)
+    }
+
+    /**
+     * The new Appendix H loaders follow the same rule: the report reads through rememberLoaded, and the recordings
+     * folder/take queue read through Loads.io, never in a composable body or a remember block.
+     */
+    @Test fun theReportAndRecordingsLoadersStayOffTheMainThread() {
+        val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
+        val report = File(root, "com/past9/phoneaos/ui/screens/Report.kt").readText()
+        assertTrue("the report must load through rememberLoaded", report.contains("rememberLoaded(path, retryTick)"))
+        assertTrue("and never read the file in composition", !report.contains("File(path).readText()"))
+        val recordings = File(root, "com/past9/phoneaos/ui/screens/Recordings.kt").readText()
+        assertTrue("the recordings folder is read through Loads.io", recordings.contains("withContext(Loads.io)"))
+        assertTrue("the list read is inside the off-main helper", recordings.contains("suspend fun readAll"))
+        val helper = File(root, "com/past9/phoneaos/ui/screens/HelperRoster.kt").readText()
+        assertTrue("the helper roster keeps its model reload in the caller's coroutine path", helper.contains("onRetry"))
     }
 }

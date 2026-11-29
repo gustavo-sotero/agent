@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">தண்ணீர் குடி</string>
+    <string name="habits_template_walk">நட</string>
+    <string name="habits_template_read">படி</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">பழக்கத்தை உருவாக்கு</string>
+    <string name="habits_water_unit">கண்ணாடிகள்</string>
+    <string name="home_digest">எண்களில் உங்கள் நாள்</string>
+    <string name="home_digest_tasks">பணிகள்</string>
+    <string name="home_digest_overdue">தாமதமானவை</string>
+    <string name="home_digest_habits">பழக்கங்கள்</string>
+    <string name="home_digest_next">அடுத்த நினைவூட்டல்</string>
+    <string name="home_capture">பணியைச் சேர்</string>
     <string name="home_settings">அமைப்புகள்</string>
     <string name="home_right_now">இப்போது</string>
     <string name="home_open_profile">சுயவிவரத்தைத் திற</string>
@@ -64,7 +76,7 @@
     <string name="home_when_notif">பொருந்தும் அறிவிப்பு வரும்போது</string>
     <string name="home_overdue">தாமதமானது</string>
     <string name="home_due">நிலுவை %1$s</string>
-    <string name="home_tab_home">முகப்பு</string>
+    <string name="home_tab_home">மேலோட்டம்</string>
     <string name="home_tab_tasks">பணிகள்</string>
     <string name="home_tab_memory">நினைவு</string>
     <string name="home_tab_routines">வழக்கங்கள்</string>
@@ -481,4 +493,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">இருப்பிடம் எப்போதும் அனுமதிக்கப்படவில்லை, எனவே இடங்கள் உங்களை நினைவூட்ட முடியாது.</string>
+    <string name="tasks_when_exact">தேதி மற்றும் நேரத்தை அமைக்கவும்</string>
+    <string name="habits_time_invalid">07:30 போன்ற நேரத்தைப் பயன்படுத்தவும்.</string>
+    <string name="tasks_other_date">வேறு தேதி…</string>
+    <string name="tasks_more_options">மேலும் விருப்பங்கள்</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">தினசரி இலக்கு</string>
+    <string name="habits_unit">அளவு</string>
+    <string name="habits_window">சாளரம்</string>
+    <string name="habits_every">ஒவ்வொரு</string>
+    <string name="habits_preview">இன்று: %1$s</string>
+    <string name="habits_target_suggested">%1$d பயன்படுத்து</string>
+    <string name="habits_target_mismatch">இந்தச் சாளரம் அனுப்பக்கூடிய நினைவூட்டல்களை விட இலக்கு அதிகம்.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 நினைவூட்டல்</item>
+        <item quantity="other">%1$d நினைவூட்டல்கள்</item>
+    </plurals>
+    <string name="habits_silence_today">இன்று அமைதியாக்கு</string>
+    <string name="habits_progress">%2$d இல் %1$d</string>
 </resources>

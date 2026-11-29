@@ -303,4 +303,8 @@
     </plurals>
     <string name="share_pause">Kwụsị</string>
     <string name="share_play">Kpọọ</string>
+    <string name="svc_reminder_rings">Na-ada %1$s s</string>
+    <string name="svc_reminder_every">kwa %1$d min</string>
+    <string name="svc_reminder_dnd">Na-agafe Enweghi nsogbu na oge dị jụụ</string>
+    <string name="svc_reminder_stream_full">Ọ na-ada na ọwa mkpu na olu kachasị elu nke ekwe ntị.</string>
 </resources>

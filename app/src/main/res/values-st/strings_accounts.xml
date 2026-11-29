@@ -314,4 +314,8 @@
     </plurals>
     <string name="share_pause">Ema</string>
     <string name="share_play">Bapala</string>
+    <string name="svc_reminder_rings">E lla %1$s s</string>
+    <string name="svc_reminder_every">ka %1$d min</string>
+    <string name="svc_reminder_dnd">E feta ho Se ke oa tshwenya le linako tse khutsitseng</string>
+    <string name="svc_reminder_stream_full">E bapala mo mokgweng wa alamo ka modumo o phahameng wa fono.</string>
 </resources>

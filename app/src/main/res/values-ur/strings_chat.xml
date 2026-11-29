@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">آپ کا دن</string>
+    <string name="ui_drawer_agent">ایجنٹ</string>
     <string name="chat_earlier_messages">پچھلے پیغامات</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d نیا</item>
@@ -195,4 +197,11 @@
     <string name="openui_sent">بھیج دیا گیا</string>
     <string name="openui_rated">%1$s ریٹنگ 5 میں سے</string>
     <string name="openui_rated_reviews">%1$s ریٹنگ 5 میں سے، %2$s جائزے</string>
+    <string name="chat_sending">بھیجا جا رہا ہے</string>
+    <string name="chat_preparing_voice">آپ کا صوتی پیغام تیار ہو رہا ہے</string>
+    <string name="chat_photo_removed">تصویر ہٹا دی گئی۔</string>
+    <string name="chat_document_removed">دستاویز ہٹا دی گئی۔</string>
+    <string name="chat_history_position">%3$d میں سے %1$d–%2$d</string>
+    <string name="chat_history_beginning">شروع</string>
+    <string name="chat_history_later">اگلے پیغامات</string>
 </resources>

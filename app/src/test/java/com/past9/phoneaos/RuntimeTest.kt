@@ -411,4 +411,21 @@ class RuntimeTest {
         rt.send("hi"); waitIdle(rt)
         assertEquals("Your API key was rejected. Check it in Settings.", db.chat().all().first().last().text)
     }
+
+    @Test fun dismissingAHelperLeavesAStoppedRowAndOffersNoUndo() = runBlocking {
+        val rt = runtime(ScriptedProvider())
+        val id = db.chat().insert(ChatItem(kind = "helper", text = "Check the flights", meta = JSONObject().put("label", "Helper 1").toString(), createdAt = System.currentTimeMillis()))
+        rt.dismissHelper(id)
+        val deadline = System.currentTimeMillis() + 5_000
+        var meta = JSONObject()
+        while (System.currentTimeMillis() < deadline) {
+            meta = JSONObject(db.chat().get(id)?.meta ?: "{}")
+            if (meta.optString("state") == "stopped") break
+            delay(20)
+        }
+        assertEquals("stopped", meta.optString("state"))
+        assertTrue("it carries when it ended", meta.optLong("endedAt") > 0)
+        assertFalse("no undo is promised for stopped external work", meta.has("undo"))
+        assertFalse("and no restart is promised", meta.has("restart"))
+    }
 }

@@ -14,7 +14,6 @@ object ReminderDnd {
      * into an alarm; opening the app stops it sooner, and the next attempt is already armed either way.
      */
     const val RING_MS = 3_500L
-
     /** However the ring is started, it never holds the phone longer than this. */
     const val RING_CAP_MS = 120_000L
 
@@ -38,5 +37,6 @@ object ReminderDnd {
     /** Only insistent reminders ring; the ring is also what makes them audible in Priority only and Alarms only. */
     fun shouldRing(rule: ReminderEscalation.Rule): Boolean = rule.intensity == ReminderEscalation.INSISTENT
 
-    fun ringMs(rule: ReminderEscalation.Rule): Long = if (shouldRing(rule)) RING_MS.coerceAtMost(RING_CAP_MS) else 0L
+    fun ringMs(rule: ReminderEscalation.Rule): Long =
+        if (shouldRing(rule)) rule.ringMs.coerceIn(1, ReminderEscalation.RING_CAP).toLong() else 0L
 }

@@ -21,7 +21,7 @@ object InboxCollect {
         for (n in rows) {
             if (n.pkg !in allowed) continue
             if (InboxRules.decide(n, muted) is InboxVerdict.Drop) continue
-            val ref = n.id.toString()
+            val ref = InboxRules.ref(n)
             if (db.inbox().byRef("notification", ref) != null) continue
             db.inbox().upsert(
                 InboxItemRow(

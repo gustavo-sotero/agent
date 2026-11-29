@@ -71,4 +71,15 @@ class CommitmentFlowTest {
         assertEquals(begin - 15 * 60_000L, late!!.at)
         assertTrue(late.urgent)
     }
+
+    @Test fun startMarkStillTellsInTheInstantAfterItsAlarm() = runBlocking {
+        val begin = System.currentTimeMillis() + 3 * 3_600_000L
+        val wake = com.past9.phoneaos.triggers.Wake(
+            reason = "Dentist starts now", job = "", at = begin,
+            check = com.past9.phoneaos.triggers.Check(com.past9.phoneaos.triggers.Check.HEADS_UP),
+            source = "calendar", key = "start:901:$begin", since = begin,
+        )
+        val probe = Wakes.Probes(ctx).check(wake, begin + 1)
+        assertTrue(probe is com.past9.phoneaos.triggers.Probe.Tell)
+    }
 }

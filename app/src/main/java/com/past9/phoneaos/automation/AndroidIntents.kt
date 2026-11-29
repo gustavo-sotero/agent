@@ -220,6 +220,59 @@ object IntentRules {
             Pair(parts[0], parts.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: "*")
         }.filter { it.action.isNotEmpty() }.distinct()
 
+    private val BARE_ACTION = Regex("^[A-Za-z0-9_.-]+$")
+    private val COMPONENT = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)*/[A-Za-z0-9_.$]*$")
+    private val PACKAGE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+
+    /**
+     * The strict editor gate: every line that would look active but never match. Blank and # lines are skipped, a line
+     * without "|" keeps the existing "*" meaning, and the "package/class" component form [pairLine] emits stays valid.
+     *
+     * An action must be namespaced, as Android itself requires (a framework action starts with android., an app's own
+     * with its package): a bare word like "send" can never match an intent, so it is rejected instead of silently ignored.
+     * [installed] (package names, or null to skip the check) rejects a package this phone does not have.
+     */
+    fun problems(text: String?, installed: Set<String>? = null): List<RuleProblem.Intent> {
+        val out = mutableListOf<RuleProblem.Intent>()
+        text.orEmpty().lines().forEachIndexed { index, raw ->
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) return@forEachIndexed
+            val pipes = line.count { it == '|' }
+            val parts = line.split('|').map { it.trim() }
+            val action = parts[0]
+            when {
+                action.isEmpty() -> out += RuleProblem.Intent(index + 1, IntentRuleError.EMPTY_ACTION)
+                COMPONENT.matches(action) -> Unit
+                !BARE_ACTION.matches(action) -> out += RuleProblem.Intent(index + 1, IntentRuleError.INVALID_ACTION)
+                '.' !in action -> out += RuleProblem.Intent(index + 1, IntentRuleError.UNKNOWN_ACTION)
+            }
+            if (pipes > 1) {
+                out += RuleProblem.Intent(index + 1, IntentRuleError.INVALID_PACKAGE)
+            } else {
+                val pkg = if (pipes == 0) "*" else parts[1]
+                when {
+                    pkg == "*" -> Unit
+                    !PACKAGE.matches(pkg) -> out += RuleProblem.Intent(index + 1, IntentRuleError.INVALID_PACKAGE)
+                    installed != null && pkg !in installed -> out += RuleProblem.Intent(index + 1, IntentRuleError.UNKNOWN_PACKAGE)
+                }
+            }
+        }
+        return out
+    }
+
+    /**
+     * The parsed summary of an allowlist, for the editor to show what it understood: one pair per line, with the app the
+     * rule is for (or "any app"), and how many lines were skipped.
+     */
+    fun summary(text: String?): IntentSummary {
+        val pairs = parseAllowlist(text)
+        return IntentSummary(pairs, text.orEmpty().lines().count { l -> l.trim().isNotEmpty() && !l.trim().startsWith("#") && problems(l.trim()).isNotEmpty() })
+    }
+
+    data class IntentSummary(val pairs: List<Pair>, val rejected: Int) {
+        val anyApp: Int get() = pairs.count { it.pkg == "*" }
+    }
+
     /** The line the user adds to stop being asked about this one. */
     fun pairLine(spec: IntentSpec): String = "${spec.action.ifBlank { spec.component }} | ${spec.targetPackage.ifBlank { "*" }}"
 

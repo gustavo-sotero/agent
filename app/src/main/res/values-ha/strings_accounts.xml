@@ -305,4 +305,8 @@
     </plurals>
     <string name="share_pause">Dakata</string>
     <string name="share_play">Kunna</string>
+    <string name="svc_reminder_rings">Yana ƙara %1$s s</string>
+    <string name="svc_reminder_every">kowane %1$d min</string>
+    <string name="svc_reminder_dnd">Yana wuce Kada a dame ni da lokutan shiru</string>
+    <string name="svc_reminder_stream_full">Yana kunnawa a hanyar ƙararrawa a mafi girman ƙarar wayar.</string>
 </resources>

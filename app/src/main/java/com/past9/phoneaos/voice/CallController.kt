@@ -62,12 +62,11 @@ class CallController(
         fun openQuestion(items: List<com.past9.phoneaos.data.ChatItem>): com.past9.phoneaos.data.ChatItem? =
             items.lastOrNull { (it.kind == "question" || it.kind == "approval") && !JSONObject(it.meta).has("answer") }
 
-        fun isApproval(i: com.past9.phoneaos.data.ChatItem) = i.kind == "approval" || i.text.startsWith("APPROVAL|") ||
-            runCatching { JSONObject(i.meta).optString("remoteKind") }.getOrNull() == "approval"
+        fun isApproval(i: com.past9.phoneaos.data.ChatItem) = com.past9.phoneaos.ui.screens.Approval.isApproval(i)
 
         /** What an approval card asks, in a few words ("send the invoice to Shey"). */
         fun approvalWhat(i: com.past9.phoneaos.data.ChatItem): String =
-            if (i.text.startsWith("APPROVAL|")) i.text.split("|").getOrElse(1) { "" }.trim() else i.text.trim()
+            com.past9.phoneaos.ui.screens.Approval.of(i).summary.trim()
 
         /** The user really said yes to it, in their own words on the call: the only way an approval goes through by voice. */
         fun saidYes(words: String): Boolean {
@@ -264,7 +263,7 @@ class CallController(
             (if (waiting != null) "\n\nWaiting on the user right now (bring it up early): ${cardPrompt(waiting)}" else "")
         // Ended (or timed out, or replaced by a newer call) while the token was on its way: nothing to start.
         if (!core.current(g)) return
-        callStart = System.currentTimeMillis(); callLines.clear(); callTimes.clear()
+        callStart = core.state.value.startedAt.takeIf { it > 0 } ?: System.currentTimeMillis(); callLines.clear(); callTimes.clear()
         serviceUp = true
         CallService.start(context, phoneMic = watchAudio?.phoneMic != false)
         // A computer's token is locked to the Live model its key reaches, so the call uses that model.
@@ -504,6 +503,9 @@ class CallController(
     fun probeTool(name: String, args: JSONObject) { onEvent(LiveSession.Event.ToolCall("probe-" + System.currentTimeMillis(), name, args)) }
 
     fun toggleMute() { if (!state.value.active) return; val m = !state.value.muted; live?.setMuted(m); core.muted(m) }
+
+    /** Stop the agent's current reply; the call stays active and the next turn speaks normally. */
+    fun stopSpeaking() { live?.stopSpeaking() }
 
     /** End, back and the notification's End all come here. It never waits on the socket. */
     fun end() { starting?.cancel(); starting = null; core.end() }

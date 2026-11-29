@@ -314,4 +314,8 @@
     </plurals>
     <string name="share_pause">ਰੋਕੋ</string>
     <string name="share_play">ਚਲਾਓ</string>
+    <string name="svc_reminder_rings">%1$s ਸਕਿੰਟ ਵੱਜਦਾ ਹੈ</string>
+    <string name="svc_reminder_every">ਹਰ %1$d ਮਿੰਟ</string>
+    <string name="svc_reminder_dnd">ਪਰੇਸ਼ਾਨ ਨਾ ਕਰੋ ਅਤੇ ਸ਼ਾਂਤ ਸਮਿਆਂ ਵਿੱਚੋਂ ਲੰਘਦਾ ਹੈ</string>
+    <string name="svc_reminder_stream_full">ਫ਼ੋਨ ਦੀ ਵੱਧ ਤੋਂ ਵੱਧ ਆਵਾਜ਼ ਤੇ ਅਲਾਰਮ ਸਟ੍ਰੀਮ ਤੇ ਵੱਜਦਾ ਹੈ।</string>
 </resources>

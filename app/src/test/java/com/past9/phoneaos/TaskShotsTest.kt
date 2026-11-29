@@ -99,7 +99,7 @@ class TaskShotsTest(private val dark: Boolean) {
     }
 
     @Test fun addTaskSheetWithReminderChoice() = shot("add") {
-        AddTaskSheet({}, {}) { _, _, _ -> }
+        AddTaskSheet({}, {}) { _ -> }
     }
 
     /** The sheet's second face: the fields that make a task editable from the list. */
@@ -120,10 +120,10 @@ class TaskShotsTest(private val dark: Boolean) {
 
     /** Writing then clearing the title is what makes the hint appear: a primary button that is off says why. */
     @Test fun addTaskSheetWithAnEmptyTitle() = shotAfter("add-invalid", then = {
-        rule.onNode(hasSetTextAction()).performTextInput("a")
-        rule.onNode(hasSetTextAction()).performTextClearance()
+        rule.onAllNodes(hasSetTextAction())[0].performTextInput("a")
+        rule.onAllNodes(hasSetTextAction())[0].performTextClearance()
     }) {
-        AddTaskSheet({}, {}) { _, _, _ -> }
+        AddTaskSheet({}, {}) { _ -> }
     }
 
     /** The done list never renders the whole history: it says how many of the total it is showing. */

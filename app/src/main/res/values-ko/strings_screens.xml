@@ -1,5 +1,17 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <string name="habits_template_water">물 마시기</string>
+    <string name="habits_template_walk">산책</string>
+    <string name="habits_template_read">독서</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">습관 만들기</string>
+    <string name="habits_water_unit">잔</string>
+    <string name="home_digest">숫자로 보는 오늘</string>
+    <string name="home_digest_tasks">할 일</string>
+    <string name="home_digest_overdue">기한 지남</string>
+    <string name="home_digest_habits">습관</string>
+    <string name="home_digest_next">다음 알림</string>
+    <string name="home_capture">할 일 추가</string>
     <string name="home_settings">설정</string>
     <string name="home_right_now">지금</string>
     <string name="home_open_profile">프로필 열기</string>
@@ -61,7 +73,7 @@
     <string name="home_when_notif">조건에 맞는 알림이 도착했을 때</string>
     <string name="home_overdue">기한 초과</string>
     <string name="home_due">기한 %1$s</string>
-    <string name="home_tab_home">홈</string>
+    <string name="home_tab_home">개요</string>
     <string name="home_tab_tasks">할 일</string>
     <string name="home_tab_memory">메모리</string>
     <string name="home_tab_routines">루틴</string>
@@ -464,4 +476,21 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">위치가 항상 허용되지 않아 장소가 알림을 보낼 수 없습니다.</string>
+    <string name="tasks_when_exact">날짜와 시간 설정</string>
+    <string name="habits_time_invalid">07:30 같은 시각을 사용하세요.</string>
+    <string name="tasks_other_date">다른 날짜…</string>
+    <string name="tasks_more_options">추가 옵션</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">일일 목표</string>
+    <string name="habits_unit">단위</string>
+    <string name="habits_window">시간대</string>
+    <string name="habits_every">매</string>
+    <string name="habits_preview">오늘: %1$s</string>
+    <string name="habits_target_suggested">%1$d 사용</string>
+    <string name="habits_target_mismatch">목표가 이 시간대에 보낼 수 있는 알림 수보다 많습니다.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="other">알림 %1$d개</item>
+    </plurals>
+    <string name="habits_silence_today">오늘 알림 끄기</string>
+    <string name="habits_progress">%2$d 중 %1$d</string>
 </resources>

@@ -11,11 +11,9 @@ interface KeywordEngine {
     fun close()
 }
 
-/** How easily the phrase is accepted. Three steps, as in the settings sheet. */
-enum class Sensitivity(val label: String, val line: String) {
-    LOW("Strict", "Fewest false wake-ups. You may need to speak up."),
-    MEDIUM("Balanced", "Right for most rooms."),
-    HIGH("Easy", "Hears you from further away. Wakes by mistake more often.");
+/** How easily the phrase is accepted. Three steps, as in the settings sheet; the words live in the resources. */
+enum class Sensitivity {
+    LOW, MEDIUM, HIGH;
 
     companion object { fun of(name: String?): Sensitivity = entries.firstOrNull { it.name == name } ?: MEDIUM }
 }

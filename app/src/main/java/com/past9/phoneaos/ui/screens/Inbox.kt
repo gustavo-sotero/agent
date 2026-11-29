@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -15,15 +16,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddTask
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,6 +41,11 @@ import com.past9.phoneaos.R
 import com.past9.phoneaos.data.InboxItemRow
 import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.ChoiceChips
+import com.past9.phoneaos.ui.ChoiceSheet
+import com.past9.phoneaos.ui.ConfirmSheet
+import com.past9.phoneaos.ui.MinTarget
+import com.past9.phoneaos.ui.SheetChoice
+import com.past9.phoneaos.ui.SnoozeSheet
 import com.past9.phoneaos.ui.StatusPill
 import com.past9.phoneaos.ui.SubScreen
 import com.past9.phoneaos.ui.sidePad
@@ -61,9 +72,17 @@ fun InboxScreen(
     actions: InboxActions,
     bottomPadding: Dp = 120.dp,
     startFilter: String = "new",
+    hasMore: Boolean = false,
+    onMore: () -> Unit = {},
 ) {
     var filter by rememberSaveable { mutableStateOf(startFilter) }
+    // The card's sheets live at screen level, outside the list: a sheet inside a lazy item would be
+    // measured with the item's infinite height (and every preview of it would break).
+    var sheetFor by rememberSaveable { mutableStateOf<Long?>(null) }
+    var snoozing by rememberSaveable { mutableStateOf<Long?>(null) }
+    var muteAsk by rememberSaveable { mutableStateOf<Long?>(null) }
     val shown = when (filter) {
+        "all" -> items
         "snoozed" -> items.filter(::snoozed)
         "done" -> items.filter(::done)
         else -> items.filter(::waiting)
@@ -83,6 +102,9 @@ fun InboxScreen(
                 ChoiceChips(
                     listOf(
                         Triple("new", stringResource(R.string.inbox_filter_new), null),
+                        // Every item, whatever its state: the "Tudo" view, on the same translated word
+                        // the memory screen already uses for "All" (no second copy of the word).
+                        Triple("all", stringResource(R.string.memory_all), null),
                         Triple("snoozed", stringResource(R.string.inbox_filter_snoozed), null),
                         Triple("done", stringResource(R.string.inbox_filter_done), null),
                     ),
@@ -108,13 +130,54 @@ fun InboxScreen(
                     )
                 }
             }
-            items(shown, key = { it.id }) { item -> InboxCard(item, actions) }
+            items(shown, key = { it.id }) { item -> InboxCard(item, actions) { sheetFor = item.id } }
+            // Composed only when the reader reaches the end, which is when more rows are due.
+            if (hasMore) {
+                item(key = "more") { LaunchedEffect(shown.size) { onMore() } }
+            }
         }
     }
+    val chosen = items.firstOrNull { it.id == sheetFor }
+    if (chosen != null) ChoiceSheet(
+        Icons.Rounded.MoreHoriz,
+        stringResource(R.string.inbox_title),
+        chosen.title,
+        listOf(
+            SheetChoice("snooze", stringResource(R.string.inbox_snooze), stringResource(R.string.inbox_snooze_line), Icons.Rounded.Schedule),
+            SheetChoice("archive", stringResource(R.string.inbox_archive), stringResource(R.string.inbox_archive_line), Icons.Rounded.Archive),
+            SheetChoice("mute", stringResource(R.string.inbox_mute), stringResource(R.string.inbox_mute_line), Icons.Rounded.NotificationsOff),
+        ),
+        onPick = { c ->
+            sheetFor = null
+            when (c.id) {
+                "snooze" -> snoozing = chosen.id
+                "archive" -> actions.onArchive(chosen)
+                "mute" -> muteAsk = chosen.id
+            }
+        },
+        onDismiss = { sheetFor = null },
+    )
+    val toSnooze = items.firstOrNull { it.id == snoozing }
+    if (toSnooze != null) SnoozeSheet(
+        title = toSnooze.title,
+        onDismiss = { snoozing = null },
+        onPick = { minutes -> snoozing = null; actions.onSnooze(toSnooze, minutes) },
+    )
+    val toMute = items.firstOrNull { it.id == muteAsk }
+    if (toMute != null) ConfirmSheet(
+        icon = Icons.Rounded.NotificationsOff,
+        eyebrow = stringResource(R.string.inbox_title),
+        title = stringResource(R.string.inbox_mute_confirm),
+        line = stringResource(R.string.inbox_mute_confirm_line, toMute.app.ifBlank { stringResource(R.string.inbox_title) }),
+        confirm = stringResource(R.string.inbox_mute),
+        destructive = true,
+        onConfirm = { muteAsk = null; actions.onMute(toMute) },
+        onDismiss = { muteAsk = null },
+    )
 }
 
 @Composable
-private fun InboxCard(item: InboxItemRow, actions: InboxActions) {
+private fun InboxCard(item: InboxItemRow, actions: InboxActions, onMore: () -> Unit) {
     AppCard(padding = PaddingValues(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -150,23 +213,26 @@ private fun InboxCard(item: InboxItemRow, actions: InboxActions) {
                 color = MaterialTheme.colorScheme.primary,
             )
         }
+        if (item.state == "snoozed" && item.snoozedUntil != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                stringResource(R.string.inbox_snoozed_until, dueLabel(item.snoozedUntil)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Action(item, R.string.inbox_to_task, Icons.Rounded.AddTask) { actions.onToTask(item) }
-            Action(item, R.string.inbox_snooze, Icons.Rounded.Schedule) { actions.onSnooze(item, 60) }
+        // One primary action, then the rest behind More: four equal buttons hid the only thing most items need (D7).
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = { actions.onToTask(item) }, modifier = Modifier.heightIn(min = MinTarget), shapes = ButtonDefaults.shapes()) {
+                Icon(Icons.Rounded.AddTask, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.inbox_to_task))
+            }
+            Spacer(Modifier.width(4.dp))
+            TextButton(onClick = onMore, modifier = Modifier.heightIn(min = MinTarget)) {
+                Text(stringResource(R.string.home_more_label))
+            }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Action(item, R.string.inbox_archive, Icons.Rounded.Archive) { actions.onArchive(item) }
-            Action(item, R.string.inbox_mute, Icons.Rounded.NotificationsOff) { actions.onMute(item) }
-        }
-    }
-}
-
-@Composable
-private fun Action(item: InboxItemRow, label: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    TextButton(onClick = onClick) {
-        Icon(icon, null, Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(stringResource(label))
     }
 }

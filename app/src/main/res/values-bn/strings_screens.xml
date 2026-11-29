@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">পানি পান করুন</string>
+    <string name="habits_template_walk">হাঁটুন</string>
+    <string name="habits_template_read">পড়ুন</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">একটি অভ্যাস তৈরি করুন</string>
+    <string name="habits_water_unit">গ্লাস</string>
+    <string name="home_digest">সংখ্যায় আপনার দিন</string>
+    <string name="home_digest_tasks">কাজ</string>
+    <string name="home_digest_overdue">বিলম্বিত</string>
+    <string name="home_digest_habits">অভ্যাস</string>
+    <string name="home_digest_next">পরবর্তী অনুস্মারক</string>
+    <string name="home_capture">একটি কাজ যোগ করুন</string>
     <string name="home_settings">সেটিংস</string>
     <string name="home_right_now">এখন চলছে</string>
     <string name="home_open_profile">প্রোফাইল খুলুন</string>
@@ -64,7 +76,7 @@
     <string name="home_when_notif">মিলে যাওয়া বিজ্ঞপ্তি এলে</string>
     <string name="home_overdue">মেয়াদোত্তীর্ণ</string>
     <string name="home_due">শেষ সময় %1$s</string>
-    <string name="home_tab_home">হোম</string>
+    <string name="home_tab_home">ওভারভিউ</string>
     <string name="home_tab_tasks">কাজ</string>
     <string name="home_tab_memory">স্মৃতি</string>
     <string name="home_tab_routines">রুটিন</string>
@@ -481,4 +493,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">অবস্থান সব সময় অনুমোদিত নয়, তাই স্থানগুলি আপনাকে মনে করাতে পারে না।</string>
+    <string name="tasks_when_exact">তারিখ ও সময় সেট করুন</string>
+    <string name="habits_time_invalid">07:30 এর মতো একটি সময় ব্যবহার করুন।</string>
+    <string name="tasks_other_date">অন্য তারিখ…</string>
+    <string name="tasks_more_options">আরও বিকল্প</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">দৈনিক লক্ষ্য</string>
+    <string name="habits_unit">একক</string>
+    <string name="habits_window">সময়সীমা</string>
+    <string name="habits_every">প্রতি</string>
+    <string name="habits_preview">আজ: %1$s</string>
+    <string name="habits_target_suggested">%1$d ব্যবহার করুন</string>
+    <string name="habits_target_mismatch">এই সময়সীমা যতবার মনে করাতে পারে, লক্ষ্য তার চেয়ে বেশি।</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">%1$dটি রিমাইন্ডার</item>
+        <item quantity="other">%1$dটি রিমাইন্ডার</item>
+    </plurals>
+    <string name="habits_silence_today">আজ চুপ করুন</string>
+    <string name="habits_progress">%2$d এর মধ্যে %1$d</string>
 </resources>

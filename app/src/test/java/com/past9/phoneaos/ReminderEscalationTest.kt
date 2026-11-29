@@ -62,14 +62,23 @@ class ReminderEscalationTest {
         assertEquals(now + 6 * 60 * MIN, atCap)
     }
 
-    @Test fun quietHoursDeferWithoutSpendingATry() {
+    @Test fun evenACappedDeferralNeverRingsPastTheSixHourMark() {
+        val r = ReminderEscalation.rule(ReminderEscalation.INSISTENT, repeatMin = 60, maxTries = 10)
         val due = Instant.parse("2020-09-13T23:30:00Z").toEpochMilli()
+        // 00:30 is inside quiet hours, so the real ring would be 07:00 — past due + six hours.
+        assertNull(ReminderEscalation.afterFire(r, state(tries = 1, lastFiredAt = due, dueAt = due), due, quiet, zone))
+    }
+
+    @Test fun quietHoursDeferWithoutSpendingATry() {
+        // Due inside quiet hours, so the first ring is the moment quiet hours end; that deferral is still
+        // inside the six-hour cap, and repeating five minutes later does not count as another try.
+        val due = Instant.parse("2020-09-14T06:30:00Z").toEpochMilli()
         val r = ReminderEscalation.rule(ReminderEscalation.NORMAL)
         val first = ReminderEscalation.firstAt(r, due, quiet, zone)
         assertEquals(Instant.parse("2020-09-14T07:00:00Z").toEpochMilli(), first)
-        val s = state(tries = 1, lastFiredAt = due, dueAt = due)
-        val next = ReminderEscalation.afterFire(r, s, due, quiet, zone)
-        assertEquals(Instant.parse("2020-09-14T07:00:00Z").toEpochMilli(), next)
+        val s = state(tries = 1, lastFiredAt = first, dueAt = due)
+        val next = ReminderEscalation.afterFire(r, s, first, quiet, zone)
+        assertEquals(Instant.parse("2020-09-14T07:05:00Z").toEpochMilli(), next)
         assertEquals(1, s.tries)
     }
 

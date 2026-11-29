@@ -2,19 +2,24 @@ package com.past9.phoneaos
 
 import android.app.AlarmManager
 import android.content.Context
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.data.HabitCheckinRow
 import com.past9.phoneaos.data.HabitRow
+import com.past9.phoneaos.habits.HabitMark
 import com.past9.phoneaos.system.ExactAlarms
 import com.past9.phoneaos.tools.HabitArchiveTool
 import com.past9.phoneaos.tools.HabitListTool
 import com.past9.phoneaos.triggers.HabitReminders
 import com.past9.phoneaos.ui.AppNotice
 import com.past9.phoneaos.ui.screens.HabitActions
+import com.past9.phoneaos.ui.screens.HabitMarks
 import com.past9.phoneaos.ui.screens.HabitsScreen
 import com.past9.phoneaos.ui.theme.AppTheme
 import java.time.DayOfWeek
@@ -128,6 +133,105 @@ class HabitsBehaviourTest {
 
         assertEquals(1, db.habits().checkins(habit.id, "0000-01-01").size)
         assertEquals(0, alarms(habit.id))
+    }
+
+    private suspend fun marksOf(id: Long): HabitMarks =
+        mapOf(
+            id to db.habits().checkinsSince("0000-01-01").filter { it.habitId == id }
+                .associate { LocalDate.parse(it.date) to HabitMark(it.state, it.count) },
+        )
+
+    /** B3: a target habit is a counter — the repeated tap is +1, and at the target the same tap opens the card. */
+    @Test fun aTargetCardCountsUpToTheTargetThenOpensItsCard(): Unit = runBlocking {
+        val id = db.habits().insert(
+            HabitRow(title = "Água", frequency = "daily", preferredTime = "08:00", windowEnd = "22:00",
+                everyMin = 120, dailyTarget = 3, unit = "copos", createdAt = 1),
+        )
+        val habit = db.habits().habit(id)!!
+        val marks = mutableStateOf<HabitMarks>(emptyMap())
+        rule.setContent {
+            AppTheme {
+                HabitsScreen(
+                    habits = listOf(habit),
+                    marks = marks.value,
+                    weekStart = DayOfWeek.MONDAY,
+                    today = today,
+                    actions = HabitActions(
+                        onStep = { h, d, delta ->
+                            runBlocking {
+                                HabitReminders.record(ctx, h, d, delta)
+                                marks.value = marksOf(h.id)
+                            }
+                        },
+                        onCheck = { h, d, state ->
+                            runBlocking {
+                                HabitReminders.ack(ctx, h.id, state, d.toString())
+                                marks.value = marksOf(h.id)
+                            }
+                        },
+                        onUndo = { h, d ->
+                            runBlocking {
+                                db.habits().deleteCheckin(h.id, d.toString())
+                                marks.value = marksOf(h.id)
+                            }
+                        },
+                    ),
+                )
+            }
+        }
+        rule.onNodeWithText("Água").performClick()
+        assertEquals(1, db.habits().checkins(id, today.toString()).single().count)
+        assertEquals("partial", db.habits().checkins(id, today.toString()).single().state)
+        rule.onNodeWithText("Água").performClick()
+        rule.onNodeWithText("Água").performClick()
+        assertEquals(3, db.habits().checkins(id, today.toString()).single().count)
+        assertEquals("done", db.habits().checkins(id, today.toString()).single().state)
+        // At the target the tap is not a hidden undo: it opens the card, where −1 and Concluir live.
+        rule.onNodeWithText("Água").performClick()
+        assertEquals(3, db.habits().checkins(id, today.toString()).single().count)
+        rule.onNodeWithText(ctx.getString(R.string.tasks_done)).assertExists()
+    }
+
+    /** B3: the card's own sheet carries "Concluir" and "−1"; the last step removes the day rather than going to 0. */
+    @Test fun theCardCarriesConcluirAndMinusOne() = runBlocking {
+        val id = db.habits().insert(
+            HabitRow(title = "Água", frequency = "daily", preferredTime = "08:00", windowEnd = "22:00",
+                everyMin = 120, dailyTarget = 3, unit = "copos", createdAt = 1),
+        )
+        val habit = db.habits().habit(id)!!
+        val marks = mutableStateOf<HabitMarks>(emptyMap())
+        rule.setContent {
+            AppTheme {
+                HabitsScreen(
+                    habits = listOf(habit),
+                    marks = marks.value,
+                    weekStart = DayOfWeek.MONDAY,
+                    today = today,
+                    actions = HabitActions(
+                        onStep = { h, d, delta ->
+                            runBlocking {
+                                HabitReminders.record(ctx, h, d, delta)
+                                marks.value = marksOf(h.id)
+                            }
+                        },
+                        onCheck = { h, d, state ->
+                            runBlocking {
+                                HabitReminders.ack(ctx, h.id, state, d.toString())
+                                marks.value = marksOf(h.id)
+                            }
+                        },
+                    ),
+                )
+            }
+        }
+        rule.onNodeWithText("Água").performTouchInput { longClick() }
+        rule.onNodeWithText(ctx.getString(R.string.tasks_done)).performClick()
+        assertEquals(3, db.habits().checkins(id, today.toString()).single().count)
+        rule.onNodeWithText("−1").performClick()
+        assertEquals(2, db.habits().checkins(id, today.toString()).single().count)
+        rule.onNodeWithText("−1").performClick()
+        rule.onNodeWithText("−1").performClick()
+        assertTrue(db.habits().checkins(id, today.toString()).isEmpty())
     }
 
     private fun alarms(habitId: Long): Int {

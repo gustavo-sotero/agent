@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">Tvůj den</string>
+    <string name="ui_drawer_agent">Agent</string>
     <string name="chat_earlier_messages">Dřívější zprávy</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d nová</item>
@@ -211,4 +213,11 @@
     <string name="openui_sent">Odesláno</string>
     <string name="openui_rated">Hodnocení: %1$s z 5</string>
     <string name="openui_rated_reviews">Hodnocení: %1$s z 5, recenzí: %2$s</string>
+    <string name="chat_sending">Odesílá se</string>
+    <string name="chat_preparing_voice">Připravuje se hlasová zpráva</string>
+    <string name="chat_photo_removed">Fotka odebrána.</string>
+    <string name="chat_document_removed">Dokument odebrán.</string>
+    <string name="chat_history_position">%1$d–%2$d z %3$d</string>
+    <string name="chat_history_beginning">Začátek</string>
+    <string name="chat_history_later">Pozdější zprávy</string>
 </resources>

@@ -39,17 +39,26 @@ class ReplannerTest {
     }
 
     @Test fun replannerNeverWritesWithoutApply() = runBlocking {
-        val id = db.tasks().insertTask(TaskRow(title = "Move the boxes", owner = "user", estimateMin = 30))
-        val stored = Proposal(listOf(Block(id, "Move the boxes", 1_000L, 1_800_000L)), emptyList())
+        val zone = java.time.ZoneId.systemDefault()
+        val day = LocalDate.now()
+        fun at(hour: Int, minute: Int): Long = day.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+        val first = db.tasks().insertTask(TaskRow(title = "Move the boxes", owner = "user", estimateMin = 30))
+        val second = db.tasks().insertTask(TaskRow(title = "Label the shelves", owner = "user", estimateMin = 30))
+        // A gap the packer would not leave: anchored at its own first block, a fresh plan puts the second at 09:40.
+        val stored = Proposal(listOf(
+            Block(first, "Move the boxes", at(9, 0), at(9, 30)),
+            Block(second, "Label the shelves", at(10, 0), at(10, 30)),
+        ), emptyList())
         PlanTools(ctx, db).apply(stored, today)
-        val scheduled = db.tasks().task(id)!!.scheduledAt
+        val scheduled = db.tasks().task(first)!!.scheduledAt
         assertNotNull(scheduled)
 
         val fresh = Replanner.check(ctx)
 
         assertNotNull(fresh)
         assertNotNull(AppNotice.current.value)
-        assertEquals(scheduled, db.tasks().task(id)!!.scheduledAt)
+        assertEquals(scheduled, db.tasks().task(first)!!.scheduledAt)
+        db.tasks().deleteTask(second)
     }
 
     @Test fun noPlanMeansNoNotice() = runBlocking {

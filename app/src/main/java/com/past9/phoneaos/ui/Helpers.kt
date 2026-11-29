@@ -219,6 +219,15 @@ fun HelperSheet(h: HelperView, onStop: ((Long) -> Unit)?, onDismiss: () -> Unit,
                 onGoToChat: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val look = lookOf(h.shownState)
+    // Stopping a helper throws away work in flight: the sheet asks first, and swaps itself for the confirmation.
+    var confirmStop by remember { mutableStateOf(false) }
+    if (confirmStop && onStop != null) {
+        com.past9.phoneaos.ui.ConfirmSheet(Icons.Rounded.Stop, stringResource(R.string.ui_helper_eyebrow),
+            stringResource(R.string.profile_helper_stop_confirm_title, h.label), stringResource(R.string.profile_helper_stop_confirm_line),
+            confirm = stringResource(R.string.chat_stop),
+            onConfirm = { confirmStop = false; onStop(h.id); onDismiss() }, onDismiss = { confirmStop = false }, destructive = true)
+        return
+    }
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = com.past9.phoneaos.ui.theme.Radius.xl, topEnd = com.past9.phoneaos.ui.theme.Radius.xl)
     val body: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 40.dp).navigationBarsPadding()) {
@@ -243,7 +252,7 @@ fun HelperSheet(h: HelperView, onStop: ((Long) -> Unit)?, onDismiss: () -> Unit,
             }
             if (h.working && onStop != null) {
                 Spacer(Modifier.height(if (onGoToChat != null) 8.dp else 16.dp))
-                OutlinedButton(onClick = { onStop(h.id); onDismiss() }, modifier = Modifier.fillMaxWidth().height(48.dp), shapes = ButtonDefaults.shapes(),
+                OutlinedButton(onClick = { confirmStop = true }, modifier = Modifier.fillMaxWidth().height(48.dp), shapes = ButtonDefaults.shapes(),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.error)) {
                     Icon(Icons.Rounded.Stop, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ui_stop_this_helper))
                 }

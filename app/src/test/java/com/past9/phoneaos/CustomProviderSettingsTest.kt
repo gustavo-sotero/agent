@@ -26,14 +26,9 @@ import org.robolectric.annotation.Config
 class CustomProviderSettingsTest {
     private val ctx get() = ApplicationProvider.getApplicationContext<android.content.Context>()
 
-    /** What the Settings > Change key screen does, in order: Check key, then Continue. */
+    /** What the Settings > Change key screen does: a successful check, then ONE validated commit. */
     private fun changeKeyToOther(s: SettingsStore, url: String, model: String) {
-        // Check key: saveCustom
-        s.setProvider(Provider.CUSTOM); s.setBaseUrl(url); s.setModel(model); s.setAllowHttp(false)
-        // Check key passed: saveKey (same provider, so no reset)
-        s.setApiKey(Provider.CUSTOM, "lm-studio-key")
-        // Continue: the "key" route's next()
-        s.setProvider(Provider.CUSTOM); s.setMode(PowerMode.API_KEY)
+        s.commitProviderConfig(com.past9.phoneaos.data.ProviderConfig(Provider.CUSTOM, "lm-studio-key", url, model, false), model)
     }
 
     @Test fun continuingKeepsTheServerAddressAndModel() {

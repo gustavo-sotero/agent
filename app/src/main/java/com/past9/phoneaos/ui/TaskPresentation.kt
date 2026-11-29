@@ -4,6 +4,7 @@ import com.past9.phoneaos.data.TaskRow
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -24,7 +25,8 @@ private val shortDateTime: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE 
 /** The same date line everywhere: a bare day when it falls at 09:00, the time otherwise. */
 fun dueLabel(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String {
     val at = Instant.ofEpochMilli(ms).atZone(zone)
-    return if (at.hour == 9 && at.minute == 0) at.format(shortDate) else at.format(shortDateTime)
+    // Always the exact time: a 09:00 deadline used to be drawn as a bare date, so a real time looked like "no time".
+    return at.format(shortDateTime)
 }
 
 fun lateness(dueAt: Long?, now: Long, zone: ZoneId = ZoneId.systemDefault()): Lateness {
@@ -84,10 +86,14 @@ fun nextWindow(shown: Int, total: Int, step: Int = 30): Int = minOf(total, shown
 
 /**
  * What an "Undo" writes back: the captured row, with the exact status it had (a task that was in progress is not
- * demoted to `todo`), and only while the task is still done - a row the agent changed in between keeps its newer
- * state instead of being silently reverted.
+ * demoted to `todo`).
+ *
+ * The undo only fires while the stored row is still the one this completion wrote - `mutated`, compared field by
+ * field. Checking the status alone is not enough: an edit that lands while `status` is still `done` (a retitled,
+ * re-timed or re-reminded task, from this screen or from the agent) would be silently reverted.
  */
-fun undoCompletion(before: TaskRow, current: TaskRow?): TaskRow? = if (current?.status == "done") before else null
+fun undoCompletion(before: TaskRow, mutated: TaskRow, current: TaskRow?): TaskRow? =
+    if (current == mutated) before else null
 
 /** The calendar day a timestamp falls on, in the reader's zone. */
 fun dayKey(ms: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate =
@@ -117,4 +123,56 @@ object NextStep {
         if (t.status != "done" && t.status != "blocked" && !prereqDone(t, tasks)) {
             t.copy(status = "blocked", blocker = t.prereq.trim())
         } else t
+}
+
+/** The estimate control's bounds: five minutes to eight hours, in five-minute steps, and nothing the engine cannot hold. */
+const val ESTIMATE_MIN = 5
+const val ESTIMATE_MAX = 480
+const val ESTIMATE_STEP = 5
+
+/** The estimate one step up or down: up starts at the first step, down past it means no estimate. */
+fun estimateStep(current: Int?, up: Boolean): Int? {
+    if (current == null) return if (up) ESTIMATE_MIN else null
+    val base = current.coerceIn(ESTIMATE_MIN, ESTIMATE_MAX)
+    if (!up && base <= ESTIMATE_MIN) return null
+    // Steps land on the five-minute grid: 7 goes to 10, never to 12.
+    val steps = kotlin.math.round(base / ESTIMATE_STEP.toDouble()).toInt()
+    val moved = (steps + if (up) 1 else -1) * ESTIMATE_STEP
+    return moved.coerceIn(ESTIMATE_MIN, ESTIMATE_MAX)
+}
+
+/**
+ * One date control's value: an empty field, today or tomorrow by name with the hour, anything else with the same
+ * date formatting the task row uses. A stored instant never turns back into a word: [now] only decides which word
+ * today and tomorrow are.
+ */
+fun whenLabel(
+    dueAt: Long?,
+    now: ZonedDateTime,
+    noDate: String = "No date",
+    today: String = "Today",
+    tomorrow: String = "Tomorrow",
+): String {
+    if (dueAt == null) return noDate
+    val at = Instant.ofEpochMilli(dueAt).atZone(now.zone)
+    val day = at.toLocalDate()
+    val time = at.format(DateTimeFormatter.ofPattern("HH:mm"))
+    return when (day) {
+        now.toLocalDate() -> "$today, $time"
+        now.toLocalDate().plusDays(1) -> "$tomorrow, $time"
+        else -> at.format(shortDateTime)
+    }
+}
+
+/**
+ * The steps a prerequisite can name: open ones, not this step itself, matching the words typed. The picker shows
+ * this bounded list instead of asking a person to remember a title exactly.
+ */
+fun prereqChoices(tasks: List<TaskRow>, selfId: Long, query: String, limit: Int = 20): List<TaskRow> {
+    val q = query.trim()
+    return tasks.asSequence()
+        .filter { it.id != selfId && it.status != "done" && it.owner == "user" }
+        .filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) }
+        .sortedWith(compareBy({ it.order }, { it.id }))
+        .take(limit).toList()
 }

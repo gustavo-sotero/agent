@@ -3,7 +3,9 @@ package com.past9.phoneaos
 import com.past9.phoneaos.data.FocusSessionRow
 import com.past9.phoneaos.focus.FocusPlan
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FocusPlanTest {
@@ -41,6 +43,13 @@ class FocusPlanTest {
         assertEquals(0L, FocusPlan.state(expired, now = 40 * 60_000).remainingMs)
     }
 
+    @Test fun expiredWhilePausedCountsOnlyTheWorkedMinutes() {
+        val paused = FocusPlan.pause(session(), at = 5 * 60_000)
+        val expired = FocusPlan.expire(paused, at = 25 * 60_000)
+        assertEquals("done", expired.state)
+        assertEquals(5, expired.completedMin)
+    }
+
     @Test fun stopWithoutAnOutcomeIsAbandonedAndKeepsTheElapsedMinutes() {
         val stopped = FocusPlan.stop(session(), at = 8 * 60_000, outcome = null)
         assertEquals("abandoned", stopped.state)
@@ -73,5 +82,35 @@ class FocusPlanTest {
         assertEquals(done, FocusPlan.expire(done, at = 30 * 60_000))
         assertEquals(done, FocusPlan.pause(done, at = 30 * 60_000))
         assertEquals(done, FocusPlan.stop(done, at = 30 * 60_000, outcome = "advanced"))
+    }
+
+    /** H3: any size the engine holds, not only 25 and 50. */
+    @Test fun focusAcceptsFiveTo120() {
+        assertEquals(5, FocusPlan.start("x", 3, 0).plannedMin)
+        assertEquals(5, FocusPlan.start("x", 5, 0).plannedMin)
+        assertEquals(90, FocusPlan.start("x", 90, 0).plannedMin)
+        assertEquals(120, FocusPlan.start("x", 120, 0).plannedMin)
+        assertEquals(120, FocusPlan.start("x", 400, 0).plannedMin)
+    }
+
+    @Test fun extendAt120IsDisabled() {
+        val full = FocusSessionRow(label = "x", plannedMin = 120, startedAt = 0, state = "running")
+        assertFalse(FocusPlan.canExtend(full))
+        assertEquals(full, FocusPlan.extend(full))
+        // 115 has room for one more step; 120 does not.
+        val room = full.copy(plannedMin = 115)
+        assertTrue(FocusPlan.canExtend(room))
+        assertEquals(120, FocusPlan.extend(room).plannedMin)
+        // A finished block never grows, whatever its size.
+        assertFalse(FocusPlan.canExtend(FocusPlan.expire(full.copy(plannedMin = 25), at = 25 * 60_000)))
+    }
+
+    @Test fun theEndTimeIsTheStartPlusThePlannedMinutes() {
+        val s = FocusSessionRow(label = "x", plannedMin = 50, startedAt = 1_000, state = "running")
+        assertEquals(1_000 + 50 * 60_000L, FocusPlan.endAt(s))
+        val paused = FocusPlan.pause(s, at = 5 * 60_000 + 1_000)
+        val resumed = FocusPlan.resume(paused, at = 15 * 60_000 + 1_000)
+        // The paused span shifts the start, so the end lands ten minutes later than before.
+        assertEquals(1_000 + 60 * 60_000L, FocusPlan.endAt(resumed))
     }
 }

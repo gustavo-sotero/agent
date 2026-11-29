@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">ਪਾਣੀ ਪੀਓ</string>
+    <string name="habits_template_walk">ਤੁਰੋ</string>
+    <string name="habits_template_read">ਪੜ੍ਹੋ</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">ਆਦਤ ਬਣਾਓ</string>
+    <string name="habits_water_unit">ਗਲਾਸ</string>
+    <string name="home_digest">ਅੰਕਾਂ ਵਿੱਚ ਤੁਹਾਡਾ ਦਿਨ</string>
+    <string name="home_digest_tasks">ਕੰਮ</string>
+    <string name="home_digest_overdue">ਬਕਾਇਆ</string>
+    <string name="home_digest_habits">ਆਦਤਾਂ</string>
+    <string name="home_digest_next">ਅਗਲੀ ਯਾਦਦਿਹਾਣੀ</string>
+    <string name="home_capture">ਕੰਮ ਸ਼ਾਮਲ ਕਰੋ</string>
     <string name="home_settings">ਸੈਟਿੰਗਾਂ</string>
     <string name="home_right_now">ਹੁਣੇ</string>
     <string name="home_open_profile">ਪ੍ਰੋਫ਼ਾਈਲ ਖੋਲ੍ਹੋ</string>
@@ -64,7 +76,7 @@
     <string name="home_when_notif">ਜਦੋਂ ਮੇਲ ਖਾਂਦੀ ਸੂਚਨਾ ਆਵੇ</string>
     <string name="home_overdue">ਮਿਆਦ ਲੰਘੀ</string>
     <string name="home_due">ਮਿਆਦ %1$s</string>
-    <string name="home_tab_home">ਹੋਮ</string>
+    <string name="home_tab_home">ਸੰਖੇਪ</string>
     <string name="home_tab_tasks">ਕੰਮ</string>
     <string name="home_tab_memory">ਮੈਮੋਰੀ</string>
     <string name="home_tab_routines">ਰੁਟੀਨ</string>
@@ -481,4 +493,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">ਟਿਕਾਣੇ ਨੂੰ ਹਮੇਸ਼ਾ ਇਜਾਜ਼ਤ ਨਹੀਂ ਹੈ, ਇਸ ਲਈ ਥਾਵਾਂ ਤੁਹਾਨੂੰ ਯਾਦ ਨਹੀਂ ਕਰਾ ਸਕਦੀਆਂ।</string>
+    <string name="tasks_when_exact">ਤਾਰੀਖ ਅਤੇ ਸਮਾਂ ਸੈੱਟ ਕਰੋ</string>
+    <string name="habits_time_invalid">07:30 ਵਰਗਾ ਸਮਾਂ ਵਰਤੋ।</string>
+    <string name="tasks_other_date">ਹੋਰ ਤਾਰੀਖ…</string>
+    <string name="tasks_more_options">ਹੋਰ ਵਿਕਲਪ</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">ਰੋਜ਼ਾਨਾ ਟੀਚਾ</string>
+    <string name="habits_unit">ਇਕਾਈ</string>
+    <string name="habits_window">ਵਿੰਡੋ</string>
+    <string name="habits_every">ਹਰ</string>
+    <string name="habits_preview">ਅੱਜ: %1$s</string>
+    <string name="habits_target_suggested">%1$d ਵਰਤੋ</string>
+    <string name="habits_target_mismatch">ਟੀਚਾ ਇਸ ਵਿੰਡੋ ਵੱਲੋਂ ਭੇਜੇ ਜਾ ਸਕਣ ਵਾਲੇ ਰਿਮਾਈਂਡਰਾਂ ਤੋਂ ਵੱਧ ਹੈ।</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 ਰਿਮਾਈਂਡਰ</item>
+        <item quantity="other">%1$d ਰਿਮਾਈਂਡਰ</item>
+    </plurals>
+    <string name="habits_silence_today">ਅੱਜ ਚੁੱਪ ਕਰੋ</string>
+    <string name="habits_progress">%2$d ਵਿੱਚੋਂ %1$d</string>
 </resources>

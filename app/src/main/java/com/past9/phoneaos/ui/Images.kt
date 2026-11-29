@@ -79,7 +79,7 @@ private fun ChatImageView(img: ChatImage, modifier: Modifier, scale: ContentScal
 
 /** Full-screen viewer: pinch to zoom, drag to pan, tap ✕ to close. */
 @Composable
-private fun FullImage(img: ChatImage, onClose: () -> Unit) {
+internal fun FullImage(img: ChatImage, onClose: () -> Unit) {
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) { // design: full-screen photo viewer, not a centred pop-up

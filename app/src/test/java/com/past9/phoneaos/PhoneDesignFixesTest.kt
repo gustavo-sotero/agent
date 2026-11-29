@@ -63,7 +63,9 @@ class PhoneDesignFixesTest {
         val d = MeshDevice.parse(raw, self = "dev_me", answering = "dev_pc", ready = emptySet(), now = now)
         assertEquals(listOf("DESKTOP-EXAMPLE", "home server", "Pixel 7", "Laptop"), d.map { it.name })
         assertEquals(listOf(MeshDevice.State.ANSWERING, MeshDevice.State.ONLINE, MeshDevice.State.SELF, MeshDevice.State.AWAY), d.map { it.state })
-        assertTrue(d.last().line.contains("last seen"))
+        // The row keeps the structured facts; the screen turns them into words in his language.
+        assertEquals(now - 86_400_000L, d.last().lastSeen)
+        assertEquals(listOf("brain", "hands"), d.first().roles)
     }
 
     @Test

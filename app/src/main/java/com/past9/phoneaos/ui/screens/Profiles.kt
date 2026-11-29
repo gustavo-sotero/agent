@@ -6,6 +6,7 @@ import com.past9.phoneaos.R
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -15,10 +16,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.toShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -29,6 +35,7 @@ import com.past9.phoneaos.data.Rule
 import com.past9.phoneaos.tools.Connection
 import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.AppSheet
+import com.past9.phoneaos.ui.AppTextField
 import com.past9.phoneaos.ui.SectionHeader
 import com.past9.phoneaos.ui.SheetField
 import com.past9.phoneaos.ui.theme.Eyebrow
@@ -40,6 +47,14 @@ data class AccountProfileActions(
     val onDelete: (String) -> Unit = {},
     val onMember: (profileId: String, account: AccountRef, member: Boolean) -> Unit = { _, _, _ -> },
     val onRules: (accountId: String, rules: AccountRules) -> Unit = { _, _ -> },
+    /** Copy a profile under the UI's localized copy suffix; null at the cap, for General, or for a missing id. */
+    val onDuplicate: (id: String, copySuffix: String) -> Unit = { _, _ -> },
+    /** Write the portable JSON of every profile to the picked file; -1 means the write failed. */
+    val onExport: (android.net.Uri, (Int) -> Unit) -> Unit = { _, done -> done(-1) },
+    /** Validate the picked file and import it with the UI's localized imported suffix. */
+    val onImport: (android.net.Uri, String, (com.past9.phoneaos.data.ProfileImportOutcome) -> Unit) -> Unit = { _, _, done ->
+        done(com.past9.phoneaos.data.ProfileImportOutcome.Rejected(com.past9.phoneaos.data.ProfileTransferError.Malformed))
+    },
 )
 
 fun Connection.ref() = AccountRef(id, toolkit, label)
@@ -50,13 +65,16 @@ private fun AccountRef.line(appName: String) = label.takeIf { it.isNotBlank() &&
 // ---- the Profiles section on Connections ---------------------------------------------------------
 
 @Composable
-fun ProfilesSection(profiles: List<AgentProfile>, logos: Map<String, String>, readOnly: Boolean = false, onOpen: (String?) -> Unit) {
+fun ProfilesSection(profiles: List<AgentProfile>, logos: Map<String, String>, readOnly: Boolean = false, actions: AccountProfileActions? = null, onOpen: (String?) -> Unit) {
     SectionHeader(stringResource(R.string.profiles_title), if (readOnly) stringResource(R.string.profiles_sub_remote) else stringResource(R.string.profiles_sub), Modifier.padding(start = 4.dp, top = 16.dp, bottom = 2.dp))
     if (readOnly) {
-        AppCard(padding = PaddingValues(vertical = 4.dp)) { profiles.forEach { p -> ProfileLine(p, logos, null) } }
+        AppCard(padding = PaddingValues(vertical = 4.dp)) {
+            Text(stringResource(R.string.profiles_managed_here), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            profiles.forEach { p -> ProfileLine(p, logos, null) }
+        }
         return
     }
-    if (profiles.isEmpty()) {
+    if (profiles.isEmpty() && actions == null) {
         AppCard(onClick = { onOpen(null) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).clip(MaterialShapes.Clover4Leaf.toShape()).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
@@ -75,8 +93,13 @@ fun ProfilesSection(profiles: List<AgentProfile>, logos: Map<String, String>, re
         }
         return
     }
+    var search by rememberSaveable { mutableStateOf("") }
+    val shown = remember(profiles, search) { profiles.filter { search.isBlank() || it.name.contains(search.trim(), true) } }
     AppCard(padding = PaddingValues(vertical = 4.dp)) {
-        profiles.forEach { p -> ProfileLine(p, logos) { onOpen(p.id) } }
+        if (profiles.size > 3) AppTextField(search, { search = it }, placeholder = { Text(stringResource(R.string.profiles_search)) }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("profiles-search"), shape = MaterialTheme.shapes.extraLarge)
+        shown.forEach { p -> ProfileLine(p, logos) { onOpen(p.id) } }
+        if (search.isNotBlank() && shown.isEmpty()) Text(stringResource(R.string.profiles_no_search), Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         Surface(onClick = { onOpen(null) }, color = androidx.compose.ui.graphics.Color.Transparent) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -85,7 +108,75 @@ fun ProfilesSection(profiles: List<AgentProfile>, logos: Map<String, String>, re
                 Text(stringResource(R.string.profiles_new), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             }
         }
+        if (actions != null) ProfileTransferRow(actions)
     }
+}
+
+/**
+ * Import and export as two explicit file picks, with the result as a line on the card. Export names what is personal
+ * data; import reports added/copied/unknown accounts or the exact bound that rejected the file.
+ */
+@Composable
+private fun ProfileTransferRow(actions: AccountProfileActions) {
+    val cs = MaterialTheme.colorScheme
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var result by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    val exportTo = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) actions.onExport(uri) { n ->
+            failed = n < 0
+            result = if (n < 0) ctx.getString(R.string.profiles_export_failed) else ctx.getString(R.string.profiles_exported, n)
+        }
+    }
+    val importFrom = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) actions.onImport(uri, ctx.getString(R.string.profiles_imported_suffix)) { outcome ->
+            when (outcome) {
+                is com.past9.phoneaos.data.ProfileImportOutcome.Imported -> {
+                    failed = false
+                    result = ctx.getString(R.string.profiles_imported_counts, outcome.result.added, outcome.result.copied, outcome.result.unknownAccounts)
+                }
+                is com.past9.phoneaos.data.ProfileImportOutcome.Rejected -> {
+                    failed = true
+                    result = ctx.getString(profileTransferErrorText(outcome.error))
+                }
+            }
+        }
+    }
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = cs.outlineVariant.copy(alpha = 0.5f))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton(onClick = { importFrom.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+            Icon(Icons.Rounded.FileUpload, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.profiles_import))
+        }
+        TextButton(onClick = { exportTo.launch("agent-profiles.json") }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+            Icon(Icons.Rounded.FileDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.profiles_export))
+        }
+    }
+    Text(stringResource(R.string.profiles_export_note), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+    result?.let { line -> Text(line, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = if (failed) cs.error else cs.onSurfaceVariant) }
+}
+
+/** The localized line for a rejected import; used from a callback, so it takes a Context. */
+private fun profileTransferErrorText(error: com.past9.phoneaos.data.ProfileTransferError): Int = when (error) {
+    com.past9.phoneaos.data.ProfileTransferError.TooLarge -> R.string.profiles_import_too_large
+    com.past9.phoneaos.data.ProfileTransferError.TooManyProfiles -> R.string.profiles_import_too_many
+    is com.past9.phoneaos.data.ProfileTransferError.CapReached -> R.string.profiles_cap_reached
+    com.past9.phoneaos.data.ProfileTransferError.WriteFailed -> R.string.profiles_import_write_failed
+    is com.past9.phoneaos.data.ProfileTransferError.InvalidField -> R.string.profiles_import_invalid
+    com.past9.phoneaos.data.ProfileTransferError.Malformed -> R.string.profiles_import_malformed
+}
+
+/** A string for use inside a callback (no composition there). */
+@Composable
+private fun stringResourceSafely(id: Int, vararg args: Any): String = stringResource(id, *args)
+
+@Composable
+private fun profileTransferErrorLine(error: com.past9.phoneaos.data.ProfileTransferError): String = when (error) {
+    com.past9.phoneaos.data.ProfileTransferError.TooLarge -> stringResource(R.string.profiles_import_too_large)
+    com.past9.phoneaos.data.ProfileTransferError.TooManyProfiles -> stringResource(R.string.profiles_import_too_many)
+    is com.past9.phoneaos.data.ProfileTransferError.CapReached -> stringResource(R.string.profiles_cap_reached)
+    com.past9.phoneaos.data.ProfileTransferError.WriteFailed -> stringResource(R.string.profiles_import_write_failed)
+    is com.past9.phoneaos.data.ProfileTransferError.InvalidField -> stringResource(R.string.profiles_import_invalid)
+    com.past9.phoneaos.data.ProfileTransferError.Malformed -> stringResource(R.string.profiles_import_malformed)
 }
 
 @Composable
@@ -128,7 +219,7 @@ fun ProfileBadge(name: String, color: String, size: Dp = 44.dp) {
     }
 }
 
-/** Pick a profile's colour: the app's palette as big round swatches, the chosen one ringed. */
+/** Pick a profile's colour: 48dp radio-style swatches, the chosen one ringed and announced as chosen. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ColorSwatches(selected: String, onPick: (String) -> Unit) {
@@ -137,10 +228,13 @@ fun ColorSwatches(selected: String, onPick: (String) -> Unit) {
             val (bg, fg) = profileTones(c)
             val a = com.past9.phoneaos.ui.theme.accentOf(c)
             val on = c == selected
-            Box(Modifier.size(44.dp).clip(CircleShape).background(if (on) MaterialTheme.colorScheme.onSurface else androidx.compose.ui.graphics.Color.Transparent).padding(3.dp)
-                .clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerLow).padding(3.dp).clip(CircleShape).background(bg)
-                .clickable { onPick(c) }, contentAlignment = Alignment.Center) {
-                if (on) Icon(Icons.Rounded.Check, stringResource(R.string.profiles_color_chosen, a.label), tint = fg, modifier = Modifier.size(20.dp))
+            val label = if (on) stringResource(R.string.profiles_color_chosen, a.label) else a.label
+            Box(Modifier.size(48.dp).selectable(selected = on, role = Role.RadioButton, onClick = { onPick(c) })
+                .semantics { contentDescription = label }
+                .testTag("swatch-$c")
+                .padding(3.dp).clip(CircleShape).background(if (on) MaterialTheme.colorScheme.onSurface else androidx.compose.ui.graphics.Color.Transparent).padding(3.dp)
+                .clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerLow).padding(3.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+                if (on) Icon(Icons.Rounded.Check, null, tint = fg, modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -160,22 +254,41 @@ private fun LogoStack(slugs: List<String>, logos: Map<String, String>) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ProfileSheet(profile: AgentProfile?, accounts: List<AccountRef>, logos: Map<String, String>, browserProfiles: List<String>, actions: AccountProfileActions, onDismiss: () -> Unit) {
+fun ProfileSheet(profile: AgentProfile?, accounts: List<AccountRef>, logos: Map<String, String>, browserProfiles: List<String>, actions: AccountProfileActions, onDismiss: () -> Unit, profileCount: Int = 0) {
     var name by remember(profile?.id) { mutableStateOf(profile?.name.orEmpty()) }
     var chosen by remember(profile?.id) { mutableStateOf(profile?.accounts?.map { it.id }?.toSet().orEmpty()) }
     var browser by remember(profile?.id) { mutableStateOf(profile?.browser.orEmpty()) }
     var color by remember(profile?.id) { mutableStateOf(profile?.color ?: AgentProfile.COLORS.first()) }
+    var accountQuery by rememberSaveable(profile?.id) { mutableStateOf("") }
     // Accounts that left Composio still show (so they can be taken out), after the live ones.
     val all = (accounts + profile?.accounts.orEmpty()).distinctBy { it.id }
+    // Search narrows what is drawn; a chosen account hidden by the search stays chosen.
+    val shownAccounts = remember(all, accountQuery) {
+        all.filter { accountQuery.isBlank() || prettySlug(it.slug).contains(accountQuery.trim(), true) || it.label.contains(accountQuery.trim(), true) || it.slug.contains(accountQuery.trim(), true) }
+    }
+    val atCap = profileCount >= com.past9.phoneaos.data.ProfileTransfer.MAX_PROFILES
+    val copySuffix = stringResource(R.string.profiles_copy_suffix)
     AppSheet(Icons.Rounded.Workspaces, if (profile == null) stringResource(R.string.profiles_new) else stringResource(R.string.profiles_profile), if (profile == null) (name.ifBlank { stringResource(R.string.profiles_name_it) }) else name.ifBlank { profile.name }, onDismiss,
-        primary = if (profile == null) stringResource(R.string.profiles_create) else stringResource(R.string.profiles_save), primaryEnabled = name.isNotBlank(),
+        primary = if (profile == null) stringResource(R.string.profiles_create) else stringResource(R.string.profiles_save), primaryEnabled = name.isNotBlank() && !atCap,
         onPrimary = {
             val picked = all.filter { it.id in chosen }
             if (profile == null) actions.onCreate(name.trim(), picked, browser, color) else actions.onSave(profile.copy(name = name.trim(), accounts = picked, browser = browser, color = color))
             onDismiss()
         },
-        secondary = if (profile != null) ({ TextButton(onClick = { actions.onDelete(profile.id); onDismiss() }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) { Text(stringResource(R.string.profiles_delete), color = MaterialTheme.colorScheme.error) } }) else null,
+        secondary = {
+            Column(Modifier.fillMaxWidth()) {
+                if (profile != null) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { actions.onDuplicate(profile.id, copySuffix) }, enabled = !atCap, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(stringResource(R.string.profiles_duplicate)) }
+                    TextButton(onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(stringResource(R.string.ui_cancel)) }
+                } else TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.ui_cancel)) }
+                if (profile != null) TextButton(onClick = { actions.onDelete(profile.id); onDismiss() }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) { Text(stringResource(R.string.profiles_delete), color = MaterialTheme.colorScheme.error) }
+            }
+        },
     ) {
+        if (atCap) {
+            Text(stringResource(R.string.profiles_cap_reached), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Spacer(Modifier.height(8.dp))
+        }
         SheetField(name, { name = it }, stringResource(R.string.profiles_name), stringResource(R.string.profiles_name_example), big = true, singleLine = true)
         Spacer(Modifier.height(24.dp))
         Text(stringResource(R.string.profiles_colour), style = Eyebrow, color = MaterialTheme.colorScheme.primary)
@@ -186,10 +299,12 @@ fun ProfileSheet(profile: AgentProfile?, accounts: List<AccountRef>, logos: Map<
         Text(stringResource(R.string.profiles_accounts_eyebrow), style = Eyebrow, color = MaterialTheme.colorScheme.primary)
         Text(stringResource(R.string.profiles_accounts_sub), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(10.dp))
+        if (all.size > 4) AppTextField(accountQuery, { accountQuery = it }, placeholder = { Text(stringResource(R.string.profiles_search_accounts)) }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            singleLine = true, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("accounts-search"), shape = MaterialTheme.shapes.extraLarge)
         if (all.isEmpty()) Text(stringResource(R.string.profiles_connect_first), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
         Surface(shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.md), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 4.dp)) {
-                all.forEach { a ->
+                shownAccounts.forEach { a ->
                     val on = a.id in chosen
                     Surface(onClick = { chosen = if (on) chosen - a.id else chosen + a.id }, color = androidx.compose.ui.graphics.Color.Transparent) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -213,12 +328,16 @@ fun ProfileSheet(profile: AgentProfile?, accounts: List<AccountRef>, logos: Map<
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 (listOf("") + browserProfiles).forEach { b ->
                     FilterChip(selected = browser == b, onClick = { browser = b }, label = { Text(b.ifBlank { stringResource(R.string.profiles_any) }, style = MaterialTheme.typography.labelLarge) },
-                        leadingIcon = if (browser == b) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = RoundedCornerShape(50), modifier = Modifier.height(40.dp))
+                        leadingIcon = if (browser == b) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp))
                 }
             }
         }
     }
 }
+
+/** The localized copy suffix, read outside the click callback. */
+@Composable
+private fun stringResourceCopy(): String = stringResource(R.string.profiles_copy_suffix)
 
 // ---- one account: what the agent may do there, and which profiles it is in -------------------------
 
@@ -249,10 +368,10 @@ private fun ProfileChips(account: AccountRef, profiles: List<AgentProfile>, acti
         profiles.forEach { p ->
             val on = p.has(account.id)
             FilterChip(selected = on, onClick = { actions.onMember(p.id, account, !on) }, label = { Text(p.name, style = MaterialTheme.typography.labelLarge) },
-                leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = RoundedCornerShape(50), modifier = Modifier.height(40.dp))
+                leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp))
         }
         if (!adding) AssistChip(onClick = { adding = true }, label = { Text(stringResource(R.string.profiles_new), style = MaterialTheme.typography.labelLarge) },
-            leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(50), modifier = Modifier.height(40.dp))
+            leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp))
     }
     if (adding) {
         Spacer(Modifier.height(12.dp))
@@ -261,6 +380,7 @@ private fun ProfileChips(account: AccountRef, profiles: List<AgentProfile>, acti
             Spacer(Modifier.width(10.dp))
             FilledIconButton(onClick = { if (newName.isNotBlank()) { actions.onCreate(newName.trim(), listOf(account), "", null); newName = ""; adding = false } },
                 enabled = newName.isNotBlank(), modifier = Modifier.size(56.dp)) { Icon(Icons.Rounded.Check, stringResource(R.string.profiles_add_profile)) }
+            TextButton(onClick = { adding = false; newName = "" }, modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.ui_cancel)) }
         }
     }
 }

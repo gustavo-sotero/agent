@@ -306,4 +306,8 @@
     </plurals>
     <string name="share_pause">I-pause</string>
     <string name="share_play">I-play</string>
+    <string name="svc_reminder_rings">Tumutunog nang %1$s s</string>
+    <string name="svc_reminder_every">kada %1$d min</string>
+    <string name="svc_reminder_dnd">Dumadaan sa Huwag abalahin at mga tahimik na oras</string>
+    <string name="svc_reminder_stream_full">Tumutugtog sa alarm stream sa pinakamataas na volume ng telepono.</string>
 </resources>

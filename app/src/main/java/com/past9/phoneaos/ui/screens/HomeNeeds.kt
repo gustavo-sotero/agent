@@ -44,6 +44,10 @@ data class Need(
     val chat: String = "",
     /** The helper that asks ("" when the agent itself asks). */
     val helper: String = "",
+    /** Who signed the ask, when the row names it (a project or a helper's job). */
+    val askedBy: String = "",
+    /** Why it is asked, when the row carries a reason worth showing. */
+    val why: String = "",
 ) {
     val isTask get() = taskId != null
 }
@@ -79,14 +83,21 @@ object Needs {
         items.filter { waiting(it) }.map { q ->
             val m = meta(q)
             val connect = com.past9.phoneaos.tools.ConnectRequest.parse(q.text)
-            val kind = when { connect != null -> "connect"; q.text.startsWith("APPROVAL|") -> "approval"; else -> "question" }
-            val title = when (kind) { "connect" -> connect!!.summary; "approval" -> q.text.split("|", limit = 3).getOrElse(1) { "" }; else -> q.text }
+            val kind = when { connect != null -> "connect"; Approval.isApproval(q) -> "approval"; else -> "question" }
+            val title = when (kind) { "connect" -> connect!!.summary; "approval" -> Approval.of(q).summary; else -> q.text }
+            // A stock helper reason ("a helper is waiting on this") explains nothing; only a written one is a line.
+            val why = m.optString("why").takeIf { it.isNotBlank() && it != "a helper is waiting on this" }.orEmpty()
             Need("q${q.id}", kind, title.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim(), itemId = q.id,
-                chat = m.optString("chat").takeIf { it != "main" }.orEmpty(), helper = m.optString("helper"))
+                chat = m.optString("chat").takeIf { it != "main" }.orEmpty(), helper = m.optString("helper"),
+                askedBy = m.optString("by").ifBlank { m.optString("whyBy") }, why = why)
         } + tasks.filter { it.status == "blocked" && it.blocker.isNotBlank() && it.owner == "agent" }.map { t -> Need("b${t.id}", "blocked", t.title, sig = t.blocker, taskId = t.id) } +
-            // Unread inbox items are one more source (Phase VIII): the row's id names the card, and its reference
-            // keeps a cleared item from coming back while the row itself stays new.
-            inbox.filter { it.state == "new" }.map { i -> Need("i${i.id}", "inbox", i.title, sig = i.sourceRef) }
+            // Unread inbox items are one more source (Phase VIII): only the three highest-priority ones reach
+            // this block, and the row's id names the card while its reference keeps a cleared item from coming
+            // back while the row itself stays new.
+            inbox.filter { it.state == "new" }.sortedWith(compareBy({ rank(it.priority) }, { -it.receivedAt })).take(3)
+                .map { i -> Need("i${i.id}", "inbox", i.title, sig = i.sourceRef, itemId = i.id) }
+
+    private fun rank(priority: String) = when (priority) { "high" -> 0; "low" -> 2; else -> 1 }
 
     /** His open to-dos, soonest first. */
     fun todos(tasks: List<TaskRow>): List<Need> = tasks.filter { it.owner == "user" && it.status != "done" }
@@ -132,6 +143,12 @@ object Needs {
         }
     }
 
+    /**
+     * Who asks and why, in one line under the card's title: the sheet used to show only the title, so a
+     * question with a reason read exactly like one without (D5).
+     */
+    fun contextLine(n: Need): String = listOf(n.askedBy, n.why).filter { it.isNotBlank() }.joinToString(" · ")
+
     /** The rows of the card's sheet: open it, tick it off (tasks only), put it off, or clear it. */
     fun choices(n: Need, now: ZonedDateTime = ZonedDateTime.now()): List<SheetChoice> = listOfNotNull(
         SheetChoice("open", "Open", when { n.kind == "todo" -> "See it on your list"; n.kind == "inbox" -> "See it in your inbox"; n.kind == "blocked" -> "See the step and what it needs"; else -> "Go to it in the chat" }, Icons.AutoMirrored.Rounded.OpenInNew),
@@ -152,9 +169,8 @@ class NeedStore(load: () -> String? = { null }, private val save: (String) -> Un
     val hidden = MutableStateFlow(parse(load()))
 
     /**
-     * A card with no task behind it is hidden until its row closes, and that survives a restart. A task's hidden
-     * state is only in flight: the write that ticks it off lands in a moment, and after that the row is simply gone
-     * from the list. Keeping it on disk would leave "cleared but still open" - the state this replaced.
+     * A cleared or snoozed card stays that way across a restart, tasks included (D5): a to-do he put off
+     * for an hour used to come back on the next launch because only cards and blocks were written.
      */
     fun dismiss(n: Need) = put(hidden.value.copy(dismissed = hidden.value.dismissed + (n.key to n.sig)))
     fun snooze(n: Need, until: Long) = put(hidden.value.copy(snoozed = hidden.value.snoozed + (n.key to until)))
@@ -185,19 +201,15 @@ class NeedStore(load: () -> String? = { null }, private val save: (String) -> Un
 
     private fun put(h: NeedHidden) {
         hidden.value = h
-        // Task keys ride only in memory: what is written is every other key.
-        val dismissed = h.dismissed.filterKeys { !it.startsWith("t") }
-        val snoozed = h.snoozed.filterKeys { !it.startsWith("t") }
-        save(JSONObject().put("dismissed", JSONObject(dismissed as Map<*, *>)).put("snoozed", JSONObject(snoozed as Map<*, *>)).toString())
+        save(JSONObject().put("dismissed", JSONObject(h.dismissed as Map<*, *>)).put("snoozed", JSONObject(h.snoozed as Map<*, *>)).toString())
     }
 
     companion object {
         fun parse(s: String?): NeedHidden = runCatching {
             val o = JSONObject(s ?: "{}")
             val d = o.optJSONObject("dismissed") ?: JSONObject(); val z = o.optJSONObject("snoozed") ?: JSONObject()
-            // A task key on disk is the "cleared but still open" state this replaced: only cards and blocks persist.
-            NeedHidden(d.keys().asSequence().filterNot { it.startsWith("t") }.associateWith { d.optString(it) },
-                z.keys().asSequence().filterNot { it.startsWith("t") }.associateWith { z.optLong(it) })
+            NeedHidden(d.keys().asSequence().associateWith { d.optString(it) },
+                z.keys().asSequence().associateWith { z.optLong(it) })
         }.getOrDefault(NeedHidden())
 
         fun of(context: android.content.Context): NeedStore {
@@ -291,7 +303,9 @@ fun NothingNeedsYou(modifier: Modifier = Modifier) {
 @Composable
 fun NeedSheet(n: Need, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     ChoiceSheet(if (n.isTask) Icons.Rounded.TaskAlt else Icons.Rounded.NotificationsActive, Needs.kindLabel(n, androidx.compose.ui.platform.LocalContext.current), n.title.let { if (it.length > 60) it.take(57).trimEnd() + "..." else it },
-        Needs.choices(n).map { localChoice(it, n) }, onPick = { onPick(it.id) }, onDismiss = onDismiss)
+        Needs.choices(n).map { localChoice(it, n) }, onPick = { onPick(it.id) }, onDismiss = onDismiss,
+        // Who asks and why, beside the actions: the sheet used to repeat only the card's title (D5).
+        line = Needs.contextLine(n).takeIf { it.isNotBlank() })
 }
 
 /** [Needs.choices] in the phone's language: its ids and English stay as they are for the logic and its tests. */
@@ -300,7 +314,7 @@ private fun localChoice(c: SheetChoice, n: Need): SheetChoice = when (c.id) {
     "open" -> c.copy(title = stringResource(R.string.ui_open), line = stringResource(when { n.kind == "todo" -> R.string.home_need_open_todo; n.kind == "blocked" -> R.string.home_need_open_blocked; else -> R.string.home_need_open_chat }))
     "project" -> c.copy(title = stringResource(R.string.home_need_project), line = stringResource(R.string.home_need_project_line))
     "done" -> c.copy(title = stringResource(R.string.tasks_done), line = stringResource(R.string.home_need_tick))
-    "hour" -> c.copy(title = stringResource(R.string.home_need_snooze_hour), line = stringResource(R.string.home_need_snooze_hour_line))
+    "hour" -> c.copy(title = stringResource(R.string.home_need_snooze_hour), line = Needs.snoozeUntil("hour")?.let { stringResource(R.string.home_need_back_at, com.past9.phoneaos.ui.clockAt(it)) } ?: stringResource(R.string.home_need_snooze_hour_line))
     "evening" -> c.copy(title = stringResource(R.string.home_need_snooze_evening), line = stringResource(R.string.home_need_back_at, "18:00"))
     "morning" -> c.copy(title = stringResource(R.string.home_need_snooze_morning), line = stringResource(R.string.home_need_back_at, "08:00"))
     "drop" -> c.copy(title = stringResource(R.string.home_need_drop), line = stringResource(if (n.isTask) R.string.home_need_drop_task else R.string.home_need_drop_question))

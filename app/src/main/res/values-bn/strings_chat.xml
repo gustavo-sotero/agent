@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">আপনার দিন</string>
+    <string name="ui_drawer_agent">এজেন্ট</string>
     <string name="chat_earlier_messages">আগের বার্তাগুলো</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$dটি নতুন</item>
@@ -196,4 +198,11 @@
     <string name="openui_sent">পাঠানো হয়েছে</string>
     <string name="openui_rated">৫-এর মধ্যে %1$s রেটিং</string>
     <string name="openui_rated_reviews">৫-এর মধ্যে %1$s রেটিং, %2$sটি রিভিউ</string>
+    <string name="chat_sending">পাঠানো হচ্ছে</string>
+    <string name="chat_preparing_voice">আপনার ভয়েস বার্তা প্রস্তুত হচ্ছে</string>
+    <string name="chat_photo_removed">ছবি সরানো হয়েছে।</string>
+    <string name="chat_document_removed">নথি সরানো হয়েছে।</string>
+    <string name="chat_history_position">%3$dটির মধ্যে %1$d–%2$d</string>
+    <string name="chat_history_beginning">শুরু</string>
+    <string name="chat_history_later">পরের বার্তা</string>
 </resources>

@@ -7,6 +7,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.past9.phoneaos.data.ChatItem
+import com.past9.phoneaos.ui.screens.Approval
+import com.past9.phoneaos.ui.screens.Needs
 
 /**
  * 22 Oct 2026: the computer counted two helper cards as "Waiting for you" that nothing drew. The phone must show every
@@ -40,6 +43,13 @@ class CardsNeedsYouTest {
         assertTrue(pending(item.kind, item.meta))
         assertTrue(item.text.startsWith("APPROVAL|Change the worker: Acme Slack|"))
         assertEquals("approval", JSONObject(item.meta).getString("remoteKind"))
+    }
+
+    @Test
+    fun aTypedRemoteApprovalIsRecognisedWithoutATextPrefix() {
+        val item = ChatItem(7, "question", "Send it", JSONObject().put("remoteKind", "approval").toString(), 1)
+        assertTrue(Approval.isApproval(item))
+        assertEquals("approval", Needs.needs(listOf(item), emptyList()).single().kind)
     }
 
     @Test

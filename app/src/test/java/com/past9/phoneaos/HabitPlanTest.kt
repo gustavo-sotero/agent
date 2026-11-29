@@ -22,7 +22,8 @@ class HabitPlanTest {
         perWeek: Int = 0,
     ) = HabitRow(title = "Walk", frequency = frequency, daysOfWeek = days, perWeek = perWeek, createdAt = 0)
 
-    private fun marks(vararg pairs: Pair<LocalDate, String>) = mapOf(*pairs)
+    private fun marks(vararg pairs: Pair<LocalDate, String>) =
+        pairs.associate { it.first to com.past9.phoneaos.habits.HabitMark(it.second, if (it.second == "done") 1 else 0) }
 
     @Test
     fun pausedAndNotApplicableAreNeutral() {
@@ -103,7 +104,7 @@ class HabitPlanTest {
 
     @Test
     fun rateIsNullWithoutApplicableDays() {
-        assertNull(HabitPlan.rate(habit(frequency = "weekly", days = ""), emptyMap(), days = 30, today = today))
+        assertNull(HabitPlan.rate(habit(frequency = "weekly", days = ""), emptyMap<LocalDate, com.past9.phoneaos.habits.HabitMark>(), days = 30, today = today))
     }
 
     @Test
@@ -113,5 +114,42 @@ class HabitPlanTest {
             LocalDate.of(2026, 3, 30),
             HabitPlan.today(ZoneId.of("Europe/Lisbon"), Instant.parse("2026-03-29T23:30:00Z")),
         )
+    }
+
+    @Test
+    fun the2027DstTransitionsNeitherDuplicateNorSkipADay() {
+        val zone = ZoneId.of("Europe/Lisbon")
+        // Gap: 01:00 WET becomes 02:00 WEST on Sunday 28 March 2027.
+        assertEquals(LocalDate.of(2027, 3, 28), HabitPlan.today(zone, Instant.parse("2027-03-28T01:00:00Z")))
+        // Overlap: 02:00 WEST becomes 01:00 WET on Sunday 31 October 2027; the date stays the same.
+        assertEquals(LocalDate.of(2027, 10, 31), HabitPlan.today(zone, Instant.parse("2027-10-31T01:00:00Z")))
+
+        val gap = marks(
+            LocalDate.of(2027, 3, 26) to "done",
+            LocalDate.of(2027, 3, 27) to "done",
+            LocalDate.of(2027, 3, 28) to "done",
+        )
+        assertEquals(3, HabitPlan.dayStreak(habit(), gap, LocalDate.of(2027, 3, 28)))
+        val overlap = marks(
+            LocalDate.of(2027, 10, 30) to "done",
+            LocalDate.of(2027, 10, 31) to "done",
+            LocalDate.of(2027, 11, 1) to "done",
+        )
+        assertEquals(3, HabitPlan.dayStreak(habit(), overlap, LocalDate.of(2027, 11, 1)))
+    }
+
+    @Test
+    fun aWeekCrossingIntoTheNextYearCountsOnce() {
+        // Monday 28 December 2026 opens the ISO week that ends on Sunday 3 January 2027.
+        val monday = LocalDate.of(2026, 12, 28)
+        val h = habit(frequency = "times_per_week", perWeek = 3)
+        val m = marks(
+            LocalDate.of(2026, 12, 31) to "done",
+            LocalDate.of(2027, 1, 1) to "done",
+            LocalDate.of(2027, 1, 2) to "done",
+        )
+        assertEquals(3 to 3, HabitPlan.weeklyProgress(h, m, LocalDate.of(2027, 1, 2), DayOfWeek.MONDAY))
+        assertEquals(1, HabitPlan.weekStreak(h, m, LocalDate.of(2027, 1, 2), DayOfWeek.MONDAY))
+        assertEquals(DayOfWeek.MONDAY, monday.dayOfWeek)
     }
 }

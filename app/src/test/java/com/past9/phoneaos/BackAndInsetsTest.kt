@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
@@ -26,6 +27,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import com.past9.phoneaos.data.Provider
 
 /**
  * UI audit 9 Nov 2026, findings C-1, C-2 and C-4: system back goes one step back in onboarding and is the arrow on the
@@ -51,6 +58,31 @@ class BackAndInsetsTest {
         rule.setContent { AppTheme(dark = false) { OnboardingScreen(OnboardingActions()) } }
         back()
         assertTrue(rule.activity.isFinishing)
+    }
+
+    @Test fun `keyDraftSurvivesBackButNotProcessRecreation`() {
+        val tester = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
+        tester.setContent {
+            AppTheme(dark = false) {
+                Surface {
+                    OnboardingScreen(OnboardingActions(), start = OnbStep.KEY, initialProvider = Provider.CUSTOM,
+                        initialBaseUrl = "https://box.tailnet.ts.net/v1", initialModel = "nvidia/nemotron")
+                }
+            }
+        }
+        rule.onNodeWithTag("onb-key-field").performTextInput("lm-studio-key")
+        rule.onNodeWithTag("onb-base-url-field").assertTextContains("https://box.tailnet.ts.net/v1")
+        // Back to POWER and forward again: the in-memory key is still there.
+        back()
+        rule.onNodeWithText("I have an API key").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("onb-key-field").assertTextContains("lm-studio-key")
+        // The process is rebuilt: the address and model return, the key does not.
+        tester.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        rule.onNodeWithTag("onb-base-url-field").assertTextContains("https://box.tailnet.ts.net/v1")
+        rule.onNodeWithTag("onb-model-field").assertTextContains("nvidia/nemotron")
+        assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasText("lm-studio-key", substring = true)).fetchSemanticsNodes().isEmpty())
     }
 
     @Test fun `system back on the link screen is the arrow`() {

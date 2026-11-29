@@ -30,12 +30,24 @@ data class RunStep(
 /** A finished or running recording, as the list shows it. */
 data class RunInfo(val id: String, val app: String, val pkg: String, val owner: String, val startedAt: Long, val endedAt: Long, val steps: Int, val frames: Int, val bytes: Long)
 
+/** What the recordings take right now, against the caps that stay as they are (W1): the sheet says both. */
+data class RunUsage(val runs: Int, val bytes: Long, val frames: Int, val steps: Int) {
+    val runShare: Double get() = runs.toDouble() / ScreenRuns.MAX_RUNS
+    val byteShare: Double get() = bytes.toDouble() / ScreenRuns.MAX_BYTES
+    /** At or past four fifths of a cap: the next runs will start pruning the oldest. */
+    val warn: Boolean get() = runShare >= 0.8 || byteShare >= 0.8
+}
+
 /**
  * Recordings of what happened on the background screen, kept on this phone only: for each run a folder with the
  * pictures (one after every step) and the list of steps. The person can watch a run afterwards, step by step, and
  * delete it. Old runs are cleaned up by themselves when the recordings pass [maxBytes] or [maxRuns].
+ *
+ * [writer] is the one write of `run.json`; a test hands in a writer that fails, so the "kept and retried" path is real
+ * code and not a message.
  */
-class ScreenRuns(private val dir: File, private val maxBytes: Long = 150L * 1024 * 1024, private val maxRuns: Int = 40, private val now: () -> Long = { System.currentTimeMillis() }) {
+class ScreenRuns(private val dir: File, private val maxBytes: Long = MAX_BYTES, private val maxRuns: Int = MAX_RUNS,
+                private val now: () -> Long = { System.currentTimeMillis() }, private val writer: (File, String) -> Unit = { f, t -> f.writeText(t) }) {
 
     /** A run being recorded. */
     inner class Run internal constructor(val id: String, val pkg: String, val app: String, val owner: String) {
@@ -43,6 +55,8 @@ class ScreenRuns(private val dir: File, private val maxBytes: Long = 150L * 1024
         val startedAt = now()
         private val list = ArrayList<RunStep>()
         var frames = 0; private set
+        /** Why the last write of this run failed, or empty. The run stays on disk so it can be written again. */
+        var saveError: String = ""; private set
         val steps: List<RunStep> get() = synchronized(list) { list.toList() }
 
         /** Keep a picture. [jpeg] must already have secrets painted over. Returns its number, or -1 when the run is full. */
@@ -53,15 +67,19 @@ class ScreenRuns(private val dir: File, private val maxBytes: Long = 150L * 1024
 
         fun add(step: RunStep) { synchronized(list) { if (list.size < MAX_STEPS) list.add(step) }; save(0) }
 
-        internal fun save(endedAt: Long) {
-            runCatching {
-                folder.mkdirs()
-                File(folder, "run.json").writeText(JSONObject().put("id", id).put("pkg", pkg).put("app", app).put("owner", owner).put("started", startedAt).put("ended", endedAt)
-                    .put("frames", frames).put("steps", JSONArray(steps.map { it.toJson() })).toString())
-            }
+        internal fun save(endedAt: Long): Boolean {
+            if (!folder.exists()) folder.mkdirs()
+            val text = JSONObject().put("id", id).put("pkg", pkg).put("app", app).put("owner", owner).put("started", startedAt).put("ended", endedAt)
+                .put("frames", frames).put("steps", JSONArray(steps.map { it.toJson() })).toString()
+            return runCatching { writer(File(folder, "run.json"), text); saveError = ""; true }
+                .getOrElse { saveError = it.message ?: it::class.java.simpleName; false }
         }
 
-        fun finish() { save(now()); clean() }
+        /** The end of the run. Null when everything was written; otherwise why it was not (the run is kept for a retry). */
+        fun finish(): String? { save(now()); clean(); return saveError.ifBlank { null } }
+
+        /** Write this run again after a failed save. Null when it landed. */
+        fun retry(): String? { save(now()); return saveError.ifBlank { null } }
     }
 
     fun begin(pkg: String, app: String, owner: String): Run {
@@ -86,6 +104,16 @@ class ScreenRuns(private val dir: File, private val maxBytes: Long = 150L * 1024
     fun deleteAll() { (dir.listFiles() ?: emptyArray()).forEach { it.deleteRecursively() } }
     fun totalBytes(): Long = list().sumOf { it.bytes }
 
+    /** What is kept now, and how close that is to the caps. */
+    fun usage(): RunUsage = list().let { all -> RunUsage(all.size, all.sumOf { it.bytes }, all.sumOf { it.frames }, all.sumOf { it.steps }) }
+
+    /** A folder that has pictures but no readable run.json: a run from an interrupted save, kept for a retry. */
+    fun recoverable(): List<File> = (dir.listFiles() ?: emptyArray()).filter { it.isDirectory && read(it) == null }
+
+    /** Room on this phone for the next run's pictures, as a line, or null when there is room. */
+    fun storageProblem(needed: Long = 8L * 1024 * 1024): String? =
+        if (dir.usableSpace in 1 until needed) "Not enough free space on this phone for another recording. Delete a recording first." else null
+
     /** Drop the oldest runs until the recordings fit. A run still being recorded (no end time) is left alone. */
     fun clean() {
         val all = list()
@@ -102,6 +130,9 @@ class ScreenRuns(private val dir: File, private val maxBytes: Long = 150L * 1024
     companion object {
         const val MAX_FRAMES = 400
         const val MAX_STEPS = 600
+        /** These four stay as they are (W1); the surface shows them rather than raising them. */
+        const val MAX_BYTES = 150L * 1024 * 1024
+        const val MAX_RUNS = 40
         fun frameName(n: Int) = "f%04d.jpg".format(n)
     }
 }

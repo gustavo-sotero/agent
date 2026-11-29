@@ -1,10 +1,21 @@
 package com.past9.phoneaos
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.past9.phoneaos.places.PlaceEnvironment
+import com.past9.phoneaos.places.PlaceLocationResult
+import com.past9.phoneaos.places.PlaceSaveResult
+import com.past9.phoneaos.ui.LocalSheetPreview
 import com.past9.phoneaos.ui.screens.PlaceActions
+import com.past9.phoneaos.ui.screens.PlaceEditor
 import com.past9.phoneaos.ui.screens.PlacesScreen
 import com.past9.phoneaos.ui.theme.AppTheme
 import org.junit.Rule
@@ -18,6 +29,9 @@ import org.robolectric.annotation.Config
 class PlacesScreenTest {
     @get:Rule val rule = createComposeRule()
 
+    private val ready = PlaceEnvironment(playServices = true, fineLocation = true, backgroundLocation = true, locationEnabled = true)
+    private val noFix: ((PlaceLocationResult) -> Unit) -> Unit = { it(PlaceLocationResult.Timeout) }
+
     @Test fun withoutBackgroundLocationTheScreenExplains() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         rule.setContent {
@@ -25,8 +39,7 @@ class PlacesScreenTest {
                 PlacesScreen(
                     places = emptyList(),
                     triggers = emptyList(),
-                    available = true,
-                    canEnable = false,
+                    environment = ready.copy(backgroundLocation = false),
                     actions = PlaceActions(),
                 )
             }
@@ -40,9 +53,48 @@ class PlacesScreenTest {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         rule.setContent {
             AppTheme {
-                PlacesScreen(places = emptyList(), triggers = emptyList(), available = false, canEnable = false, actions = PlaceActions())
+                PlacesScreen(places = emptyList(), triggers = emptyList(), environment = ready.copy(playServices = false), actions = PlaceActions())
             }
         }
         rule.onNodeWithText(ctx.getString(R.string.places_no_play)).assertIsDisplayed()
+    }
+
+    /** A fix that never arrives must not close the editor: it stays, says why, and offers Retry and typed coordinates. */
+    @Test fun nullFixKeepsTheEditorOpenAndOffersRecovery() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        rule.setContent {
+            AppTheme {
+                com.past9.phoneaos.ui.LocalSheetPreview.let { preview ->
+                    androidx.compose.runtime.CompositionLocalProvider(preview provides true) {
+                        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { editorContent(noFix) }
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText(ctx.getString(R.string.places_locate)).performClick()
+        rule.onNodeWithText(ctx.getString(R.string.places_locate_timeout)).assertIsDisplayed()
+        rule.onNodeWithText(ctx.getString(R.string.places_locate)).assertIsDisplayed()
+        rule.onNodeWithText(ctx.getString(R.string.ui_retry)).assertExists()
+    }
+
+    /** A denied permission keeps the draft and points at Settings; the manual fields still work. */
+    @Test fun deniedPermissionKeepsTheEditorAndOffersSettings() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        rule.setContent {
+            AppTheme {
+                androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.LocalSheetPreview provides true) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { editorContent { it(PlaceLocationResult.PermissionDenied) } }
+                }
+            }
+        }
+        rule.onNodeWithText(ctx.getString(R.string.places_locate)).performClick()
+        rule.onNodeWithText(ctx.getString(R.string.places_locate_denied)).assertIsDisplayed()
+        rule.onNodeWithText(ctx.getString(R.string.places_open_settings)).assertExists()
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun editorContent(onLocate: ((PlaceLocationResult) -> Unit) -> Unit) {
+        PlaceEditor(null, ready, onDismiss = {}, onLocate = onLocate, onOpenSettings = {}, onOpenLocationSettings = {},
+            onOpenMap = {}, onLookupAddress = { _, _, done -> done(null) }, onSave = { _, done -> done(PlaceSaveResult.Failed) })
     }
 }

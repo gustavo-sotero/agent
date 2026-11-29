@@ -306,4 +306,8 @@
     </plurals>
     <string name="share_pause">توقف موقت</string>
     <string name="share_play">پخش</string>
+    <string name="svc_reminder_rings">%1$s ثانیه زنگ می‌زند</string>
+    <string name="svc_reminder_every">هر %1$d دقیقه</string>
+    <string name="svc_reminder_dnd">از مزاحم نشوید و ساعات سکوت عبور می‌کند</string>
+    <string name="svc_reminder_stream_full">با بیشترین صدای گوشی روی جریان زنگ پخش می‌شود.</string>
 </resources>

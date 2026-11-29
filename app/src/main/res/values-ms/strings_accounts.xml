@@ -295,4 +295,8 @@
     </plurals>
     <string name="share_pause">Jeda</string>
     <string name="share_play">Main</string>
+    <string name="svc_reminder_rings">Berbunyi %1$s saat</string>
+    <string name="svc_reminder_every">setiap %1$d min</string>
+    <string name="svc_reminder_dnd">Menembusi Jangan ganggu dan waktu senyap</string>
+    <string name="svc_reminder_stream_full">Dimainkan pada strim penggera dengan kelantangan maksimum telefon.</string>
 </resources>

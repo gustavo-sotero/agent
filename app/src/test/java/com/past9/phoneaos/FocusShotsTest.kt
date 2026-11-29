@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.past9.phoneaos.data.ChatItem
@@ -79,5 +82,29 @@ class FocusShotsTest(private val dark: Boolean) {
         )
         start { Column(Modifier.padding(16.dp)) { QuestionCard(item, { _, _ -> }, {}) } }
         cap("focus-checkin")
+    }
+
+    /** D4: the start card shows custom sizes and the end time it calculates. */
+    @Test fun startCard() {
+        start {
+            FocusScreen(FocusUi(null, emptyList()), FocusActionsUi(
+                onBack = {}, onStart = { _, _ -> }, onPause = {}, onResume = {}, onExtend = {}, onStop = { _, _ -> },
+            ))
+        }
+        cap("focus-start")
+    }
+
+    /** D4: Abandon asks before it leaves the block unfinished; End is the other command. */
+    @Test fun abandonAsks() {
+        start {
+            CompositionLocalProvider(com.past9.phoneaos.ui.LocalSheetPreview provides true) {
+                FocusScreen(FocusUi(running, listOf(done)), FocusActionsUi(
+                    onBack = {}, onStart = { _, _ -> }, onPause = {}, onResume = {}, onExtend = {}, onStop = { _, _ -> },
+                ))
+            }
+        }
+        rule.onNodeWithText("Abandon").performClick()
+        rule.mainClock.advanceTimeBy(500)
+        cap("focus-abandon")
     }
 }

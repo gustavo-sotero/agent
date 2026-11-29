@@ -50,12 +50,14 @@ class PlacesShotsTest(private val dark: Boolean) {
     )
 
     @Test fun placesList() = shot("places") {
-        PlacesScreen(listOf(casa, ginásio), triggers, available = true, canEnable = true, actions = PlaceActions())
+        PlacesScreen(listOf(casa, ginásio), triggers, com.past9.phoneaos.places.PlaceEnvironment(playServices = true, fineLocation = true, backgroundLocation = true, locationEnabled = true), PlaceActions())
     }
 
     @Test fun newPlaceSheet() = shot("places-new") {
         androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.LocalSheetPreview provides true) {
-            com.past9.phoneaos.ui.screens.PlaceEditor(onSave = { _, _ -> }, onDismiss = {})
+            com.past9.phoneaos.ui.screens.PlaceEditor(null, com.past9.phoneaos.places.PlaceEnvironment(playServices = true, fineLocation = true, backgroundLocation = true, locationEnabled = true),
+                onDismiss = {}, onLocate = { it(com.past9.phoneaos.places.PlaceLocationResult.Timeout) }, onOpenSettings = {}, onOpenLocationSettings = {},
+                onOpenMap = {}, onLookupAddress = { _, _, done -> done(null) }, onSave = { _, _ -> })
         }
     }
 }

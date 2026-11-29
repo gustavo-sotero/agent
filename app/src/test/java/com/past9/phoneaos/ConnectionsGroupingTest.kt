@@ -26,9 +26,9 @@ class ConnectionsGroupingTest {
         assertTrue(duplicateGroups(listOf(c("1", "gmail", "a@gmail.com"), c("2", "gmail", "b@gmail.com"))).isEmpty())
     }
 
-    @Test fun anInactiveAccountIsNeitherARowNorADuplicate() {
-        val connections = listOf(c("1", "gmail", "me@gmail.com"), c("2", "gmail", "me@gmail.com", status = "INACTIVE"))
-        assertEquals(1, accountRows(connections).size)
+    @Test fun aNonActiveAccountStaysVisibleButIsNotADuplicate() {
+        val connections = listOf(c("1", "gmail", "me@gmail.com"), c("2", "gmail", "me@gmail.com", status = "INITIATED"))
+        assertEquals(2, accountRows(connections).size)
         assertTrue(duplicateGroups(connections).isEmpty())
     }
 

@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">Su iç</string>
+    <string name="habits_template_walk">Yürüyüş</string>
+    <string name="habits_template_read">Oku</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Alışkanlık oluştur</string>
+    <string name="habits_water_unit">bardak</string>
+    <string name="home_digest">Sayılarla günün</string>
+    <string name="home_digest_tasks">Görevler</string>
+    <string name="home_digest_overdue">Gecikmiş</string>
+    <string name="home_digest_habits">Alışkanlıklar</string>
+    <string name="home_digest_next">Sonraki hatırlatma</string>
+    <string name="home_capture">Görev ekle</string>
     <string name="home_settings">Ayarlar</string>
     <string name="home_right_now">ŞU AN</string>
     <string name="home_open_profile">Profili aç</string>
@@ -64,7 +76,7 @@
     <string name="home_when_notif">Eşleşen bir bildirim geldiğinde</string>
     <string name="home_overdue">Gecikti</string>
     <string name="home_due">Son tarih: %1$s</string>
-    <string name="home_tab_home">Ana sayfa</string>
+    <string name="home_tab_home">Genel bakış</string>
     <string name="home_tab_tasks">Görevler</string>
     <string name="home_tab_memory">Bellek</string>
     <string name="home_tab_routines">Rutinler</string>
@@ -481,4 +493,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">Konum her zaman izinli değil, bu yüzden yerler sizi hatırlatamaz.</string>
+    <string name="tasks_when_exact">Tarih ve saati ayarla</string>
+    <string name="habits_time_invalid">07:30 gibi bir saat kullanın.</string>
+    <string name="tasks_other_date">Başka tarih…</string>
+    <string name="tasks_more_options">Daha fazla seçenek</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Günlük hedef</string>
+    <string name="habits_unit">Birim</string>
+    <string name="habits_window">Aralık</string>
+    <string name="habits_every">Her</string>
+    <string name="habits_preview">Bugün: %1$s</string>
+    <string name="habits_target_suggested">%1$d kullan</string>
+    <string name="habits_target_mismatch">Hedef, bu aralığın gönderebileceği hatırlatıcılardan fazla.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 hatırlatıcı</item>
+        <item quantity="other">%1$d hatırlatıcı</item>
+    </plurals>
+    <string name="habits_silence_today">Bugün sessiz</string>
+    <string name="habits_progress">%1$d / %2$d</string>
 </resources>

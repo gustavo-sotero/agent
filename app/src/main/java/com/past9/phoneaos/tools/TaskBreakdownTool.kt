@@ -26,6 +26,7 @@ class TaskBreakdownTool : Tool {
                     put("prereq", str("What must exist first, in the user's words; empty when nothing"))
                 }).put("required", JSONArray(listOf("title")))),
             "task_id" to int("The task being broken down, for the error wording only"),
+            "goal_id" to int("The goal the task belongs to, when it has one: the proposal keeps it"),
             "title" to str("The task's title, for the error wording only")))
 
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
@@ -37,7 +38,9 @@ class TaskBreakdownTool : Tool {
             out.put(JSONObject().put("title", s.title).put("estimate_min", s.estimateMin)
                 .put("difficulty", s.difficulty).put("prereq", s.prereq))
         }
-        return JSONObject().put("steps", out).toString()
+        val goal = input.optLong("goal_id", 0L).takeIf { it > 0L }
+        val shown = ctx.propose(input.optString("title").ifBlank { "Steps" }, steps, goal)
+        return JSONObject().put("steps", out).put("shown", shown).toString()
     }
 
     /** The task's title or id only sharpens the sentence the model retries with. */

@@ -256,17 +256,20 @@ class AssistTest {
         assertFalse(AssistRole.heldBy(pkg, null, null)); assertFalse(AssistRole.heldBy(pkg, "", ""))
         // A package that only starts the same way is not this app.
         assertFalse(AssistRole.heldBy(pkg, "$pkg.other/.Service", null))
-        assertTrue(AssistRole.line(true).startsWith("On")); assertTrue(AssistRole.line(false).startsWith("Off"))
+        assertEquals(R.string.assist_role_on, AssistRole.line(true)); assertEquals(R.string.assist_role_off, AssistRole.line(false))
     }
 
     @Test fun theGuideOnlySaysWhatIsTrueForTheMakerOfThePhone() {
         val samsung = AssistRole.guide("Agent", manufacturer = "samsung", sdk = 36)
-        assertEquals(2, samsung.steps.size); assertTrue(samsung.steps[1].contains("Agent"))
-        assertTrue(samsung.triggers.any { it.contains("side button") })
+        // The steps are resources, so every language reads its own; the second one names this app.
+        assertEquals(listOf(R.string.assist_guide_open, R.string.assist_guide_choose), samsung.steps)
+        assertEquals("Agent", samsung.appName)
+        assertEquals(listOf(R.string.assist_guide_samsung), samsung.triggers)
         val pixel = AssistRole.guide("Agent", manufacturer = "Google", sdk = 36)
-        assertTrue(pixel.triggers.any { it.contains("power button") }); assertFalse(pixel.triggers.any { it.contains("side button") })
+        assertEquals(listOf(R.string.assist_guide_google_power, R.string.assist_guide_google_gesture), pixel.triggers)
         val other = AssistRole.guide("Agent", manufacturer = "Acme", sdk = 30)
-        assertFalse(other.triggers.any { it.contains("Advanced features") || it.contains("side button") })
-        assertTrue(other.triggers.any { it.contains("assistant shortcut") })
+        assertEquals(listOf(R.string.assist_guide_other), other.triggers)
     }
+
+
 }

@@ -314,4 +314,8 @@
     </plurals>
     <string name="share_pause">పాజ్</string>
     <string name="share_play">ప్లే</string>
+    <string name="svc_reminder_rings">%1$s సెకన్లు మోగుతుంది</string>
+    <string name="svc_reminder_every">ప్రతి %1$d నిమిషానికి</string>
+    <string name="svc_reminder_dnd">భంగపరచవద్దు మరియు నిశ్శబ్ద సమయాలను దాటుతుంది</string>
+    <string name="svc_reminder_stream_full">ఫోన్ గరిష్ఠ వాల్యూమ్‌లో అలారం స్ట్రీమ్‌లో ప్లే అవుతుంది.</string>
 </resources>

@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">Phuza amanzi</string>
+    <string name="habits_template_walk">Hamba</string>
+    <string name="habits_template_read">Funda</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Dala umkhuba</string>
+    <string name="habits_water_unit">izingilazi</string>
+    <string name="home_digest">Usuku lwakho ngezinombolo</string>
+    <string name="home_digest_tasks">Imisebenzi</string>
+    <string name="home_digest_overdue">Kudlule isikhathi</string>
+    <string name="home_digest_habits">Imikhuba</string>
+    <string name="home_digest_next">Isikhumbuzo esilandelayo</string>
+    <string name="home_capture">Engeza umsebenzi</string>
     <string name="home_settings">Izilungiselelo</string>
     <string name="home_right_now">MANJE NGOKUQONDILE</string>
     <string name="home_open_profile">Vula iphrofayili</string>
@@ -64,7 +76,7 @@
     <string name="home_when_notif">Uma kufika isaziso esihambisanayo</string>
     <string name="home_overdue">Kudlulile isikhathi</string>
     <string name="home_due">Kufanele kuphele %1$s</string>
-    <string name="home_tab_home">Ikhaya</string>
+    <string name="home_tab_home">Amazwibela</string>
     <string name="home_tab_tasks">Imisebenzi</string>
     <string name="home_tab_memory">Inkumbulo</string>
     <string name="home_tab_routines">Ama-routine</string>
@@ -481,4 +493,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">Indawo ayivunyelwe ngaso sonke isikhathi, ngakho izindawo azikwazi ukukukhumbuza.</string>
+    <string name="tasks_when_exact">Setha usuku nesikhathi</string>
+    <string name="habits_time_invalid">Sebenzisa isikhathi esifana no-07:30.</string>
+    <string name="tasks_other_date">Olunye usuku…</string>
+    <string name="tasks_more_options">Ezinye izinketho</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Inhloso yosuku</string>
+    <string name="habits_unit">Iyunithi</string>
+    <string name="habits_window">Iwindi</string>
+    <string name="habits_every">Njalo</string>
+    <string name="habits_preview">Namuhla: %1$s</string>
+    <string name="habits_target_suggested">Sebenzisa %1$d</string>
+    <string name="habits_target_mismatch">Inhloso iphezulu kunezikhumbuzo ezingathunyelwa yilewindi.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">isikhumbuzo esi-1</item>
+        <item quantity="other">izikhumbuzo ezi-%1$d</item>
+    </plurals>
+    <string name="habits_silence_today">Thula namuhla</string>
+    <string name="habits_progress">%1$d kwabangu-%2$d</string>
 </resources>

@@ -120,6 +120,12 @@ object ScreenTree {
 object ScreenRules {
     enum class Rule { ALLOW, ASK, NEVER }
 
+    /** One typed problem on one line of the per-app rules. The setup sheet maps it to localized text. */
+    data class Problem(val line: Int, val reason: Error)
+    enum class Error { EMPTY_PACKAGE, NOT_A_PACKAGE, UNKNOWN_RULE, UNKNOWN_PACKAGE }
+
+    private val PACKAGE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+
     /** The rules as typed in Settings: one per line, "package | allow", "package | ask" or "package | never". */
     fun parse(text: String?): Map<String, Rule> = text.orEmpty().lines().mapNotNull { raw ->
         val l = raw.trim(); if (l.isEmpty() || l.startsWith("#")) return@mapNotNull null
@@ -127,9 +133,54 @@ object ScreenRules {
         if (pkg.isEmpty()) null else pkg to when (r) { "allow", "allowed" -> Rule.ALLOW; "never", "block", "blocked" -> Rule.NEVER; else -> Rule.ASK }
     }.toMap()
 
+    /**
+     * The strict editor gate. [parse] stays the tolerant reader for what is already stored; this names every line the
+     * person may not save, and why. A rule value that is not allow/ask/never is rejected instead of quietly becoming Ask.
+     * [installed] (package names, or null to skip) rejects an app this phone does not have; "*" is the default rule.
+     */
+    fun problems(text: String?, installed: Set<String>? = null): List<Problem> {
+        val out = mutableListOf<Problem>()
+        text.orEmpty().lines().forEachIndexed { index, raw ->
+            val l = raw.trim()
+            if (l.isEmpty() || l.startsWith("#")) return@forEachIndexed
+            val pipes = l.count { it == '|' }
+            val pkg = l.substringBefore('|').trim()
+            val value = if (pipes == 1) l.substringAfter('|').trim().lowercase() else ""
+            when {
+                pkg.isEmpty() -> out += Problem(index + 1, Error.EMPTY_PACKAGE)
+                pkg != "*" && !PACKAGE.matches(pkg) -> out += Problem(index + 1, Error.NOT_A_PACKAGE)
+                installed != null && pkg != "*" && pkg !in installed -> out += Problem(index + 1, Error.UNKNOWN_PACKAGE)
+            }
+            if (pipes != 1 || value !in setOf("allow", "allowed", "ask", "never", "block", "blocked")) out += Problem(index + 1, Error.UNKNOWN_RULE)
+        }
+        return out
+    }
+
+    /** The rules as typed rows, for the editor: package and chosen rule. Invalid lines are left out of this list and reported by [problems]. */
+    fun rows(text: String?): List<Pair<String, Rule>> = parse(text).entries.map { it.key to it.value }
+
     fun ruleFor(pkg: String, rules: Map<String, Rule>): Rule = rules[pkg] ?: rules["*"] ?: Rule.ASK
 
     fun line(pkg: String, rule: Rule) = "$pkg | ${rule.name.lowercase()}"
+
+    /** Whether [pkg] looks like an Android package name (or the "*" default rule). */
+    fun isPackage(pkg: String): Boolean = pkg == "*" || PACKAGE.matches(pkg)
+
+    /** The list with [pkg] set to [rule], keeping every other line's text and order (and compatible with [parse]). */
+    fun withRule(text: String?, pkg: String, rule: Rule): String {
+        val want = pkg.trim()
+        if (want.isEmpty()) return text.orEmpty()
+        val lines = text.orEmpty().lines().toMutableList()
+        val at = lines.indexOfFirst { it.trim().substringBefore('|').trim().equals(want, ignoreCase = true) }
+        if (at >= 0) lines[at] = line(lines[at].trim().substringBefore('|').trim(), rule) else lines += line(want, rule)
+        return lines.filter { it.isNotBlank() }.joinToString("\n")
+    }
+
+    /** The list without [pkg]'s line, if it has one. */
+    fun without(text: String?, pkg: String): String {
+        val want = pkg.trim()
+        return text.orEmpty().lines().filterNot { it.trim().substringBefore('|').trim().equals(want, ignoreCase = true) }.joinToString("\n")
+    }
 
     /** Words on a button that mean pressing it reaches beyond the screen. The person can add their own (other languages). */
     val WORDS = listOf("send", "post", "publish", "reply", "comment", "share", "forward", "tweet", "pay", "buy", "purchase", "order", "checkout", "check out",

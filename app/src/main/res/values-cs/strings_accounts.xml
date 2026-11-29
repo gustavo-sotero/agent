@@ -328,4 +328,8 @@
     </plurals>
     <string name="share_pause">Pozastavit</string>
     <string name="share_play">Přehrát</string>
+    <string name="svc_reminder_rings">Zvoní %1$s s</string>
+    <string name="svc_reminder_every">každých %1$d min</string>
+    <string name="svc_reminder_dnd">Pronikne režimem Nerušit a tichými hodinami</string>
+    <string name="svc_reminder_stream_full">Přehrává se na kanálu budíku při maximální hlasitosti telefonu.</string>
 </resources>

@@ -97,6 +97,9 @@ class BrowserService : Service() {
         /** The browser this agent already has open, if any. Never starts one. */
         fun existing(owner: String): BrowserEngine? = engines.entries.firstOrNull { it.key.startsWith("$owner/") }?.value
 
+        /** The exact owner + profile browser, or null. Never starts or waits for one. */
+        fun existing(owner: String, profile: String): BrowserEngine? = engines["$owner/$profile"]
+
         /** A helper finished: close its browser. The main agent's stays open. */
         fun release(owner: String) {
             if (owner == "main") return

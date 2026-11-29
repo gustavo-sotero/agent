@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">Пить воду</string>
+    <string name="habits_template_walk">Прогулка</string>
+    <string name="habits_template_read">Читать</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Создать привычку</string>
+    <string name="habits_water_unit">стакана</string>
+    <string name="home_digest">Твой день в цифрах</string>
+    <string name="home_digest_tasks">Задачи</string>
+    <string name="home_digest_overdue">Просрочено</string>
+    <string name="home_digest_habits">Привычки</string>
+    <string name="home_digest_next">Следующее напоминание</string>
+    <string name="home_capture">Добавить задачу</string>
     <string name="home_settings">Настройки</string>
     <string name="home_right_now">СЕЙЧАС</string>
     <string name="home_open_profile">Открыть профиль</string>
@@ -70,7 +82,7 @@
     <string name="home_when_notif">Когда придёт подходящее уведомление</string>
     <string name="home_overdue">Просрочено</string>
     <string name="home_due">Срок: %1$s</string>
-    <string name="home_tab_home">Главная</string>
+    <string name="home_tab_home">Обзор</string>
     <string name="home_tab_tasks">Задачи</string>
     <string name="home_tab_memory">Память</string>
     <string name="home_tab_routines">Рутины</string>
@@ -515,4 +527,24 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">Геопозиция разрешена не всегда, поэтому места не могут напоминать.</string>
+    <string name="tasks_when_exact">Установить дату и время</string>
+    <string name="habits_time_invalid">Укажите время, например 07:30.</string>
+    <string name="tasks_other_date">Другая дата…</string>
+    <string name="tasks_more_options">Ещё варианты</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Цель на день</string>
+    <string name="habits_unit">Единица</string>
+    <string name="habits_window">Интервал</string>
+    <string name="habits_every">Каждые</string>
+    <string name="habits_preview">Сегодня: %1$s</string>
+    <string name="habits_target_suggested">Использовать %1$d</string>
+    <string name="habits_target_mismatch">Цель больше, чем напоминаний может отправить этот интервал.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 напоминание</item>
+        <item quantity="few">%1$d напоминаний</item>
+        <item quantity="many">%1$d напоминаний</item>
+        <item quantity="other">%1$d напоминаний</item>
+    </plurals>
+    <string name="habits_silence_today">Тихо сегодня</string>
+    <string name="habits_progress">%1$d из %2$d</string>
 </resources>

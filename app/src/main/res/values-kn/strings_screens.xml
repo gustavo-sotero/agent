@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">ನೀರು ಕುಡಿಯಿರಿ</string>
+    <string name="habits_template_walk">ನಡೆಯಿರಿ</string>
+    <string name="habits_template_read">ಓದಿ</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">ಅಭ್ಯಾಸ ರಚಿಸಿ</string>
+    <string name="habits_water_unit">ಗ್ಲಾಸ್</string>
+    <string name="home_digest">ಸಂಖ್ಯೆಗಳಲ್ಲಿ ನಿಮ್ಮ ದಿನ</string>
+    <string name="home_digest_tasks">ಕಾರ್ಯಗಳು</string>
+    <string name="home_digest_overdue">ಗಡುವು ಮೀರಿದ</string>
+    <string name="home_digest_habits">ಅಭ್ಯಾಸಗಳು</string>
+    <string name="home_digest_next">ಮುಂದಿನ ಜ್ಞಾಪನೆ</string>
+    <string name="home_capture">ಕಾರ್ಯ ಸೇರಿಸಿ</string>
     <string name="home_settings">ಸೆಟ್ಟಿಂಗ್‌ಗಳು</string>
     <string name="home_right_now">ಈಗ</string>
     <string name="home_open_profile">ಪ್ರೊಫೈಲ್ ತೆರೆಯಿರಿ</string>
@@ -64,7 +76,7 @@
     <string name="home_when_notif">ಹೊಂದಾಣಿಕೆಯ ಅಧಿಸೂಚನೆ ಬಂದಾಗ</string>
     <string name="home_overdue">ಅವಧಿ ಮೀರಿದೆ</string>
     <string name="home_due">ಗಡುವು %1$s</string>
-    <string name="home_tab_home">ಮುಖಪುಟ</string>
+    <string name="home_tab_home">ಅವಲೋಕನ</string>
     <string name="home_tab_tasks">ಕಾರ್ಯಗಳು</string>
     <string name="home_tab_memory">ಸ್ಮರಣೆ</string>
     <string name="home_tab_routines">ದಿನಚರಿಗಳು</string>
@@ -481,4 +493,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">ಸ್ಥಳಕ್ಕೆ ಯಾವಾಗಲೂ ಅನುಮತಿ ಇಲ್ಲ, ಆದ್ದರಿಂದ ಸ್ಥಳಗಳು ನಿಮಗೆ ನೆನಪಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ.</string>
+    <string name="tasks_when_exact">ದಿನಾಂಕ ಮತ್ತು ಸಮಯವನ್ನು ಹೊಂದಿಸಿ</string>
+    <string name="habits_time_invalid">07:30 ನಂತಹ ಸಮಯವನ್ನು ಬಳಸಿ.</string>
+    <string name="tasks_other_date">ಇನ್ನೊಂದು ದಿನಾಂಕ…</string>
+    <string name="tasks_more_options">ಹೆಚ್ಚಿನ ಆಯ್ಕೆಗಳು</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">ದೈನಂದಿನ ಗುರಿ</string>
+    <string name="habits_unit">ಘಟಕ</string>
+    <string name="habits_window">ವಿಂಡೋ</string>
+    <string name="habits_every">ಪ್ರತಿ</string>
+    <string name="habits_preview">ಇಂದು: %1$s</string>
+    <string name="habits_target_suggested">%1$d ಬಳಸಿ</string>
+    <string name="habits_target_mismatch">ಈ ವಿಂಡೋ ಕಳುಹಿಸಬಹುದಾದ ನೆನಪುಗಳಿಗಿಂತ ಗುರಿ ಹೆಚ್ಚಿದೆ.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 ನೆನಪು</item>
+        <item quantity="other">%1$d ನೆನಪುಗಳು</item>
+    </plurals>
+    <string name="habits_silence_today">ಇಂದು ಸದ್ದಿಲ್ಲ</string>
+    <string name="habits_progress">%2$d ರಲ್ಲಿ %1$d</string>
 </resources>

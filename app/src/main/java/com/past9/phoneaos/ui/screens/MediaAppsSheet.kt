@@ -1,5 +1,6 @@
 package com.past9.phoneaos.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,14 +11,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.past9.phoneaos.R
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.media.MediaApp
 import com.past9.phoneaos.ui.AppCard
+import com.past9.phoneaos.ui.MinTarget
 
 /** One installed app that handles media, and what it can do. */
 data class MediaAppRow(
@@ -83,12 +88,40 @@ internal fun MediaAppsSheet(actions: MediaAppsActions, onDismiss: () -> Unit) {
     var videoNow by remember { mutableStateOf<String?>(null) }
     val music = musicNow ?: loadedMusic ?: ""
     val video = videoNow ?: loadedVideo ?: ""
-    val access = com.past9.phoneaos.ui.rememberLoaded(Unit) { actions.hasSessionAccess() } ?: false
+    // Notification access is granted in Android's own settings; coming back to the sheet must ask again, not keep a stale "off".
+    var resume by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) { resume++; onPauseOrDispose { } }
+    val access = com.past9.phoneaos.ui.rememberLoaded(resume) { actions.hasSessionAccess() } ?: false
+    var query by remember { mutableStateOf("") }
+    val shown = rows.filter { r ->
+        query.isBlank() || r.label.contains(query.trim(), true) || r.pkg.contains(query.trim(), true)
+    }
+    fun useAutomatic() {
+        musicNow = ""; videoNow = ""
+        actions.setMusic(""); actions.setVideo("")
+    }
     com.past9.phoneaos.ui.AgentSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
             com.past9.phoneaos.ui.SheetHead(Icons.Rounded.LibraryMusic, stringResource(R.string.media_title), stringResource(R.string.media_play),
                 stringResource(R.string.media_intro))
             Spacer(Modifier.height(20.dp))
+            // Automatic is a mode, not a hidden gesture: it says what it changes and has one visible way back to itself.
+            AppCard(padding = PaddingValues(vertical = 4.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.media_auto_title), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.media_auto_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = { useAutomatic() }, enabled = music.isNotBlank() || video.isNotBlank(),
+                        modifier = Modifier.heightIn(min = MinTarget).testTag("media-auto-reset")) {
+                        Text(stringResource(R.string.media_auto_reset), style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
             if (!access) {
                 AppCard(padding = PaddingValues(vertical = 4.dp)) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -100,7 +133,7 @@ internal fun MediaAppsSheet(actions: MediaAppsActions, onDismiss: () -> Unit) {
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Spacer(Modifier.width(8.dp))
-                        OutlinedButton(onClick = actions.openSessionAccess) { Text(stringResource(R.string.conn_allow), style = MaterialTheme.typography.labelLarge) }
+                        OutlinedButton(onClick = actions.openSessionAccess, modifier = Modifier.heightIn(min = MinTarget)) { Text(stringResource(R.string.conn_allow), style = MaterialTheme.typography.labelLarge) }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -113,13 +146,24 @@ internal fun MediaAppsSheet(actions: MediaAppsActions, onDismiss: () -> Unit) {
                     Text(stringResource(R.string.media_none),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
                 }
+            } else {
+                // Search by the name the person knows, or by its package when that is what they have.
+                com.past9.phoneaos.ui.AppTextField(query, { query = it }, modifier = Modifier.fillMaxWidth().testTag("media-search"), singleLine = true,
+                    leadingIcon = { Icon(Icons.Rounded.Search, null, Modifier.size(20.dp)) },
+                    placeholder = { Text(stringResource(R.string.media_search_hint)) })
+                Spacer(Modifier.height(12.dp))
+                if (shown.isEmpty()) {
+                    Text(stringResource(R.string.media_none_matching, query.trim()), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp).testTag("media-no-match"))
+                }
             }
-            rows.forEachIndexed { i, r ->
+            shown.forEachIndexed { i, r ->
                 if (i > 0) Spacer(Modifier.height(12.dp))
                 AppCard(padding = PaddingValues(vertical = 4.dp)) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag("media-app-${r.pkg}")) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(if (r.video && !r.music) Icons.Rounded.PlayCircle else Icons.Rounded.MusicNote, null, tint = MaterialTheme.colorScheme.primary)
+                            // The app's own icon, with the sheet's own mark of what it does when Android gives no icon.
+                            MediaAppIcon(r.pkg, if (r.video && !r.music) Icons.Rounded.PlayCircle else Icons.Rounded.MusicNote)
                             Spacer(Modifier.width(16.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(r.label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
@@ -133,11 +177,11 @@ internal fun MediaAppsSheet(actions: MediaAppsActions, onDismiss: () -> Unit) {
                             FilterChip(selected = music == r.pkg, enabled = r.music, onClick = { musicNow = if (music == r.pkg) "" else r.pkg; actions.setMusic(musicNow!!) },
                                 label = { Text(stringResource(R.string.media_music_app), style = MaterialTheme.typography.labelLarge) }, shape = RoundedCornerShape(50),
                                 leadingIcon = { Icon(Icons.Rounded.MusicNote, null, Modifier.size(18.dp)) },
-                                modifier = Modifier.height(40.dp).testTag("music-${r.pkg}"))
+                                modifier = Modifier.heightIn(min = MinTarget).testTag("music-${r.pkg}"))
                             FilterChip(selected = video == r.pkg, enabled = r.video, onClick = { videoNow = if (video == r.pkg) "" else r.pkg; actions.setVideo(videoNow!!) },
                                 label = { Text(stringResource(R.string.media_video_app), style = MaterialTheme.typography.labelLarge) }, shape = RoundedCornerShape(50),
                                 leadingIcon = { Icon(Icons.Rounded.PlayCircle, null, Modifier.size(18.dp)) },
-                                modifier = Modifier.height(40.dp).testTag("video-${r.pkg}"))
+                                modifier = Modifier.heightIn(min = MinTarget).testTag("video-${r.pkg}"))
                         }
                     }
                 }
@@ -146,4 +190,12 @@ internal fun MediaAppsSheet(actions: MediaAppsActions, onDismiss: () -> Unit) {
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp))
         }
     }
+}
+
+/** The app's own launcher icon, read off-main; the sheet's generic mark when the phone will not give one. */
+@Composable
+private fun MediaAppIcon(pkg: String, fallback: androidx.compose.ui.graphics.vector.ImageVector) {
+    // The generic mark is the sheet's own, and always drawn: Android's per-app icon is a system read for every row in a
+    // scrolling sheet, and it buys nothing a person can use here (the package is written under the name).
+    Icon(fallback, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
 }

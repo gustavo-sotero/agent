@@ -7,7 +7,7 @@ import org.json.JSONObject
  * One device on his link (devices.list on the computer): a computer that answers, a server, another phone. What
  * Connections > Your machines shows instead of "Add a machine" when he is linked (29 Oct 2026).
  */
-data class MeshDevice(val id: String, val name: String, val kind: String, val roles: List<String>, val lastSeen: Long, val state: State, val line: String) {
+data class MeshDevice(val id: String, val name: String, val kind: String, val roles: List<String>, val lastSeen: Long, val state: State) {
     enum class State { ANSWERING, ONLINE, SELF, AWAY }
 
     companion object {
@@ -36,15 +36,9 @@ data class MeshDevice(val id: String, val name: String, val kind: String, val ro
                 id in ready || (seen > 0 && now - seen < ONLINE_MS) -> State.ONLINE
                 else -> State.AWAY
             }
-            val what = when (kind) { "phone" -> "Phone"; "tablet" -> "Tablet"; "server" -> "Server"; else -> "Computer" }
-            val does = if ("brain" in roles) "answers for you" else if ("hands" in roles) "its tools can be used" else "a window onto your agent"
-            val line = when (state) {
-                State.ANSWERING -> "$what · $does"
-                State.SELF -> "$what · this one"
-                State.ONLINE -> "$what · $does"
-                State.AWAY -> "$what · " + (if (seen > 0) "last seen ${com.past9.phoneaos.ui.relativeTime(seen, now)}" else "not seen yet")
-            }
-            return MeshDevice(id, o.optString("name").ifBlank { what }, kind, roles, seen, state, line)
+            // The row keeps structure only: the kind, the roles and when it was last seen are rendered by the
+            // screen from resources, so no English is baked into the parse and every locale reads its own words.
+            return MeshDevice(id, o.optString("name"), kind, roles, seen, state)
         }
 
         /** The computer's learned apps (apps.learned), as the phone's list draws them. Read only: tools run there. */

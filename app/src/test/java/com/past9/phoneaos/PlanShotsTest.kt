@@ -82,4 +82,20 @@ class PlanShotsTest(private val dark: Boolean) {
         start { Column(Modifier.padding(16.dp)) { PlanProposalCard("Tue 24 Nov", proposal, {}, {}) } }
         cap("plan-card")
     }
+
+    /** D2: the sheet's non-ready states, side by side. */
+    @Test fun planStates() {
+        val empty = com.past9.phoneaos.plan.PlanPreview(
+            date = "Tue 24 Nov", blocks = emptyList(), notFit = emptyList(),
+            workStart = java.time.LocalTime.of(9, 0), workEnd = java.time.LocalTime.of(18, 0), bufferMin = 10,
+        )
+        start {
+            Column(Modifier.padding(16.dp)) {
+                com.past9.phoneaos.ui.cards.PlanSheet(com.past9.phoneaos.ui.cards.PlanSheetState.Failed("The planner did not answer."), {}, {}, {}, {})
+                com.past9.phoneaos.ui.cards.PlanSheet(com.past9.phoneaos.ui.cards.PlanSheetState.Unavailable(linked = true), {}, {}, {}, {})
+                com.past9.phoneaos.ui.cards.PlanSheet(com.past9.phoneaos.ui.cards.PlanSheetState.Ready(empty), {}, {}, {}, {})
+            }
+        }
+        cap("plan-states")
+    }
 }

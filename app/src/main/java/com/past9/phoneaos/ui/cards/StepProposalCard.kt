@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,17 +35,18 @@ object StepProposal {
     const val EDIT = "edit"
     const val FIRST_ONLY = "first_only"
 
-    fun prompt(action: String, title: String, steps: List<ProposedStep>): String {
+    fun prompt(action: String, title: String, steps: List<ProposedStep>, goalId: Long? = null): String {
         val lines = steps.mapIndexed { i, s -> "${i + 1}. ${line(s)}" }.joinToString("\n")
         val first = steps.firstOrNull()?.let { "1. ${line(it)}" }.orEmpty()
+        val goal = goalId?.let { " Keep goal_id $it on every task_add." }.orEmpty()
         return when (action) {
             ADD_ALL -> "Add these ${steps.size} steps to \"$title\" with task_add, in this order, keeping the " +
-                "title, estimate_min, difficulty and prereq of each:\n$lines"
+                "title, estimate_min, difficulty and prereq of each:$goal\n$lines"
             FIRST_ONLY -> "Add only the first step of \"$title\" with task_add, keeping its estimate_min, difficulty " +
-                "and prereq, and leave the other proposed steps out:\n$first"
+                "and prereq, and leave the other proposed steps out:$goal\n$first"
             EDIT -> "Before adding anything, help me edit these proposed steps for \"$title\". Ask me what to change, " +
-                "then add the final list with task_add:\n$lines"
-            else -> "Help me with the proposed steps for \"$title\":\n$lines"
+                "then add the final list with task_add:$goal\n$lines"
+            else -> "Help me with the proposed steps for \"$title\":$goal\n$lines"
         }
     }
 
@@ -61,8 +62,8 @@ object StepProposal {
  * for editing, or for the first step alone.
  */
 @Composable
-fun StepProposalCard(title: String, steps: List<ProposedStep>, onAction: (String) -> Unit, modifier: Modifier = Modifier) {
-    val send: (String) -> Unit = { action -> onAction(StepProposal.prompt(action, title, steps)) }
+fun StepProposalCard(title: String, steps: List<ProposedStep>, onAction: (String) -> Unit, modifier: Modifier = Modifier, goalId: Long? = null) {
+    val send: (String) -> Unit = { action -> onAction(StepProposal.prompt(action, title, steps, goalId)) }
     AppCard(modifier = modifier, padding = PaddingValues(18.dp)) {
         Text(stringResource(R.string.ui_steps), style = Eyebrow, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(4.dp))
@@ -85,7 +86,7 @@ fun StepProposalCard(title: String, steps: List<ProposedStep>, onAction: (String
         }
         Spacer(Modifier.height(16.dp))
         Button(onClick = { send(StepProposal.ADD_ALL) }, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Rounded.PlaylistAdd, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+            Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.breakdown_add_all))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">Boire de l\'eau</string>
+    <string name="habits_template_walk">Marcher</string>
+    <string name="habits_template_read">Lire</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Créer une habitude</string>
+    <string name="habits_water_unit">verres</string>
+    <string name="home_digest">Ta journée en chiffres</string>
+    <string name="home_digest_tasks">Tâches</string>
+    <string name="home_digest_overdue">En retard</string>
+    <string name="home_digest_habits">Habitudes</string>
+    <string name="home_digest_next">Prochain rappel</string>
+    <string name="home_capture">Ajouter une tâche</string>
     <string name="home_settings">Réglages</string>
     <string name="home_right_now">EN CE MOMENT</string>
     <string name="home_open_profile">Ouvrir le profil</string>
@@ -67,7 +79,7 @@
     <string name="home_when_notif">Quand une notification correspondante arrive</string>
     <string name="home_overdue">En retard</string>
     <string name="home_due">Pour %1$s</string>
-    <string name="home_tab_home">Accueil</string>
+    <string name="home_tab_home">Vue d\'ensemble</string>
     <string name="home_tab_tasks">Tâches</string>
     <string name="home_tab_memory">Mémoire</string>
     <string name="home_tab_routines">Routines</string>
@@ -498,4 +510,23 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">La localisation n\'est pas autorisée en permanence, donc les lieux ne peuvent pas te rappeler.</string>
+    <string name="tasks_when_exact">Définir la date et l\'heure</string>
+    <string name="habits_time_invalid">Utilisez une heure comme 07:30.</string>
+    <string name="tasks_other_date">Autre date…</string>
+    <string name="tasks_more_options">Plus d\'options</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Objectif du jour</string>
+    <string name="habits_unit">Unité</string>
+    <string name="habits_window">Plage horaire</string>
+    <string name="habits_every">Toutes les</string>
+    <string name="habits_preview">Aujourd\'hui : %1$s</string>
+    <string name="habits_target_suggested">Utiliser %1$d</string>
+    <string name="habits_target_mismatch">L\'objectif dépasse les rappels que cette plage peut envoyer.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 rappel</item>
+        <item quantity="many">%1$d rappels</item>
+        <item quantity="other">%1$d rappels</item>
+    </plurals>
+    <string name="habits_silence_today">Silencieux aujourd\'hui</string>
+    <string name="habits_progress">%1$d sur %2$d</string>
 </resources>

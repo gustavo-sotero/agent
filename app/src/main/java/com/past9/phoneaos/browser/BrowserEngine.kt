@@ -37,6 +37,12 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
     private val _page = MutableStateFlow(PageState())
     val page: StateFlow<PageState> = _page
 
+    /** What the Browser screen draws: page, history flags, typed error/notice. Published on the main thread. */
+    private val _ui = MutableStateFlow(BrowserUiState())
+    val ui: StateFlow<BrowserUiState> = _ui
+    /** The last main-frame error code, so the typed reason comes from the browser and not from its English text. */
+    @Volatile private var lastErrorCode: Int? = null
+
     private val width = 1080
     private val height = 2340
 
@@ -211,7 +217,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
                 return true
             }
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                if (view === web) { _page.value = PageState(url, view.title ?: "", true); notice = null; lastStatus = null; lastError = null; navSeq++ }
+                if (view === web) { _page.value = PageState(url, view.title ?: "", true); notice = null; lastStatus = null; lastError = null; lastErrorCode = null; navSeq++; publishUi() }
                 if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) { view.evaluateJavascript(WebNotifications.SHIM, null); view.evaluateJavascript(com.past9.phoneaos.connections.PageJs.NET_SHIM, null) }
             }
             // While network logging is on, note every request the browser makes (pages, scripts, workers, frames), with its headers.
@@ -220,13 +226,17 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
                 return null
             }
             override fun onReceivedHttpError(view: WebView, request: android.webkit.WebResourceRequest, errorResponse: android.webkit.WebResourceResponse) {
-                if (view === web && request.isForMainFrame) lastStatus = errorResponse.statusCode
+                if (view === web && request.isForMainFrame) { lastStatus = errorResponse.statusCode; publishUi() }
             }
             override fun onReceivedError(view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError) {
-                if (view === web && request.isForMainFrame) lastError = "${error.description} (${error.errorCode})"
+                if (view === web && request.isForMainFrame) {
+                    lastError = "${error.description} (${error.errorCode})"
+                    lastErrorCode = error.errorCode
+                    publishUi()
+                }
             }
             override fun onPageFinished(view: WebView, url: String) {
-                if (view === web) { _page.value = PageState(url, view.title ?: "", false); pageDone?.complete(Unit) }
+                if (view === web) { _page.value = PageState(url, view.title ?: "", false); pageDone?.complete(Unit); publishUi() }
                 // Google says so in words when it refuses a sign-in here; surface it instead of a dead end.
                 if (url.contains("accounts.google.com")) view.evaluateJavascript("(document.body&&document.body.innerText||'').slice(0,4000)") { t ->
                     if (t != null && Regex("disallowed_useragent|may not be secure|Couldn.t sign you in|isn.t secure", RegexOption.IGNORE_CASE).containsMatchIn(t))
@@ -492,6 +502,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         container = parent; touch()
         (v.parent as? ViewGroup)?.removeView(v)
         parent.addView(v, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        publishUi()
     }
     fun detachFrom(parent: ViewGroup) {
         if (container === parent) container = null
@@ -514,12 +525,63 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         onMain<Unit> { w, cb -> w.loadUrl(target); cb(Unit) }
         withTimeoutOrNull(20_000) { done.await() }
         kotlinx.coroutines.delay(600) // let late scripts render
+        publishUi()
         return _page.value
     }
 
     suspend fun back(): PageState {
         onMain<Unit> { w, cb -> if (w.canGoBack()) w.goBack(); cb(Unit) }
-        kotlinx.coroutines.delay(1200); return _page.value
+        kotlinx.coroutines.delay(1200); publishUi(); return _page.value
+    }
+
+    suspend fun forward(): PageState {
+        onMain<Unit> { w, cb -> if (w.canGoForward()) w.goForward(); cb(Unit) }
+        kotlinx.coroutines.delay(1200); publishUi(); return _page.value
+    }
+
+    suspend fun reload(): PageState {
+        onMain<Unit> { w, cb -> w.reload(); cb(Unit) }
+        kotlinx.coroutines.delay(1200); publishUi(); return _page.value
+    }
+
+    /** Main thread. Rebuilds the screen state from the WebView and the typed fields. */
+    private fun publishUi() = main.post {
+        val p = _page.value
+        val w = web
+        val status = lastStatus
+        val error = when {
+            lastError != null -> BrowserError(errorCode(lastErrorCode, status), status?.takeIf { it >= 400 })
+            status != null && status >= 400 -> BrowserError(BrowserErrorCode.HTTP, status)
+            else -> null
+        }
+        _ui.value = BrowserUiState(p, w?.canGoBack() == true, w?.canGoForward() == true, error, noticeOf(notice))
+    }
+
+    fun dismissError() {
+        lastError = null; lastErrorCode = null; lastStatus = null
+        publishUi()
+    }
+
+    fun dismissNotice() {
+        notice = null
+        publishUi()
+    }
+
+    private fun errorCode(code: Int?, status: Int?): BrowserErrorCode = when {
+        code == android.webkit.WebViewClient.ERROR_HOST_LOOKUP -> BrowserErrorCode.HOST_LOOKUP
+        code == android.webkit.WebViewClient.ERROR_CONNECT || code == android.webkit.WebViewClient.ERROR_IO -> BrowserErrorCode.CONNECTION
+        code == android.webkit.WebViewClient.ERROR_TIMEOUT -> BrowserErrorCode.TIMEOUT
+        code == android.webkit.WebViewClient.ERROR_FAILED_SSL_HANDSHAKE || code == android.webkit.WebViewClient.ERROR_BAD_URL -> BrowserErrorCode.SSL
+        status != null && status >= 400 -> BrowserErrorCode.HTTP
+        else -> BrowserErrorCode.UNKNOWN
+    }
+
+    private fun noticeOf(raw: String?): BrowserNotice? = when {
+        raw == null -> null
+        raw.contains("download", true) -> BrowserNotice(BrowserNoticeCode.DOWNLOAD_STARTED)
+        raw.contains("opens another app", true) || raw.contains("wants to open another app", true) -> BrowserNotice(BrowserNoticeCode.EXTERNAL_LINK)
+        raw.contains("Google refused", true) -> BrowserNotice(BrowserNoticeCode.GOOGLE_SIGN_IN_REFUSED)
+        else -> null
     }
 
     /** Evaluate JS that returns a JSON-able value; returns the JSON string. */

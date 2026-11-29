@@ -859,3 +859,11 @@ Nenhuma pergunta em aberto. As respostas abaixo valem como decisão: mudar uma e
 | 2026-11-24 | Dock inferior flutuante removida; a sidebar passa a ser a única navegação de topo, com "Início" como linha própria | Teste no aparelho: a pílula cobria o campo de digitação do chat e o toque no destino "Chat" não respondia, de Início, Tarefas e Memória |
 
 > Ao implementar, mover o item para um `docs/<feature>.md` com o desenho final e deixar aqui apenas o que falta.
+
+## Follow-ups do sync com o upstream (2026-11-29)
+
+Ficaram de fora do merge de propósito (`docs/upstream.md`); nenhum bloqueia o app.
+
+- [ ] `.gitattributes` com `* text=auto eol=lf` e um `git add --renormalize .` único — hoje o `core.autocrlf=true` global enche o `git add` de avisos em cada sync.
+- [ ] Workflow semanal `upstream-drift` (`.github/workflows/`) rodando `tools/upstream-sync.sh status` e abrindo issue quando `behind > 0`. O diretório `.github/` passou a existir com o merge.
+- [ ] Decidir sobre `tools/hooks/pre-commit` e `.gitleaks.toml` do upstream: ficaram como arquivos, sem `core.hooksPath`. Instalar é decisão de segurança, não efeito colateral de merge.

@@ -6,8 +6,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -26,6 +32,7 @@ import com.past9.phoneaos.ui.screens.TaskActions
 import com.past9.phoneaos.ui.screens.TasksScreen
 import com.past9.phoneaos.ui.theme.AppTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -99,6 +106,21 @@ class TasksBehaviourTest {
         rule.onNodeWithText("Buy stamps").assertDoesNotExist()
     }
 
+    /** D8: the reminder's snooze asks how long, through the app's one snooze sheet. */
+    @Test
+    fun snoozeInTheTaskSheetUsesTheSharedSheet() {
+        var picked: Long? = null
+        show(
+            more = listOf(TaskRow(id = 3, title = "Water plants", owner = "user", reminder = "normal")),
+            actions = TaskActions(onReminder = { _, _, minutes -> picked = minutes }),
+        )
+        rule.onNodeWithText("Water plants").performClick()
+        rule.onAllNodesWithText(str(R.string.inbox_snooze)).onLast().performClick()
+        rule.onNodeWithText(str(R.string.snooze_ten)).performClick()
+        rule.onAllNodesWithText(str(R.string.snooze_save)).onLast().performClick()
+        assertEquals(10L, picked)
+    }
+
     @Test
     fun searchKeepsTheDueOrder() {
         val now = System.currentTimeMillis()
@@ -142,5 +164,184 @@ class TasksBehaviourTest {
         rule.onNode(hasScrollToNodeAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollToIndex) { it(61) }
         rule.onNodeWithText(str(R.string.tasks_done_count, 60, 70)).assertIsDisplayed()
         rule.onNodeWithText(str(R.string.home_more, 10)).assertIsDisplayed()
+    }
+
+    /** The estimate control can only write what the engine holds: five minutes to eight hours, in fives. */
+    @Test
+    fun estimateRejectsOutOfRange() {
+        assertEquals(com.past9.phoneaos.ui.ESTIMATE_MIN, com.past9.phoneaos.ui.estimateStep(null, up = true))
+        assertNull("down from no estimate stays none", com.past9.phoneaos.ui.estimateStep(null, up = false))
+        assertNull("down from zero stays none", com.past9.phoneaos.ui.estimateStep(0, up = false))
+        assertEquals(com.past9.phoneaos.ui.ESTIMATE_MAX, com.past9.phoneaos.ui.estimateStep(com.past9.phoneaos.ui.ESTIMATE_MAX, up = true))
+        assertEquals(com.past9.phoneaos.ui.ESTIMATE_MAX, com.past9.phoneaos.ui.estimateStep(9_999, up = true))
+        assertEquals(10, com.past9.phoneaos.ui.estimateStep(7, up = true))
+        assertEquals(com.past9.phoneaos.ui.ESTIMATE_MIN, com.past9.phoneaos.ui.estimateStep(7, up = false))
+        assertNull("the last step removes the estimate", com.past9.phoneaos.ui.estimateStep(com.past9.phoneaos.ui.ESTIMATE_MIN, up = false))
+    }
+
+    /** The prerequisite picker offers open steps only, never itself, and narrows as he types. */
+    @Test
+    fun prerequisitePickerStoresTaskId() {
+        val tasks = listOf(
+            com.past9.phoneaos.data.TaskRow(id = 1, title = "Fill the form", status = "todo", order = 1),
+            com.past9.phoneaos.data.TaskRow(id = 2, title = "Send the form", status = "todo", order = 2),
+            com.past9.phoneaos.data.TaskRow(id = 3, title = "Old form", status = "done", order = 3),
+            com.past9.phoneaos.data.TaskRow(id = 4, title = "Buy stamps", status = "todo", order = 4),
+        )
+        val all = com.past9.phoneaos.ui.prereqChoices(tasks, selfId = 2, query = "")
+        assertEquals(listOf(1L, 4L), all.map { it.id })
+        val narrowed = com.past9.phoneaos.ui.prereqChoices(tasks, selfId = 2, query = "form")
+        assertEquals(listOf(1L), narrowed.map { it.id })
+        // Nothing matches: the sheet shows its empty state instead of every task.
+        assertEquals(emptyList<Long>(), com.past9.phoneaos.ui.prereqChoices(tasks, selfId = 2, query = "zzz").map { it.id })
+    }
+
+    /** E3: notes the task already has arrive open; an empty note stays behind its row. */
+    @Test
+    fun notesArriveOpenOnlyWhenTheTaskHasOne() {
+        sheet(TaskRow(id = 11, title = "Dentist", owner = "user", notes = "Bring the card"))
+        rule.onNodeWithText(str(R.string.tasks_edit)).performClick()
+        rule.onNode(hasText("Bring the card") and hasSetTextAction()).performScrollTo().assertIsDisplayed()
+    }
+
+    /** E3: planning numbers are optional, so the sheet states them in one row and hides their controls by default. */
+    @Test
+    fun moreOptionsStayClosedWithDefaults() {
+        sheet(TaskRow(id = 12, title = "Dentist", owner = "user"))
+        rule.onNodeWithText(str(R.string.tasks_edit)).performClick()
+        rule.onNodeWithText(str(R.string.tasks_more_options)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.tasks_estimate)).assertDoesNotExist()
+        rule.onNodeWithText(str(R.string.tasks_more_options)).performClick()
+        rule.onNodeWithText(str(R.string.tasks_estimate)).performScrollTo().assertIsDisplayed()
+    }
+
+    /** E3: the reminder row states the contract that will really run, not a generic word. */
+    @Test
+    fun reminderRowStatesTheRealContract() {
+        val row = TaskRow(id = 13, title = "Dentist", owner = "user", dueAt = dueSoon, reminder = "insistent")
+        sheet(row)
+        rule.onNodeWithText(str(R.string.tasks_edit)).performClick()
+        rule.onNodeWithTag("task-reminder-row").performScrollTo().assertIsDisplayed()
+        // The row says something specific, never the "no reminder" line.
+        rule.onNodeWithText(str(R.string.tasks_reminder_none)).assertDoesNotExist()
+    }
+
+    private val dueSoon = System.currentTimeMillis() + 3_600_000
+
+    private fun sheet(task: TaskRow, actions: TaskActions = TaskActions()) {
+        show(listOf(task), actions)
+        rule.onNodeWithText(task.title).performClick()
+    }
+
+    /** A6: no due time means no reminder, with the reason and the action that fixes it, and Save refuses. */
+    @Test
+    fun reminderRequiresADueTime() {
+        var saved: TaskRow? = null
+        sheet(TaskRow(id = 7, title = "Ring the bank", owner = "user", reminder = "insistent"), TaskActions(onSave = { saved = it }))
+        rule.onNodeWithText(str(R.string.tasks_edit)).performClick()
+        rule.onNodeWithText(str(R.string.tasks_reminder_needs_time)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.chat_save)).assertIsNotEnabled()
+        assertEquals("nothing was written", null, saved)
+    }
+
+    /** A6/A7: both sheets gate the same way, and choosing a time makes the controls available. */
+    @Test
+    fun reminderControlsStayUnavailableUntilATimeIsChosen() {
+        sheet(TaskRow(id = 8, title = "Dentist", owner = "user"))
+        rule.onNodeWithText(str(R.string.tasks_edit)).performClick()
+        rule.onNodeWithText(str(R.string.tasks_reminder_needs_time)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.svc_reminder_intensity_insistent)).assertDoesNotExist()
+        rule.onNodeWithTag("task-when").performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.tasks_tomorrow)).performClick()
+        rule.onNodeWithTag("task-reminder-row").performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.svc_reminder_intensity_insistent)).performScrollTo().assertIsDisplayed()
+    }
+
+    /** A6: the urgent switch is a field of the row, saved with everything else. */
+    @Test
+    fun urgentSwitchWritesTaskRow() {
+        var saved: TaskRow? = null
+        sheet(
+            TaskRow(id = 9, title = "Dentist", owner = "user", dueAt = dueSoon, reminder = "insistent"),
+            TaskActions(onSave = { saved = it }),
+        )
+        rule.onNodeWithText(str(R.string.tasks_edit)).performClick()
+        rule.onNodeWithTag("task-reminder-row").performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.svc_reminder_dnd)).performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.chat_save)).performClick()
+        assertTrue("urgent is on the row", saved?.urgent == true)
+        assertEquals("insistent", saved?.reminder)
+    }
+
+    /** A2/A7: one Save writes once, and no reminder is written behind it. */
+    @Test
+    fun taskSheetHasOneCommit() {
+        var saves = 0
+        var reminders = 0
+        sheet(
+            TaskRow(id = 10, title = "Dentist", owner = "user", dueAt = dueSoon),
+            TaskActions(onSave = { saves++ }, onReminder = { _, _, _ -> reminders++ }),
+        )
+        rule.onNodeWithText(str(R.string.tasks_edit)).performClick()
+        rule.onNodeWithTag("task-when").performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.tasks_tomorrow)).performClick()
+        rule.onNodeWithText(str(R.string.chat_save)).performClick()
+        assertEquals(1, saves)
+        assertEquals("no reminder written behind Save", 0, reminders)
+    }
+
+    /** A7: a new task is a whole row: every planning field leaves the draft with it. */
+    @Test
+    fun manualTaskRowPersistsEveryDraftField() {
+        val at = System.currentTimeMillis() + 7_200_000
+        val draft = com.past9.phoneaos.ui.TaskDraft(
+            title = "  Renew licence  ", notes = " online ", dueAt = at, reminder = "insistent",
+            reminderSound = "alarm", reminderMaxTries = 4, reminderRepeatMin = 10, reminderRingMs = 20_000,
+            urgent = true, estimateMin = 45, difficulty = "hard", prereq = " papers ",
+        )
+        val row = draft.toNewRow()
+        assertEquals("Renew licence", row.title)
+        assertEquals("online", row.notes)
+        assertEquals(at, row.dueAt)
+        assertEquals("user", row.owner)
+        assertEquals("todo", row.status)
+        assertEquals("insistent", row.reminder)
+        assertEquals("alarm", row.reminderSound)
+        assertEquals(4, row.reminderMaxTries)
+        assertEquals(10, row.reminderRepeatMin)
+        assertEquals(20_000, row.reminderRingMs)
+        assertTrue(row.urgent)
+        assertEquals(45, row.estimateMin)
+        assertEquals("hard", row.difficulty)
+        assertEquals("papers", row.prereq)
+        // The gate is the same for a new row as for an edit.
+        assertTrue(draft.copy(dueAt = null).canCommit.not())
+        assertTrue(draft.copy(reminder = "none", dueAt = null).canCommit)
+    }
+
+    /** A7: the creation sheet carries the same exact-time and planning controls. */
+    @Test
+    fun addSheetKeepsTheExactChosenTimeAndPlanningFields() {
+        var added: TaskRow? = null
+        rule.setContent {
+            AppTheme(dark = false) {
+                CompositionLocalProvider(LocalSheetPreview provides true) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                        com.past9.phoneaos.ui.screens.AddTaskSheet({}, {}) { added = it }
+                    }
+                }
+            }
+        }
+        rule.onAllNodes(hasSetTextAction())[0].performTextInput("Renew licence")
+        rule.onNodeWithTag("task-when").performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.tasks_tomorrow)).performClick()
+        rule.onNodeWithText(str(R.string.tasks_more_options)).performScrollTo().performClick()
+        rule.onNodeWithContentDescription(str(R.string.tasks_estimate_more)).performScrollTo().performClick()
+        rule.onNode(hasText(str(R.string.tasks_add_for, "").trim(), substring = true)).performClick()
+        val at = java.time.Instant.ofEpochMilli(added!!.dueAt!!).atZone(java.time.ZoneId.systemDefault())
+        assertEquals(java.time.LocalDate.now().plusDays(1), at.toLocalDate())
+        assertEquals(java.time.LocalTime.of(9, 0), at.toLocalTime())
+        assertEquals(com.past9.phoneaos.ui.ESTIMATE_MIN, added!!.estimateMin)
+        assertEquals("Renew licence", added!!.title)
     }
 }

@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">Beber água</string>
+    <string name="habits_template_walk">Caminhar</string>
+    <string name="habits_template_read">Ler</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Criar um hábito</string>
+    <string name="habits_water_unit">copos</string>
+    <string name="home_digest">Seu dia em números</string>
+    <string name="home_digest_tasks">Tarefas</string>
+    <string name="home_digest_overdue">Atrasadas</string>
+    <string name="home_digest_habits">Hábitos</string>
+    <string name="home_digest_next">Próximo lembrete</string>
+    <string name="home_capture">Adicionar tarefa</string>
     <string name="home_settings">Configurações</string>
     <string name="home_right_now">AGORA</string>
     <string name="home_open_profile">Abrir perfil</string>
@@ -67,7 +79,7 @@
     <string name="home_when_notif">Quando chegar uma notificação correspondente</string>
     <string name="home_overdue">Atrasada</string>
     <string name="home_due">Vence %1$s</string>
-    <string name="home_tab_home">Início</string>
+    <string name="home_tab_home">Geral</string>
     <string name="home_tab_tasks">Tarefas</string>
     <string name="home_tab_memory">Memória</string>
     <string name="home_tab_routines">Rotinas</string>
@@ -498,4 +510,23 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">A localização não é permitida o tempo todo, então os lugares não podem lembrar você.</string>
+    <string name="tasks_when_exact">Definir data e hora</string>
+    <string name="habits_time_invalid">Use um horário como 07:30.</string>
+    <string name="tasks_other_date">Outra data…</string>
+    <string name="tasks_more_options">Mais opções</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Meta do dia</string>
+    <string name="habits_unit">Unidade</string>
+    <string name="habits_window">Janela</string>
+    <string name="habits_every">A cada</string>
+    <string name="habits_preview">Hoje: %1$s</string>
+    <string name="habits_target_suggested">Usar %1$d</string>
+    <string name="habits_target_mismatch">A meta é maior do que os lembretes que esta janela pode enviar.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">%1$d lembrete</item>
+        <item quantity="many">%1$d lembretes</item>
+        <item quantity="other">%1$d lembretes</item>
+    </plurals>
+    <string name="habits_silence_today">Silenciar hoje</string>
+    <string name="habits_progress">%1$d de %2$d</string>
 </resources>

@@ -35,6 +35,11 @@ data class ScreenConfig(
     val blocklist: ScreenBlocklist = ScreenBlocklist(""), val blockAdded: List<String> = emptyList(),
     /** Keep a watchable recording of each run. */
     val record: Boolean = true,
+    /** How the recording's pictures are kept: JPEG quality and the widest side, from [ScreenRecording]. */
+    val recordJpeg: Int = ScreenRecording.jpeg(ScreenRecording.BALANCED),
+    val recordWidth: Int = ScreenRecording.width(ScreenRecording.BALANCED),
+    /** How many minutes of one run are kept as pictures; 0 means the whole run. */
+    val recordMinutes: Int = ScreenRecording.DEFAULT_MINUTES,
 )
 
 /** What the person sees about the background screen: the notification, the peek sheet and the chat chip read this. */
@@ -94,6 +99,8 @@ class ScreenSession(
     private val borrowed = LinkedHashSet<String>()
     private var pictureNo = 0
     private var run: ScreenRuns.Run? = null
+    private var runStartedAt = 0L
+    private var durationSaid = false
     /** Texts typed in this run that must not show in its recording. */
     private val secrets = ArrayList<String>()
 
@@ -159,8 +166,30 @@ class ScreenSession(
 
     private fun forget() {
         displayId = 0; elements = emptyList(); borrowed.clear(); jobOwner = ""; ownerLabel = ""
-        run?.finish(); run = null; secrets.clear()
+        endRun()
         if (_state.value.open) { _state.value = _state.value.copy(open = false, pkg = "", app = "", step = "", takenOver = false, steps = 0, shown = 0); active(false) }
+    }
+
+    /** The run so far is written once, here. A failed write keeps the run and says why; it is never dropped in silence. */
+    private fun endRun() {
+        val r = run ?: return
+        run = null; secrets.clear(); durationSaid = false
+        val why = r.finish()
+        lastRunProblem = why.orEmpty()
+        if (why != null) unsavedRun = r
+    }
+
+    /** Why the last recording could not be written, or empty. The recordings sheet shows it with a Retry. */
+    var lastRunProblem: String = ""; private set
+    private var unsavedRun: ScreenRuns.Run? = null
+
+    /** Write the kept recording again after a failed save. Null when it landed; otherwise why not. */
+    fun retryRunSave(): String? {
+        val r = unsavedRun ?: return null
+        val why = r.retry()
+        lastRunProblem = why.orEmpty()
+        if (why == null) unsavedRun = null
+        return why
     }
 
     /** What stops a tool before it does anything, or null. */
@@ -186,8 +215,14 @@ class ScreenSession(
 
     private suspend fun snap(): Int {
         val r = run ?: return -1
-        if (!config().record) return -1
-        val m = runCatching { backend.call(op("frame").put("max", 540).put("q", 55), 6_000) }.getOrNull() ?: return -1
+        val c = config()
+        if (!c.record) return -1
+        // The chosen length is a cap on the pictures, not on the job: a long job carries on, its recording stops here.
+        if (c.recordMinutes > 0 && now() - runStartedAt > c.recordMinutes * 60_000L) {
+            if (!durationSaid) { durationSaid = true; note("limit", ScreenRecording.durationNotice(c.recordMinutes)) }
+            return -1
+        }
+        val m = runCatching { backend.call(op("frame").put("max", c.recordWidth).put("q", c.recordJpeg), 6_000) }.getOrNull() ?: return -1
         val bin = m.bin ?: return -1
         // Password fields, and anything typed as a secret, are painted over before the picture is kept.
         val hide = elements.filter { e -> 'p' in e.flags || (e.text.isNotBlank() && secrets.any { it.isNotBlank() && e.text.contains(it) }) }.map { intArrayOf(it.left, it.top, it.right, it.bottom) }
@@ -323,7 +358,7 @@ class ScreenSession(
         if (landed.any { it.optString("pkg") == ref.pkg && it.optInt("display") == 0 && it.optBoolean("visible") } || landed.none { it.optInt("display") == displayId })
             return "${ref.label} did not come up on the background screen (it is not on that display), so nothing was done with it. Try again; if it repeats, the app refuses to run there."
         val wasMoved = started.optBoolean("moved")
-        if (run == null || run?.pkg != ref.pkg) { run?.finish(); secrets.clear(); run = runs?.begin(ref.pkg, ref.label, ctx.agentLabel) }
+        if (run == null || run?.pkg != ref.pkg) { endRun(); run = runs?.begin(ref.pkg, ref.label, ctx.agentLabel); runStartedAt = now(); durationSaid = false }
         _state.value = _state.value.copy(open = true, pkg = ref.pkg, app = ref.label, width = made.optInt("width"), height = made.optInt("height"))
         touch(ctx.agentLabel, "Opened ${ref.label}")
         active(true)
@@ -639,7 +674,11 @@ class ScreenSession(
             jobOwner = ""; ownerLabel = ""; lastUsed = now()
             _state.value = _state.value.copy(owner = "", step = "Done. Kept ready for a few minutes")
             note("close", "The job ended; the app is kept ready")
-            run?.finish(); run = null; secrets.clear()
+            val r = run
+            val why = r?.finish()
+            lastRunProblem = why.orEmpty()
+            if (why != null) unsavedRun = r
+            run = null; secrets.clear()
             "The job is finished and the screen is free for the next one. ${_state.value.app.ifBlank { "The app" }} is kept ready on the background screen for a few minutes so the next job starts fast, then closes by itself (screen_close with now true closes it at once)."
         }
     }
@@ -845,6 +884,8 @@ class ScreenSession(
     private var downAt = 0L; private var downX = 0f; private var downY = 0f
     private var downOn: ScreenElement? = null
     private var downAll: List<ScreenElement> = emptyList()
+    /** When the last finger move went to the display: moves inside one frame are coalesced away. */
+    private var lastMoveSent = 0L
     private val you = object : ToolContext {
         override val agentLabel = "you"
         override suspend fun activity(text: String, meta: JSONObject): Long = 0
@@ -860,6 +901,10 @@ class ScreenSession(
      */
     suspend fun userTouch(link: ScreenBackend, action: Int, x: Float, y: Float) {
         if (!_state.value.takenOver || displayId == 0) return
+        // A move inside the frame of the last one is stale: the finger has already moved on.
+        val now = now()
+        if (!ScreenTouch.worthSending(action, now, lastMoveSent)) return
+        if (action == ScreenTouch.MOVE) lastMoveSent = now
         val r = runCatching { link.call(op("touch").put("a", action).put("x", x.toDouble()).put("y", y.toDouble()), 3_000).json }.getOrNull()
         if (r?.has("blocked") == true) { note("blocked", "Blocked: a banking or money app"); return }
         when (action) {

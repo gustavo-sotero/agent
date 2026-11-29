@@ -295,4 +295,8 @@
     </plurals>
     <string name="share_pause">一時停止</string>
     <string name="share_play">再生</string>
+    <string name="svc_reminder_rings">%1$s 秒鳴ります</string>
+    <string name="svc_reminder_every">%1$d 分ごと</string>
+    <string name="svc_reminder_dnd">サイレントモードと静かな時間を通過します</string>
+    <string name="svc_reminder_stream_full">スマートフォンの最大音量でアラームストリームから再生されます。</string>
 </resources>

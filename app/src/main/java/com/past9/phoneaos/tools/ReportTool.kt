@@ -26,7 +26,7 @@ class ReportTool(private val context: Context, private val post: suspend (ChatIt
         val body = input.optString("markdown").trim()
         if (body.isBlank()) return "The report is empty. Pass the full text in markdown."
         val dir = File(context.filesDir, "reports").apply { mkdirs() }
-        val slug = title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40).ifBlank { "report" }
+        val slug = com.past9.phoneaos.ui.screens.reportSlug(title)
         val file = File(dir, "${System.currentTimeMillis()}-$slug.md")
         file.writeText("# $title\n\n$body\n")
         val words = body.split(Regex("\\s+")).count { it.isNotBlank() }

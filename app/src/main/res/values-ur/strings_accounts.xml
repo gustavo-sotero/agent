@@ -306,4 +306,8 @@
     </plurals>
     <string name="share_pause">وقفہ</string>
     <string name="share_play">چلائیں</string>
+    <string name="svc_reminder_rings">%1$s سیکنڈ بجتا ہے</string>
+    <string name="svc_reminder_every">ہر %1$d منٹ</string>
+    <string name="svc_reminder_dnd">پریشان نہ کریں اور خاموش اوقات سے گزرتا ہے</string>
+    <string name="svc_reminder_stream_full">فون کی زیادہ سے زیادہ آواز پر الارم اسٹریم پر چلتا ہے۔</string>
 </resources>

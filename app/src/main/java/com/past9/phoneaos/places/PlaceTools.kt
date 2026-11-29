@@ -24,17 +24,19 @@ class PlaceAddTool(private val context: Context) : Tool {
             "kind" to str("home, work or custom")))
 
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        if (!Geofences.available(context)) return JSONObject().put("error", "This phone does not support geofences.").toString()
         val name = input.optString("name").trim()
         val dao = App.graph(context).db.places()
         val existing = dao.places()
         val radius = GeofencePlan.clampRadius(input.optInt("radius_m", GeofencePlan.DEFAULT_RADIUS_M))
         val fix = PhoneLocationTool(context).current()
             ?: return JSONObject().put("error", "No position yet: turn location on and try again.").toString()
-        val error = GeofencePlan.validationError(name, fix.lat, fix.lng, radius, existing.size, 0)
+        val kind = input.optString("kind").ifBlank { "custom" }.let { if (it in GeofencePlan.KINDS) it else "custom" }
+        val address = PlaceStore.cappedAddress(PlaceAddress.of(context, fix.lat, fix.lng))
+        val error = GeofencePlan.validationError(name, fix.lat, fix.lng, radius, existing.size, 0, address)
         if (error != null) return JSONObject().put("error", error).toString()
-        val kind = input.optString("kind").ifBlank { "custom" }.let { if (it in setOf("home", "work", "custom")) it else "custom" }
-        val id = dao.insert(PlaceRow(name = name, lat = fix.lat, lng = fix.lng, radiusM = radius, kind = kind, createdAt = System.currentTimeMillis()))
-        Geofences.sync(context)
+        val id = dao.insert(PlaceRow(name = name, lat = fix.lat, lng = fix.lng, radiusM = radius, kind = kind, address = address, createdAt = System.currentTimeMillis()))
+        Geofences.syncNow(context)
         return JSONObject().put("id", id).put("name", name).put("radius_m", radius).put("kind", kind).toString()
     }
 }
@@ -72,12 +74,14 @@ class GeofenceAddTool(
             return JSONObject().put("error", "${GeofencePlan.MAX_TRIGGERS} triggers at most").toString()
         }
         val event = input.optString("event", "enter").let { if (it == "exit") "exit" else "enter" }
-        val action = input.optString("action", "remind").let { if (it in setOf("remind", "task", "wake")) it else "remind" }
+        val action = input.optString("action", "remind").let { if (it in GeofencePlan.ACTIONS) it else "remind" }
         val text = input.optString("text").trim()
-        if (text.isBlank()) return JSONObject().put("error", "text is required").toString()
-        val cooldown = input.optInt("cooldown_min", GeofencePlan.DEFAULT_COOLDOWN_MIN).coerceIn(1, 24 * 60)
+        val cooldown = input.optInt("cooldown_min", GeofencePlan.DEFAULT_COOLDOWN_MIN)
+        // The same bounds the trigger sheet enforces: text ≤200 and a 1-1440 minute cooldown.
+        val error = GeofencePlan.triggerError(event, action, text, cooldown, dao.triggers().size)
+        if (error != null) return JSONObject().put("error", error).toString()
         val id = dao.insertTrigger(GeofenceTriggerRow(placeId = place.id, event = event, action = action, text = text, cooldownMin = cooldown))
-        Geofences.sync(context)
+        Geofences.syncNow(context)
         return JSONObject().put("id", id).put("place_id", place.id).put("event", event).put("action", action).toString()
     }
 }
@@ -104,7 +108,7 @@ class GeofenceRemoveTool(private val context: Context, private val dao: PlaceDao
         val id = input.optLong("id", -1)
         val trigger = dao.trigger(id) ?: return JSONObject().put("error", "No such trigger.").toString()
         dao.deleteTrigger(trigger.id)
-        Geofences.sync(context)
+        Geofences.syncNow(context)
         return JSONObject().put("removed", id).toString()
     }
 }

@@ -209,10 +209,17 @@ class LiveSeesTest {
         val hands = LiveCallParts.handoffs(items)
         assertEquals(1, hands.size); assertEquals("send sam the invoice", hands[0].spoken)
         assertNull(LiveCallParts.handoffOf(items[0]))
-        assertEquals("Live voice · 3 min · 3 messages · 1 hand-off", LiveCallParts.title("Voice call · 3 min · 3 messages", true, 1))
-        assertEquals("Voice call · 3 min", LiveCallParts.title("Voice call · 3 min", false, 0))
-        assertEquals("Handed to your agent: Send Sam the invoice", LiveCallParts.summary("On it.", hands))
-        assertEquals("On it.", LiveCallParts.summary("On it.", emptyList()))
+        // The words come from the resources: a title in the phone's language, never a fixed English line.
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val t = LiveCallParts.titleText(context, com.past9.phoneaos.voice.CallTitle(180, 3), true, 1)
+        assertTrue(t, t.startsWith(context.getString(R.string.chat_live_voice)))
+        assertTrue(t, t.contains(context.getString(R.string.chat_call_mins, 3)))
+        assertTrue(t, t.contains(context.getString(R.string.chat_call_messages, 3)))
+        assertTrue(t, t.contains(context.getString(R.string.chat_live_handoffs, 1)))
+        val plain = LiveCallParts.titleText(context, com.past9.phoneaos.voice.CallTitle(180, 0), false, 0)
+        assertEquals(context.getString(R.string.chat_voice_call) + " · " + context.getString(R.string.chat_call_mins, 3), plain)
+        assertEquals(context.getString(R.string.chat_handed_to_agent, "Send Sam the invoice"), LiveCallParts.summaryText(context, "On it.", hands))
+        assertEquals("On it.", LiveCallParts.summaryText(context, "On it.", emptyList()))
     }
 
     @Test fun aHandOffTheComputerReplicatedBackFoldsIntoTheCallAndIsNeverATypedBubble() {
@@ -234,6 +241,6 @@ class LiveSeesTest {
         val hands = LiveCallParts.fromMeta(meta)
         assertEquals(1, hands.size); assertEquals("update my end of day", hands[0].spoken)
         assertTrue("an old call row has none", LiveCallParts.fromMeta(JSONObject()).isEmpty())
-        assertEquals("Live voice · 2 hand-offs", LiveCallParts.title("Voice call", true, 2))
+        assertTrue(LiveCallParts.titleText(ApplicationProvider.getApplicationContext<Context>(), com.past9.phoneaos.voice.CallTitle(0, 0), true, 2).contains(ApplicationProvider.getApplicationContext<Context>().getString(R.string.chat_live_handoffs, 2)))
     }
 }

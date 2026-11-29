@@ -24,7 +24,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.past9.phoneaos.ui.AppSheet
-import com.past9.phoneaos.ui.ChoiceChips
+import com.past9.phoneaos.ui.ChoiceCard
+import com.past9.phoneaos.ui.MinTarget
 import com.past9.phoneaos.ui.SheetField
 import com.past9.phoneaos.wakeword.Learned
 import com.past9.phoneaos.wakeword.MicUse
@@ -34,6 +35,7 @@ import com.past9.phoneaos.wakeword.KeywordModelFiles
 import com.past9.phoneaos.wakeword.WakeEar
 import com.past9.phoneaos.wakeword.WakeKeywords
 import com.past9.phoneaos.wakeword.WakeLive
+import com.past9.phoneaos.wakeword.WakePause
 import com.past9.phoneaos.wakeword.WakePhrase
 import com.past9.phoneaos.wakeword.WakeState
 import com.past9.phoneaos.wakeword.WakeWordSettings
@@ -76,6 +78,8 @@ class WakeWordActions(
     val onTry: (Boolean) -> Unit = {},
     val onTeach: () -> Unit = {},
     val onForget: () -> Unit = {},
+    /** Try the model again after it failed to start. The settings are untouched: the same phrase is retried. */
+    val onRetry: () -> Unit = {},
 )
 
 /**
@@ -173,7 +177,17 @@ fun WakeWordSheet(onDismiss: () -> Unit) {
             onAskOnTop = { runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
             onTry = { on -> if (on && !micAllowed) askMic.launch(Manifest.permission.RECORD_AUDIO) else { if (on) tryHits = 0; trying = on } },
             onTeach = { if (!micAllowed) askMic.launch(Manifest.permission.RECORD_AUDIO) else teach() },
-            onForget = { store.setLearned(phrase, emptyList()); teachSaid = "" },
+            onForget = {
+                // Forgetting the spellings is reversible for ten seconds, unless the phrase was relearned meanwhile.
+                val spellings = store.state.value.learnedFor(phrase)
+                store.setLearned(phrase, emptyList()); teachSaid = ""
+                com.past9.phoneaos.ui.AppNotice.say(context.getString(R.string.wake_forgotten), context.getString(R.string.ui_undo), 10_000) {
+                    if (!store.restoreLearnedIfEmpty(phrase, spellings))
+                        com.past9.phoneaos.ui.AppNotice.say(context.getString(R.string.ui_undo_conflict))
+                }
+            },
+            // The model is the same one: a retry never rewrites the phrase or the sensitivity.
+            onRetry = { com.past9.phoneaos.wakeword.WakeWordService.poke(); com.past9.phoneaos.wakeword.WakeWord.sync(app) },
         ),
         onDismiss,
     )
@@ -190,7 +204,16 @@ internal fun spoken(pieces: List<String>): String = pieces.joinToString("").repl
 fun WakeWordSheetContent(v: WakeWordView, a: WakeWordActions, onDismiss: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val s = v.settings
-    val fit = WakePhrase.fit(v.latin.uppercase())
+    val fit = WakePhrase.fit(v.latin.uppercase(java.util.Locale.getDefault()))
+    // Forgetting the spellings cannot be undone by the model itself, so it is asked first.
+    var confirmForget by remember { mutableStateOf(false) }
+    if (confirmForget) {
+        com.past9.phoneaos.ui.ConfirmSheet(Icons.Rounded.DeleteOutline, stringResource(R.string.wake_teach),
+            stringResource(R.string.wake_forget_confirm_title), stringResource(R.string.wake_forget_confirm_line),
+            confirm = stringResource(R.string.wake_forget), onConfirm = { confirmForget = false; a.onForget() },
+            onDismiss = { confirmForget = false }, destructive = true)
+        return
+    }
     AppSheet(Icons.Rounded.RecordVoiceOver, stringResource(R.string.settings_title), stringResource(R.string.wake_title), onDismiss = onDismiss, primary = stringResource(R.string.rt_done), primaryEnabled = true, onPrimary = onDismiss) {
         Text(stringResource(R.string.wake_intro, v.phrase),
             style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
@@ -204,16 +227,35 @@ fun WakeWordSheetContent(v: WakeWordView, a: WakeWordActions, onDismiss: () -> U
         }, s.enabled, a.onEnabled)
         if (!v.micAllowed) FixRow(Icons.Rounded.Mic, stringResource(R.string.wake_mic), stringResource(R.string.wake_mic_body), a.onAskMic)
         if (!v.onTop) FixRow(Icons.Rounded.Layers, stringResource(R.string.wake_on_top), stringResource(R.string.wake_on_top_body), a.onAskOnTop)
+        // The model did not start: the phrase and sensitivity are kept as they are, and one tap tries the same model again.
+        val paused = v.live.state as? WakeState.Paused
+        if (paused?.why == WakePause.ENGINE) {
+            Spacer(Modifier.height(12.dp))
+            Surface(color = cs.errorContainer, contentColor = cs.onErrorContainer, shape = MaterialTheme.shapes.large) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = MinTarget), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.ErrorOutline, null, tint = cs.onErrorContainer)
+                    Spacer(Modifier.width(12.dp))
+                    Text(stringResource(R.string.wake_model_failed), style = MaterialTheme.typography.bodySmall, color = cs.onErrorContainer, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = a.onRetry, modifier = Modifier.heightIn(min = MinTarget)) { Text(stringResource(R.string.wake_retry), color = cs.error) }
+                }
+            }
+        }
 
         Spacer(Modifier.height(20.dp))
         SheetField(s.customPhrase, a.onPhrase, stringResource(R.string.wake_phrase), v.defaultPhrase, singleLine = true, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
         Text(
-            (if (s.customPhrase.isBlank()) stringResource(R.string.wake_follows_name) + " " else "") + WakePhrase.advice(v.phrase, v.latin.uppercase()),
+            (if (s.customPhrase.isBlank()) stringResource(R.string.wake_follows_name) + " " else "") + WakePhrase.advice(v.phrase, v.latin.uppercase(java.util.Locale.getDefault())),
             style = MaterialTheme.typography.bodySmall, color = if (fit == WakePhrase.Fit.GOOD) cs.onSurfaceVariant else cs.error, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
 
         Spacer(Modifier.height(20.dp))
-        ChoiceChips(Sensitivity.entries.map { Triple(it.name, it.label, null as ImageVector?) }, s.sensitivity.name, { a.onSensitivity(Sensitivity.of(it)) }, label = stringResource(R.string.wake_how_easily))
-        Text(s.sensitivity.line, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
+        Text(stringResource(R.string.wake_how_easily).uppercase(java.util.Locale.getDefault()), style = com.past9.phoneaos.ui.theme.Eyebrow, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+        // Each level says what it does, not just its adjective.
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Sensitivity.entries.forEach { level ->
+                ChoiceCard(sensitivityIcon(level), stringResource(sensitivityLabel(level)), stringResource(sensitivityLine(level)), s.sensitivity == level, onClick = { a.onSensitivity(level) })
+            }
+        }
 
         Spacer(Modifier.height(20.dp))
         Text(stringResource(R.string.wake_try), style = MaterialTheme.typography.titleSmall)
@@ -237,7 +279,7 @@ fun WakeWordSheetContent(v: WakeWordView, a: WakeWordActions, onDismiss: () -> U
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = a.onTeach, enabled = v.teachStep == 0) { Text(if (v.teachStep == 0) stringResource(R.string.wake_say_three) else stringResource(R.string.wake_say_now, v.teachStep)) }
-            if (s.learnedFor(v.phrase).isNotEmpty() && v.teachStep == 0) { Spacer(Modifier.width(8.dp)); TextButton(onClick = a.onForget) { Text(stringResource(R.string.wake_forget)) } }
+            if (s.learnedFor(v.phrase).isNotEmpty() && v.teachStep == 0) { Spacer(Modifier.width(8.dp)); TextButton(onClick = { confirmForget = true }, modifier = Modifier.heightIn(min = MinTarget)) { Text(stringResource(R.string.wake_forget)) } }
         }
         val learned = s.learnedFor(v.phrase)
         val teachLine = v.teachSaid.ifBlank { if (learned.isNotEmpty()) stringResource(R.string.wake_learned_from) + " " + learned.joinToString(", ") { "\"${spoken(it)}\"" } else "" }
@@ -286,4 +328,26 @@ private fun FixRow(icon: ImageVector, title: String, detail: String, onClick: ()
             Icon(Icons.Rounded.ErrorOutline, null, tint = MaterialTheme.colorScheme.error)
         }
     }
+}
+
+/** The three sensitivity steps in the reader's language: a word to pick and a line to explain it. */
+@androidx.annotation.StringRes
+private fun sensitivityLabel(s: Sensitivity): Int = when (s) {
+    Sensitivity.LOW -> R.string.wake_sensitivity_strict
+    Sensitivity.MEDIUM -> R.string.wake_sensitivity_balanced
+    Sensitivity.HIGH -> R.string.wake_sensitivity_easy
+}
+
+/** One picture per level, so the three read as steps rather than three unrelated words. */
+private fun sensitivityIcon(s: Sensitivity): ImageVector = when (s) {
+    Sensitivity.LOW -> Icons.Rounded.HearingDisabled
+    Sensitivity.MEDIUM -> Icons.Rounded.Hearing
+    Sensitivity.HIGH -> Icons.Rounded.GraphicEq
+}
+
+@androidx.annotation.StringRes
+private fun sensitivityLine(s: Sensitivity): Int = when (s) {
+    Sensitivity.LOW -> R.string.wake_sensitivity_strict_line
+    Sensitivity.MEDIUM -> R.string.wake_sensitivity_balanced_line
+    Sensitivity.HIGH -> R.string.wake_sensitivity_easy_line
 }

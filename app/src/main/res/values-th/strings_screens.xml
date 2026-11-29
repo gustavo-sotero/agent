@@ -1,5 +1,17 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <string name="habits_template_water">ดื่มน้ำ</string>
+    <string name="habits_template_walk">เดิน</string>
+    <string name="habits_template_read">อ่าน</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">สร้างนิสัย</string>
+    <string name="habits_water_unit">แก้ว</string>
+    <string name="home_digest">วันของคุณในตัวเลข</string>
+    <string name="home_digest_tasks">งาน</string>
+    <string name="home_digest_overdue">เกินกำหนด</string>
+    <string name="home_digest_habits">นิสัย</string>
+    <string name="home_digest_next">การเตือนครั้งถัดไป</string>
+    <string name="home_capture">เพิ่มงาน</string>
     <string name="home_settings">การตั้งค่า</string>
     <string name="home_right_now">ตอนนี้</string>
     <string name="home_open_profile">เปิดโปรไฟล์</string>
@@ -61,7 +73,7 @@
     <string name="home_when_notif">เมื่อการแจ้งเตือนที่ตรงเงื่อนไขมาถึง</string>
     <string name="home_overdue">เลยกำหนด</string>
     <string name="home_due">ครบกำหนด %1$s</string>
-    <string name="home_tab_home">หน้าแรก</string>
+    <string name="home_tab_home">ภาพรวม</string>
     <string name="home_tab_tasks">งาน</string>
     <string name="home_tab_memory">ความทรงจำ</string>
     <string name="home_tab_routines">กิจวัตร</string>
@@ -464,4 +476,21 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">ตำแหน่งไม่ได้รับอนุญาตตลอดเวลา ดังนั้นสถานที่จึงไม่สามารถเตือนคุณได้</string>
+    <string name="tasks_when_exact">ตั้งวันที่และเวลา</string>
+    <string name="habits_time_invalid">ใช้เวลาเช่น 07:30</string>
+    <string name="tasks_other_date">วันที่อื่น…</string>
+    <string name="tasks_more_options">ตัวเลือกเพิ่มเติม</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">เป้าหมายรายวัน</string>
+    <string name="habits_unit">หน่วย</string>
+    <string name="habits_window">ช่วงเวลา</string>
+    <string name="habits_every">ทุก</string>
+    <string name="habits_preview">วันนี้: %1$s</string>
+    <string name="habits_target_suggested">ใช้ %1$d</string>
+    <string name="habits_target_mismatch">เป้าหมายสูงกว่าจำนวนการเตือนที่ช่วงเวลานี้ส่งได้</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="other">เตือน %1$d ครั้ง</item>
+    </plurals>
+    <string name="habits_silence_today">ปิดเสียงวันนี้</string>
+    <string name="habits_progress">%1$d จาก %2$d</string>
 </resources>

@@ -1,4 +1,6 @@
 <resources>
+    <string name="ui_drawer_your_day">Siku yako</string>
+    <string name="ui_drawer_agent">Wakala</string>
     <string name="chat_earlier_messages">Ujumbe wa awali</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d mpya</item>
@@ -194,4 +196,11 @@
     <string name="openui_sent">Imetumwa</string>
     <string name="openui_rated">Imekadiriwa %1$s kati ya 5</string>
     <string name="openui_rated_reviews">Imekadiriwa %1$s kati ya 5, maoni %2$s</string>
+    <string name="chat_sending">Inatuma</string>
+    <string name="chat_preparing_voice">Inaandaa ujumbe wako wa sauti</string>
+    <string name="chat_photo_removed">Picha imeondolewa.</string>
+    <string name="chat_document_removed">Hati imeondolewa.</string>
+    <string name="chat_history_position">%1$d–%2$d kati ya %3$d</string>
+    <string name="chat_history_beginning">Mwanzo</string>
+    <string name="chat_history_later">Ujumbe wa baadaye</string>
 </resources>

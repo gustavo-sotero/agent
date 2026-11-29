@@ -66,4 +66,15 @@ class LanguageGuardTest {
             assertTrue("$f reads only $n texts from resources (needs $min+): its screens went back to English-only", n >= min)
         }
     }
+
+    /** Appendix H's new voice, recordings, report and helper surfaces read their text from resources too. */
+    @Test fun theNewVoiceReportAndHelperSurfacesReadTheirTextFromResources() {
+        val floor = mapOf("ui/RecordingPlayer.kt" to 14, "ui/screens/Recordings.kt" to 30, "ui/screens/Report.kt" to 14,
+            "ui/screens/HelperRoster.kt" to 14, "ui/screens/Voice.kt" to 35, "voice/MicRecovery.kt" to 8,
+            "ui/screens/AssistantSheet.kt" to 25)
+        for ((f, min) in floor) {
+            val n = Regex("""stringResource\(|R\.string\.|R\.plurals\.""").findAll(src(f)).count()
+            assertTrue("$f reads only $n texts from resources (needs $min+): the new surface went English-only", n >= min)
+        }
+    }
 }

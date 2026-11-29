@@ -42,6 +42,26 @@ object MacroRulesUi {
     }
 }
 
+/** One localized, line-numbered inline error for a malformed Automation allowlist line. */
+@Composable
+internal fun ruleProblemLine(problem: com.past9.phoneaos.automation.RuleProblem): String = when (problem) {
+    is com.past9.phoneaos.automation.RuleProblem.Macro -> stringResource(
+        when (problem.reason) {
+            com.past9.phoneaos.automation.MacroRuleError.TOO_LONG -> R.string.macro_error_too_long
+            com.past9.phoneaos.automation.MacroRuleError.CONTROL -> R.string.macro_error_control
+        }, problem.line,
+    )
+    is com.past9.phoneaos.automation.RuleProblem.Intent -> stringResource(
+        when (problem.reason) {
+            com.past9.phoneaos.automation.IntentRuleError.EMPTY_ACTION -> R.string.intent_error_empty_action
+            com.past9.phoneaos.automation.IntentRuleError.INVALID_ACTION -> R.string.intent_error_invalid_action
+            com.past9.phoneaos.automation.IntentRuleError.UNKNOWN_ACTION -> R.string.intent_error_unknown_action
+            com.past9.phoneaos.automation.IntentRuleError.INVALID_PACKAGE -> R.string.intent_error_invalid_package
+            com.past9.phoneaos.automation.IntentRuleError.UNKNOWN_PACKAGE -> R.string.intent_error_unknown_package
+        }, problem.line,
+    )
+}
+
 /**
  * Settings > Automation > Agent talks to your apps: what may run without asking (app intents and macros), a test for
  * each, the MacroDroid recipe to copy and the optional MacroDroid webhook. A slide-up sheet in the app's own pieces, never a pop-up.
@@ -65,21 +85,33 @@ internal fun MacroSheet(actions: MacroActions, onDismiss: () -> Unit) {
     val intents = intentsNow ?: loadedIntents ?: ""
     var testResult by remember { mutableStateOf<String?>(null) }
     var mapsResult by remember { mutableStateOf<String?>(null) }
+    val macroProblems = com.past9.phoneaos.automation.MacroRules.problems(allow)
+    val intentProblems = com.past9.phoneaos.automation.IntentRules.problems(intents)
     val recipe = remember(allow) { MacroRules.recipe(MacroRules.parseAllowlist(allow).firstOrNull() ?: "Wifi off") }
     // The test runs the user's own first macro when they have listed one, so they test the thing they made.
     val testMacro = MacroRules.parseAllowlist(allow).firstOrNull() ?: MacroRules.TEST_MACRO
-    // Only write back what has been seen or edited: dismissing before the saved values land must not blank them.
+    // What the editor understood from each list, so a line it did not parse is visible before saving.
+    val macroNames = remember(allow) { MacroRules.parseAllowlist(allow) }
+    val intentSummary = remember(intents) { com.past9.phoneaos.automation.IntentRules.summary(intents) }
+    // One Save: nothing is written while typing, so a half-typed line never reaches the stored list the agent runs by.
     fun save() {
-        if (loadedAllow != null || allowNow != null) actions.setAllowlist(allow)
+        if (macroProblems.isEmpty()) actions.setAllowlist(allow)
+        if (intentProblems.isEmpty()) actions.setIntents(intents)
         if (loadedWebhookId != null || webhookIdNow != null) actions.setWebhookId(webhookId)
     }
-    com.past9.phoneaos.ui.AgentSheet({ save(); onDismiss() }) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding()) {
+    com.past9.phoneaos.ui.AppSheet(Icons.Rounded.SmartToy, stringResource(R.string.macro_eyebrow), stringResource(R.string.macro_title),
+        onDismiss = onDismiss, primary = stringResource(R.string.machines_save),
+        primaryEnabled = macroProblems.isEmpty() && intentProblems.isEmpty() && (loadedAllow != null || loadedIntents != null),
+        onPrimary = { save(); onDismiss() }) {
             com.past9.phoneaos.ui.SheetHead(Icons.Rounded.SmartToy, stringResource(R.string.macro_eyebrow), stringResource(R.string.macro_title),
                 stringResource(R.string.macro_intro))
             Spacer(Modifier.height(20.dp))
-            com.past9.phoneaos.ui.SheetField(intents, { intentsNow = it; actions.setIntents(it) }, stringResource(R.string.macro_intents), stringResource(R.string.macro_intents_hint),
-                minLines = 2, mono = true, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None))
+            com.past9.phoneaos.ui.SheetField(intents, { intentsNow = it }, stringResource(R.string.macro_intents), stringResource(R.string.macro_intents_hint),
+                minLines = 2, mono = true, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+                isError = intentProblems.isNotEmpty(), supportingText = intentProblems.firstOrNull()?.let { ruleProblemLine(it) })
+            Text(stringResource(R.string.macro_parsed_intents, intentSummary.pairs.size, intentSummary.anyApp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
             Text(stringResource(R.string.macro_intents_body),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
@@ -98,8 +130,13 @@ internal fun MacroSheet(actions: MacroActions, onDismiss: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(20.dp))
-            com.past9.phoneaos.ui.SheetField(allow, { allowNow = it; actions.setAllowlist(it) }, stringResource(R.string.macro_allowed), stringResource(R.string.macro_allowed_hint),
-                minLines = 3, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+            com.past9.phoneaos.ui.SheetField(allow, { allowNow = it }, stringResource(R.string.macro_allowed), stringResource(R.string.macro_allowed_hint),
+                minLines = 3, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                isError = macroProblems.isNotEmpty(), supportingText = macroProblems.firstOrNull()?.let { ruleProblemLine(it) })
+            Text(if (macroNames.isEmpty()) stringResource(R.string.macro_parsed_macros_none)
+                else stringResource(R.string.macro_parsed_macros, macroNames.size, macroNames.joinToString(", ")),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
             Text(stringResource(R.string.macro_allowed_body),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
@@ -147,11 +184,10 @@ internal fun MacroSheet(actions: MacroActions, onDismiss: () -> Unit) {
                     Switch(webhookOn, { on -> webhookOnNow = on; actions.setWebhookOn(on) })
                 }
                 if (webhookOn) Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
-                    com.past9.phoneaos.ui.SheetField(webhookId, { webhookIdNow = it; actions.setWebhookId(it) }, stringResource(R.string.macro_webhook_id),
+                    com.past9.phoneaos.ui.SheetField(webhookId, { webhookIdNow = it }, stringResource(R.string.macro_webhook_id),
                         stringResource(R.string.macro_webhook_hint), singleLine = true, mono = true,
                         keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None))
                 }
             }
-        }
     }
 }

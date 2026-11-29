@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="habits_template_water">Igyál vizet</string>
+    <string name="habits_template_walk">Sétálj</string>
+    <string name="habits_template_read">Olvass</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Szokás létrehozása</string>
+    <string name="habits_water_unit">pohár</string>
+    <string name="home_digest">A napod számokban</string>
+    <string name="home_digest_tasks">Teendők</string>
+    <string name="home_digest_overdue">Lejárt</string>
+    <string name="home_digest_habits">Szokások</string>
+    <string name="home_digest_next">Következő emlékeztető</string>
+    <string name="home_capture">Feladat hozzáadása</string>
     <string name="home_settings">Beállítások</string>
     <string name="home_right_now">MOST</string>
     <string name="home_open_profile">Profil megnyitása</string>
@@ -64,7 +76,7 @@
     <string name="home_when_notif">Ha megfelelő értesítés érkezik</string>
     <string name="home_overdue">Lejárt</string>
     <string name="home_due">Esedékes: %1$s</string>
-    <string name="home_tab_home">Kezdőlap</string>
+    <string name="home_tab_home">Áttekintés</string>
     <string name="home_tab_tasks">Feladatok</string>
     <string name="home_tab_memory">Memória</string>
     <string name="home_tab_routines">Rutinok</string>
@@ -481,4 +493,22 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">A hely nincs mindig engedélyezve, ezért a helyek nem tudnak emlékeztetni.</string>
+    <string name="tasks_when_exact">Dátum és idő beállítása</string>
+    <string name="habits_time_invalid">Használjon ilyen időt: 07:30.</string>
+    <string name="tasks_other_date">Másik dátum…</string>
+    <string name="tasks_more_options">További lehetőségek</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Napi cél</string>
+    <string name="habits_unit">Egység</string>
+    <string name="habits_window">Időablak</string>
+    <string name="habits_every">Minden</string>
+    <string name="habits_preview">Ma: %1$s</string>
+    <string name="habits_target_suggested">%1$d használata</string>
+    <string name="habits_target_mismatch">A cél több, mint amennyi emlékeztetőt ez az időablak küldhet.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="one">1 emlékeztető</item>
+        <item quantity="other">%1$d emlékeztető</item>
+    </plurals>
+    <string name="habits_silence_today">Mai csendesítés</string>
+    <string name="habits_progress">%1$d / %2$d</string>
 </resources>

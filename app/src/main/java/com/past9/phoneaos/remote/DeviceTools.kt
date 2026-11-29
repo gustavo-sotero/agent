@@ -62,6 +62,7 @@ object DeviceTools {
         "task_breakdown" to "Validates the phone agent's own task steps; a computer holds its own tasks.",
         "focus_start" to "Runs the phone's own focus timer.", "focus_status" to "Reads the phone's own focus session.",
         "focus_stop" to "Ends the phone's own focus session.",
+        "focus_extend" to "Adds five minutes to the phone's own focus session.",
         "plan_day" to "Proposes the phone's own day plan.",
         "plan_apply" to "Applies the phone's own day plan.",
         "plan_show" to "Reads the phone's applied day plan.",

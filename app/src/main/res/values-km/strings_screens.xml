@@ -1,5 +1,17 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <string name="habits_template_water">ផឹកទឹក</string>
+    <string name="habits_template_walk">ដើរ</string>
+    <string name="habits_template_read">អាន</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">បង្កើតទម្លាប់</string>
+    <string name="habits_water_unit">កែវ</string>
+    <string name="home_digest">ថ្ងៃរបស់អ្នកជាលេខ</string>
+    <string name="home_digest_tasks">កិច្ចការ</string>
+    <string name="home_digest_overdue">ហួសកំណត់</string>
+    <string name="home_digest_habits">ទម្លាប់</string>
+    <string name="home_digest_next">ការរំលឹកបន្ទាប់</string>
+    <string name="home_capture">បន្ថែមកិច្ចការ</string>
     <string name="home_settings">ការកំណត់</string>
     <string name="home_right_now">ឥឡូវនេះ</string>
     <string name="home_open_profile">បើកប្រវត្តិរូប</string>
@@ -61,7 +73,7 @@
     <string name="home_when_notif">ពេលការជូនដំណឹងដែលត្រូវគ្នាមកដល់</string>
     <string name="home_overdue">ហួសកំណត់</string>
     <string name="home_due">ដល់កំណត់ %1$s</string>
-    <string name="home_tab_home">ទំព័រដើម</string>
+    <string name="home_tab_home">ទិដ្ឋភាពទូទៅ</string>
     <string name="home_tab_tasks">កិច្ចការ</string>
     <string name="home_tab_memory">ការចងចាំ</string>
     <string name="home_tab_routines">កិច្ចការទៀងទាត់</string>
@@ -464,4 +476,21 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">ទីតាំងមិនត្រូវបានអនុញ្ញាតគ្រប់ពេលទេ ដូច្នេះកន្លែងមិនអាចរំលឹកអ្នកបានទេ។</string>
+    <string name="tasks_when_exact">កំណត់កាលបរិច្ឆេទ និងពេលវេលា</string>
+    <string name="habits_time_invalid">ប្រើពេលវេលាដូចជា 07:30។</string>
+    <string name="tasks_other_date">កាលបរិច្ឆេទផ្សេង…</string>
+    <string name="tasks_more_options">ជម្រើសផ្សេងទៀត</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">គោលដៅប្រចាំថ្ងៃ</string>
+    <string name="habits_unit">ឯកតា</string>
+    <string name="habits_window">វីនដូ</string>
+    <string name="habits_every">រាល់</string>
+    <string name="habits_preview">ថ្ងៃនេះ៖ %1$s</string>
+    <string name="habits_target_suggested">ប្រើ %1$d</string>
+    <string name="habits_target_mismatch">គោលដៅខ្ពស់ជាងការរំលឹកដែលវីនដូនេះអាចផ្ញើ។</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="other">%1$d ការរំលឹក</item>
+    </plurals>
+    <string name="habits_silence_today">បិទសំឡេងថ្ងៃនេះ</string>
+    <string name="habits_progress">%1$d ក្នុង %2$d</string>
 </resources>

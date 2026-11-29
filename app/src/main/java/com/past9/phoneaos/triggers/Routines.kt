@@ -30,7 +30,25 @@ object Routines {
     private val dayNames = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 
     /** Weekly spec: "SUN 18:00" or "MON,WED,FRI 07:30" -> (days 1..7, hour, minute), or null if it doesn't parse. */
-    fun parseWeekly(spec: String): Triple<Set<Int>, Int, Int>? = runCatching {
+    /**
+ * A wall-clock time as routines store it: 0-23 hours and 0-59 minutes, two digits. "24:00", "9:5" and "07:60" are
+ * refused here rather than being saved and silently never firing. Returns hour to minute.
+ */
+fun parseClock(text: String): Pair<Int, Int>? {
+    val m = Regex("^([01]?\\d|2[0-3]):([0-5]\\d)$").find(text.trim()) ?: return null
+    return m.groupValues[1].toInt() to m.groupValues[2].toInt()
+}
+
+/** The same clock time written back the way the routine spec keeps it. */
+fun clockSpec(hour: Int, minute: Int): String = "%02d:%02d".format(hour, minute)
+
+/** An exact date and time for a one-off routine, as the spec stores it (an ISO local date-time). */
+fun parseAt(spec: String): java.time.LocalDateTime? =
+    runCatching { java.time.LocalDateTime.parse(spec.trim()) }.getOrNull()
+
+fun atSpec(at: java.time.LocalDateTime): String = at.toString().take(16)
+
+fun parseWeekly(spec: String): Triple<Set<Int>, Int, Int>? = runCatching {
         val (d, t) = spec.trim().split(Regex("\\s+"), limit = 2)
         val days = d.split(",").map { x -> dayNames.indexOfFirst { x.trim().uppercase().startsWith(it) } + 1 }.toSet()
         val (h, m) = t.split(":").map { it.toInt() }
@@ -284,7 +302,7 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             prompt = "A new email matched \"${t.spec}\" (message id $newest). Read it with your Gmail tools, then: ${t.prompt}"
         }
 
-        val out = g.runtime.runBackground(t.name, prompt)
+        val out = g.runtime.runBackground(t.name, prompt, routine = t)
         payload = out
         // Re-read: the row may have been edited while this ran.
         val now = g.db.triggers().get(id) ?: return Result.success()

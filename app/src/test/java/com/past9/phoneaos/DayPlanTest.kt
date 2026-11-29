@@ -88,6 +88,30 @@ class DayPlanTest {
         assertTrue(p.blocks.single().start >= at(13))
     }
 
+    @Test fun aLaterFreeWindowDoesNotHideAnEarlierOne() {
+        // 9:00-9:30 is free, then a meeting until 10:00, then the big window. A long task takes the
+        // big window, and the short one must still come back to the 30-minute gap instead of "not fit".
+        val p = DayPlan.propose(
+            listOf(task(1, "Long", 60), task(2, "Huge", 400), task(3, "Quick", 20)),
+            listOf(meeting(10, "Morning", 9, 10).copy(begin = at(9, 30))),
+            day, LocalTime.of(9, 0), LocalTime.of(18, 0), 10, 25, zone, 0,
+        )
+        assertEquals(listOf("Quick", "Long", "Huge"), p.blocks.sortedBy { it.start }.map { it.title })
+        assertEquals(at(9), p.blocks.first { it.title == "Quick" }.start)
+        assertTrue(p.naoCabe.isEmpty())
+    }
+
+    @Test fun anOversizedTaskDoesNotStarveTheSmallerOnes() {
+        // One free window of 30 minutes (9:00-9:30) because the meeting takes the rest of the day.
+        val meeting = EventInfo(id = 10, title = "Long", begin = at(9, 30), end = at(18))
+        val p = DayPlan.propose(
+            listOf(task(1, "Whole morning", 60), task(2, "Quick", 10)),
+            listOf(meeting), day, LocalTime.of(9, 0), LocalTime.of(18, 0), 10, 25, zone, 0,
+        )
+        assertEquals(listOf("Quick"), p.blocks.map { it.title })
+        assertEquals(listOf("Whole morning"), p.naoCabe.map { it.task.title })
+    }
+
     @Test fun doneAndBlockedTasksAreLeftOut() {
         val p = propose(listOf(task(1, "Done", 30, status = "done"), task(2, "Blocked", 30, status = "blocked")))
         assertTrue(p.blocks.isEmpty())

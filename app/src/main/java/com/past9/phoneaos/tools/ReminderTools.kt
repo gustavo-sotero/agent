@@ -20,13 +20,14 @@ import org.json.JSONObject
  */
 class ReminderSetTool(private val context: Context) : Tool {
     override val spec = ToolSpec("reminder_set",
-        "Adjust the reminder on an existing task. Reminder intensities are gentle (one soft notice), normal (every 5 minutes, up to 3) and insistent (full screen when allowed, every 2 minutes, up to 5). 'urgent' rings through quiet hours and Do Not Disturb, including Total silence; use it only when the user would want the phone to interrupt them. 'stop' ends the escalation without touching the task; 'snooze_min' moves only the next attempt.",
+        "Adjust the reminder on an existing task. Reminder intensities are gentle (one soft notice), normal (every 5 minutes, up to 3) and insistent (full screen when allowed, every 2 minutes, up to 5). 'urgent' rings through quiet hours and Do Not Disturb, including Total silence; use it only when the user would want the phone to interrupt them. 'stop' ends the escalation without touching the task; 'snooze_min' moves only the next attempt. Only an insistent reminder rings: 3.5 seconds by default, and 'ring_ms' sets 1 s to 2 minutes.",
         schema(listOf("task_id"), "task_id" to int("Task id"),
             "reminder" to enumOf("Intensity: none, gentle, normal or insistent", ReminderEscalation.OFF, *ReminderEscalation.INTENSITIES.toTypedArray()),
             "urgent" to bool("Ring through quiet hours and Do Not Disturb"),
             "sound" to enumOf("Reminder tone: default and soft play the phone's notification sound, alarm plays its alarm tone", *ReminderEscalation.SOUNDS.toTypedArray()),
             "repeat_min" to int("Minutes between attempts, 1-60"),
             "max_tries" to int("Total attempts, 1-10"),
+            "ring_ms" to int("How long one ring plays, 1000-120000 ms; 3500 by default, 120000 at most"),
             "snooze_min" to int("Move only the next attempt this many minutes ahead, 1-1440"),
             "stop" to bool("Stop the escalation now; the task stays open")))
 
@@ -53,10 +54,12 @@ class ReminderSetTool(private val context: Context) : Tool {
         val rule = ReminderEscalation.rule(reminder, sound,
             if (input.has("repeat_min")) input.optInt("repeat_min") else t.reminderRepeatMin,
             if (input.has("max_tries")) input.optInt("max_tries") else t.reminderMaxTries,
-            if (input.has("urgent")) input.optBoolean("urgent") else t.urgent)
+            if (input.has("urgent")) input.optBoolean("urgent") else t.urgent,
+            if (input.has("ring_ms")) input.optInt("ring_ms") else t.reminderRingMs)
         val updated = t.copy(urgent = rule.urgent, reminder = rule.intensity, reminderSound = sound,
             reminderRepeatMin = if (input.has("repeat_min")) rule.repeatMin else t.reminderRepeatMin,
             reminderMaxTries = if (input.has("max_tries")) rule.maxTries else t.reminderMaxTries,
+            reminderRingMs = rule.ringMs,
             updatedAt = System.currentTimeMillis())
         if (updated != t) dao.updateTask(updated)
 

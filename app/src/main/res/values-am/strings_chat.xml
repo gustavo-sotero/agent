@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">የእርስዎ ቀን</string>
+    <string name="ui_drawer_agent">ወኪል</string>
     <string name="chat_earlier_messages">ቀደምት መልዕክቶች</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d አዲስ</item>
@@ -195,4 +197,11 @@
     <string name="openui_sent">ተልኳል</string>
     <string name="openui_rated">ከ5 %1$s ተሰጥቷል</string>
     <string name="openui_rated_reviews">ከ5 %1$s ተሰጥቷል፣ %2$s ግምገማዎች</string>
+    <string name="chat_sending">በመላክ ላይ</string>
+    <string name="chat_preparing_voice">የድምጽ መልእክትዎን በማዘጋጀት ላይ</string>
+    <string name="chat_photo_removed">ፎቶ ተወግዷል።</string>
+    <string name="chat_document_removed">ሰነድ ተወግዷል።</string>
+    <string name="chat_history_position">%1$d–%2$d ከ%3$d</string>
+    <string name="chat_history_beginning">መጀመሪያ</string>
+    <string name="chat_history_later">በኋላ ያሉ መልዕክቶች</string>
 </resources>

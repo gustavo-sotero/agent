@@ -9,6 +9,7 @@ import com.past9.phoneaos.agent.int
 import com.past9.phoneaos.agent.schema
 import com.past9.phoneaos.agent.str
 import com.past9.phoneaos.focus.FocusPlan
+import com.past9.phoneaos.triggers.ExtendOutcome
 import com.past9.phoneaos.triggers.FocusActions
 import com.past9.phoneaos.triggers.FocusAlarms
 import org.json.JSONArray
@@ -38,8 +39,33 @@ class FocusStartTool(private val context: Context) : Tool {
             .put("id", id)
             .put("label", row?.label ?: label)
             .put("planned_min", row?.plannedMin ?: minutes)
-            .put("ends_at", (row?.startedAt ?: System.currentTimeMillis()) + minutes * 60_000L)
+            .put("ends_at", row?.let { com.past9.phoneaos.focus.FocusPlan.endAt(it) } ?: (System.currentTimeMillis() + minutes * 60_000L))
             .toString()
+    }
+}
+
+/** +5 minutes on the running block; at 120 it says so instead of silently doing nothing (H3). */
+class FocusExtendTool(private val context: Context) : Tool {
+    override val spec = ToolSpec("focus_extend",
+        "Add 5 minutes to the phone's focus session. 120 minutes is the ceiling: at 120 the block cannot grow and the tool says so.",
+        schema(emptyList()))
+
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val db = App.graph(context).db
+        return when (FocusActions(context).extend()) {
+            ExtendOutcome.Extended -> {
+                val row = db.focus().running()
+                JSONObject().put("ok", true)
+                    .put("planned_min", row?.plannedMin ?: 0)
+                    .put("ends_at", row?.let { FocusPlan.endAt(it) } ?: JSONObject.NULL)
+                    .toString()
+            }
+            ExtendOutcome.AtCeiling -> JSONObject()
+                .put("error", "${FocusPlan.MAX_MINUTES} minutes is the longest block.")
+                .put("at_ceiling", true)
+                .toString()
+            ExtendOutcome.NoSession -> JSONObject().put("error", "No focus session is running.").toString()
+        }
     }
 }
 

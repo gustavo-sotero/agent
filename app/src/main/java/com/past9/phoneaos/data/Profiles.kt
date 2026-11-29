@@ -88,6 +88,74 @@ class ProfileStore(context: Context) {
     }
     fun update(p: AgentProfile) = saveProfiles(_profiles.value.map { if (it.id == p.id) p.copy(accounts = p.accounts.distinctBy { a -> a.id }) else it })
     fun delete(id: String) = saveProfiles(_profiles.value.filter { it.id != id })
+
+    /**
+     * Put a deleted profile back at the place it held, for the undo of a delete. Only while its id is still free:
+     * a profile created or renamed into that slot since is newer work and is never overwritten.
+     */
+    fun restore(profile: AgentProfile, index: Int): Boolean {
+        val list = _profiles.value
+        if (list.any { it.id == profile.id }) return false
+        saveProfiles(list.toMutableList().apply { add(index.coerceIn(0, list.size), profile) })
+        return true
+    }
+
+    /**
+     * Copy a profile under a new id and the UI's localized copy suffix. Null at the 100-profile cap, for a missing
+     * profile, or for General, which is not a profile a person owns. Account rules stay with the accounts.
+     */
+    fun duplicate(id: String, copySuffix: String): AgentProfile? = synchronized(this) {
+        val list = _profiles.value
+        if (list.size >= ProfileTransfer.MAX_PROFILES) return null
+        val source = list.firstOrNull { it.id == id } ?: return null
+        if (source.name.equals(AgentProfile.GENERAL, true)) return null
+        val copy = source.copy(id = newId(), name = uniqueName("${source.name} $copySuffix", list))
+        if (!commitProfiles(list + copy)) return null
+        copy
+    }
+
+    /**
+     * Import a validated file in one preferences commit: every row gets a fresh id (an exported id can never alias or
+     * overwrite a local profile), a colliding name gets the UI's imported suffix, unknown accounts are omitted and
+     * counted, and General is left out. All-or-nothing: nothing is published unless the commit succeeds.
+     */
+    fun importProfiles(file: ProfileTransferFile, knownAccounts: List<AccountRef>, importedSuffix: String): ProfileImportOutcome = synchronized(this) {
+        val list = _profiles.value
+        if (list.size >= ProfileTransfer.MAX_PROFILES) return ProfileImportOutcome.Rejected(ProfileTransferError.CapReached(ProfileTransfer.MAX_PROFILES))
+        val known = knownAccounts.map { it.id }.toSet()
+        val names = list.map { it.name.trim().lowercase() }.toMutableSet()
+        var copied = 0; var skipped = 0; var unknown = 0
+        val added = mutableListOf<AgentProfile>()
+        for (p in file.profiles) {
+            if (p.name.equals(AgentProfile.GENERAL, true)) { skipped++; continue }
+            val accounts = p.accounts.filter { a -> a.id in known }.distinctBy { it.id }.take(ProfileTransfer.MAX_ACCOUNTS)
+            unknown += (p.accounts.distinctBy { it.id }.size - accounts.size).coerceAtLeast(0)
+            val collision = p.name.trim().lowercase() in names
+            val name = if (collision) { copied++; uniqueName("${p.name.trim()} $importedSuffix", list + added) } else p.name.trim()
+            names += name.trim().lowercase()
+            added += p.copy(id = newId(), name = name.take(ProfileTransfer.MAX_NAME), accounts = accounts)
+        }
+        if (list.size + added.size > ProfileTransfer.MAX_PROFILES) return ProfileImportOutcome.Rejected(ProfileTransferError.CapReached(ProfileTransfer.MAX_PROFILES))
+        if (!commitProfiles(list + added)) return ProfileImportOutcome.Rejected(ProfileTransferError.WriteFailed)
+        ProfileImportOutcome.Imported(ProfileTransferResult(added.size, copied, skipped, unknown))
+    }
+
+    private fun newId(): String = "p" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+
+    private fun uniqueName(base: String, taken: List<AgentProfile>): String {
+        val used = taken.map { it.name.trim().lowercase() }.toSet()
+        if (base.trim().lowercase() !in used) return base.trim()
+        var n = 2
+        while ("${base.trim()} $n".lowercase() in used) n++
+        return "${base.trim()} $n"
+    }
+
+    /** One preferences commit; the published list only changes when the disk write did. */
+    private fun commitProfiles(list: List<AgentProfile>): Boolean {
+        val ok = prefs.edit().putString("profiles", JSONArray(list.map { it.toJson() }).toString()).commit()
+        if (ok) _profiles.value = list
+        return ok
+    }
     fun setMember(profileId: String, account: AccountRef, member: Boolean) = _profiles.value.firstOrNull { it.id == profileId }?.let { p ->
         update(p.copy(accounts = if (member) p.accounts.filter { it.id != account.id } + account else p.accounts.filter { it.id != account.id }))
     }

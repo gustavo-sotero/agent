@@ -17,7 +17,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,7 +65,8 @@ data class Approval(
         /** Meta key for the computer's "already decided / already answered" sentence. */
         const val NOTE_KEY = "decideNote"
 
-        fun isApproval(item: ChatItem) = item.kind == "approval" || item.text.startsWith("APPROVAL|")
+        fun isApproval(item: ChatItem) = item.kind == "approval" || item.text.startsWith("APPROVAL|") ||
+            runCatching { JSONObject(item.meta).optString("remoteKind") }.getOrDefault("") == "approval"
 
         fun of(item: ChatItem): Approval {
             val m = runCatching { JSONObject(item.meta) }.getOrNull() ?: JSONObject()
@@ -151,6 +155,7 @@ fun ApprovalSheet(item: ChatItem, onAnswer: (Long, String) -> Unit, onDismiss: (
 @Composable
 fun ApprovalSheet(a: Approval, onDecide: (String) -> Unit, onDismiss: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    var deciding by remember(a.answer, a.failed) { mutableStateOf(false) }
     AgentSheet(onDismiss) {
         Column(Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
@@ -171,14 +176,8 @@ fun ApprovalSheet(a: Approval, onDecide: (String) -> Unit, onDismiss: () -> Unit
                 if (a.pending) {
                     if (a.note.isNotBlank()) { Text(a.note, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface); Spacer(Modifier.height(10.dp)) }
                     else if (a.failed) { Text(stringResource(R.string.chat_approval_failed), style = MaterialTheme.typography.bodyMedium, color = cs.error); Spacer(Modifier.height(10.dp)) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(onClick = { onDecide("Decline") }, modifier = Modifier.weight(1f).height(56.dp), shapes = ButtonDefaults.shapes()) {
-                            Text(stringResource(R.string.chat_decline), style = MaterialTheme.typography.titleMedium)
-                        }
-                        Button(onClick = { onDecide("Approve") }, modifier = Modifier.weight(1.4f).height(56.dp), shapes = ButtonDefaults.shapes()) {
-                            Text(stringResource(R.string.chat_approve), style = MaterialTheme.typography.titleMedium)
-                        }
-                    }
+                    // Two answers, one tap each, the same width: no dominant Approve and no 900 ms hold (D9).
+                    ApprovalDecisionButtons(enabled = !deciding, onDecide = { deciding = true; onDecide(it) })
                 } else Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (a.approved) Icons.Rounded.Check else Icons.Rounded.Close, null, Modifier.size(20.dp), tint = if (a.approved) LocalExtra.current.success else cs.onSurfaceVariant)
                     Spacer(Modifier.width(8.dp))
@@ -203,9 +202,28 @@ private fun shown(s: String) = when (s) {
 
 @Composable
 private fun Fact(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(84.dp).padding(top = 2.dp))
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+    // Long translations and large fonts wrap: the label sits above its value instead of a fixed 84dp column, and
+    // TalkBack hears the pair as one fact ("Asked by: Sam") rather than two unrelated lines.
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).clearAndSetSemantics { contentDescription = "$label: $value" }) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(2.dp))
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/**
+ * The one decision row used by the chat sheet, the call card and the assistant sheet. Equal width, neutral outlined
+ * actions, one ordinary tap each, at least 56dp tall. The caller disables both while its reply is in flight.
+ */
+@Composable
+fun ApprovalDecisionButtons(onDecide: (String) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(onClick = { onDecide("Decline") }, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag("approval-decline"), shapes = ButtonDefaults.shapes()) {
+            Text(stringResource(R.string.chat_decline), style = MaterialTheme.typography.titleMedium)
+        }
+        OutlinedButton(onClick = { onDecide("Approve") }, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag("approval-approve"), shapes = ButtonDefaults.shapes()) {
+            Text(stringResource(R.string.chat_approve), style = MaterialTheme.typography.titleMedium)
+        }
     }
 }
 

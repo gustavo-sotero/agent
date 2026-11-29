@@ -1,5 +1,17 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <string name="habits_template_water">Uống nước</string>
+    <string name="habits_template_walk">Đi bộ</string>
+    <string name="habits_template_read">Đọc sách</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">Tạo thói quen</string>
+    <string name="habits_water_unit">ly</string>
+    <string name="home_digest">Ngày của bạn qua những con số</string>
+    <string name="home_digest_tasks">Công việc</string>
+    <string name="home_digest_overdue">Quá hạn</string>
+    <string name="home_digest_habits">Thói quen</string>
+    <string name="home_digest_next">Nhắc nhở tiếp theo</string>
+    <string name="home_capture">Thêm công việc</string>
     <string name="home_settings">Cài đặt</string>
     <string name="home_right_now">NGAY BÂY GIỜ</string>
     <string name="home_open_profile">Mở hồ sơ</string>
@@ -61,7 +73,7 @@
     <string name="home_when_notif">Khi có thông báo khớp đến</string>
     <string name="home_overdue">Quá hạn</string>
     <string name="home_due">Hạn %1$s</string>
-    <string name="home_tab_home">Trang chủ</string>
+    <string name="home_tab_home">Tổng quan</string>
     <string name="home_tab_tasks">Việc cần làm</string>
     <string name="home_tab_memory">Ký ức</string>
     <string name="home_tab_routines">Tác vụ định kỳ</string>
@@ -464,4 +476,21 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">Vị trí không được cho phép mọi lúc, nên địa điểm không thể nhắc bạn.</string>
+    <string name="tasks_when_exact">Đặt ngày và giờ</string>
+    <string name="habits_time_invalid">Dùng giờ như 07:30.</string>
+    <string name="tasks_other_date">Ngày khác…</string>
+    <string name="tasks_more_options">Tùy chọn khác</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">Mục tiêu mỗi ngày</string>
+    <string name="habits_unit">Đơn vị</string>
+    <string name="habits_window">Khung giờ</string>
+    <string name="habits_every">Mỗi</string>
+    <string name="habits_preview">Hôm nay: %1$s</string>
+    <string name="habits_target_suggested">Dùng %1$d</string>
+    <string name="habits_target_mismatch">Mục tiêu cao hơn số nhắc nhở khung giờ này có thể gửi.</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="other">%1$d lần nhắc</item>
+    </plurals>
+    <string name="habits_silence_today">Im lặng hôm nay</string>
+    <string name="habits_progress">%1$d trên %2$d</string>
 </resources>

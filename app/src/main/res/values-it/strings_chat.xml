@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ui_drawer_your_day">La tua giornata</string>
+    <string name="ui_drawer_agent">Agente</string>
     <string name="chat_earlier_messages">Messaggi precedenti</string>
     <plurals name="chat_new_count">
         <item quantity="one">%1$d nuovo</item>
@@ -203,4 +205,11 @@
     <string name="openui_sent">Inviato</string>
     <string name="openui_rated">Valutato %1$s su 5</string>
     <string name="openui_rated_reviews">Valutato %1$s su 5, %2$s recensioni</string>
+    <string name="chat_sending">Invio</string>
+    <string name="chat_preparing_voice">Preparazione del messaggio vocale</string>
+    <string name="chat_photo_removed">Foto rimossa.</string>
+    <string name="chat_document_removed">Documento rimosso.</string>
+    <string name="chat_history_position">%1$d–%2$d di %3$d</string>
+    <string name="chat_history_beginning">Inizio</string>
+    <string name="chat_history_later">Messaggi successivi</string>
 </resources>

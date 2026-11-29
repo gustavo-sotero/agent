@@ -36,8 +36,14 @@ object Replanner {
         val db = App.graph(context).db
         val today = LocalDate.now()
         val row = db.plans().plan(today.toString()) ?: return null
-        val fresh = PlanTools(context, db).proposal(today)
-        if (PlanTools.decode(row.json) == fresh.blocks) return null
+        val stored = PlanTools.decode(row.json)
+        val tools = PlanTools(context, db)
+        // Compare against the same basis the applied plan had: its first block. Using "now" here moved every free
+        // window forward on each tick and made a freshly applied plan look stale forever.
+        val anchor = stored.minOfOrNull { it.start } ?: 0L
+        if (stored == tools.proposal(today, anchoredAt = anchor).blocks) return null
+        // The offer itself starts from now, so accepting it never rewrites a block into the past.
+        val fresh = tools.proposal(today)
         AppNotice.say(context.getString(R.string.plan_stale), context.getString(R.string.plan_apply), 10_000) {
             App.graph(context).scope.launch { PlanTools(context, db).apply(fresh, today.toString()) }
         }
@@ -94,11 +100,15 @@ object MorningSummary {
 
     class MorningWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
         override suspend fun doWork(): Result {
-            val context = applicationContext
-            if (!wanted(App.graph(context).settings.morningSummary())) return Result.success()
-            runCatching { post(context) }
+            runCatching { run(applicationContext) }
             return Result.success()
         }
+    }
+
+    /** Posts the summary only while the switch is on, so the worker and the test share one guard. */
+    suspend fun run(context: Context) {
+        if (!wanted(App.graph(context).settings.morningSummary())) return
+        post(context)
     }
 
     private suspend fun post(context: Context) {

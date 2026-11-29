@@ -11,6 +11,7 @@ import com.past9.phoneaos.agent.str
 import com.past9.phoneaos.agent.strList
 import com.past9.phoneaos.data.TriggerDao
 import com.past9.phoneaos.data.TriggerRow
+import com.past9.phoneaos.triggers.ReminderEscalation
 import org.json.JSONObject
 
 /**
@@ -129,9 +130,16 @@ class ApprovalTool : Tool {
 }
 
 class ScheduleCreateTool(private val dao: TriggerDao, private val onChange: suspend (TriggerRow) -> Unit) : Tool {
-    override val spec = ToolSpec("routine_create", "Create a NEW routine (to change one that exists, use routine_update: never create a copy and delete the old one): a prompt you will run later by yourself. kind 'at' = once at a time (spec ISO like 2026-10-06T07:30); 'daily' = every day (spec HH:mm); 'weekly' = on certain weekdays (spec 'SUN 18:00' or 'MON,WED,FRI 07:30'), use this for anything weekly, never daily-with-a-day-check; 'interval' = every N minutes (spec minutes, min 15); 'email' = when a new email matches a Gmail search (spec e.g. 'from:bank@x.com', needs Gmail connected); 'notification' = the moment a phone notification arrives (spec 'App name|keyword', keyword optional, app must be allowed in Connections).",
+    override val spec = ToolSpec("routine_create", "Create a NEW routine (to change one that exists, use routine_update: never create a copy and delete the old one): a prompt you will run later by yourself. kind 'at' = once at a time (spec ISO like 2026-10-06T07:30); 'daily' = every day (spec HH:mm); 'weekly' = on certain weekdays (spec 'SUN 18:00' or 'MON,WED,FRI 07:30'), use this for anything weekly, never daily-with-a-day-check; 'interval' = every N minutes (spec minutes, min 15); 'email' = when a new email matches a Gmail search (spec e.g. 'from:bank@x.com', needs Gmail connected); 'notification' = the moment a phone notification arrives (spec 'App name|keyword', keyword optional, app must be allowed in Connections). " +
+        "The routine alerts you with the result when it runs: set 'reminder' and its extras to choose how (none = a plain notification).",
         schema(listOf("name", "kind", "spec", "prompt"), "name" to str("Short name"), "kind" to enumOf("When it runs", "at", "daily", "weekly", "interval", "email", "notification"),
-            "spec" to str("Time/interval/query per kind"), "prompt" to str("What you will do each time, written as an instruction to yourself")))
+            "spec" to str("Time/interval/query per kind"), "prompt" to str("What you will do each time, written as an instruction to yourself"),
+            "reminder" to enumOf("How the result alert behaves (default none)", "none", "gentle", "normal", "insistent"),
+            "reminder_sound" to enumOf("Alert sound", "default", "soft", "alarm"),
+            "reminder_tries" to int("Attempts before it stops, 1-10"),
+            "reminder_every_min" to int("Minutes between attempts, 1-60"),
+            "reminder_ring_seconds" to int("How long one insistent ring plays, 1-120"),
+            "urgent" to bool("Ring through quiet hours and Do Not Disturb")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val kind = input.optString("kind")
         val spec = input.optString("spec").trim()
@@ -140,13 +148,27 @@ class ScheduleCreateTool(private val dao: TriggerDao, private val onChange: susp
         dao.list().firstOrNull { it.name.trim().equals(input.optString("name").trim(), true) }?.let {
             return "Not created: routine #${it.id} is already called \"${it.name}\". Change it in place with routine_update (id ${it.id}); for a second routine, give it another name."
         }
-        val row = TriggerRow(name = input.optString("name"), kind = kind, spec = spec, prompt = input.optString("prompt"))
+        val row = routineReminder(input, TriggerRow(name = input.optString("name"), kind = kind, spec = spec, prompt = input.optString("prompt")))
         val id = dao.upsert(row)
         onChange(row.copy(id = id))
         ctx.activity("New routine: ${row.name}", JSONObject().put("tool", "routines"))
         return "Routine #$id created."
     }
 }
+
+/**
+ * The reminder values a routine tool call carries, on top of [base]. Only what the caller passed changes; an unknown
+ * value is ignored rather than failing, because the engine clamps and defaults every one of these anyway.
+ */
+private fun routineReminder(input: JSONObject, base: TriggerRow): TriggerRow = base.copy(
+    reminder = input.optString("reminder").takeIf { it in ReminderEscalation.INTENSITIES || it == ReminderEscalation.OFF } ?: base.reminder,
+    reminderSound = if (input.has("reminder_sound")) input.optString("reminder_sound").takeIf { it in ReminderEscalation.SOUNDS } else base.reminderSound,
+    reminderMaxTries = if (input.has("reminder_tries")) input.optInt("reminder_tries").coerceIn(1, ReminderEscalation.MAX_TRIES_CAP) else base.reminderMaxTries,
+    reminderRepeatMin = if (input.has("reminder_every_min")) input.optInt("reminder_every_min").coerceIn(1, ReminderEscalation.MAX_REPEAT_CAP) else base.reminderRepeatMin,
+    reminderRingMs = if (input.has("reminder_ring_seconds"))
+        (input.optInt("reminder_ring_seconds") * 1000).coerceIn(1, ReminderEscalation.RING_CAP) else base.reminderRingMs,
+    urgent = if (input.has("urgent")) input.optBoolean("urgent") else base.urgent,
+)
 
 /** Why a routine's schedule is wrong for its kind, or null when it's fine. */
 fun routineSpecError(kind: String, spec: String): String? = when (kind) {
@@ -167,17 +189,23 @@ class ScheduleListTool(private val dao: TriggerDao) : Tool {
 }
 
 class ScheduleUpdateTool(private val dao: TriggerDao, private val onChange: suspend (TriggerRow) -> Unit) : Tool {
-    override val spec = ToolSpec("routine_update", "Change a routine in place: its name, schedule (kind and spec as in routine_create), prompt, or pause/resume it. Only what you pass changes. " +
+    override val spec = ToolSpec("routine_update", "Change a routine in place: its name, schedule (kind and spec as in routine_create), prompt, pause/resume it, or how it alerts you when it runs (reminder and its extras; 'none' is a plain notification). Only what you pass changes. " +
         "To change part of the prompt, start from the whole prompt routine_list shows and keep everything the user didn't ask to change. Never recreate a routine to edit it.",
         schema(listOf("id"), "id" to int("Routine id"), "name" to str("New name"), "kind" to enumOf("When it runs", "at", "daily", "weekly", "interval", "email", "notification"),
-            "spec" to str("New time/interval/query per kind"), "prompt" to str("The new whole prompt"), "enabled" to bool("false pauses it, true resumes it")))
+            "spec" to str("New time/interval/query per kind"), "prompt" to str("The new whole prompt"), "enabled" to bool("false pauses it, true resumes it"),
+            "reminder" to enumOf("How the result alert behaves", "none", "gentle", "normal", "insistent"),
+            "reminder_sound" to enumOf("Alert sound", "default", "soft", "alarm"),
+            "reminder_tries" to int("Attempts before it stops, 1-10"),
+            "reminder_every_min" to int("Minutes between attempts, 1-60"),
+            "reminder_ring_seconds" to int("How long one insistent ring plays, 1-120"),
+            "urgent" to bool("Ring through quiet hours and Do Not Disturb")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val t = dao.get(input.getLong("id")) ?: return "No such routine"
         val kind = input.optString("kind").ifBlank { t.kind }
         val spec = input.optString("spec").trim().ifBlank { t.spec }
         if (kind != t.kind || spec != t.spec) routineSpecError(kind, spec)?.let { return "Not changed: $it" }
-        val updated = t.copy(name = input.optString("name").ifBlank { t.name }, kind = kind, spec = spec, prompt = input.optString("prompt").ifBlank { t.prompt },
-            enabled = if (input.has("enabled")) input.optBoolean("enabled") else t.enabled)
+        val updated = routineReminder(input, t.copy(name = input.optString("name").ifBlank { t.name }, kind = kind, spec = spec, prompt = input.optString("prompt").ifBlank { t.prompt },
+            enabled = if (input.has("enabled")) input.optBoolean("enabled") else t.enabled))
         dao.upsert(updated)
         onChange(updated)
         ctx.activity("Changed routine: ${updated.name}", JSONObject().put("tool", "routines"))

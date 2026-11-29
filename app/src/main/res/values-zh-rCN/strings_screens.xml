@@ -1,5 +1,17 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <string name="habits_template_water">喝水</string>
+    <string name="habits_template_walk">散步</string>
+    <string name="habits_template_read">阅读</string>
+    <string name="habits_day_count">%1$d/%2$d</string>
+    <string name="habits_empty_action">创建习惯</string>
+    <string name="habits_water_unit">杯</string>
+    <string name="home_digest">用数字看今天</string>
+    <string name="home_digest_tasks">任务</string>
+    <string name="home_digest_overdue">已逾期</string>
+    <string name="home_digest_habits">习惯</string>
+    <string name="home_digest_next">下次提醒</string>
+    <string name="home_capture">添加任务</string>
     <string name="home_settings">设置</string>
     <string name="home_right_now">当前</string>
     <string name="home_open_profile">打开档案</string>
@@ -61,7 +73,7 @@
     <string name="home_when_notif">当收到匹配的通知时</string>
     <string name="home_overdue">已逾期</string>
     <string name="home_due">截止 %1$s</string>
-    <string name="home_tab_home">主页</string>
+    <string name="home_tab_home">概览</string>
     <string name="home_tab_tasks">任务</string>
     <string name="home_tab_memory">记忆</string>
     <string name="home_tab_routines">例行任务</string>
@@ -464,4 +476,21 @@
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
     <string name="bg_no_location">位置未始终允许，因此地点无法提醒你。</string>
+    <string name="tasks_when_exact">设置日期和时间</string>
+    <string name="habits_time_invalid">请输入类似 07:30 的时间。</string>
+    <string name="tasks_other_date">其他日期…</string>
+    <string name="tasks_more_options">更多选项</string>
+    <string name="tasks_more_summary">%1$s · %2$s</string>
+    <string name="habits_target">每日目标</string>
+    <string name="habits_unit">单位</string>
+    <string name="habits_window">时间范围</string>
+    <string name="habits_every">每</string>
+    <string name="habits_preview">今天：%1$s</string>
+    <string name="habits_target_suggested">使用 %1$d</string>
+    <string name="habits_target_mismatch">目标高于此时间范围能发送的提醒数。</string>
+    <plurals name="habits_cadence_count">
+        <item quantity="other">%1$d 条提醒</item>
+    </plurals>
+    <string name="habits_silence_today">今日静音</string>
+    <string name="habits_progress">%2$d 中的 %1$d</string>
 </resources>
