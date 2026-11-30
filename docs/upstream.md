@@ -94,6 +94,9 @@ tools/upstream-sync.sh verify
 `python3` is an App Execution Alias stub here; the script probes `python3`, then `python`, then `py -3`, the same way
 `TranslationsCheckTest` does.
 
+A log taken with PowerShell's `Tee-Object` or `*>` is UTF-16LE; `verify --from-log` normalizes NULs and CRs before
+parsing, so either that log or a plain UTF-8 one works.
+
 ## Sync log
 
 | Date | Base | Upstream tip | Conflicts | Resolution | Gates | Merge commit |

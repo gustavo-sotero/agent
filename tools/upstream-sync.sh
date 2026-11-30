@@ -301,7 +301,10 @@ cmd_verify() {
 
   if [ -n "$FROM_LOG" ]; then
     [ -f "$FROM_LOG" ] || die "no such log: $FROM_LOG"
-    cp "$FROM_LOG" "$log"
+    # PowerShell 5.1 writes Tee-Object and `*>` output as UTF-16LE, so a log taken on
+    # Windows arrives with NUL bytes and CRLF: grep sees nothing and the failure lines
+    # never end in FAILED. Dropping NULs and CRs reads both that log and a POSIX one.
+    LC_ALL=C tr -d '\000\r' <"$FROM_LOG" >"$log"
     if ! grep -q 'FAILED' "$log" && ! grep -q 'BUILD SUCCESSFUL' "$log"; then
       die "could not read test results from $FROM_LOG (no FAILED line, no BUILD SUCCESSFUL)"
     fi

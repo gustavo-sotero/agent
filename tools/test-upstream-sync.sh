@@ -145,6 +145,28 @@ run "$WORK" verify --from-log "$log"
 assert_eq 20 "$RC" "verifyFailsOnNewClass: exits 20"
 assert_contains "$OUT" "NewThingTest" "verifyFailsOnNewClass: names the new failing class"
 
+# --- verifyReadsPowerShellLog
+# PowerShell 5.1 writes `Tee-Object` and `*>` output as UTF-16LE with a BOM and CRLF.
+utf16le() { # ASCII lines on stdin -> UTF-16LE, CRLF
+  local line i
+  while IFS= read -r line; do
+    for ((i = 0; i < ${#line}; i++)); do printf '%s\0' "${line:i:1}"; done
+    printf '\r\0\n\0'
+  done
+}
+fixture utf16
+log="$TMP/suite-utf16.log"
+printf '\377\376' >"$log"
+{
+  grep -v '^#' "$BASELINE" | grep -v '^$' | while IFS= read -r line; do
+    printf '%s > %s FAILED\n' "${line%.*}" "${line##*.}"
+  done
+  printf 'BUILD FAILED in 9m\n'
+} | utf16le >>"$log"
+run "$WORK" verify --from-log "$log"
+assert_eq 0 "$RC" "verifyReadsPowerShellLog: exits 0 on a baseline-only UTF-16 log"
+assert_contains "$OUT" "verify: ok" "verifyReadsPowerShellLog: reports ok"
+
 # --- summary
 if [ "$FAIL" -eq 0 ]; then
   printf 'ok %d\n' "$PASS"
