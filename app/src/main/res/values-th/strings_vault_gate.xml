@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">การชำระเงิน</string>
+    <string name="vg_eyebrow_unlock">ลบการล็อก</string>
+    <string name="vg_eyebrow_enrol">ตั้งค่า</string>
+    <string name="vg_title_use">ใช้ %1$s หรือไม่</string>
+    <string name="vg_title_pay">จ่าย %1$s %2$s ให้ %3$s หรือไม่</string>
+    <string name="vg_title_unlock">ลบการล็อกบน %1$s หรือไม่</string>
+    <string name="vg_title_enrol">ยืนยันการใช้ Vault ด้วยลายนิ้วมือของคุณ</string>
+    <string name="vg_enrol_line">ตั้งแต่ตอนนี้ ทุกครั้งที่มีการใช้รายการ Vault ที่ถูกล็อกจะถามคุณที่นี่ก่อน</string>
+    <string name="vg_unlock_line">จากนั้นเอเจนต์จะใช้โดยไม่ถามคุณ ทำสิ่งนี้เฉพาะเมื่อคุณตั้งใจเท่านั้น</string>
+    <string name="vg_item">รายการ</string>
+    <string name="vg_action">อะไร</string>
+    <string name="vg_site">เว็บไซต์</string>
+    <string name="vg_purpose">สำหรับ</string>
+    <string name="vg_fields">ฟิลด์</string>
+    <string name="vg_asked_by">ถามโดย</string>
+    <string name="vg_expires">หมดอายุใน %1$d วินาที</string>
+    <string name="vg_yes">ใช่ ยืนยันด้วยลายนิ้วมือ</string>
+    <string name="vg_yes_unlock">ลบการล็อกด้วยลายนิ้วมือ</string>
+    <string name="vg_yes_enrol">ตั้งค่าด้วยลายนิ้วมือ</string>
+    <string name="vg_no">ไม่</string>
+    <string name="vg_bio_title">ยืนยันว่าเป็นคุณ</string>
+    <string name="vg_bio_cancel">ยกเลิก</string>
+    <string name="vg_done">เสร็จสิ้น</string>
+    <string name="vg_code_title">ตรวจสอบรหัส</string>
+    <string name="vg_code_line">คอมพิวเตอร์ของคุณแสดงรหัสตอนนี้ เก็บโทรศัพท์นี้ไว้เฉพาะเมื่อเป็น %1$s</string>
+    <string name="vg_no_biometric">โทรศัพท์นี้ยังไม่ได้ตั้งค่าลายนิ้วมือหรือใบหน้าที่แข็งแรง</string>
+    <string name="vg_note_title">เอเจนต์ของคุณขอใช้ Vault</string>
+</resources>

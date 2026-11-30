@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">תשלום</string>
+    <string name="vg_eyebrow_unlock">הסרת נעילה</string>
+    <string name="vg_eyebrow_enrol">הגדרה</string>
+    <string name="vg_title_use">להשתמש ב-%1$s?</string>
+    <string name="vg_title_pay">לשלם %1$s %2$s אל %3$s?</string>
+    <string name="vg_title_unlock">להסיר את הנעילה על %1$s?</string>
+    <string name="vg_title_enrol">לאשר שימושים ב-Vault עם טביעת האצבע שלך</string>
+    <string name="vg_enrol_line">מעתה, כל שימוש בפריט Vault נעול יבקש ממך אישור כאן קודם.</string>
+    <string name="vg_unlock_line">הסוכנים ישתמשו בו בלי לשאול אותך. עשה זאת רק אם התכוונת לכך.</string>
+    <string name="vg_item">פריט</string>
+    <string name="vg_action">פעולה</string>
+    <string name="vg_site">אתר</string>
+    <string name="vg_purpose">מטרה</string>
+    <string name="vg_fields">שדות</string>
+    <string name="vg_asked_by">נשאל על ידי</string>
+    <string name="vg_expires">יפוג בעוד %1$d שנ׳</string>
+    <string name="vg_yes">כן, אשר עם טביעת האצבע</string>
+    <string name="vg_yes_unlock">הסר את הנעילה עם טביעת האצבע</string>
+    <string name="vg_yes_enrol">הגדר עם טביעת האצבע</string>
+    <string name="vg_no">לא</string>
+    <string name="vg_bio_title">אשר שזה אתה</string>
+    <string name="vg_bio_cancel">ביטול</string>
+    <string name="vg_done">בוצע</string>
+    <string name="vg_code_title">בדוק את הקוד</string>
+    <string name="vg_code_line">המחשב שלך מציג כעת קוד. השאר את הטלפון הזה רק אם הוא %1$s.</string>
+    <string name="vg_no_biometric">לטלפון הזה אין טביעת אצבע חזקה או זיהוי פנים מוגדרים.</string>
+    <string name="vg_note_title">הסוכן שלך מבקש להשתמש ב-Vault</string>
+</resources>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Maksu</string>
+    <string name="vg_eyebrow_unlock">Poista lukitus</string>
+    <string name="vg_eyebrow_enrol">Käyttöönotto</string>
+    <string name="vg_title_use">Käytetäänkö kohdetta %1$s?</string>
+    <string name="vg_title_pay">Maksetaanko %1$s %2$s kohteelle %3$s?</string>
+    <string name="vg_title_unlock">Poistetaanko kohteen %1$s lukitus?</string>
+    <string name="vg_title_enrol">Vahvista Vaultin käyttö sormenjäljelläsi</string>
+    <string name="vg_enrol_line">Tästä lähtien jokainen lukitun Vault-kohteen käyttö kysyy sinulta ensin tässä.</string>
+    <string name="vg_unlock_line">Sen jälkeen agentit käyttävät sitä kysymättä sinulta. Tee tämä vain, jos tarkoitit sitä.</string>
+    <string name="vg_item">Kohde</string>
+    <string name="vg_action">Mitä</string>
+    <string name="vg_site">Sivusto</string>
+    <string name="vg_purpose">Tarkoitus</string>
+    <string name="vg_fields">Kentät</string>
+    <string name="vg_asked_by">Pyytäjä</string>
+    <string name="vg_expires">Vanhenee %1$d s kuluttua</string>
+    <string name="vg_yes">Kyllä, vahvista sormenjäljellä</string>
+    <string name="vg_yes_unlock">Poista lukitus sormenjäljellä</string>
+    <string name="vg_yes_enrol">Ota käyttöön sormenjäljellä</string>
+    <string name="vg_no">Ei</string>
+    <string name="vg_bio_title">Vahvista, että olet sinä</string>
+    <string name="vg_bio_cancel">Peruuta</string>
+    <string name="vg_done">Valmis</string>
+    <string name="vg_code_title">Tarkista koodi</string>
+    <string name="vg_code_line">Tietokoneesi näyttää nyt koodin. Pidä tämä puhelin vain, jos se on %1$s.</string>
+    <string name="vg_no_biometric">Tähän puhelimeen ei ole määritetty vahvaa sormenjälkeä tai kasvoja.</string>
+    <string name="vg_note_title">Agenttisi pyytää Vaultin käyttöä</string>
+</resources>

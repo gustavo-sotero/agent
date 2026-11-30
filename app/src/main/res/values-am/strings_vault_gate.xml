@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">ክፍያ</string>
+    <string name="vg_eyebrow_unlock">መቆለፊያ ያስወግዱ</string>
+    <string name="vg_eyebrow_enrol">ማዋቀር</string>
+    <string name="vg_title_use">%1$s ይጠቀሙ?</string>
+    <string name="vg_title_pay">%1$s %2$s ለ%3$s ይክፈሉ?</string>
+    <string name="vg_title_unlock">በ%1$s ላይ ያለውን መቆለፊያ ያስወግዱ?</string>
+    <string name="vg_title_enrol">የVault አጠቃቀሞችን በጣት አሻራዎ ያረጋግጡ</string>
+    <string name="vg_enrol_line">ከአሁን በኋላ የተቆለፈ የVault ንጥል በሚጠቀሙበት ጊዜ ሁሉ በመጀመሪያ እዚህ ይጠይቅዎታል።</string>
+    <string name="vg_unlock_line">ኤጀንቶች ከዚያ ሳይጠይቁዎት ይጠቀሙበታል። ይህን የፈለጉት ከሆነ ብቻ ያድርጉት።</string>
+    <string name="vg_item">ንጥል</string>
+    <string name="vg_action">ምን</string>
+    <string name="vg_site">ጣቢያ</string>
+    <string name="vg_purpose">ለምን</string>
+    <string name="vg_fields">መስኮች</string>
+    <string name="vg_asked_by">የጠየቀው</string>
+    <string name="vg_expires">በ%1$d ሰ ውስጥ ያበቃል</string>
+    <string name="vg_yes">አዎ፣ በጣት አሻራ ያረጋግጡ</string>
+    <string name="vg_yes_unlock">መቆለፊያውን በጣት አሻራ ያስወግዱ</string>
+    <string name="vg_yes_enrol">በጣት አሻራ ያዘጋጁ</string>
+    <string name="vg_no">አይ</string>
+    <string name="vg_bio_title">እርስዎ መሆንዎን ያረጋግጡ</string>
+    <string name="vg_bio_cancel">ሰርዝ</string>
+    <string name="vg_done">ተከናውኗል</string>
+    <string name="vg_code_title">ኮዱን ያረጋግጡ</string>
+    <string name="vg_code_line">ኮምፒውተርዎ አሁን ኮድ ያሳያል። ይህ %1$s ከሆነ ብቻ ይህን ስልክ ያቆዩ።</string>
+    <string name="vg_no_biometric">ይህ ስልክ ጠንካራ የጣት አሻራ ወይም የፊት መለያ አልተዘጋጀም።</string>
+    <string name="vg_note_title">ኤጀንትዎ Vault እንዲጠቀም ይጠይቃል</string>
+</resources>

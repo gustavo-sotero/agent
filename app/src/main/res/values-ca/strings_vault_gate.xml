@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Pagament</string>
+    <string name="vg_eyebrow_unlock">Treu un bloqueig</string>
+    <string name="vg_eyebrow_enrol">Configuració</string>
+    <string name="vg_title_use">Vols usar %1$s?</string>
+    <string name="vg_title_pay">Vols pagar %1$s %2$s a %3$s?</string>
+    <string name="vg_title_unlock">Vols treure el bloqueig de %1$s?</string>
+    <string name="vg_title_enrol">Confirma els usos del Vault amb la teva empremta</string>
+    <string name="vg_enrol_line">A partir d\'ara, cada ús d\'un element del Vault bloquejat et preguntarà aquí primer.</string>
+    <string name="vg_unlock_line">Llavors els agents l\'usaran sense preguntar-te. Fes-ho només si ho volies.</string>
+    <string name="vg_item">Element</string>
+    <string name="vg_action">Què</string>
+    <string name="vg_site">Lloc</string>
+    <string name="vg_purpose">Per a</string>
+    <string name="vg_fields">Camps</string>
+    <string name="vg_asked_by">Sol·licitat per</string>
+    <string name="vg_expires">Caduca en %1$d s</string>
+    <string name="vg_yes">Sí, confirma amb l\'empremta</string>
+    <string name="vg_yes_unlock">Treu el bloqueig amb l\'empremta</string>
+    <string name="vg_yes_enrol">Configura amb l\'empremta</string>
+    <string name="vg_no">No</string>
+    <string name="vg_bio_title">Confirma que ets tu</string>
+    <string name="vg_bio_cancel">Cancel·la</string>
+    <string name="vg_done">Fet</string>
+    <string name="vg_code_title">Comprova el codi</string>
+    <string name="vg_code_line">El teu ordinador mostra un codi ara. Conserva aquest telèfon només si és %1$s.</string>
+    <string name="vg_no_biometric">Aquest telèfon no té cap empremta ni rostre forts configurats.</string>
+    <string name="vg_note_title">El teu agent demana usar el Vault</string>
+</resources>

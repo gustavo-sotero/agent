@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Plată</string>
+    <string name="vg_eyebrow_unlock">Elimină o blocare</string>
+    <string name="vg_eyebrow_enrol">Configurare</string>
+    <string name="vg_title_use">Folosești %1$s?</string>
+    <string name="vg_title_pay">Plătești %1$s %2$s către %3$s?</string>
+    <string name="vg_title_unlock">Elimini blocarea pentru %1$s?</string>
+    <string name="vg_title_enrol">Confirmă utilizarea Vault cu amprenta ta</string>
+    <string name="vg_enrol_line">De acum, fiecare utilizare a unui element Vault blocat te întreabă mai întâi aici.</string>
+    <string name="vg_unlock_line">Atunci agenții îl vor folosi fără să te întrebe. Fă asta doar dacă ai vrut.</string>
+    <string name="vg_item">Element</string>
+    <string name="vg_action">Ce</string>
+    <string name="vg_site">Site web</string>
+    <string name="vg_purpose">Pentru</string>
+    <string name="vg_fields">Câmpuri</string>
+    <string name="vg_asked_by">Solicitat de</string>
+    <string name="vg_expires">Expiră în %1$d s</string>
+    <string name="vg_yes">Da, confirmă cu amprenta</string>
+    <string name="vg_yes_unlock">Elimină blocarea cu amprenta</string>
+    <string name="vg_yes_enrol">Configurează cu amprenta</string>
+    <string name="vg_no">Nu</string>
+    <string name="vg_bio_title">Confirmă că ești tu</string>
+    <string name="vg_bio_cancel">Anulează</string>
+    <string name="vg_done">Gata</string>
+    <string name="vg_code_title">Verifică codul</string>
+    <string name="vg_code_line">Calculatorul tău afișează acum un cod. Păstrează acest telefon doar dacă este %1$s.</string>
+    <string name="vg_no_biometric">Acest telefon nu are configurată o amprentă sau o față puternică.</string>
+    <string name="vg_note_title">Agentul tău cere să folosească Vault</string>
+</resources>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">ادائیگی</string>
+    <string name="vg_eyebrow_unlock">لاک ہٹائیں</string>
+    <string name="vg_eyebrow_enrol">ترتیب دیں</string>
+    <string name="vg_title_use">%1$s استعمال کریں؟</string>
+    <string name="vg_title_pay">%3$s کو %1$s %2$s ادا کریں؟</string>
+    <string name="vg_title_unlock">%1$s پر لاک ہٹائیں؟</string>
+    <string name="vg_title_enrol">اپنے فنگر پرنٹ سے Vault کے استعمال کی تصدیق کریں</string>
+    <string name="vg_enrol_line">اب سے، مقفل Vault آئٹم کے ہر استعمال پر پہلے یہاں آپ سے پوچھا جائے گا۔</string>
+    <string name="vg_unlock_line">پھر ایجنٹ آپ سے پوچھے بغیر اسے استعمال کریں گے۔ یہ صرف اسی صورت میں کریں جب آپ واقعی چاہتے ہوں۔</string>
+    <string name="vg_item">آئٹم</string>
+    <string name="vg_action">کیا</string>
+    <string name="vg_site">سائٹ</string>
+    <string name="vg_purpose">کس لیے</string>
+    <string name="vg_fields">فیلڈز</string>
+    <string name="vg_asked_by">کس نے پوچھا</string>
+    <string name="vg_expires">%1$d سیکنڈ میں ختم ہوگا</string>
+    <string name="vg_yes">ہاں، فنگر پرنٹ سے تصدیق کریں</string>
+    <string name="vg_yes_unlock">فنگر پرنٹ سے لاک ہٹائیں</string>
+    <string name="vg_yes_enrol">فنگر پرنٹ سے ترتیب دیں</string>
+    <string name="vg_no">نہیں</string>
+    <string name="vg_bio_title">تصدیق کریں کہ یہ آپ ہیں</string>
+    <string name="vg_bio_cancel">منسوخ کریں</string>
+    <string name="vg_done">ہو گیا</string>
+    <string name="vg_code_title">کوڈ چیک کریں</string>
+    <string name="vg_code_line">آپ کا کمپیوٹر ابھی ایک کوڈ دکھا رہا ہے۔ یہ فون صرف اسی صورت میں رکھیں اگر یہ %1$s ہو۔</string>
+    <string name="vg_no_biometric">اس فون پر کوئی مضبوط فنگر پرنٹ یا چہرہ ترتیب نہیں دیا گیا۔</string>
+    <string name="vg_note_title">آپ کا ایجنٹ Vault استعمال کرنے کی درخواست کر رہا ہے</string>
+</resources>

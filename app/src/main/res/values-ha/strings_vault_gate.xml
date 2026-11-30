@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Biya</string>
+    <string name="vg_eyebrow_unlock">Cire kulle</string>
+    <string name="vg_eyebrow_enrol">Saita</string>
+    <string name="vg_title_use">A yi amfani da %1$s?</string>
+    <string name="vg_title_pay">A biya %1$s %2$s ga %3$s?</string>
+    <string name="vg_title_unlock">A cire kullen da ke kan %1$s?</string>
+    <string name="vg_title_enrol">Tabbatar da amfanin Vault da sawun yatsanka</string>
+    <string name="vg_enrol_line">Daga yanzu, kowane amfani da abin Vault da aka kulle zai tambaye ka a nan tukuna.</string>
+    <string name="vg_unlock_line">Sannan wakilai za su yi amfani da shi ba tare da tambayarka ba. Ka yi haka ne kawai idan kana nufin haka.</string>
+    <string name="vg_item">Abu</string>
+    <string name="vg_action">Me</string>
+    <string name="vg_site">Shafi</string>
+    <string name="vg_purpose">Domin</string>
+    <string name="vg_fields">Filaye</string>
+    <string name="vg_asked_by">Wanda ya nemi</string>
+    <string name="vg_expires">Zai ƙare cikin %1$d s</string>
+    <string name="vg_yes">I, tabbatar da sawun yatsa</string>
+    <string name="vg_yes_unlock">Cire kullen da sawun yatsa</string>
+    <string name="vg_yes_enrol">Saita da sawun yatsa</string>
+    <string name="vg_no">A\'a</string>
+    <string name="vg_bio_title">Tabbatar cewa kai ne</string>
+    <string name="vg_bio_cancel">Soke</string>
+    <string name="vg_done">An gama</string>
+    <string name="vg_code_title">Duba lambar</string>
+    <string name="vg_code_line">Kwamfutarka tana nuna lamba yanzu. Ka riƙe wannan wayar ne kawai idan ita ce %1$s.</string>
+    <string name="vg_no_biometric">Wannan wayar ba ta da sawun yatsa ko fuska mai ƙarfi da aka saita.</string>
+    <string name="vg_note_title">Wakilinka yana neman amfani da Vault</string>
+</resources>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Pembayaran</string>
+    <string name="vg_eyebrow_unlock">Hapus kunci</string>
+    <string name="vg_eyebrow_enrol">Siapkan</string>
+    <string name="vg_title_use">Gunakan %1$s?</string>
+    <string name="vg_title_pay">Bayar %1$s %2$s kepada %3$s?</string>
+    <string name="vg_title_unlock">Hapus kunci pada %1$s?</string>
+    <string name="vg_title_enrol">Konfirmasi penggunaan Vault dengan sidik jari Anda</string>
+    <string name="vg_enrol_line">Mulai sekarang, setiap penggunaan entri Vault yang terkunci akan meminta konfirmasi Anda di sini terlebih dahulu.</string>
+    <string name="vg_unlock_line">Agen kemudian akan menggunakannya tanpa bertanya kepada Anda. Lakukan ini hanya jika memang Anda maksud.</string>
+    <string name="vg_item">Entri</string>
+    <string name="vg_action">Tindakan</string>
+    <string name="vg_site">Situs</string>
+    <string name="vg_purpose">Tujuan</string>
+    <string name="vg_fields">Kolom</string>
+    <string name="vg_asked_by">Diminta oleh</string>
+    <string name="vg_expires">Kedaluwarsa dalam %1$d detik</string>
+    <string name="vg_yes">Ya, konfirmasi dengan sidik jari</string>
+    <string name="vg_yes_unlock">Hapus kunci dengan sidik jari</string>
+    <string name="vg_yes_enrol">Siapkan dengan sidik jari</string>
+    <string name="vg_no">Tidak</string>
+    <string name="vg_bio_title">Konfirmasi bahwa ini Anda</string>
+    <string name="vg_bio_cancel">Batal</string>
+    <string name="vg_done">Selesai</string>
+    <string name="vg_code_title">Periksa kode</string>
+    <string name="vg_code_line">Komputer Anda menampilkan kode sekarang. Simpan ponsel ini hanya jika kodenya %1$s.</string>
+    <string name="vg_no_biometric">Ponsel ini tidak memiliki sidik jari atau wajah yang kuat.</string>
+    <string name="vg_note_title">Agen Anda meminta untuk menggunakan Vault</string>
+</resources>

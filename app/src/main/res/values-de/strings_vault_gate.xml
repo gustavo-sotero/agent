@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Zahlung</string>
+    <string name="vg_eyebrow_unlock">Sperre entfernen</string>
+    <string name="vg_eyebrow_enrol">Einrichtung</string>
+    <string name="vg_title_use">%1$s verwenden?</string>
+    <string name="vg_title_pay">%1$s %2$s an %3$s zahlen?</string>
+    <string name="vg_title_unlock">Sperre für %1$s entfernen?</string>
+    <string name="vg_title_enrol">Vault-Nutzung mit deinem Fingerabdruck bestätigen</string>
+    <string name="vg_enrol_line">Ab jetzt fragt dich jede Nutzung eines gesperrten Vault-Elements zuerst hier.</string>
+    <string name="vg_unlock_line">Agenten verwenden es dann, ohne dich zu fragen. Tu das nur, wenn du es wirklich willst.</string>
+    <string name="vg_item">Element</string>
+    <string name="vg_action">Was</string>
+    <string name="vg_site">Website</string>
+    <string name="vg_purpose">Zweck</string>
+    <string name="vg_fields">Felder</string>
+    <string name="vg_asked_by">Angefragt von</string>
+    <string name="vg_expires">Läuft in %1$d s ab</string>
+    <string name="vg_yes">Ja, mit Fingerabdruck bestätigen</string>
+    <string name="vg_yes_unlock">Sperre mit Fingerabdruck entfernen</string>
+    <string name="vg_yes_enrol">Mit Fingerabdruck einrichten</string>
+    <string name="vg_no">Nein</string>
+    <string name="vg_bio_title">Bestätige, dass du es bist</string>
+    <string name="vg_bio_cancel">Abbrechen</string>
+    <string name="vg_done">Fertig</string>
+    <string name="vg_code_title">Code prüfen</string>
+    <string name="vg_code_line">Dein Computer zeigt jetzt einen Code. Behalte dieses Telefon nur, wenn er %1$s ist.</string>
+    <string name="vg_no_biometric">Dieses Telefon hat keinen starken Fingerabdruck und kein Gesicht eingerichtet.</string>
+    <string name="vg_note_title">Dein Agent bittet um die Nutzung des Vault</string>
+</resources>

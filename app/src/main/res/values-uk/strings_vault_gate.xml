@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Платіж</string>
+    <string name="vg_eyebrow_unlock">Зняти блокування</string>
+    <string name="vg_eyebrow_enrol">Налаштування</string>
+    <string name="vg_title_use">Використати %1$s?</string>
+    <string name="vg_title_pay">Сплатити %1$s %2$s для %3$s?</string>
+    <string name="vg_title_unlock">Зняти блокування з %1$s?</string>
+    <string name="vg_title_enrol">Підтвердьте використання Vault відбитком пальця</string>
+    <string name="vg_enrol_line">Відтепер кожне використання заблокованого елемента Vault спершу запитує вас тут.</string>
+    <string name="vg_unlock_line">Після цього агенти використовуватимуть його, не запитуючи вас. Робіть це, лише якщо ви цього хотіли.</string>
+    <string name="vg_item">Елемент</string>
+    <string name="vg_action">Що</string>
+    <string name="vg_site">Сайт</string>
+    <string name="vg_purpose">Для</string>
+    <string name="vg_fields">Поля</string>
+    <string name="vg_asked_by">Запит від</string>
+    <string name="vg_expires">Спливає через %1$d с</string>
+    <string name="vg_yes">Так, підтвердити відбитком</string>
+    <string name="vg_yes_unlock">Зняти блокування відбитком</string>
+    <string name="vg_yes_enrol">Налаштувати за допомогою відбитка</string>
+    <string name="vg_no">Ні</string>
+    <string name="vg_bio_title">Підтвердьте, що це ви</string>
+    <string name="vg_bio_cancel">Скасувати</string>
+    <string name="vg_done">Готово</string>
+    <string name="vg_code_title">Перевірте код</string>
+    <string name="vg_code_line">Ваш комп\'ютер зараз показує код. Залиште цей телефон, лише якщо це %1$s.</string>
+    <string name="vg_no_biometric">На цьому телефоні не налаштовано надійного відбитка пальця чи обличчя.</string>
+    <string name="vg_note_title">Ваш агент просить використати Vault</string>
+</resources>

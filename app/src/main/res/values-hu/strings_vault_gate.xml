@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Fizetés</string>
+    <string name="vg_eyebrow_unlock">Zár eltávolítása</string>
+    <string name="vg_eyebrow_enrol">Beállítás</string>
+    <string name="vg_title_use">%1$s használata?</string>
+    <string name="vg_title_pay">Fizet %1$s %2$s összeget a következőnek: %3$s?</string>
+    <string name="vg_title_unlock">Eltávolítja a zárat ezen: %1$s?</string>
+    <string name="vg_title_enrol">Erősítse meg a Vault használatát az ujjlenyomatával</string>
+    <string name="vg_enrol_line">Mostantól a zárolt Vault-elem minden használata először itt kérdez rá.</string>
+    <string name="vg_unlock_line">Ezután az ügynökök kérdezés nélkül használják. Csak akkor tegye ezt, ha valóban ezt szeretné.</string>
+    <string name="vg_item">Elem</string>
+    <string name="vg_action">Mi</string>
+    <string name="vg_site">Webhely</string>
+    <string name="vg_purpose">Cél</string>
+    <string name="vg_fields">Mezők</string>
+    <string name="vg_asked_by">Kérte</string>
+    <string name="vg_expires">Lejár %1$d s múlva</string>
+    <string name="vg_yes">Igen, megerősítés ujjlenyomattal</string>
+    <string name="vg_yes_unlock">Zár eltávolítása ujjlenyomattal</string>
+    <string name="vg_yes_enrol">Beállítás ujjlenyomattal</string>
+    <string name="vg_no">Nem</string>
+    <string name="vg_bio_title">Erősítse meg, hogy Ön az</string>
+    <string name="vg_bio_cancel">Mégse</string>
+    <string name="vg_done">Kész</string>
+    <string name="vg_code_title">Ellenőrizze a kódot</string>
+    <string name="vg_code_line">A számítógépe most egy kódot mutat. Csak akkor tartsa meg ezt a telefont, ha az %1$s.</string>
+    <string name="vg_no_biometric">Ezen a telefonon nincs erős ujjlenyomat vagy arc beállítva.</string>
+    <string name="vg_note_title">Az ügynöke a Vault használatát kéri</string>
+</resources>

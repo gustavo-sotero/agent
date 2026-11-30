@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Inkokhelo</string>
+    <string name="vg_eyebrow_unlock">Susa isikhiya</string>
+    <string name="vg_eyebrow_enrol">Lungisa</string>
+    <string name="vg_title_use">Sebenzisa %1$s?</string>
+    <string name="vg_title_pay">Khokha %1$s %2$s ku %3$s?</string>
+    <string name="vg_title_unlock">Susa isikhiya ku %1$s?</string>
+    <string name="vg_title_enrol">Qinisekisa ukusetshenziswa kweVault ngomunwe wakho</string>
+    <string name="vg_enrol_line">Kusukela manje, ukusetshenziswa ngakunye kwento yeVault ekhiyiwe kuzokubuza lapha kuqala.</string>
+    <string name="vg_unlock_line">Ngemuva kwalokho ama-ejenti azoyisebenzisa ngaphandle kokukubuza. Yenza lokhu kuphela uma ubukufuna.</string>
+    <string name="vg_item">Into</string>
+    <string name="vg_action">Ini</string>
+    <string name="vg_site">Iwebhusayithi</string>
+    <string name="vg_purpose">Ngenxa yani</string>
+    <string name="vg_fields">Izinkambu</string>
+    <string name="vg_asked_by">Kubuzwe ngu</string>
+    <string name="vg_expires">Kuphela emva kwe %1$d s</string>
+    <string name="vg_yes">Yebo, qinisekisa ngomunwe</string>
+    <string name="vg_yes_unlock">Susa isikhiya ngomunwe</string>
+    <string name="vg_yes_enrol">Lungisa ngomunwe</string>
+    <string name="vg_no">Cha</string>
+    <string name="vg_bio_title">Qinisekisa ukuthi nguwe</string>
+    <string name="vg_bio_cancel">Khansela</string>
+    <string name="vg_done">Kwenziwe</string>
+    <string name="vg_code_title">Hlola ikhodi</string>
+    <string name="vg_code_line">Ikhompyutha yakho ibonisa ikhodi manje. Gcina le foni kuphela uma kuyi-%1$s.</string>
+    <string name="vg_no_biometric">Le foni ayinayo iminwe noma ubuso obuqinile obulungisiwe.</string>
+    <string name="vg_note_title">I-ejenti yakho icela ukusebenzisa i-Vault</string>
+</resources>

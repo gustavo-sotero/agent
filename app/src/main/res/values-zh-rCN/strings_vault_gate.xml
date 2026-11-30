@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">付款</string>
+    <string name="vg_eyebrow_unlock">移除锁定</string>
+    <string name="vg_eyebrow_enrol">设置</string>
+    <string name="vg_title_use">使用 %1$s？</string>
+    <string name="vg_title_pay">向 %3$s 支付 %1$s %2$s？</string>
+    <string name="vg_title_unlock">移除 %1$s 上的锁定？</string>
+    <string name="vg_title_enrol">用指纹确认 Vault 的使用</string>
+    <string name="vg_enrol_line">从现在起，每次使用已锁定的 Vault 项目时，都会先在这里询问你。</string>
+    <string name="vg_unlock_line">之后代理将不再询问你而直接使用。只有在你确实想这样做时才继续。</string>
+    <string name="vg_item">项目</string>
+    <string name="vg_action">操作</string>
+    <string name="vg_site">网站</string>
+    <string name="vg_purpose">用途</string>
+    <string name="vg_fields">字段</string>
+    <string name="vg_asked_by">请求者</string>
+    <string name="vg_expires">%1$d 秒后过期</string>
+    <string name="vg_yes">是，用指纹确认</string>
+    <string name="vg_yes_unlock">用指纹移除锁定</string>
+    <string name="vg_yes_enrol">用指纹设置</string>
+    <string name="vg_no">否</string>
+    <string name="vg_bio_title">确认是你本人</string>
+    <string name="vg_bio_cancel">取消</string>
+    <string name="vg_done">完成</string>
+    <string name="vg_code_title">检查代码</string>
+    <string name="vg_code_line">你的电脑现在显示一个代码。只有代码是 %1$s 时才保留此手机。</string>
+    <string name="vg_no_biometric">此手机未设置强指纹或人脸。</string>
+    <string name="vg_note_title">你的代理请求使用 Vault</string>
+</resources>

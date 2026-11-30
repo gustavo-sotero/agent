@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">ಪಾವತಿ</string>
+    <string name="vg_eyebrow_unlock">ಲಾಕ್ ತೆಗೆದುಹಾಕಿ</string>
+    <string name="vg_eyebrow_enrol">ಸೆಟಪ್ ಮಾಡಿ</string>
+    <string name="vg_title_use">%1$s ಬಳಸುವುದೇ?</string>
+    <string name="vg_title_pay">%3$s ಗೆ %1$s %2$s ಪಾವತಿಸುವುದೇ?</string>
+    <string name="vg_title_unlock">%1$s ನಲ್ಲಿರುವ ಲಾಕ್ ತೆಗೆದುಹಾಕುವುದೇ?</string>
+    <string name="vg_title_enrol">ನಿಮ್ಮ ಬೆರಳಚ್ಚಿನಿಂದ Vault ಬಳಕೆಗಳನ್ನು ದೃಢೀಕರಿಸಿ</string>
+    <string name="vg_enrol_line">ಇಂದಿನಿಂದ, ಲಾಕ್ ಆದ Vault ಅಂಶದ ಪ್ರತಿ ಬಳಕೆಯೂ ಮೊದಲು ಇಲ್ಲಿ ನಿಮ್ಮನ್ನು ಕೇಳುತ್ತದೆ.</string>
+    <string name="vg_unlock_line">ನಂತರ ಏಜೆಂಟ್‌ಗಳು ನಿಮ್ಮನ್ನು ಕೇಳದೆ ಅದನ್ನು ಬಳಸುತ್ತವೆ. ನೀವು ಉದ್ದೇಶಿಸಿದ್ದರೆ ಮಾತ್ರ ಇದನ್ನು ಮಾಡಿ.</string>
+    <string name="vg_item">ಅಂಶ</string>
+    <string name="vg_action">ಕ್ರಿಯೆ</string>
+    <string name="vg_site">ಸೈಟ್</string>
+    <string name="vg_purpose">ಉದ್ದೇಶ</string>
+    <string name="vg_fields">ಕ್ಷೇತ್ರಗಳು</string>
+    <string name="vg_asked_by">ಕೇಳಿದವರು</string>
+    <string name="vg_expires">%1$d ಸೆಕೆಂಡುಗಳಲ್ಲಿ ಮುಕ್ತಾಯ</string>
+    <string name="vg_yes">ಹೌದು, ಬೆರಳಚ್ಚಿನಿಂದ ದೃಢೀಕರಿಸಿ</string>
+    <string name="vg_yes_unlock">ಬೆರಳಚ್ಚಿನಿಂದ ಲಾಕ್ ತೆಗೆದುಹಾಕಿ</string>
+    <string name="vg_yes_enrol">ಬೆರಳಚ್ಚಿನಿಂದ ಸೆಟಪ್ ಮಾಡಿ</string>
+    <string name="vg_no">ಇಲ್ಲ</string>
+    <string name="vg_bio_title">ಇದು ನೀವೇ ಎಂದು ದೃಢೀಕರಿಸಿ</string>
+    <string name="vg_bio_cancel">ರದ್ದುಮಾಡಿ</string>
+    <string name="vg_done">ಮುಗಿದಿದೆ</string>
+    <string name="vg_code_title">ಕೋಡ್ ಪರಿಶೀಲಿಸಿ</string>
+    <string name="vg_code_line">ನಿಮ್ಮ ಕಂಪ್ಯೂಟರ್ ಈಗ ಕೋಡ್ ತೋರಿಸುತ್ತಿದೆ. ಅದು %1$s ಆಗಿದ್ದರೆ ಮಾತ್ರ ಈ ಫೋನ್ ಇಟ್ಟುಕೊಳ್ಳಿ.</string>
+    <string name="vg_no_biometric">ಈ ಫೋನ್‌ನಲ್ಲಿ ಬಲವಾದ ಬೆರಳಚ್ಚು ಅಥವಾ ಮುಖ ಸೆಟಪ್ ಆಗಿಲ್ಲ.</string>
+    <string name="vg_note_title">ನಿಮ್ಮ ಏಜೆಂಟ್ Vault ಬಳಸಲು ಕೇಳುತ್ತಿದೆ</string>
+</resources>

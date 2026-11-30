@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Tefo</string>
+    <string name="vg_eyebrow_unlock">Tlosa notlelo</string>
+    <string name="vg_eyebrow_enrol">Lokisa</string>
+    <string name="vg_title_use">Sebelisa %1$s?</string>
+    <string name="vg_title_pay">Lefa %1$s %2$s ho %3$s?</string>
+    <string name="vg_title_unlock">Tlosa notlelo ho %1$s?</string>
+    <string name="vg_title_enrol">Netefatsa tšebeliso ea Vault ka letšoao la monwana oa hao</string>
+    <string name="vg_enrol_line">Ho tloha joale, ntho e notletsoeng ea Vault e tla u botsa mona pele nako le nako.</string>
+    <string name="vg_unlock_line">Joale baemeli ba tla e sebelisa ntle le ho u botsa. Etsa sena feela haeba u ne u e batla.</string>
+    <string name="vg_item">Ntho</string>
+    <string name="vg_action">Eng</string>
+    <string name="vg_site">Webosaete</string>
+    <string name="vg_purpose">Bakeng sa</string>
+    <string name="vg_fields">Masimo</string>
+    <string name="vg_asked_by">E botsitsoe ke</string>
+    <string name="vg_expires">E fela ka mor\'a %1$d s</string>
+    <string name="vg_yes">E, netefatsa ka letšoao la monwana</string>
+    <string name="vg_yes_unlock">Tlosa notlelo ka letšoao la monwana</string>
+    <string name="vg_yes_enrol">Lokisa ka letšoao la monwana</string>
+    <string name="vg_no">Che</string>
+    <string name="vg_bio_title">Netefatsa hore ke uena</string>
+    <string name="vg_bio_cancel">Hlakola</string>
+    <string name="vg_done">Ho felile</string>
+    <string name="vg_code_title">Hlahloba khoutu</string>
+    <string name="vg_code_line">Khomphutha ea hao e bontša khoutu hona joale. Boloka mohala ona feela haeba e le %1$s.</string>
+    <string name="vg_no_biometric">Mohala ona ha o na letšoao la monwana kapa sefahlego se matla se lokisitsoeng.</string>
+    <string name="vg_note_title">Moemeli oa hao o kopa ho sebelisa Vault</string>
+</resources>

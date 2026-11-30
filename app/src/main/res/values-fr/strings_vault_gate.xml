@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Paiement</string>
+    <string name="vg_eyebrow_unlock">Retirer un verrou</string>
+    <string name="vg_eyebrow_enrol">Configuration</string>
+    <string name="vg_title_use">Utiliser %1$s ?</string>
+    <string name="vg_title_pay">Payer %1$s %2$s à %3$s ?</string>
+    <string name="vg_title_unlock">Retirer le verrou sur %1$s ?</string>
+    <string name="vg_title_enrol">Confirmer les usages du Vault avec votre empreinte</string>
+    <string name="vg_enrol_line">Désormais, chaque utilisation d\'un élément Vault verrouillé vous demandera d\'abord ici.</string>
+    <string name="vg_unlock_line">Les agents l\'utiliseront ensuite sans vous demander. Ne faites cela que si c\'était voulu.</string>
+    <string name="vg_item">Élément</string>
+    <string name="vg_action">Quoi</string>
+    <string name="vg_site">Site</string>
+    <string name="vg_purpose">Pour</string>
+    <string name="vg_fields">Champs</string>
+    <string name="vg_asked_by">Demandé par</string>
+    <string name="vg_expires">Expire dans %1$d s</string>
+    <string name="vg_yes">Oui, confirmer avec l\'empreinte</string>
+    <string name="vg_yes_unlock">Retirer le verrou avec l\'empreinte</string>
+    <string name="vg_yes_enrol">Configurer avec l\'empreinte</string>
+    <string name="vg_no">Non</string>
+    <string name="vg_bio_title">Confirmez que c\'est bien vous</string>
+    <string name="vg_bio_cancel">Annuler</string>
+    <string name="vg_done">Terminé</string>
+    <string name="vg_code_title">Vérifier le code</string>
+    <string name="vg_code_line">Votre ordinateur affiche un code maintenant. Ne gardez ce téléphone que si c\'est %1$s.</string>
+    <string name="vg_no_biometric">Ce téléphone n\'a pas d\'empreinte ni de visage forts configurés.</string>
+    <string name="vg_note_title">Votre agent demande à utiliser le Vault</string>
+</resources>

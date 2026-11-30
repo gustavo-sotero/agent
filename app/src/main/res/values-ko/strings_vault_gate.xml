@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">결제</string>
+    <string name="vg_eyebrow_unlock">잠금 해제</string>
+    <string name="vg_eyebrow_enrol">설정</string>
+    <string name="vg_title_use">%1$s 사용할까요?</string>
+    <string name="vg_title_pay">%3$s에 %1$s %2$s을(를) 지급할까요?</string>
+    <string name="vg_title_unlock">%1$s의 잠금을 해제할까요?</string>
+    <string name="vg_title_enrol">지문으로 Vault 사용을 확인</string>
+    <string name="vg_enrol_line">이제부터 잠긴 Vault 항목을 사용할 때마다 여기에서 먼저 확인을 요청합니다.</string>
+    <string name="vg_unlock_line">그러면 에이전트가 묻지 않고 사용합니다. 정말 의도한 경우에만 실행하세요.</string>
+    <string name="vg_item">항목</string>
+    <string name="vg_action">작업</string>
+    <string name="vg_site">사이트</string>
+    <string name="vg_purpose">목적</string>
+    <string name="vg_fields">필드</string>
+    <string name="vg_asked_by">요청자</string>
+    <string name="vg_expires">%1$d초 후 만료</string>
+    <string name="vg_yes">예, 지문으로 확인</string>
+    <string name="vg_yes_unlock">지문으로 잠금 해제</string>
+    <string name="vg_yes_enrol">지문으로 설정</string>
+    <string name="vg_no">아니요</string>
+    <string name="vg_bio_title">본인 확인</string>
+    <string name="vg_bio_cancel">취소</string>
+    <string name="vg_done">완료</string>
+    <string name="vg_code_title">코드 확인</string>
+    <string name="vg_code_line">컴퓨터에 코드가 표시됩니다. 코드가 %1$s인 경우에만 이 휴대폰을 유지하세요.</string>
+    <string name="vg_no_biometric">이 휴대폰에는 강력한 지문이나 얼굴이 설정되어 있지 않습니다.</string>
+    <string name="vg_note_title">에이전트가 Vault 사용을 요청합니다</string>
+</resources>

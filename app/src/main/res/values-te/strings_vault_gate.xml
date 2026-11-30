@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">చెల్లింపు</string>
+    <string name="vg_eyebrow_unlock">లాక్ తీసివేయి</string>
+    <string name="vg_eyebrow_enrol">సిద్ధం చేయి</string>
+    <string name="vg_title_use">%1$s ఉపయోగించాలా?</string>
+    <string name="vg_title_pay">%3$s కు %1$s %2$s చెల్లించాలా?</string>
+    <string name="vg_title_unlock">%1$s పై లాక్ తీసివేయాలా?</string>
+    <string name="vg_title_enrol">మీ వేలిముద్రతో Vault వినియోగాలను నిర్ధారించండి</string>
+    <string name="vg_enrol_line">ఇప్పటి నుండి, లాక్ చేసిన Vault అంశం యొక్క ప్రతి వినియోగం మొదట మిమ్మల్ని ఇక్కడ అడుగుతుంది.</string>
+    <string name="vg_unlock_line">ఆ తర్వాత ఏజెంట్లు మిమ్మల్ని అడగకుండా దాన్ని ఉపయోగిస్తారు. మీరు అలా ఉద్దేశించినప్పుడే ఇలా చేయండి.</string>
+    <string name="vg_item">అంశం</string>
+    <string name="vg_action">ఏమిటి</string>
+    <string name="vg_site">సైట్</string>
+    <string name="vg_purpose">కోసం</string>
+    <string name="vg_fields">ఫీల్డ్‌లు</string>
+    <string name="vg_asked_by">అడిగినవారు</string>
+    <string name="vg_expires">%1$d సెకన్లలో ముగుస్తుంది</string>
+    <string name="vg_yes">అవును, వేలిముద్రతో నిర్ధారించండి</string>
+    <string name="vg_yes_unlock">వేలిముద్రతో లాక్ తీసివేయి</string>
+    <string name="vg_yes_enrol">వేలిముద్రతో సిద్ధం చేయి</string>
+    <string name="vg_no">కాదు</string>
+    <string name="vg_bio_title">మీరే అని నిర్ధారించండి</string>
+    <string name="vg_bio_cancel">రద్దు చేయి</string>
+    <string name="vg_done">పూర్తయింది</string>
+    <string name="vg_code_title">కోడ్‌ను తనిఖీ చేయి</string>
+    <string name="vg_code_line">మీ కంప్యూటర్ ఇప్పుడు ఒక కోడ్‌ను చూపుతోంది. అది %1$s అయితే మాత్రమే ఈ ఫోన్‌ను ఉంచుకోండి.</string>
+    <string name="vg_no_biometric">ఈ ఫోన్‌లో బలమైన వేలిముద్ర లేదా ముఖం సిద్ధం చేయబడలేదు.</string>
+    <string name="vg_note_title">మీ ఏజెంట్ Vault ను ఉపయోగించమని అడుగుతోంది</string>
+</resources>

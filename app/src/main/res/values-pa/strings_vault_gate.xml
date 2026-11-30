@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">ਭੁਗਤਾਨ</string>
+    <string name="vg_eyebrow_unlock">ਤਾਲਾ ਹਟਾਓ</string>
+    <string name="vg_eyebrow_enrol">ਸੈੱਟ ਅੱਪ ਕਰੋ</string>
+    <string name="vg_title_use">%1$s ਵਰਤਣਾ ਹੈ?</string>
+    <string name="vg_title_pay">%3$s ਨੂੰ %1$s %2$s ਦੇਣਾ ਹੈ?</string>
+    <string name="vg_title_unlock">%1$s ਉੱਤੇ ਤਾਲਾ ਹਟਾਉਣਾ ਹੈ?</string>
+    <string name="vg_title_enrol">ਆਪਣੀ ਉਂਗਲ ਦੀ ਛਾਪ ਨਾਲ Vault ਵਰਤੋਂ ਦੀ ਪੁਸ਼ਟੀ ਕਰੋ</string>
+    <string name="vg_enrol_line">ਹੁਣ ਤੋਂ, ਤਾਲਾ ਲੱਗੇ Vault ਵਸਤੂ ਦੀ ਹਰ ਵਰਤੋਂ ਪਹਿਲਾਂ ਇੱਥੇ ਤੁਹਾਨੂੰ ਪੁੱਛੇਗੀ।</string>
+    <string name="vg_unlock_line">ਫਿਰ ਏਜੰਟ ਤੁਹਾਨੂੰ ਪੁੱਛੇ ਬਿਨਾਂ ਇਸਨੂੰ ਵਰਤਣਗੇ। ਇਹ ਸਿਰਫ਼ ਤਦ ਕਰੋ ਜੇ ਤੁਸੀਂ ਇਹੀ ਚਾਹੁੰਦੇ ਹੋ।</string>
+    <string name="vg_item">ਵਸਤੂ</string>
+    <string name="vg_action">ਕਾਰਵਾਈ</string>
+    <string name="vg_site">ਸਾਈਟ</string>
+    <string name="vg_purpose">ਮਕਸਦ</string>
+    <string name="vg_fields">ਖੇਤਰ</string>
+    <string name="vg_asked_by">ਪੁੱਛਣ ਵਾਲਾ</string>
+    <string name="vg_expires">%1$d ਸਕਿੰਟਾਂ ਵਿੱਚ ਮਿਆਦ ਪੁੱਗੇਗੀ</string>
+    <string name="vg_yes">ਹਾਂ, ਉਂਗਲ ਦੀ ਛਾਪ ਨਾਲ ਪੁਸ਼ਟੀ ਕਰੋ</string>
+    <string name="vg_yes_unlock">ਉਂਗਲ ਦੀ ਛਾਪ ਨਾਲ ਤਾਲਾ ਹਟਾਓ</string>
+    <string name="vg_yes_enrol">ਉਂਗਲ ਦੀ ਛਾਪ ਨਾਲ ਸੈੱਟ ਅੱਪ ਕਰੋ</string>
+    <string name="vg_no">ਨਹੀਂ</string>
+    <string name="vg_bio_title">ਪੁਸ਼ਟੀ ਕਰੋ ਕਿ ਇਹ ਤੁਸੀਂ ਹੀ ਹੋ</string>
+    <string name="vg_bio_cancel">ਰੱਦ ਕਰੋ</string>
+    <string name="vg_done">ਹੋ ਗਿਆ</string>
+    <string name="vg_code_title">ਕੋਡ ਦੀ ਜਾਂਚ ਕਰੋ</string>
+    <string name="vg_code_line">ਤੁਹਾਡਾ ਕੰਪਿਊਟਰ ਹੁਣ ਇੱਕ ਕੋਡ ਦਿਖਾ ਰਿਹਾ ਹੈ। ਇਹ ਫ਼ੋਨ ਸਿਰਫ਼ ਤਦ ਰੱਖੋ ਜੇ ਇਹ %1$s ਹੈ।</string>
+    <string name="vg_no_biometric">ਇਸ ਫ਼ੋਨ ਵਿੱਚ ਕੋਈ ਮਜ਼ਬੂਤ ਉਂਗਲ ਦੀ ਛਾਪ ਜਾਂ ਚਿਹਰਾ ਸੈੱਟ ਨਹੀਂ ਹੈ।</string>
+    <string name="vg_note_title">ਤੁਹਾਡਾ ਏਜੰਟ Vault ਵਰਤਣ ਦੀ ਬੇਨਤੀ ਕਰ ਰਿਹਾ ਹੈ</string>
+</resources>

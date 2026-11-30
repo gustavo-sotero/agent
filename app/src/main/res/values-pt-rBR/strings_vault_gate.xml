@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Pagamento</string>
+    <string name="vg_eyebrow_unlock">Remover um bloqueio</string>
+    <string name="vg_eyebrow_enrol">Configurar</string>
+    <string name="vg_title_use">Usar %1$s?</string>
+    <string name="vg_title_pay">Pagar %1$s %2$s a %3$s?</string>
+    <string name="vg_title_unlock">Remover o bloqueio de %1$s?</string>
+    <string name="vg_title_enrol">Confirmar usos do Vault com sua impressão digital</string>
+    <string name="vg_enrol_line">De agora em diante, cada uso de um elemento bloqueado do Vault pede sua confirmação aqui primeiro.</string>
+    <string name="vg_unlock_line">Os agentes vão usá-lo sem perguntar. Só faça isso se for a sua intenção.</string>
+    <string name="vg_item">Elemento</string>
+    <string name="vg_action">Ação</string>
+    <string name="vg_site">Site</string>
+    <string name="vg_purpose">Finalidade</string>
+    <string name="vg_fields">Campos</string>
+    <string name="vg_asked_by">Perguntado por</string>
+    <string name="vg_expires">Expira em %1$d s</string>
+    <string name="vg_yes">Sim, confirmar com impressão digital</string>
+    <string name="vg_yes_unlock">Remover o bloqueio com impressão digital</string>
+    <string name="vg_yes_enrol">Configurar com impressão digital</string>
+    <string name="vg_no">Não</string>
+    <string name="vg_bio_title">Confirme que é você</string>
+    <string name="vg_bio_cancel">Cancelar</string>
+    <string name="vg_done">Concluído</string>
+    <string name="vg_code_title">Verifique o código</string>
+    <string name="vg_code_line">Seu computador mostra um código agora. Mantenha este telefone apenas se for %1$s.</string>
+    <string name="vg_no_biometric">Este telefone não tem impressão digital ou rosto forte configurado.</string>
+    <string name="vg_note_title">Seu agente pede para usar o Vault</string>
+</resources>

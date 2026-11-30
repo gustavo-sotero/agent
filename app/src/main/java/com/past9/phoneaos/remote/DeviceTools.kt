@@ -50,6 +50,7 @@ object DeviceTools {
         "habit_add", "habit_list", "habit_checkin", "habit_update", "habit_archive",
     "place_add", "place_list", "geofence_add", "geofence_list", "geofence_remove",
         "receive_file", "notifications_read", "notifications_wait_code", "notification_act", "phone_files", "photos_recent", "ask_user", "request_approval", "notify_user", "phone_location",
+        "vault_confirm", "vault_enrol",
         "android_intent", "android_apps", "macrodroid_run", "play_media", "media_control",
         "screen_open_app", "screen_look", "screen_tap", "screen_type", "screen_swipe", "screen_key", "screen_wait", "screen_close", "screen_status",
         "screen_skill_save", "screen_skill_list", "screen_skill_run", "screen_skill_undo", "app_share",
@@ -91,7 +92,7 @@ object DeviceTools {
         name == "webapp_list" || name == "webapp_test" || name.startsWith("web_") -> "browser"
         name == "notifications_read" || name == "notifications_wait_code" || name == "notification_act" -> "notifications"
         name == "receive_file" || name == "phone_files" || name == "photos_recent" -> "files"
-        name == "ask_user" || name == "request_approval" -> "approval"
+        name == "ask_user" || name == "request_approval" || name == "vault_confirm" || name == "vault_enrol" -> "approval"
         name == "notify_user" -> "phone"
         name == "phone_location" -> "location"
         name.startsWith("habit_") -> "phone"
@@ -129,6 +130,8 @@ object DeviceTools {
             com.past9.phoneaos.tools.PhoneFilesTool(context), ReceiveFileTool(context),
             com.past9.phoneaos.tools.AskUserTool(), com.past9.phoneaos.tools.ApprovalTool(), com.past9.phoneaos.tools.NotifyTool(),
             com.past9.phoneaos.tools.PhoneLocationTool(context),
+            // The computer's Vault lock: his fingerprint confirms each use of a locked item (vaultgate/).
+            com.past9.phoneaos.vaultgate.VaultConfirmTool(context), com.past9.phoneaos.vaultgate.VaultEnrolTool(context),
             com.past9.phoneaos.tools.PhotosTool(context),
             com.past9.phoneaos.tools.PhoneLogsTool(),
             com.past9.phoneaos.tools.WaitForCodeTool(g.db, g.settings, com.past9.phoneaos.tools.NotificationsAllowTool(context, g.settings)),

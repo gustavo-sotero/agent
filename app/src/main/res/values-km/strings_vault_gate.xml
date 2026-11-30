@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">ការទូទាត់</string>
+    <string name="vg_eyebrow_unlock">ដោះសោ</string>
+    <string name="vg_eyebrow_enrol">រៀបចំ</string>
+    <string name="vg_title_use">ប្រើ %1$s?</string>
+    <string name="vg_title_pay">បង់ %1$s %2$s ទៅ %3$s?</string>
+    <string name="vg_title_unlock">ដោះសោលើ %1$s?</string>
+    <string name="vg_title_enrol">បញ្ជាក់ការប្រើ Vault ដោយស្នាមម្រាមដៃរបស់អ្នក</string>
+    <string name="vg_enrol_line">ចាប់ពីពេលនេះ រាល់ការប្រើធាតុ Vault ដែលបានចាក់សោនឹងសួរអ្នកនៅទីនេះជាមុន។</string>
+    <string name="vg_unlock_line">ភ្នាក់ងារនឹងប្រើវាដោយមិនសួរអ្នក។ សូមធ្វើដូចនេះតែពេលអ្នកចង់ប៉ុណ្ណោះ។</string>
+    <string name="vg_item">ធាតុ</string>
+    <string name="vg_action">សកម្មភាព</string>
+    <string name="vg_site">គេហទំព័រ</string>
+    <string name="vg_purpose">គោលបំណង</string>
+    <string name="vg_fields">វាល</string>
+    <string name="vg_asked_by">សួរដោយ</string>
+    <string name="vg_expires">ផុតកំណត់ក្នុង %1$d វិនាទី</string>
+    <string name="vg_yes">ចាស បញ្ជាក់ដោយស្នាមម្រាមដៃ</string>
+    <string name="vg_yes_unlock">ដោះសោដោយស្នាមម្រាមដៃ</string>
+    <string name="vg_yes_enrol">រៀបចំដោយស្នាមម្រាមដៃ</string>
+    <string name="vg_no">ទេ</string>
+    <string name="vg_bio_title">បញ្ជាក់ថាជាអ្នក</string>
+    <string name="vg_bio_cancel">បោះបង់</string>
+    <string name="vg_done">រួចរាល់</string>
+    <string name="vg_code_title">ពិនិត្យកូដ</string>
+    <string name="vg_code_line">កុំព្យូទ័ររបស់អ្នកបង្ហាញកូដមួយឥឡូវនេះ។ រក្សាទូរសព្ទនេះតែពេលវាជា %1$s។</string>
+    <string name="vg_no_biometric">ទូរសព្ទនេះមិនមានស្នាមម្រាមដៃ ឬមុខដែលបានរៀបចំរឹងមាំទេ។</string>
+    <string name="vg_note_title">ភ្នាក់ងាររបស់អ្នកសុំប្រើ Vault</string>
+</resources>
