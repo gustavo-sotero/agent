@@ -102,6 +102,13 @@ parsing, so either that log or a plain UTF-8 one works.
 | Date | Base | Upstream tip | Conflicts | Resolution | Gates | Merge commit |
 |---|---|---|---|---|---|---|
 | 2026-11-29 | `72ab230` | `d74798c` (53 commits) | 6 files, 11 hunks | keep both sides | `testDebugUnitTest` at baseline, translations ok, Room 9, `assembleDebug` ok | `166087f`, landed on `main` as `cae96d8` |
+| 2026-11-30 | `d74798c` | `9a62701` (4 commits) | none | nothing to resolve | `testDebugUnitTest` 17 failing, all inside the baseline; translations ok (54 locales); Room 9; registry ok; `assembleDebug` ok | `421d9f6`, landed on `main` as `c6d8ae8` |
+
+What the 0.15.83 sync needed beyond the merge itself:
+
+- **The twenty-eight Vault strings.** Upstream shipped `strings_vault_gate.xml` in `values/` only, and the gate wants every key in every locale folder. All 54 got `values-<locale>/strings_vault_gate.xml` (`1b0e1c0`); `Vault` stays untranslated because the brand is already in `scripts/translation-allowlist.txt`.
+- **A green verify that exited 1.** The suite and every gate printed ok, then the `EXIT` trap's `rm -rf` failed on two files the JVM still held open and the cleanup became the status. `cleanup` now drops that failure (`df692f9`): the verdict is the last word, never the cleanup.
+- **The version.** The merge takes upstream's `versionCode 186` / `versionName 0.15.83`; nothing of the fork's own numbering was overridden.
 
 Three things the merge needed beyond the six hunks, all found by running the gates rather than reading the diff:
 
