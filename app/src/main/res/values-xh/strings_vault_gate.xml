@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Intlawulo</string>
+    <string name="vg_eyebrow_unlock">Susa isitshixo</string>
+    <string name="vg_eyebrow_enrol">Lungiselela</string>
+    <string name="vg_title_use">Sebenzisa %1$s?</string>
+    <string name="vg_title_pay">Hlawula %1$s %2$s ku %3$s?</string>
+    <string name="vg_title_unlock">Susa isitshixo ku %1$s?</string>
+    <string name="vg_title_enrol">Qinisekisa ukusetyenziswa kweVault ngomnwe wakho</string>
+    <string name="vg_enrol_line">Ukusukela ngoku, ukusetyenziswa ngakunye kwento yeVault etshixiweyo kukubuza apha kuqala.</string>
+    <string name="vg_unlock_line">Emva koko ii-agent ziya kuyisebenzisa zingakubuzi. Yenza oku kuphela ukuba ubufuna njalo.</string>
+    <string name="vg_item">Into</string>
+    <string name="vg_action">Ntoni</string>
+    <string name="vg_site">Indawo yewebhu</string>
+    <string name="vg_purpose">Ngenxa yantoni</string>
+    <string name="vg_fields">Amacandelo</string>
+    <string name="vg_asked_by">Kubuzwe ngu</string>
+    <string name="vg_expires">Iphela emva kwe %1$d s</string>
+    <string name="vg_yes">Ewe, qinisekisa ngomnwe</string>
+    <string name="vg_yes_unlock">Susa isitshixo ngomnwe</string>
+    <string name="vg_yes_enrol">Lungiselela ngomnwe</string>
+    <string name="vg_no">Hayi</string>
+    <string name="vg_bio_title">Qinisekisa ukuba nguwe</string>
+    <string name="vg_bio_cancel">Rhoxisa</string>
+    <string name="vg_done">Kwenziwe</string>
+    <string name="vg_code_title">Jonga ikhowudi</string>
+    <string name="vg_code_line">Ikhompyutha yakho ibonisa ikhowudi ngoku. Gcina le fowuni kuphela ukuba yi-%1$s.</string>
+    <string name="vg_no_biometric">Le fowuni ayinayo iminwe okanye ubuso obuqinileyo obumiselweyo.</string>
+    <string name="vg_note_title">I-agent yakho icela ukusebenzisa iVault</string>
+</resources>

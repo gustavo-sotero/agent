@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">पेमेंट</string>
+    <string name="vg_eyebrow_unlock">लॉक काढा</string>
+    <string name="vg_eyebrow_enrol">सेट करा</string>
+    <string name="vg_title_use">%1$s वापरायचे?</string>
+    <string name="vg_title_pay">%3$s ला %1$s %2$s द्यायचे?</string>
+    <string name="vg_title_unlock">%1$s वरील लॉक काढायचा?</string>
+    <string name="vg_title_enrol">तुमच्या बोटांच्या ठशाने Vault वापर निश्चित करा</string>
+    <string name="vg_enrol_line">यापुढे, लॉक केलेल्या Vault घटकाच्या प्रत्येक वापरासाठी आधी येथे तुम्हाला विचारले जाईल.</string>
+    <string name="vg_unlock_line">त्यानंतर एजंट तुम्हाला न विचारता तो वापरतील. तुमचा हेतू असेल तरच हे करा.</string>
+    <string name="vg_item">घटक</string>
+    <string name="vg_action">कृती</string>
+    <string name="vg_site">साइट</string>
+    <string name="vg_purpose">उद्देश</string>
+    <string name="vg_fields">फील्ड</string>
+    <string name="vg_asked_by">विचारणारे</string>
+    <string name="vg_expires">%1$d सेकंदात कालबाह्य</string>
+    <string name="vg_yes">होय, बोटांच्या ठशाने निश्चित करा</string>
+    <string name="vg_yes_unlock">बोटांच्या ठशाने लॉक काढा</string>
+    <string name="vg_yes_enrol">बोटांच्या ठशाने सेट करा</string>
+    <string name="vg_no">नाही</string>
+    <string name="vg_bio_title">हे तुम्हीच आहात याची खात्री करा</string>
+    <string name="vg_bio_cancel">रद्द करा</string>
+    <string name="vg_done">झाले</string>
+    <string name="vg_code_title">कोड तपासा</string>
+    <string name="vg_code_line">तुमचा संगणक आता कोड दाखवत आहे. तो %1$s असेल तरच हा फोन ठेवा.</string>
+    <string name="vg_no_biometric">या फोनवर मजबूत बोटांचा ठसा किंवा चेहरा सेट केलेला नाही.</string>
+    <string name="vg_note_title">तुमचा एजंट Vault वापरण्याची विनंती करत आहे</string>
+</resources>

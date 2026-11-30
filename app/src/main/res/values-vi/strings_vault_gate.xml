@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Thanh toán</string>
+    <string name="vg_eyebrow_unlock">Xóa khóa</string>
+    <string name="vg_eyebrow_enrol">Thiết lập</string>
+    <string name="vg_title_use">Dùng %1$s?</string>
+    <string name="vg_title_pay">Trả %1$s %2$s cho %3$s?</string>
+    <string name="vg_title_unlock">Xóa khóa trên %1$s?</string>
+    <string name="vg_title_enrol">Xác nhận các lần dùng Vault bằng vân tay của bạn</string>
+    <string name="vg_enrol_line">Từ giờ, mỗi lần dùng một mục Vault đã khóa sẽ hỏi bạn ở đây trước.</string>
+    <string name="vg_unlock_line">Sau đó, các tác nhân sẽ dùng nó mà không hỏi bạn. Chỉ làm điều này nếu bạn thực sự muốn.</string>
+    <string name="vg_item">Mục</string>
+    <string name="vg_action">Việc gì</string>
+    <string name="vg_site">Trang web</string>
+    <string name="vg_purpose">Để</string>
+    <string name="vg_fields">Trường</string>
+    <string name="vg_asked_by">Người hỏi</string>
+    <string name="vg_expires">Hết hạn sau %1$d giây</string>
+    <string name="vg_yes">Có, xác nhận bằng vân tay</string>
+    <string name="vg_yes_unlock">Xóa khóa bằng vân tay</string>
+    <string name="vg_yes_enrol">Thiết lập bằng vân tay</string>
+    <string name="vg_no">Không</string>
+    <string name="vg_bio_title">Xác nhận đó là bạn</string>
+    <string name="vg_bio_cancel">Hủy</string>
+    <string name="vg_done">Xong</string>
+    <string name="vg_code_title">Kiểm tra mã</string>
+    <string name="vg_code_line">Máy tính của bạn đang hiển thị một mã. Chỉ giữ điện thoại này nếu mã là %1$s.</string>
+    <string name="vg_no_biometric">Điện thoại này chưa thiết lập vân tay hoặc khuôn mặt mạnh.</string>
+    <string name="vg_note_title">Tác nhân của bạn yêu cầu dùng Vault</string>
+</resources>

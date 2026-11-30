@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Tuelo</string>
+    <string name="vg_eyebrow_unlock">Ntsha selotlego</string>
+    <string name="vg_eyebrow_enrol">Baakanya</string>
+    <string name="vg_title_use">Dirisa %1$s?</string>
+    <string name="vg_title_pay">Duela %1$s %2$s go %3$s?</string>
+    <string name="vg_title_unlock">Ntsha selotlego mo go %1$s?</string>
+    <string name="vg_title_enrol">Netefatsa tiriso ya Vault ka monwana wa gago</string>
+    <string name="vg_enrol_line">Go tloga jaanong, selo sa Vault se se lotlegileng se tla go botsa fano pele nako nngwe le nngwe.</string>
+    <string name="vg_unlock_line">Morago ga moo baemedi ba tla se dirisa ba sa go botse. Dira se fela fa o ne o se batla.</string>
+    <string name="vg_item">Selo</string>
+    <string name="vg_action">Eng</string>
+    <string name="vg_site">Webosaete</string>
+    <string name="vg_purpose">Bakeng sa</string>
+    <string name="vg_fields">Dikarolo</string>
+    <string name="vg_asked_by">E boditswe ke</string>
+    <string name="vg_expires">E fela mo %1$d s</string>
+    <string name="vg_yes">Ee, netefatsa ka monwana</string>
+    <string name="vg_yes_unlock">Ntsha selotlego ka monwana</string>
+    <string name="vg_yes_enrol">Baakanya ka monwana</string>
+    <string name="vg_no">Nnyaa</string>
+    <string name="vg_bio_title">Netefatsa gore ke wena</string>
+    <string name="vg_bio_cancel">Khansela</string>
+    <string name="vg_done">Go wedile</string>
+    <string name="vg_code_title">Sekaseka khoutu</string>
+    <string name="vg_code_line">Khompiuta ya gago e bontsha khoutu jaanong. Boloka mogala ono fela fa e le %1$s.</string>
+    <string name="vg_no_biometric">Mogala ono ga o na monwana kgotsa sefatlhego se se nonofileng se se baakantsweng.</string>
+    <string name="vg_note_title">Moemedi wa gago o kopa go dirisa Vault</string>
+</resources>

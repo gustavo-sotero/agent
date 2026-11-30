@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Pagbabayad</string>
+    <string name="vg_eyebrow_unlock">Alisin ang lock</string>
+    <string name="vg_eyebrow_enrol">I-set up</string>
+    <string name="vg_title_use">Gamitin ang %1$s?</string>
+    <string name="vg_title_pay">Bayaran ang %3$s ng %1$s %2$s?</string>
+    <string name="vg_title_unlock">Alisin ang lock sa %1$s?</string>
+    <string name="vg_title_enrol">Kumpirmahin ang mga paggamit ng Vault gamit ang fingerprint mo</string>
+    <string name="vg_enrol_line">Mula ngayon, bawat paggamit ng naka-lock na Vault item ay magtatanong muna dito.</string>
+    <string name="vg_unlock_line">Pagkatapos, gagamitin ito ng mga agent nang hindi ka tinatanong. Gawin lang ito kung sinadya mo.</string>
+    <string name="vg_item">Aytem</string>
+    <string name="vg_action">Ano</string>
+    <string name="vg_site">Lugar</string>
+    <string name="vg_purpose">Para sa</string>
+    <string name="vg_fields">Mga patlang</string>
+    <string name="vg_asked_by">Hiningi ni</string>
+    <string name="vg_expires">Magwawakas sa %1$d s</string>
+    <string name="vg_yes">Oo, kumpirmahin gamit ang fingerprint</string>
+    <string name="vg_yes_unlock">Alisin ang lock gamit ang fingerprint</string>
+    <string name="vg_yes_enrol">I-set up gamit ang fingerprint</string>
+    <string name="vg_no">Hindi</string>
+    <string name="vg_bio_title">Kumpirmahing ikaw ito</string>
+    <string name="vg_bio_cancel">Kanselahin</string>
+    <string name="vg_done">Tapos na</string>
+    <string name="vg_code_title">Suriin ang kodigo</string>
+    <string name="vg_code_line">May ipinapakitang kodigo ang computer mo ngayon. Itago ang teleponong ito kung ito ay %1$s lang.</string>
+    <string name="vg_no_biometric">Walang naka-set up na matibay na fingerprint o mukha ang teleponong ito.</string>
+    <string name="vg_note_title">Hinihiling ng agent mo na gamitin ang Vault</string>
+</resources>

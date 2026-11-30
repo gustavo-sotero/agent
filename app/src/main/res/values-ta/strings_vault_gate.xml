@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">பணம் செலுத்துதல்</string>
+    <string name="vg_eyebrow_unlock">பூட்டை அகற்று</string>
+    <string name="vg_eyebrow_enrol">அமைக்க</string>
+    <string name="vg_title_use">%1$s பயன்படுத்தவா?</string>
+    <string name="vg_title_pay">%3$s க்கு %1$s %2$s செலுத்தவா?</string>
+    <string name="vg_title_unlock">%1$s இல் உள்ள பூட்டை அகற்றவா?</string>
+    <string name="vg_title_enrol">Vault பயன்பாடுகளை உங்கள் கைரேகையால் உறுதிசெய்க</string>
+    <string name="vg_enrol_line">இனிமேல், பூட்டப்பட்ட Vault உருப்படியின் ஒவ்வொரு பயன்பாடும் முதலில் உங்களை இங்கே கேட்கும்.</string>
+    <string name="vg_unlock_line">பிறகு முகவர்கள் உங்களைக் கேட்காமல் அதைப் பயன்படுத்துவார்கள். நீங்கள் அதை விரும்பினால் மட்டுமே இதைச் செய்யுங்கள்.</string>
+    <string name="vg_item">உருப்படி</string>
+    <string name="vg_action">என்ன</string>
+    <string name="vg_site">தளம்</string>
+    <string name="vg_purpose">எதற்காக</string>
+    <string name="vg_fields">புலங்கள்</string>
+    <string name="vg_asked_by">கேட்டவர்</string>
+    <string name="vg_expires">%1$d வினாடிகளில் காலாவதியாகும்</string>
+    <string name="vg_yes">ஆம், கைரேகையால் உறுதிசெய்க</string>
+    <string name="vg_yes_unlock">கைரேகையால் பூட்டை அகற்று</string>
+    <string name="vg_yes_enrol">கைரேகையால் அமைக்க</string>
+    <string name="vg_no">இல்லை</string>
+    <string name="vg_bio_title">நீங்கள்தான் என்பதை உறுதிசெய்க</string>
+    <string name="vg_bio_cancel">ரத்துசெய்</string>
+    <string name="vg_done">முடிந்தது</string>
+    <string name="vg_code_title">குறியீட்டைச் சரிபார்க்க</string>
+    <string name="vg_code_line">உங்கள் கணினி இப்போது ஒரு குறியீட்டைக் காட்டுகிறது. அது %1$s ஆக இருந்தால் மட்டுமே இந்த மொபைலை வைத்திருங்கள்.</string>
+    <string name="vg_no_biometric">இந்த மொபைலில் வலுவான கைரேகை அல்லது முகம் அமைக்கப்படவில்லை.</string>
+    <string name="vg_note_title">உங்கள் முகவர் Vault ஐப் பயன்படுத்தக் கேட்கிறார்</string>
+</resources>

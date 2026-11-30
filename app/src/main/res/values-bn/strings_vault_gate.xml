@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">পেমেন্ট</string>
+    <string name="vg_eyebrow_unlock">লক সরান</string>
+    <string name="vg_eyebrow_enrol">সেট আপ</string>
+    <string name="vg_title_use">%1$s ব্যবহার করবেন?</string>
+    <string name="vg_title_pay">%1$s %2$s কি %3$s-কে পরিশোধ করবেন?</string>
+    <string name="vg_title_unlock">%1$s-এর লক সরাবেন?</string>
+    <string name="vg_title_enrol">আঙুলের ছাপ দিয়ে Vault ব্যবহার নিশ্চিত করুন</string>
+    <string name="vg_enrol_line">এখন থেকে, লক করা Vault আইটেমের প্রতিটি ব্যবহারে প্রথমে এখানে আপনাকে জিজ্ঞাসা করা হবে।</string>
+    <string name="vg_unlock_line">এরপর এজেন্টরা আপনাকে না জিজ্ঞাসা করেই এটি ব্যবহার করবে। আপনি যদি সত্যিই এটি চান তবেই করুন।</string>
+    <string name="vg_item">আইটেম</string>
+    <string name="vg_action">কী</string>
+    <string name="vg_site">সাইট</string>
+    <string name="vg_purpose">জন্য</string>
+    <string name="vg_fields">ফিল্ড</string>
+    <string name="vg_asked_by">কে জিজ্ঞাসা করেছে</string>
+    <string name="vg_expires">%1$d সে-এ মেয়াদ শেষ</string>
+    <string name="vg_yes">হ্যাঁ, আঙুলের ছাপ দিয়ে নিশ্চিত করুন</string>
+    <string name="vg_yes_unlock">আঙুলের ছাপ দিয়ে লক সরান</string>
+    <string name="vg_yes_enrol">আঙুলের ছাপ দিয়ে সেট আপ করুন</string>
+    <string name="vg_no">না</string>
+    <string name="vg_bio_title">নিশ্চিত করুন এটি আপনি</string>
+    <string name="vg_bio_cancel">বাতিল</string>
+    <string name="vg_done">সম্পন্ন</string>
+    <string name="vg_code_title">কোডটি যাচাই করুন</string>
+    <string name="vg_code_line">আপনার কম্পিউটার এখন একটি কোড দেখাচ্ছে। এটি %1$s হলেই কেবল এই ফোনটি রাখুন।</string>
+    <string name="vg_no_biometric">এই ফোনে কোনো শক্তিশালী আঙুলের ছাপ বা মুখ সেট আপ করা নেই।</string>
+    <string name="vg_note_title">আপনার এজেন্ট Vault ব্যবহার করতে চাইছে</string>
+</resources>

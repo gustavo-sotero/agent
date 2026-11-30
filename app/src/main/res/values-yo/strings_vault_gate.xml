@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Ìsanwó</string>
+    <string name="vg_eyebrow_unlock">Yọ kókó</string>
+    <string name="vg_eyebrow_enrol">Ṣètò</string>
+    <string name="vg_title_use">Lo %1$s?</string>
+    <string name="vg_title_pay">San %1$s %2$s fún %3$s?</string>
+    <string name="vg_title_unlock">Yọ kókó kúrò lórí %1$s?</string>
+    <string name="vg_title_enrol">Jẹ́rìí lílo Vault pẹ̀lú ìka ọwọ́ rẹ</string>
+    <string name="vg_enrol_line">Láti ìsinsìnyí, gbogbo ìgbà tí a bá lo ohun Vault tí a ti kó, yóò béèrè lọ́wọ́ rẹ níbí kíákíá.</string>
+    <string name="vg_unlock_line">Lẹ́yìn náà àwọn aṣojú yóò lò ó láìbéèrè lọ́wọ́ rẹ. Ṣe èyí nìkan bí o bá fẹ́ bẹ́ẹ̀.</string>
+    <string name="vg_item">Ohun</string>
+    <string name="vg_action">Kí ni</string>
+    <string name="vg_site">Ojúlé ayélujára</string>
+    <string name="vg_purpose">Fún</string>
+    <string name="vg_fields">Àwọn pápá</string>
+    <string name="vg_asked_by">Ẹni tí ó béèrè</string>
+    <string name="vg_expires">Yóò parí ní %1$d s</string>
+    <string name="vg_yes">Bẹ́ẹ̀ ni, jẹ́rìí pẹ̀lú ìka ọwọ́</string>
+    <string name="vg_yes_unlock">Yọ kókó pẹ̀lú ìka ọwọ́</string>
+    <string name="vg_yes_enrol">Ṣètò pẹ̀lú ìka ọwọ́</string>
+    <string name="vg_no">Bẹ́ẹ̀ kọ́</string>
+    <string name="vg_bio_title">Jẹ́rìí pé ìwọ ni</string>
+    <string name="vg_bio_cancel">Fagilé</string>
+    <string name="vg_done">Ti parí</string>
+    <string name="vg_code_title">Ṣàyẹ̀wò kóòdù</string>
+    <string name="vg_code_line">Kọ̀mpútà rẹ ń fi kóòdù hàn báyìí. Fi fọ́nù yìí pamọ́ nìkan bí ó bá jẹ́ %1$s.</string>
+    <string name="vg_no_biometric">Fọ́nù yìí kò ní ìka ọwọ́ tàbí ojú tí ó lágbára tí a ti ṣètò.</string>
+    <string name="vg_note_title">Aṣojú rẹ béèrè láti lo Vault</string>
+</resources>

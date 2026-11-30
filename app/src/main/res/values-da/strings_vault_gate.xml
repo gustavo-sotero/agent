@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Betaling</string>
+    <string name="vg_eyebrow_unlock">Fjern en lås</string>
+    <string name="vg_eyebrow_enrol">Opsætning</string>
+    <string name="vg_title_use">Vil du bruge %1$s?</string>
+    <string name="vg_title_pay">Vil du betale %1$s %2$s til %3$s?</string>
+    <string name="vg_title_unlock">Vil du fjerne låsen på %1$s?</string>
+    <string name="vg_title_enrol">Bekræft Vault-brug med dit fingeraftryk</string>
+    <string name="vg_enrol_line">Fra nu af spørger hver brug af et låst Vault-element dig her først.</string>
+    <string name="vg_unlock_line">Derefter bruger agenter det uden at spørge dig. Gør det kun, hvis du mente det.</string>
+    <string name="vg_item">Element</string>
+    <string name="vg_action">Hvad</string>
+    <string name="vg_site">Websted</string>
+    <string name="vg_purpose">Formål</string>
+    <string name="vg_fields">Felter</string>
+    <string name="vg_asked_by">Spurgt af</string>
+    <string name="vg_expires">Udløber om %1$d s</string>
+    <string name="vg_yes">Ja, bekræft med fingeraftryk</string>
+    <string name="vg_yes_unlock">Fjern låsen med fingeraftryk</string>
+    <string name="vg_yes_enrol">Opsæt med fingeraftryk</string>
+    <string name="vg_no">Nej</string>
+    <string name="vg_bio_title">Bekræft, at det er dig</string>
+    <string name="vg_bio_cancel">Annuller</string>
+    <string name="vg_done">Udført</string>
+    <string name="vg_code_title">Tjek koden</string>
+    <string name="vg_code_line">Din computer viser en kode nu. Behold kun denne telefon, hvis den er %1$s.</string>
+    <string name="vg_no_biometric">Denne telefon har ikke noget stærkt fingeraftryk eller ansigt opsat.</string>
+    <string name="vg_note_title">Din agent beder om at bruge Vault</string>
+</resources>

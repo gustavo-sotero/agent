@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Πληρωμή</string>
+    <string name="vg_eyebrow_unlock">Κατάργηση κλειδώματος</string>
+    <string name="vg_eyebrow_enrol">Ρύθμιση</string>
+    <string name="vg_title_use">Χρήση %1$s;</string>
+    <string name="vg_title_pay">Πληρωμή %1$s %2$s σε %3$s;</string>
+    <string name="vg_title_unlock">Κατάργηση του κλειδώματος στο %1$s;</string>
+    <string name="vg_title_enrol">Επιβεβαιώστε τις χρήσεις του Vault με το δακτυλικό σας αποτύπωμα</string>
+    <string name="vg_enrol_line">Από τώρα και στο εξής, κάθε χρήση ενός κλειδωμένου στοιχείου Vault θα σας ρωτά πρώτα εδώ.</string>
+    <string name="vg_unlock_line">Έπειτα οι πράκτορες θα το χρησιμοποιούν χωρίς να ρωτούν. Κάντε το μόνο αν το θέλατε.</string>
+    <string name="vg_item">Στοιχείο</string>
+    <string name="vg_action">Τι</string>
+    <string name="vg_site">Τοποθεσία</string>
+    <string name="vg_purpose">Σκοπός</string>
+    <string name="vg_fields">Πεδία</string>
+    <string name="vg_asked_by">Ζητήθηκε από</string>
+    <string name="vg_expires">Λήγει σε %1$d δ</string>
+    <string name="vg_yes">Ναι, επιβεβαίωση με δακτυλικό αποτύπωμα</string>
+    <string name="vg_yes_unlock">Κατάργηση κλειδώματος με δακτυλικό αποτύπωμα</string>
+    <string name="vg_yes_enrol">Ρύθμιση με δακτυλικό αποτύπωμα</string>
+    <string name="vg_no">Όχι</string>
+    <string name="vg_bio_title">Επιβεβαιώστε ότι είστε εσείς</string>
+    <string name="vg_bio_cancel">Ακύρωση</string>
+    <string name="vg_done">Έγινε</string>
+    <string name="vg_code_title">Ελέγξτε τον κωδικό</string>
+    <string name="vg_code_line">Ο υπολογιστής σας εμφανίζει τώρα έναν κωδικό. Κρατήστε αυτό το τηλέφωνο μόνο αν είναι %1$s.</string>
+    <string name="vg_no_biometric">Αυτό το τηλέφωνο δεν έχει ρυθμισμένο ισχυρό δακτυλικό αποτύπωμα ή πρόσωπο.</string>
+    <string name="vg_note_title">Ο πράκτοράς σας ζητά να χρησιμοποιήσει το Vault</string>
+</resources>

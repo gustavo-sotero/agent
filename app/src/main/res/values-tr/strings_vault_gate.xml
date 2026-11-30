@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Ödeme</string>
+    <string name="vg_eyebrow_unlock">Kilidi kaldır</string>
+    <string name="vg_eyebrow_enrol">Kur</string>
+    <string name="vg_title_use">%1$s kullanılsın mı?</string>
+    <string name="vg_title_pay">%3$s kişisine %1$s %2$s ödensin mi?</string>
+    <string name="vg_title_unlock">%1$s üzerindeki kilit kaldırılsın mı?</string>
+    <string name="vg_title_enrol">Vault kullanımlarını parmak izinizle onaylayın</string>
+    <string name="vg_enrol_line">Şu andan itibaren kilitli bir Vault öğesinin her kullanımı önce burada size sorar.</string>
+    <string name="vg_unlock_line">Ardından ajanlar size sormadan kullanır. Bunu yalnızca gerçekten istiyorsanız yapın.</string>
+    <string name="vg_item">Öğe</string>
+    <string name="vg_action">Ne</string>
+    <string name="vg_site">Site adresi</string>
+    <string name="vg_purpose">İçin</string>
+    <string name="vg_fields">Alanlar</string>
+    <string name="vg_asked_by">Soran</string>
+    <string name="vg_expires">%1$d sn içinde sona erer</string>
+    <string name="vg_yes">Evet, parmak iziyle onayla</string>
+    <string name="vg_yes_unlock">Kilidi parmak iziyle kaldır</string>
+    <string name="vg_yes_enrol">Parmak iziyle kur</string>
+    <string name="vg_no">Hayır</string>
+    <string name="vg_bio_title">Bunun siz olduğunuzu onaylayın</string>
+    <string name="vg_bio_cancel">İptal</string>
+    <string name="vg_done">Bitti</string>
+    <string name="vg_code_title">Kodu kontrol edin</string>
+    <string name="vg_code_line">Bilgisayarınız şu anda bir kod gösteriyor. Bu telefonu yalnızca kod %1$s ise saklayın.</string>
+    <string name="vg_no_biometric">Bu telefonda güçlü bir parmak izi veya yüz ayarlanmamış.</string>
+    <string name="vg_note_title">Ajanınız Vault kullanmak istiyor</string>
+</resources>

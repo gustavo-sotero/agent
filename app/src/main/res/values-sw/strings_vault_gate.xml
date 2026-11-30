@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Malipo</string>
+    <string name="vg_eyebrow_unlock">Ondoa kufuli</string>
+    <string name="vg_eyebrow_enrol">Sanidi</string>
+    <string name="vg_title_use">Tumia %1$s?</string>
+    <string name="vg_title_pay">Lipa %1$s %2$s kwa %3$s?</string>
+    <string name="vg_title_unlock">Ondoa kufuli kwenye %1$s?</string>
+    <string name="vg_title_enrol">Thibitisha matumizi ya Vault kwa alama ya kidole chako</string>
+    <string name="vg_enrol_line">Kuanzia sasa, kila matumizi ya kipengee cha Vault kilichofungwa hukuuliza hapa kwanza.</string>
+    <string name="vg_unlock_line">Kisha mawakala watatumia bila kukuuliza. Fanya hivi tu ikiwa ulikusudia.</string>
+    <string name="vg_item">Kipengee</string>
+    <string name="vg_action">Nini</string>
+    <string name="vg_site">Tovuti</string>
+    <string name="vg_purpose">Kwa</string>
+    <string name="vg_fields">Sehemu</string>
+    <string name="vg_asked_by">Imeulizwa na</string>
+    <string name="vg_expires">Inaisha baada ya %1$d s</string>
+    <string name="vg_yes">Ndiyo, thibitisha kwa alama ya kidole</string>
+    <string name="vg_yes_unlock">Ondoa kufuli kwa alama ya kidole</string>
+    <string name="vg_yes_enrol">Sanidi kwa alama ya kidole</string>
+    <string name="vg_no">Hapana</string>
+    <string name="vg_bio_title">Thibitisha kuwa ni wewe</string>
+    <string name="vg_bio_cancel">Ghairi</string>
+    <string name="vg_done">Imekamilika</string>
+    <string name="vg_code_title">Angalia msimbo</string>
+    <string name="vg_code_line">Kompyuta yako inaonyesha msimbo sasa. Weka simu hii tu ikiwa ni %1$s.</string>
+    <string name="vg_no_biometric">Simu hii haina alama ya kidole au uso imara uliosanidiwa.</string>
+    <string name="vg_note_title">Wakala wako anaomba kutumia Vault</string>
+</resources>

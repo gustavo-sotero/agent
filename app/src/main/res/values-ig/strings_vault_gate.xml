@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Ịkwụ ụgwọ</string>
+    <string name="vg_eyebrow_unlock">Wepu mkpọchi</string>
+    <string name="vg_eyebrow_enrol">Hazie</string>
+    <string name="vg_title_use">Jiri %1$s?</string>
+    <string name="vg_title_pay">Kwụọ %1$s %2$s nye %3$s?</string>
+    <string name="vg_title_unlock">Wepu mkpọchi dị na %1$s?</string>
+    <string name="vg_title_enrol">Jiri akara mkpịsị aka gị kwado ojiji Vault</string>
+    <string name="vg_enrol_line">Site ugbu a gaa, ojiji ọ bụla nke ihe Vault akpọchiri akpọchi na-ajụ gị ajụjụ ebe a nke mbụ.</string>
+    <string name="vg_unlock_line">Ndị nnọchi anya ga-eji ya n\'ajụghị gị ajụjụ. Mee nke a naanị ma ọ bụrụ na ị bu n\'obi ya.</string>
+    <string name="vg_item">Ihe</string>
+    <string name="vg_action">Omume</string>
+    <string name="vg_site">Saịtị</string>
+    <string name="vg_purpose">Maka</string>
+    <string name="vg_fields">Ubi</string>
+    <string name="vg_asked_by">Onye jụrụ</string>
+    <string name="vg_expires">Ọ ga-agwụ n\'ime %1$d s</string>
+    <string name="vg_yes">Ee, jiri akara mkpịsị aka kwado</string>
+    <string name="vg_yes_unlock">Wepu mkpọchi jiri akara mkpịsị aka</string>
+    <string name="vg_yes_enrol">Hazie ya jiri akara mkpịsị aka</string>
+    <string name="vg_no">Mba</string>
+    <string name="vg_bio_title">Kwado na ọ bụ gị</string>
+    <string name="vg_bio_cancel">Kagbuo</string>
+    <string name="vg_done">Emechara</string>
+    <string name="vg_code_title">Lelee koodu ahụ</string>
+    <string name="vg_code_line">Kọmputa gị na-egosi koodu ugbu a. Debe ekwentị a naanị ma ọ bụrụ na ọ bụ %1$s.</string>
+    <string name="vg_no_biometric">Ekwentị a enweghị akara mkpịsị aka siri ike ma ọ bụ ihu edobere.</string>
+    <string name="vg_note_title">Onye ọrụ gị na-arịọ ka e jiri Vault</string>
+</resources>

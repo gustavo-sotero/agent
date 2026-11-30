@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">支払い</string>
+    <string name="vg_eyebrow_unlock">ロックを解除</string>
+    <string name="vg_eyebrow_enrol">セットアップ</string>
+    <string name="vg_title_use">%1$s を使用しますか？</string>
+    <string name="vg_title_pay">%3$s に %1$s %2$s を支払いますか？</string>
+    <string name="vg_title_unlock">%1$s のロックを解除しますか？</string>
+    <string name="vg_title_enrol">指紋で Vault の使用を確認</string>
+    <string name="vg_enrol_line">これ以降、ロックされた Vault 項目を使用するたびに、まずここで確認を求めます。</string>
+    <string name="vg_unlock_line">エージェントは確認なしでそれを使用します。本当に意図した場合のみ実行してください。</string>
+    <string name="vg_item">項目</string>
+    <string name="vg_action">操作</string>
+    <string name="vg_site">サイト</string>
+    <string name="vg_purpose">目的</string>
+    <string name="vg_fields">フィールド</string>
+    <string name="vg_asked_by">依頼元</string>
+    <string name="vg_expires">残り %1$d 秒で期限切れ</string>
+    <string name="vg_yes">はい、指紋で確認</string>
+    <string name="vg_yes_unlock">指紋でロックを解除</string>
+    <string name="vg_yes_enrol">指紋でセットアップ</string>
+    <string name="vg_no">いいえ</string>
+    <string name="vg_bio_title">本人であることを確認</string>
+    <string name="vg_bio_cancel">キャンセル</string>
+    <string name="vg_done">完了</string>
+    <string name="vg_code_title">コードを確認</string>
+    <string name="vg_code_line">お使いのコンピューターにコードが表示されています。それが %1$s の場合のみ、この電話を保持してください。</string>
+    <string name="vg_no_biometric">この電話には強力な指紋や顔の設定がありません。</string>
+    <string name="vg_note_title">エージェントが Vault の使用を求めています</string>
+</resources>

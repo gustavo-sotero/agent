@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">പേയ്മെന്റ്</string>
+    <string name="vg_eyebrow_unlock">ലോക്ക് നീക്കുക</string>
+    <string name="vg_eyebrow_enrol">സജ്ജീകരിക്കുക</string>
+    <string name="vg_title_use">%1$s ഉപയോഗിക്കണോ?</string>
+    <string name="vg_title_pay">%3$s എന്നയാൾക്ക് %1$s %2$s നൽകണോ?</string>
+    <string name="vg_title_unlock">%1$s-ലെ ലോക്ക് നീക്കണോ?</string>
+    <string name="vg_title_enrol">നിങ്ങളുടെ വിരലടയാളം ഉപയോഗിച്ച് Vault ഉപയോഗങ്ങൾ സ്ഥിരീകരിക്കുക</string>
+    <string name="vg_enrol_line">ഇനി മുതൽ, ലോക്ക് ചെയ്ത Vault ഇനത്തിന്റെ ഓരോ ഉപയോഗവും ആദ്യം ഇവിടെ നിങ്ങളോട് ചോദിക്കും.</string>
+    <string name="vg_unlock_line">അപ്പോൾ ഏജന്റുകൾ നിങ്ങളോട് ചോദിക്കാതെ അത് ഉപയോഗിക്കും. നിങ്ങൾ ഉദ്ദേശിച്ചാൽ മാത്രം ഇത് ചെയ്യുക.</string>
+    <string name="vg_item">ഇനം</string>
+    <string name="vg_action">പ്രവർത്തനം</string>
+    <string name="vg_site">സൈറ്റ്</string>
+    <string name="vg_purpose">ഉദ്ദേശ്യം</string>
+    <string name="vg_fields">ഫീൽഡുകൾ</string>
+    <string name="vg_asked_by">ചോദിച്ചത്</string>
+    <string name="vg_expires">%1$d സെക്കൻഡിൽ കാലഹരണപ്പെടും</string>
+    <string name="vg_yes">അതെ, വിരലടയാളം ഉപയോഗിച്ച് സ്ഥിരീകരിക്കുക</string>
+    <string name="vg_yes_unlock">വിരലടയാളം ഉപയോഗിച്ച് ലോക്ക് നീക്കുക</string>
+    <string name="vg_yes_enrol">വിരലടയാളം ഉപയോഗിച്ച് സജ്ജീകരിക്കുക</string>
+    <string name="vg_no">ഇല്ല</string>
+    <string name="vg_bio_title">നിങ്ങളാണോ എന്ന് സ്ഥിരീകരിക്കുക</string>
+    <string name="vg_bio_cancel">റദ്ദാക്കുക</string>
+    <string name="vg_done">പൂർത്തിയായി</string>
+    <string name="vg_code_title">കോഡ് പരിശോധിക്കുക</string>
+    <string name="vg_code_line">നിങ്ങളുടെ കമ്പ്യൂട്ടർ ഇപ്പോൾ ഒരു കോഡ് കാണിക്കുന്നു. അത് %1$s ആണെങ്കിൽ മാത്രം ഈ ഫോൺ സൂക്ഷിക്കുക.</string>
+    <string name="vg_no_biometric">ഈ ഫോണിൽ ശക്തമായ വിരലടയാളമോ മുഖമോ സജ്ജീകരിച്ചിട്ടില്ല.</string>
+    <string name="vg_note_title">നിങ്ങളുടെ ഏജന്റ് Vault ഉപയോഗിക്കാൻ ആവശ്യപ്പെടുന്നു</string>
+</resources>

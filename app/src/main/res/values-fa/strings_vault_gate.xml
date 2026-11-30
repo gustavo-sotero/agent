@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">پرداخت</string>
+    <string name="vg_eyebrow_unlock">حذف قفل</string>
+    <string name="vg_eyebrow_enrol">راه‌اندازی</string>
+    <string name="vg_title_use">از %1$s استفاده می‌کنید؟</string>
+    <string name="vg_title_pay">%1$s %2$s را به %3$s پرداخت می‌کنید؟</string>
+    <string name="vg_title_unlock">قفل %1$s حذف شود؟</string>
+    <string name="vg_title_enrol">استفاده‌های Vault را با اثر انگشت تأیید کنید</string>
+    <string name="vg_enrol_line">از این پس، هر بار استفاده از یک مورد قفل‌شده Vault ابتدا اینجا از شما می‌پرسد.</string>
+    <string name="vg_unlock_line">سپس عامل‌ها بدون پرسیدن از شما از آن استفاده می‌کنند. فقط اگر واقعاً می‌خواهید این کار را بکنید.</string>
+    <string name="vg_item">مورد</string>
+    <string name="vg_action">چه</string>
+    <string name="vg_site">سایت</string>
+    <string name="vg_purpose">برای</string>
+    <string name="vg_fields">فیلدها</string>
+    <string name="vg_asked_by">درخواست از سوی</string>
+    <string name="vg_expires">تا %1$d ث منقضی می‌شود</string>
+    <string name="vg_yes">بله، با اثر انگشت تأیید کنید</string>
+    <string name="vg_yes_unlock">حذف قفل با اثر انگشت</string>
+    <string name="vg_yes_enrol">راه‌اندازی با اثر انگشت</string>
+    <string name="vg_no">خیر</string>
+    <string name="vg_bio_title">تأیید کنید که خودتان هستید</string>
+    <string name="vg_bio_cancel">لغو</string>
+    <string name="vg_done">انجام شد</string>
+    <string name="vg_code_title">کد را بررسی کنید</string>
+    <string name="vg_code_line">رایانه شما اکنون کدی نشان می‌دهد. این تلفن را تنها در صورتی نگه دارید که %1$s باشد.</string>
+    <string name="vg_no_biometric">این تلفن اثر انگشت یا چهره قوی تنظیم‌شده ندارد.</string>
+    <string name="vg_note_title">عامل شما درخواست استفاده از Vault را دارد</string>
+</resources>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">الدفع</string>
+    <string name="vg_eyebrow_unlock">إزالة قفل</string>
+    <string name="vg_eyebrow_enrol">الإعداد</string>
+    <string name="vg_title_use">هل تريد استخدام %1$s؟</string>
+    <string name="vg_title_pay">هل تدفع %1$s %2$s إلى %3$s؟</string>
+    <string name="vg_title_unlock">هل تريد إزالة القفل عن %1$s؟</string>
+    <string name="vg_title_enrol">أكّد استخدامات Vault ببصمة إصبعك</string>
+    <string name="vg_enrol_line">من الآن فصاعدًا، كل استخدام لعنصر Vault مقفل يسألك هنا أولًا.</string>
+    <string name="vg_unlock_line">حينها ستستخدمه الوكلاء دون سؤالك. افعل ذلك فقط إذا كنت تقصده.</string>
+    <string name="vg_item">العنصر</string>
+    <string name="vg_action">ماذا</string>
+    <string name="vg_site">الموقع</string>
+    <string name="vg_purpose">الغرض</string>
+    <string name="vg_fields">الحقول</string>
+    <string name="vg_asked_by">طُلب بواسطة</string>
+    <string name="vg_expires">تنتهي خلال %1$d ث</string>
+    <string name="vg_yes">نعم، أكّد ببصمة الإصبع</string>
+    <string name="vg_yes_unlock">إزالة القفل ببصمة الإصبع</string>
+    <string name="vg_yes_enrol">الإعداد ببصمة الإصبع</string>
+    <string name="vg_no">لا</string>
+    <string name="vg_bio_title">أكّد أنك أنت</string>
+    <string name="vg_bio_cancel">إلغاء</string>
+    <string name="vg_done">تم</string>
+    <string name="vg_code_title">تحقق من الرمز</string>
+    <string name="vg_code_line">يعرض حاسوبك رمزًا الآن. أبقِ هذا الهاتف فقط إذا كان %1$s.</string>
+    <string name="vg_no_biometric">لا يحتوي هذا الهاتف على بصمة إصبع أو تعرّف وجه قوي مُعد.</string>
+    <string name="vg_note_title">يطلب وكيلك استخدام Vault</string>
+</resources>

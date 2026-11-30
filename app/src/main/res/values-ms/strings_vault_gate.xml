@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Pembayaran</string>
+    <string name="vg_eyebrow_unlock">Buang kunci</string>
+    <string name="vg_eyebrow_enrol">Sediakan</string>
+    <string name="vg_title_use">Guna %1$s?</string>
+    <string name="vg_title_pay">Bayar %1$s %2$s kepada %3$s?</string>
+    <string name="vg_title_unlock">Buang kunci pada %1$s?</string>
+    <string name="vg_title_enrol">Sahkan penggunaan Vault dengan cap jari anda</string>
+    <string name="vg_enrol_line">Mulai sekarang, setiap penggunaan rekod Vault yang berkunci akan bertanya kepada anda di sini dahulu.</string>
+    <string name="vg_unlock_line">Ejen kemudian akan menggunakannya tanpa bertanya kepada anda. Lakukan ini hanya jika anda memang mahu.</string>
+    <string name="vg_item">Rekod</string>
+    <string name="vg_action">Tindakan</string>
+    <string name="vg_site">Laman</string>
+    <string name="vg_purpose">Tujuan</string>
+    <string name="vg_fields">Medan</string>
+    <string name="vg_asked_by">Diminta oleh</string>
+    <string name="vg_expires">Tamat dalam %1$d s</string>
+    <string name="vg_yes">Ya, sahkan dengan cap jari</string>
+    <string name="vg_yes_unlock">Buang kunci dengan cap jari</string>
+    <string name="vg_yes_enrol">Sediakan dengan cap jari</string>
+    <string name="vg_no">Tidak</string>
+    <string name="vg_bio_title">Sahkan bahawa ini anda</string>
+    <string name="vg_bio_cancel">Batal</string>
+    <string name="vg_done">Selesai</string>
+    <string name="vg_code_title">Semak kod</string>
+    <string name="vg_code_line">Komputer anda menunjukkan kod sekarang. Simpan telefon ini hanya jika kodnya %1$s.</string>
+    <string name="vg_no_biometric">Telefon ini tiada cap jari atau wajah yang kukuh disediakan.</string>
+    <string name="vg_note_title">Ejen anda meminta untuk menggunakan Vault</string>
+</resources>

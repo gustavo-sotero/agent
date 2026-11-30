@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Betaling</string>
+    <string name="vg_eyebrow_unlock">Een slot verwijderen</string>
+    <string name="vg_eyebrow_enrol">Instellen</string>
+    <string name="vg_title_use">%1$s gebruiken?</string>
+    <string name="vg_title_pay">%1$s %2$s betalen aan %3$s?</string>
+    <string name="vg_title_unlock">Het slot op %1$s verwijderen?</string>
+    <string name="vg_title_enrol">Vault-gebruik bevestigen met je vingerafdruk</string>
+    <string name="vg_enrol_line">Voortaan vraagt elk gebruik van een vergrendeld Vault-element je hier eerst om toestemming.</string>
+    <string name="vg_unlock_line">Agenten gebruiken het daarna zonder het je te vragen. Doe dit alleen als je dat bedoelt.</string>
+    <string name="vg_item">Element</string>
+    <string name="vg_action">Actie</string>
+    <string name="vg_site">Webadres</string>
+    <string name="vg_purpose">Doel</string>
+    <string name="vg_fields">Velden</string>
+    <string name="vg_asked_by">Gevraagd door</string>
+    <string name="vg_expires">Verloopt over %1$d s</string>
+    <string name="vg_yes">Ja, bevestig met vingerafdruk</string>
+    <string name="vg_yes_unlock">Slot verwijderen met vingerafdruk</string>
+    <string name="vg_yes_enrol">Instellen met vingerafdruk</string>
+    <string name="vg_no">Nee</string>
+    <string name="vg_bio_title">Bevestig dat jij het bent</string>
+    <string name="vg_bio_cancel">Annuleren</string>
+    <string name="vg_done">Klaar</string>
+    <string name="vg_code_title">Controleer de code</string>
+    <string name="vg_code_line">Je computer toont nu een code. Houd deze telefoon alleen als die %1$s is.</string>
+    <string name="vg_no_biometric">Deze telefoon heeft geen sterke vingerafdruk of gezicht ingesteld.</string>
+    <string name="vg_note_title">Je agent vraagt om Vault te gebruiken</string>
+</resources>

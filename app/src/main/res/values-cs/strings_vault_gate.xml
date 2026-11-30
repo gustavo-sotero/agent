@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vg_eyebrow">Vault</string>
+    <string name="vg_eyebrow_pay">Platba</string>
+    <string name="vg_eyebrow_unlock">Odebrat zámek</string>
+    <string name="vg_eyebrow_enrol">Nastavení</string>
+    <string name="vg_title_use">Použít %1$s?</string>
+    <string name="vg_title_pay">Zaplatit %1$s %2$s pro %3$s?</string>
+    <string name="vg_title_unlock">Odebrat zámek na %1$s?</string>
+    <string name="vg_title_enrol">Potvrdit použití Vault pomocí otisku prstu</string>
+    <string name="vg_enrol_line">Od teď se vás každé použití zamčené položky Vault nejdřív zeptá tady.</string>
+    <string name="vg_unlock_line">Agent pak položku použijí bez ptaní. Udělejte to jen tehdy, pokud to tak chcete.</string>
+    <string name="vg_item">Položka</string>
+    <string name="vg_action">Co</string>
+    <string name="vg_site">Web</string>
+    <string name="vg_purpose">Účel</string>
+    <string name="vg_fields">Pole</string>
+    <string name="vg_asked_by">Požaduje</string>
+    <string name="vg_expires">Vyprší za %1$d s</string>
+    <string name="vg_yes">Ano, potvrdit otiskem prstu</string>
+    <string name="vg_yes_unlock">Odebrat zámek otiskem prstu</string>
+    <string name="vg_yes_enrol">Nastavit otiskem prstu</string>
+    <string name="vg_no">Ne</string>
+    <string name="vg_bio_title">Potvrďte, že jste to vy</string>
+    <string name="vg_bio_cancel">Zrušit</string>
+    <string name="vg_done">Hotovo</string>
+    <string name="vg_code_title">Zkontrolujte kód</string>
+    <string name="vg_code_line">Počítač teď zobrazuje kód. Ponechte si tento telefon jen v případě, že je to %1$s.</string>
+    <string name="vg_no_biometric">Tento telefon nemá nastavený silný otisk prstu ani obličej.</string>
+    <string name="vg_note_title">Váš agent žádá o použití Vault</string>
+</resources>
