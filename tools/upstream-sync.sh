@@ -39,7 +39,9 @@ BASELINE="$ROOT/tools/upstream-sync-baseline.txt"
 OWNED_PATHS="AGENTS.md CORE.md opencode.json skills-lock.json .agents/ docs/plans/ docs/specs/ TODO.md scripts/translation-allowlist.txt"
 
 TMP=""
-cleanup() { [ -z "$TMP" ] || rm -rf "$TMP"; }
+# On 2026-11-30 a green verify exited 1: the JVM still held two files open, rm -rf failed in the
+# trap, and the cleanup became the exit status. The verdict is the last word, never the cleanup.
+cleanup() { [ -z "$TMP" ] || rm -rf "$TMP" 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
 
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; }
