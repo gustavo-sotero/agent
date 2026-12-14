@@ -1,6 +1,7 @@
 build/
 .gradle/
 .kotlin/
+.sdd/
 .idea/
 local.properties
 *.apk
