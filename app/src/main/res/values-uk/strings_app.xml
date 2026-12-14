@@ -147,4 +147,6 @@
     <string name="rel_dnd_lift_off">Лише там, де дозволяє система</string>
     <string name="rel_test_reminder">Перевірити нагадування зараз</string>
     <string name="rel_test_task">Тестове нагадування</string>
+    <string name="date_today">Сьогодні</string>
+    <string name="date_yesterday">вчора</string>
 </resources>

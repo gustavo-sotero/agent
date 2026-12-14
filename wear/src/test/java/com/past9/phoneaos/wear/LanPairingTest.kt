@@ -24,8 +24,8 @@ import java.net.Socket
 @Config(sdk = [34], application = WatchApp::class)
 class LanPairingTest {
     private val ctx: Context get() = ApplicationProvider.getApplicationContext()
-    @Before fun fresh() { WatchPairingState.resetForTest(ctx) }
-    @After fun stop() { WatchLanPair.stop() }
+    @Before fun fresh() { WatchPairingState.resetForTest(ctx); WatchLanPair.windowMs = 120_000L }
+    @After fun stop() { WatchLanPair.stop(); WatchLanPair.windowMs = 120_000L }
 
     private fun offer() = WatchPairingState.host(ctx).newOffer("watch-1", System.currentTimeMillis())!!
     private fun lan(proof: PairProof, phoneNode: String = "phone-A") = runBlocking { WatchPairingState.onLanRequest(ctx, PairWire.request(proof, "Pixel", phoneNode)) }

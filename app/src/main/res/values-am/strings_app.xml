@@ -139,4 +139,6 @@
     <string name="rel_dnd_lift_off">ስርዓቱ በፈቀደበት ብቻ</string>
     <string name="rel_test_reminder">አሁን አስታዋሽ ይሞክሩ</string>
     <string name="rel_test_task">የሙከራ አስታዋሽ</string>
+    <string name="date_today">ዛሬ</string>
+    <string name="date_yesterday">ትናንት</string>
 </resources>

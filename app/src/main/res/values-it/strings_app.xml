@@ -143,4 +143,6 @@
     <string name="rel_dnd_lift_off">Solo dove il sistema lo consente</string>
     <string name="rel_test_reminder">Prova un promemoria ora</string>
     <string name="rel_test_task">Promemoria di prova</string>
+    <string name="date_today">Oggi</string>
+    <string name="date_yesterday">Ieri</string>
 </resources>

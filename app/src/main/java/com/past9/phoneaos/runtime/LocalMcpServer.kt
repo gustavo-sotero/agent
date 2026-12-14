@@ -2,6 +2,8 @@ package com.past9.phoneaos.runtime
 
 import com.past9.phoneaos.agent.Tool
 import com.past9.phoneaos.agent.ToolContext
+import com.past9.phoneaos.system.Gate
+import com.past9.phoneaos.system.NetLimits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -34,6 +36,8 @@ class LocalMcpServer(
     private val branch: ((Long) -> Pair<List<Tool>, ToolContext>?)? = null,
 ) {
     private var server: ServerSocket? = null
+    private val gate = Gate(NetLimits.MCP_CONNECTIONS)
+    internal var readTimeoutMs: Int = NetLimits.READ_TIMEOUT_MS
     val boundPort: Int get() = server?.localPort ?: -1
     val url: String get() = "http://127.0.0.1:$boundPort/mcp"
 
@@ -42,7 +46,23 @@ class LocalMcpServer(
         thread(name = "mcp-http", isDaemon = true) {
             while (!ss.isClosed) {
                 val s = try { ss.accept() } catch (e: Exception) { break }
-                thread(isDaemon = true) { try { handle(s) } catch (_: Exception) {} finally { runCatching { s.close() } } }
+                if (!gate.enter()) {
+                    NetLimits.log("mcp: ${NetLimits.MCP_CONNECTIONS} connections in use, rejecting one")
+                    runCatching { reply(s.getOutputStream(), 503, "text/plain", "too many connections") }
+                    runCatching { s.close() }
+                    continue
+                }
+                thread(isDaemon = true) {
+                    try {
+                        s.soTimeout = readTimeoutMs
+                        handle(s)
+                    } catch (e: Exception) {
+                        if (e is java.net.SocketTimeoutException) NetLimits.log("mcp: client idle past ${readTimeoutMs}ms")
+                    } finally {
+                        gate.leave()
+                        runCatching { s.close() }
+                    }
+                }
             }
         }
         return this
@@ -50,21 +70,35 @@ class LocalMcpServer(
 
     fun stop() { runCatching { server?.close() }; server = null }
 
-    private fun readLine(inp: BufferedInputStream): String? {
+    private fun readLine(inp: BufferedInputStream, max: Int = NetLimits.HEAD_MAX): String? {
         val sb = StringBuilder()
-        while (true) { val c = inp.read(); if (c < 0) return if (sb.isEmpty()) null else sb.toString(); if (c == '\n'.code) return sb.toString().trimEnd('\r'); sb.append(c.toChar()) }
+        while (true) {
+            val c = inp.read()
+            if (c < 0) return if (sb.isEmpty()) null else sb.toString()
+            if (c == '\n'.code) return sb.toString().trimEnd('\r')
+            if (sb.length >= max) return null
+            sb.append(c.toChar())
+        }
     }
 
     private fun handle(s: Socket) {
         val inp = BufferedInputStream(s.getInputStream())
+        val out = s.getOutputStream()
         val req = readLine(inp) ?: return
+        var headBytes = req.length + 2
         val method = req.substringBefore(' '); val path = req.split(' ').getOrElse(1) { "/" }.substringBefore('?')
         val headers = mutableMapOf<String, String>()
-        while (true) { val h = readLine(inp) ?: break; if (h.isEmpty()) break; headers[h.substringBefore(':').trim().lowercase()] = h.substringAfter(':').trim() }
+        while (true) {
+            val h = readLine(inp, NetLimits.HEAD_MAX - headBytes) ?: break
+            if (h.isEmpty()) break
+            headBytes += h.length + 2
+            if (headBytes > NetLimits.HEAD_MAX) return reply(out, 413, "application/json", """{"error":"headers too large"}""")
+            headers[h.substringBefore(':').trim().lowercase()] = h.substringAfter(':').trim()
+        }
         val len = headers["content-length"]?.toIntOrNull() ?: 0
+        if (len < 0 || len > NetLimits.MCP_BODY_MAX) return reply(out, 413, "application/json", """{"error":"body too large"}""")
         val bodyBytes = ByteArray(len); var read = 0
         while (read < len) { val n = inp.read(bodyBytes, read, len - read); if (n < 0) break; read += n }
-        val out = s.getOutputStream()
 
         val route: Pair<List<Tool>, ToolContext>? = when {
             path == "/mcp" -> null
@@ -117,7 +151,7 @@ class LocalMcpServer(
 
     private fun reply(out: OutputStream, code: Int, type: String, body: String, extra: Map<String, String> = emptyMap()) {
         val b = body.toByteArray()
-        val status = mapOf(200 to "OK", 202 to "Accepted", 401 to "Unauthorized", 404 to "Not Found", 405 to "Method Not Allowed")[code] ?: "OK"
+        val status = mapOf(200 to "OK", 202 to "Accepted", 401 to "Unauthorized", 404 to "Not Found", 405 to "Method Not Allowed", 413 to "Payload Too Large", 503 to "Service Unavailable")[code] ?: "OK"
         out.write(("HTTP/1.1 $code $status\r\nContent-Type: $type\r\nContent-Length: ${b.size}\r\nConnection: close\r\n" +
             extra.entries.joinToString("") { "${it.key}: ${it.value}\r\n" } + "\r\n").toByteArray())
         out.write(b); out.flush()

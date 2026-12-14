@@ -143,4 +143,6 @@
     <string name="rel_dnd_lift_off">Doar unde permite sistemul</string>
     <string name="rel_test_reminder">Testează un memento acum</string>
     <string name="rel_test_task">Memento de test</string>
+    <string name="date_today">Astăzi</string>
+    <string name="date_yesterday">Ieri</string>
 </resources>

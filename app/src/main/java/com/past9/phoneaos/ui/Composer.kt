@@ -1,5 +1,6 @@
 package com.past9.phoneaos.ui
 
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -177,6 +178,12 @@ class ComposerBox(val state: MutableState<String>, val key: String = "") {
 }
 
 /**
+ * The composer's IME rule, kept pure so the JVM test can pin it (Robolectric never reports a visible IME): a focused
+ * box loses focus exactly when the keyboard goes from visible to hidden.
+ */
+fun shouldClearFocus(wasIme: Boolean, ime: Boolean, focused: Boolean): Boolean = wasIme && !ime && focused
+
+/**
  * The message boxes, for the whole app: one per chat ("main", "chat:<id>", "reply:<card>"), outside every screen, their
  * words on disk (data/DraftStore). A reload, a reconnect, a rotation or a dictation still running all see the same box.
  */
@@ -218,6 +225,8 @@ data class ComposerActions(
     val onRemoveDoc: (String) -> Unit = {},
     /** The saved dictations, to copy or insert. Null: no such choice. */
     val onRecordings: (() -> Unit)? = null,
+    /** A picture from the clipboard, already copied into the app's own file. Null: no paste offered. */
+    val onPasteImage: ((Uri) -> Unit)? = null,
 )
 
 /**
@@ -234,6 +243,8 @@ interface ComposerTools {
     fun listening(box: ComposerBox): Boolean
     /** The saved dictations; Insert goes into [box]. */
     fun recordings(box: ComposerBox)
+    /** A picture on the clipboard: copied now, never kept as a URI (its grant ends with the clipboard). */
+    fun pasteImage(box: ComposerBox, uri: Uri) {}
     /**
      * Called as the words of [box] are sent (instant send, 19 Nov 2026): when a dictation is still writing into it, it
      * stops at once and its whole take is kept on disk for ONE pass in the background; returns the take's recording id
@@ -244,6 +255,22 @@ interface ComposerTools {
 }
 
 val LocalComposerTools = staticCompositionLocalOf<ComposerTools?> { null }
+
+/**
+ * A send that failed while the user was somewhere else in the app. Inside the chat the box already says so beside the
+ * words and offers Retry, so nothing is posted there; everywhere else the failure would be invisible (audit C.6).
+ *
+ * [chatShowing] is read when the failure happens, not when the send started: the send outlives the screen, so a route
+ * captured at the call site would still say "chat" minutes after the user left it.
+ */
+fun notifySendFailure(context: android.content.Context, chatShowing: Boolean, chatName: String? = null, notify: (String, String) -> Unit) {
+    if (chatShowing) return
+    // C.6: the failure lands in the shade while the user is elsewhere, so the notice has to say which chat it was.
+    val body = chatName?.takeIf { it.isNotBlank() }
+        ?.let { context.getString(R.string.chat_send_failed_named, it) }
+        ?: context.getString(R.string.chat_send_failed_body)
+    notify(context.getString(R.string.chat_send_failed_title), body)
+}
 
 /** A message that has not gone through in this long is FAILED, with its words still in the box and Retry beside them. */
 const val BOX_GIVE_UP_MS = 660_000L
@@ -325,5 +352,6 @@ fun composerActionsFor(box: ComposerBox, tools: ComposerTools?, working: Boolean
             }
         },
         onRecordings = tools?.let { t -> { t.recordings(box) } },
+        onPasteImage = tools?.let { t -> { uri -> t.pasteImage(box, uri) } },
     )
 }

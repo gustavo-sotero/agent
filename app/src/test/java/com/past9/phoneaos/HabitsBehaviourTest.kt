@@ -3,8 +3,11 @@ package com.past9.phoneaos
 import android.app.AlarmManager
 import android.content.Context
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -13,13 +16,16 @@ import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.data.HabitCheckinRow
 import com.past9.phoneaos.data.HabitRow
 import com.past9.phoneaos.habits.HabitMark
+import com.past9.phoneaos.habits.HabitPlan
 import com.past9.phoneaos.system.ExactAlarms
 import com.past9.phoneaos.tools.HabitArchiveTool
 import com.past9.phoneaos.tools.HabitListTool
 import com.past9.phoneaos.triggers.HabitReminders
 import com.past9.phoneaos.ui.AppNotice
 import com.past9.phoneaos.ui.screens.HabitActions
+import com.past9.phoneaos.ui.screens.HabitDetailSheet
 import com.past9.phoneaos.ui.screens.HabitMarks
+import com.past9.phoneaos.ui.screens.HabitWeekGrid
 import com.past9.phoneaos.ui.screens.HabitsScreen
 import com.past9.phoneaos.ui.theme.AppTheme
 import java.time.DayOfWeek
@@ -63,11 +69,11 @@ class HabitsBehaviourTest {
         db.habits().all().forEach { db.habits().archive(it.id, System.currentTimeMillis()) }
         db.habits().checkinsSince("0000-01-01").forEach { db.habits().deleteCheckin(it.habitId, it.date) }
         HabitReminders.syncAll(ctx, force = true)
-        AppNotice.current.value = null
+        AppNotice.clear()
     }
 
     @After fun clear() = runBlocking {
-        AppNotice.current.value = null
+        AppNotice.clear()
         db.habits().all().forEach { db.habits().archive(it.id, System.currentTimeMillis()) }
         HabitReminders.syncAll(ctx, force = true)
     }
@@ -76,6 +82,30 @@ class HabitsBehaviourTest {
         val id = db.habits().insert(HabitRow(title = title, frequency = "daily", preferredTime = "08:00",
             reminderIntensity = intensity, createdAt = System.currentTimeMillis()))
         return db.habits().habit(id)!!
+    }
+
+    @Test fun lastMinusTakesTheUndoPath() {
+        val habit = runBlocking { habit().copy(dailyTarget = 2) }
+        var undo = 0
+        var step = 0
+        rule.setContent {
+            AppTheme {
+                HabitDetailSheet(
+                    habit = habit,
+                    marks = mapOf(today to HabitMark("partial", 1)),
+                    weekStart = DayOfWeek.MONDAY,
+                    today = today,
+                    onEdit = {},
+                    onArchive = {},
+                    onStep = { step++ },
+                    onUndo = { undo++ },
+                    onDismiss = {},
+                )
+            }
+        }
+        rule.onNodeWithText("−1").performClick()
+        assertEquals("the last minus removes the day through Undo", 1, undo)
+        assertEquals(0, step)
     }
 
     @Test fun tapMarksDoneAndShowsUndo() = runBlocking {
@@ -100,14 +130,67 @@ class HabitsBehaviourTest {
                 )
             }
         }
+        assertEquals(
+            "the Today card names its click for TalkBack",
+            ctx.getString(R.string.tasks_mark_done),
+            rule.onNodeWithText(habit.title).fetchSemanticsNode().config[SemanticsActions.OnClick].label,
+        )
         rule.onNodeWithText(habit.title).performClick()
         val marked = db.habits().checkins(habit.id, today.toString()).single()
         assertEquals("done", marked.state)
-        val notice = AppNotice.current.value
+        val notice = AppNotice.top
         assertNotNull(notice)
         assertEquals("Undo", notice!!.action)
         notice.onAction!!.invoke()
         assertTrue(db.habits().checkins(habit.id, today.toString()).isEmpty())
+    }
+
+    /** Step 28: the week card's tap completes and its long press opens the card, like the Today card. */
+    @Test fun aWeekCardTapCompletesAndLongPressOpensTheCard(): Unit = runBlocking {
+        val habit = habit()
+        rule.setContent {
+            AppTheme {
+                HabitsScreen(
+                    habits = listOf(habit),
+                    marks = emptyMap(),
+                    weekStart = DayOfWeek.MONDAY,
+                    today = today,
+                    // Without this the test drew the Today card and could never fail for the week card.
+                    startTab = 1,
+                    actions = HabitActions(
+                        onCheck = { h, date, state ->
+                            runBlocking {
+                                db.habits().upsertCheckin(HabitCheckinRow(habitId = h.id, date = date.toString(), state = state, at = System.currentTimeMillis()))
+                            }
+                        },
+                    ),
+                )
+            }
+        }
+        // Only the week card prints the weekly count, so this pins which card is under test.
+        val target = HabitPlan.weeklyProgress(habit, emptyMap(), today, DayOfWeek.MONDAY).second
+        rule.onNodeWithText(ctx.getString(R.string.habits_marked, 0, target)).assertExists()
+        assertEquals(
+            "the week card names its click for TalkBack",
+            ctx.getString(R.string.tasks_mark_done),
+            rule.onNodeWithText(habit.title).fetchSemanticsNode().config[SemanticsActions.OnClick].label,
+        )
+        rule.onNodeWithText(habit.title).performClick()
+        assertEquals("done", db.habits().checkins(habit.id, today.toString()).single().state)
+        rule.onNodeWithText(habit.title).performTouchInput { longClick() }
+        rule.onNodeWithText(ctx.getString(R.string.tasks_done)).assertExists()
+    }
+
+    /** C.14: colour alone says nothing — every day of the grid names the habit and its answer. */
+    @Test fun everyWeekDaySaysTheHabitAndItsAnswer(): Unit = runBlocking {
+        val habit = habit()
+        rule.setContent {
+            AppTheme {
+                HabitWeekGrid(habit, mapOf(today to HabitMark("done", 1)), DayOfWeek.MONDAY, today)
+            }
+        }
+        rule.onAllNodesWithContentDescription(habit.title, substring = true).assertCountEquals(7)
+        rule.onAllNodesWithContentDescription(ctx.getString(R.string.habits_done_today), substring = true).assertCountEquals(1)
     }
 
     @Test fun habitListIsCappedAndHasNoCoordinates() = runBlocking {
@@ -220,6 +303,12 @@ class HabitsBehaviourTest {
                                 marks.value = marksOf(h.id)
                             }
                         },
+                        onUndo = { h, d ->
+                            runBlocking {
+                                db.habits().deleteCheckin(h.id, d.toString())
+                                marks.value = marksOf(h.id)
+                            }
+                        },
                     ),
                 )
             }
@@ -232,6 +321,34 @@ class HabitsBehaviourTest {
         rule.onNodeWithText("−1").performClick()
         rule.onNodeWithText("−1").performClick()
         assertTrue(db.habits().checkins(id, today.toString()).isEmpty())
+    }
+
+    /**
+     * C.10 / decision 17: a habit outside today's schedule stays on the Today tab, dimmed under
+     * "Not today", and can be answered there instead of forcing a switch to the Week tab.
+     */
+    @Test fun aHabitNotDueTodayStaysOnTodayAndCanBeMarked(): Unit = runBlocking {
+        val id = db.habits().insert(
+            HabitRow(title = "Podar a samambaia", frequency = "weekly", daysOfWeek = "1",
+                preferredTime = "09:00", createdAt = 1),
+        )
+        val habit = db.habits().habit(id)!!
+        assertFalse("fixture: Tuesday is not the habit's Monday", HabitPlan.applies(habit, today))
+        var checked: LocalDate? = null
+        rule.setContent {
+            AppTheme {
+                HabitsScreen(
+                    habits = listOf(habit),
+                    marks = emptyMap(),
+                    weekStart = DayOfWeek.MONDAY,
+                    today = today,
+                    actions = HabitActions(onCheck = { _, date, _ -> checked = date }),
+                )
+            }
+        }
+        rule.onNodeWithText(ctx.getString(R.string.habits_not_today)).assertExists()
+        rule.onNodeWithText(habit.title).performClick()
+        assertEquals("the off-day habit is markable from Today", today, checked)
     }
 
     private fun alarms(habitId: Long): Int {

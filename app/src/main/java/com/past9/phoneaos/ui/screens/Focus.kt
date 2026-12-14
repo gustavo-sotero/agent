@@ -48,13 +48,12 @@ import com.past9.phoneaos.ui.AppSheet
 import com.past9.phoneaos.ui.AppTextField
 import com.past9.phoneaos.ui.ChoiceChips
 import com.past9.phoneaos.ui.ConfirmSheet
+import com.past9.phoneaos.ui.EmptyState
+import com.past9.phoneaos.ui.LoadingState
 import com.past9.phoneaos.ui.MinTarget
 import com.past9.phoneaos.ui.SectionHeader
 import com.past9.phoneaos.ui.SheetField
 import com.past9.phoneaos.ui.SubScreen
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.StrokeCap
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,7 +82,7 @@ data class FocusActionsUi(
  * room, and two separate ways out: End keeps an outcome, Abandon leaves the block unfinished.
  */
 @Composable
-fun FocusScreen(s: FocusUi, actions: FocusActionsUi, bottomPadding: Dp = 120.dp) {
+fun FocusScreen(s: FocusUi, actions: FocusActionsUi, bottomPadding: Dp = 120.dp, loading: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     var now by remember(s.current?.id) { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(s.current?.id) {
@@ -103,14 +102,16 @@ fun FocusScreen(s: FocusUi, actions: FocusActionsUi, bottomPadding: Dp = 120.dp)
         else -> preset.toIntOrNull()
     } ?: 25
     val validSize = preset != "custom" || (typed != null && typed in FocusPlan.MIN_MINUTES..FocusPlan.MAX_MINUTES)
-    SubScreen(stringResource(R.string.focus_title), stringResource(R.string.focus_subtitle), actions.onBack) { pad ->
+    SubScreen(stringResource(R.string.focus_title), stringResource(R.string.focus_subtitle), actions.onBack, topLevel = true) { pad ->
         LazyColumn(
             Modifier.padding(pad),
             contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(16.dp), end = com.past9.phoneaos.ui.sidePad(16.dp), top = 8.dp, bottom = bottomPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val current = s.current
-            if (current == null) {
+            // While the first read is still out, the start card would invite him to start a block he may already have
+            // running: the loading line below is the truth until it lands (audit C.11).
+            if (current == null && !loading) {
                 item {
                     AppCard {
                         Text(stringResource(R.string.focus_label), style = MaterialTheme.typography.titleSmall)
@@ -133,7 +134,15 @@ fun FocusScreen(s: FocusUi, actions: FocusActionsUi, bottomPadding: Dp = 120.dp)
                                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 placeholder = { Text(stringResource(R.string.focus_minutes)) },
-                                supportingText = { Text(stringResource(R.string.focus_minutes_hint)) },
+                                // The reason a custom block cannot start is spelled out where the number is typed, not
+                                // left for the Save button to refuse in silence (audit C.12, step 27).
+                                supportingText = {
+                                    Text(
+                                        if (validSize) stringResource(R.string.focus_minutes_hint) else stringResource(R.string.focus_minutes_range),
+                                        color = if (validSize) cs.onSurfaceVariant else cs.error,
+                                    )
+                                },
+                                isError = !validSize,
                             )
                         }
                         Spacer(Modifier.height(8.dp))
@@ -155,7 +164,7 @@ fun FocusScreen(s: FocusUi, actions: FocusActionsUi, bottomPadding: Dp = 120.dp)
                         }
                     }
                 }
-            } else {
+            } else if (current != null) {
                 item {
                     val state = FocusPlan.state(current, now)
                     val fraction = if (current.plannedMin <= 0) 0f else (state.elapsedMin.toFloat() / current.plannedMin).coerceIn(0f, 1f)
@@ -232,10 +241,12 @@ fun FocusScreen(s: FocusUi, actions: FocusActionsUi, bottomPadding: Dp = 120.dp)
             item {
                 SectionHeader(stringResource(R.string.tasks_today), null, Modifier.padding(start = 4.dp, top = 6.dp))
             }
-            if (s.today.isEmpty() && s.current == null) {
-                item {
-                    Text(stringResource(R.string.focus_empty), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
-                }
+            if (loading) {
+                // The read has not come back yet: the history is unknown, not empty.
+                item { LoadingState() }
+            } else if (s.today.isEmpty() && s.current == null) {
+                // Step 28: one empty shape everywhere, not a loose line under a section header.
+                item { EmptyState(stringResource(R.string.focus_empty), stringResource(R.string.focus_empty_line)) }
             }
             items(s.today.filter { it.id != s.current?.id }, key = { it.id }) { row ->
                 AppCard(padding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)) {
@@ -304,5 +315,6 @@ private fun clock(ms: Long): String {
     return "%d:%02d".format(total / 60, total % 60)
 }
 
+@androidx.compose.runtime.Composable
 private fun timeOf(at: Long): String =
-    DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))
+    com.past9.phoneaos.system.DateText.time(androidx.compose.ui.platform.LocalContext.current, at)

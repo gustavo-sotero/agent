@@ -140,4 +140,6 @@
     <string name="rel_dnd_lift_off">சிஸ்டம் அனுமதிக்கும் இடத்தில் மட்டும்</string>
     <string name="rel_test_reminder">இப்போது நினைவூட்டலைச் சோதி</string>
     <string name="rel_test_task">சோதனை நினைவூட்டல்</string>
+    <string name="date_today">இன்று</string>
+    <string name="date_yesterday">நேற்று</string>
 </resources>

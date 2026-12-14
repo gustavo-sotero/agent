@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -118,6 +120,50 @@ class ChatAccessibilityTest {
         chip.assertWidthIsAtLeast(48.dp)
         chip.performClick()
         assertEquals(1, opens)
+    }
+
+    @Test fun staleQuestionDoesNotHideStop() {
+        var stops = 0
+        rule.setContent {
+            AppTheme(dark = false) {
+                Surface(Modifier.fillMaxSize()) {
+                    ChatScreen(
+                        listOf(ChatItem(id = 1, kind = "question", text = "Continue?", meta = """{"options":["Yes"]}""", createdAt = System.currentTimeMillis())),
+                        com.past9.phoneaos.agent.AgentStatus(working = true, label = "Reading the page"),
+                        "Hina", "Ayanda", false, "", {}, ChatActions(onStop = { stops++ }),
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        // An unanswered question left behind by an earlier process used to suppress the whole working line.
+        rule.onNodeWithTag("working-stop").assertIsDisplayed().assertIsEnabled()
+        rule.onNodeWithTag("working-stop").performClick()
+        assertEquals(1, stops)
+    }
+
+    @Test fun stopStaysReachableWhileTyping() {
+        var stops = 0
+        var draft by androidx.compose.runtime.mutableStateOf("half a thought")
+        rule.setContent {
+            AppTheme(dark = false) {
+                Surface(Modifier.fillMaxSize()) {
+                    ChatScreen(
+                        listOf(ChatItem(id = 1, kind = "agent", text = "On it.", meta = "{}", createdAt = System.currentTimeMillis())),
+                        com.past9.phoneaos.agent.AgentStatus(working = true, label = "Reading the page"),
+                        "Hina", "Ayanda", false, draft, { draft = it }, ChatActions(onStop = { stops++ }),
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        // The working line owns Stop, so a typed draft can no longer hide the only way out of a running turn.
+        rule.onNodeWithTag("working-stop").assertIsDisplayed().assertIsEnabled().assertHeightIsAtLeast(48.dp)
+            .assertContentDescriptionEquals(s(R.string.chat_stop))
+        // And Send still says Send with text in the box: the exit was added, not traded.
+        rule.onNodeWithContentDescription(s(R.string.chat_send)).assertIsEnabled()
+        rule.onNodeWithTag("working-stop").performClick()
+        assertEquals(1, stops)
     }
 
     /**

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -71,6 +72,57 @@ object Geofences {
     fun transitions(event: String): Int =
         if (event == "exit") Geofence.GEOFENCE_TRANSITION_EXIT else Geofence.GEOFENCE_TRANSITION_ENTER
 
+    internal data class FenceSplit(val fresh: List<FencePlan>, val known: List<FencePlan>)
+
+    /**
+     * Fences this phone has never registered are "fresh" and get Play services' initial ENTER, which is how the
+     * first registration reports a device already inside the place. A fence registered before is "known": adding
+     * it again with an initial trigger would report an arrival that did not happen.
+     */
+    internal fun splitFences(plans: List<FencePlan>, registered: Set<String>): FenceSplit {
+        val (known, fresh) = plans.partition { GeofencePlan.fenceId(it.place.id, it.event) in registered }
+        return FenceSplit(fresh, known)
+    }
+
+    private const val PREFS = "places"
+    private const val REGISTERED = "fences_registered"
+    private const val TAG = "Geofences"
+
+    private fun registered(context: Context): Set<String> =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(REGISTERED, emptySet()).orEmpty().toSet()
+
+    private fun remember(context: Context, plans: List<FencePlan>) {
+        if (plans.isEmpty()) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val next = prefs.getStringSet(REGISTERED, emptySet()).orEmpty().toMutableSet()
+        if (next.addAll(plans.map { GeofencePlan.fenceId(it.place.id, it.event) })) {
+            prefs.edit().putStringSet(REGISTERED, next).apply()
+        }
+    }
+
+    /** Ids of places no longer planned are dropped, so re-adding that place later counts as a fresh arrival. */
+    private fun forgetStale(context: Context, plans: List<FencePlan>) {
+        val live = plans.mapTo(HashSet()) { GeofencePlan.fenceId(it.place.id, it.event) }
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val current = prefs.getStringSet(REGISTERED, emptySet()).orEmpty()
+        if (!current.all { it in live }) {
+            prefs.edit().putStringSet(REGISTERED, current.filterTo(HashSet()) { it in live }).apply()
+        }
+    }
+
+    private fun fenceOf(plan: FencePlan): Geofence = Geofence.Builder()
+        .setRequestId(GeofencePlan.fenceId(plan.place.id, plan.event))
+        .setCircularRegion(plan.place.lat, plan.place.lng, GeofencePlan.clampRadius(plan.place.radiusM).toFloat())
+        .setExpirationDuration(Geofence.NEVER_EXPIRE)
+        .setTransitionTypes(transitions(plan.event))
+        .build()
+
+    private fun request(plans: List<FencePlan>, initial: Boolean): GeofencingRequest {
+        val builder = GeofencingRequest.Builder()
+        if (initial) builder.setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER)
+        return builder.addGeofences(plans.map(::fenceOf)).build()
+    }
+
     /** Registers what Play services will accept, one fence per (place, event); removes every stale fence first. */
     fun sync(context: Context): Int {
         if (!canEnable(context)) return 0
@@ -88,22 +140,35 @@ object Geofences {
         // All of this receiver's fences go, not only the ids still in the database: a deleted place or a
         // removed trigger would otherwise keep waking the phone with nowhere to go.
         runCatching { client.removeGeofences(pending) }
-        if (plans.isEmpty()) return 0
-        val fences = plans.map { plan ->
-            Geofence.Builder()
-                .setRequestId(GeofencePlan.fenceId(plan.place.id, plan.event))
-                .setCircularRegion(plan.place.lat, plan.place.lng, GeofencePlan.clampRadius(plan.place.radiusM).toFloat())
-                .setExpirationDuration(Geofence.NEVER_EXPIRE)
-                .setTransitionTypes(transitions(plan.event))
-                .build()
+        if (plans.isEmpty()) {
+            forgetStale(context, emptyList())
+            return 0
         }
-        val request = GeofencingRequest.Builder()
-            .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER)
-            .addGeofences(fences)
-            .build()
-        val added = runCatching { client.addGeofences(request, pending) }.isSuccess
+        val split = splitFences(plans, registered(context))
+        Log.d(TAG, "fresh=${split.fresh.size} known=${split.known.size}")
+        var added = 0
+        var failed = false
+        // Fresh fences first: each successful request's ids are recorded at once, so a later failure can never
+        // leave a registered fence unrecorded and let the next sync treat it as a new arrival.
+        if (split.fresh.isNotEmpty()) {
+            if (runCatching { client.addGeofences(request(split.fresh, initial = true), pending) }.isSuccess) {
+                remember(context, split.fresh)
+                added += split.fresh.size
+            } else {
+                failed = true
+            }
+        }
+        if (!failed && split.known.isNotEmpty()) {
+            if (runCatching { client.addGeofences(request(split.known, initial = false), pending) }.isSuccess) {
+                remember(context, split.known)
+                added += split.known.size
+            } else {
+                failed = true
+            }
+        }
+        forgetStale(context, plans)
         // A failed registration must not look like a successful one: the caller retries on the next sync.
-        return if (added) plans.size else 0
+        return if (failed) added else plans.size
     }
 
     /** The same sync, off the main thread: UI and tools call this one. */
@@ -137,20 +202,25 @@ object Geofences {
         try {
             // Every fence of this receiver goes first: a deleted place must not keep waking the phone.
             client.removeGeofences(pending).await()
-            if (plans.isEmpty()) return@withContext SyncResult.Registered(0)
-            val request = GeofencingRequest.Builder()
-                .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER)
-                .addGeofences(plans.map { plan ->
-                    Geofence.Builder()
-                        .setRequestId(GeofencePlan.fenceId(plan.place.id, plan.event))
-                        .setCircularRegion(plan.place.lat, plan.place.lng, GeofencePlan.clampRadius(plan.place.radiusM).toFloat())
-                        .setExpirationDuration(Geofence.NEVER_EXPIRE)
-                        .setTransitionTypes(transitions(plan.event))
-                        .build()
-                })
-                .build()
-            client.addGeofences(request, pending).await()
-            SyncResult.Registered(plans.size)
+            if (plans.isEmpty()) {
+                forgetStale(context, emptyList())
+                return@withContext SyncResult.Registered(0)
+            }
+            val split = splitFences(plans, registered(context))
+            Log.d(TAG, "fresh=${split.fresh.size} known=${split.known.size}")
+            var added = 0
+            if (split.fresh.isNotEmpty()) {
+                client.addGeofences(request(split.fresh, initial = true), pending).await()
+                remember(context, split.fresh)
+                added += split.fresh.size
+            }
+            if (split.known.isNotEmpty()) {
+                client.addGeofences(request(split.known, initial = false), pending).await()
+                remember(context, split.known)
+                added += split.known.size
+            }
+            forgetStale(context, plans)
+            SyncResult.Registered(added)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -176,7 +246,10 @@ object Geofences {
                 "task" -> {
                     // A place task is due when it appears: the spec wants it on today's list, not undated.
                     val id = g.db.tasks().insertTask(
-                        TaskRow(title = trigger.text, owner = "user", status = "todo", dueAt = at, reminder = "none", createdAt = at, updatedAt = at)
+                        TaskRow(
+                            title = trigger.text, owner = "user", status = "todo", dueAt = at, reminder = "none",
+                            source = "geofence", sourceRef = placeId.toString(), createdAt = at, updatedAt = at,
+                        )
                     )
                     g.db.places().updateTrigger(trigger.copy(lastFiredAt = at, taskId = id, lastTaskDay = dayKey))
                 }

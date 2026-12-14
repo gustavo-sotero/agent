@@ -25,6 +25,12 @@ object FocusPlan {
     /** When this block ends, from the row alone: the one time the screen, the notification and the alarm share. */
     fun endAt(s: FocusSessionRow): Long = s.startedAt + s.plannedMin * 60_000L
 
+    /**
+     * A block still marked running past its end, from a lost alarm or a force-stop. Paused blocks are never stale: their
+     * remaining time is frozen until the user resumes them (B11).
+     */
+    fun isStale(s: FocusSessionRow, now: Long): Boolean = s.state == "running" && endAt(s) <= now
+
     /** At 120 there is no room left: the screen and the notification say so instead of stopping silently. */
     fun canExtend(s: FocusSessionRow, step: Int = EXTEND_STEP): Boolean =
         s.state != "done" && s.state != "abandoned" && s.plannedMin + step <= MAX_MINUTES

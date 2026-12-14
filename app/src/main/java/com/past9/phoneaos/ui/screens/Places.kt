@@ -55,6 +55,8 @@ import com.past9.phoneaos.places.TriggerSaveResult
 import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.AppSheet
 import com.past9.phoneaos.ui.ChoiceChips
+import com.past9.phoneaos.ui.EmptyState
+import com.past9.phoneaos.ui.LoadingState
 import com.past9.phoneaos.ui.SectionHeader
 import com.past9.phoneaos.ui.SheetField
 import com.past9.phoneaos.ui.SubScreen
@@ -87,17 +89,27 @@ fun PlacesScreen(
     onOpenMap: (PlaceRow) -> Unit = {},
     syncMessage: String? = null,
     onRetrySync: () -> Unit = {},
+    placesLoading: Boolean = false,
+    triggersLoading: Boolean = false,
 ) {
-    var adding by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<PlaceRow?>(null) }
-    var managing by remember { mutableStateOf<PlaceRow?>(null) }
-    var simulating by remember { mutableStateOf<PlaceRow?>(null) }
+    // C.12: a rotation used to close every sheet and drop the half-filled place. Only identities are kept here; the
+    // editor's own fields are saved, so the sheet reopens on what the user had typed.
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var managingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var simulatingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val editing = editingId?.let { id -> places.firstOrNull { it.id == id } }
+    val managing = managingId?.let { id -> places.firstOrNull { it.id == id } }
+    val simulating = simulatingId?.let { id -> places.firstOrNull { it.id == id } }
+    // C.11: the places flow arrives after the first frame; an empty list before that is not "no places".
+    val waiting = environment.loading || placesLoading
     // Group triggers once per list, not once per card.
     val byPlace = remember(triggers) { triggers.groupBy { it.placeId } }
     SubScreen(
         stringResource(R.string.places_title),
         stringResource(R.string.places_sub),
         actions.onBack,
+        topLevel = true,
         actions = {
             // No capability or no room left: the add control says so by being disabled, and the body explains why.
             IconButton(onClick = { adding = true }, enabled = environment.playServices && environment.fineLocation && environment.backgroundLocation && places.size < GeofencePlan.MAX_PLACES) {
@@ -118,7 +130,7 @@ fun PlacesScreen(
                     }
                 }
             }
-            if (!environment.playServices || !environment.fineLocation || !environment.backgroundLocation) {
+            if (!waiting && (!environment.playServices || !environment.fineLocation || !environment.backgroundLocation)) {
                 item {
                     AppCard(container = MaterialTheme.colorScheme.tertiaryContainer) {
                         Text(stringResource(if (!environment.playServices) R.string.places_no_play else R.string.places_no_background), style = MaterialTheme.typography.bodyMedium)
@@ -128,11 +140,15 @@ fun PlacesScreen(
                 }
             }
             if (places.size >= GeofencePlan.MAX_PLACES) item { Text(stringResource(R.string.places_cap_places, GeofencePlan.MAX_PLACES), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            if (places.isEmpty()) {
-                item { Text(stringResource(R.string.places_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (waiting) {
+                // The capabilities and the places are still being read: an empty list here is not "no places".
+                item { LoadingState() }
+            } else if (places.isEmpty()) {
+                // C.13: one shape for an empty list everywhere; the places cap line above stays a line.
+                item { EmptyState(stringResource(R.string.places_empty), stringResource(R.string.places_sub)) }
             } else {
                 items(places, key = { it.id }) { place ->
-                    PlaceCard(place, byPlace[place.id].orEmpty(), actions, onEdit = { editing = place }, onManage = { managing = place }, onSimulate = { simulating = place }, onOpenMap = { onOpenMap(place) })
+                    PlaceCard(place, byPlace[place.id].orEmpty(), actions, triggersLoading = triggersLoading, onEdit = { editingId = place.id }, onManage = { managingId = place.id }, onSimulate = { simulatingId = place.id }, onOpenMap = { onOpenMap(place) })
                 }
             }
         }
@@ -141,20 +157,20 @@ fun PlacesScreen(
         onOpenLocationSettings = onOpenLocationSettings, onOpenMap = { draft -> onOpenMap(PlaceRow(id = 0, name = draft.name, lat = draft.lat, lng = draft.lng, radiusM = draft.radiusM, kind = draft.kind, address = draft.address, createdAt = 0)) },
         onLookupAddress = actions.onLookupAddress, onSave = { draft, done -> actions.onAdd(draft) { r -> if (r is PlaceSaveResult.Saved) adding = false; done(r) } })
     editing?.let { place ->
-        PlaceEditor(place, environment, onDismiss = { editing = null }, onLocate = onLocate, onOpenSettings = actions.onOpenSettings,
+        PlaceEditor(place, environment, onDismiss = { editingId = null }, onLocate = onLocate, onOpenSettings = actions.onOpenSettings,
             onOpenLocationSettings = onOpenLocationSettings, onOpenMap = { draft -> onOpenMap(place.copy(name = draft.name, lat = draft.lat, lng = draft.lng, radiusM = draft.radiusM, kind = draft.kind, address = draft.address)) },
-            onLookupAddress = actions.onLookupAddress, onSave = { draft, done -> actions.onEdit(draft) { r -> if (r is PlaceSaveResult.Saved) editing = null; done(r) } })
+            onLookupAddress = actions.onLookupAddress, onSave = { draft, done -> actions.onEdit(draft) { r -> if (r is PlaceSaveResult.Saved) editingId = null; done(r) } })
     }
     managing?.let { place ->
-        TriggerSheet(place, byPlace[place.id].orEmpty(), actions, onDismiss = { managing = null })
+        TriggerSheet(place, byPlace[place.id].orEmpty(), actions, onDismiss = { managingId = null })
     }
     simulating?.let { place ->
-        SimulateSheet(place, actions, onDismiss = { simulating = null })
+        SimulateSheet(place, actions, onDismiss = { simulatingId = null })
     }
 }
 
 @Composable
-private fun PlaceCard(place: PlaceRow, triggers: List<GeofenceTriggerRow>, actions: PlaceActions, onEdit: () -> Unit, onManage: () -> Unit, onSimulate: () -> Unit, onOpenMap: () -> Unit) {
+private fun PlaceCard(place: PlaceRow, triggers: List<GeofenceTriggerRow>, actions: PlaceActions, triggersLoading: Boolean = false, onEdit: () -> Unit, onManage: () -> Unit, onSimulate: () -> Unit, onOpenMap: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     AppCard(padding = PaddingValues(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -169,7 +185,7 @@ private fun PlaceCard(place: PlaceRow, triggers: List<GeofenceTriggerRow>, actio
             IconButton(onClick = onEdit) { Icon(Icons.Rounded.Edit, stringResource(R.string.places_edit), Modifier.size(20.dp), tint = cs.onSurfaceVariant) }
             IconButton(onClick = { actions.onDelete(place) }) { Icon(Icons.Rounded.Delete, stringResource(R.string.places_remove), Modifier.size(20.dp), tint = cs.onSurfaceVariant) }
         }
-        if (triggers.isEmpty()) {
+        if (triggers.isEmpty() && !triggersLoading) {
             Text(stringResource(R.string.places_no_triggers), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
         } else {
             Text(pluralStringResource(R.plurals.places_trigger_count, triggers.size, triggers.size), style = MaterialTheme.typography.labelMedium, color = cs.primary, modifier = Modifier.padding(top = 8.dp))
@@ -360,8 +376,9 @@ fun PlaceEditor(
 /** Every trigger of one place, keyed, with a switch for each action and edit/delete per row. */
 @Composable
 internal fun TriggerSheet(place: PlaceRow, triggers: List<GeofenceTriggerRow>, actions: PlaceActions, onDismiss: () -> Unit) {
-    var editing by remember { mutableStateOf<GeofenceTriggerRow?>(null) }
-    var adding by remember { mutableStateOf(false) }
+    var editingId by rememberSaveable(place.id) { mutableStateOf<Long?>(null) }
+    var adding by rememberSaveable(place.id) { mutableStateOf(false) }
+    val editing = editingId?.let { id -> triggers.firstOrNull { it.id == id } }
     AppSheet(Icons.Rounded.Place, place.name, stringResource(R.string.places_manage_triggers), onDismiss,
         primary = stringResource(R.string.places_add_trigger), primaryEnabled = triggers.size < GeofencePlan.MAX_TRIGGERS, onPrimary = { adding = true },
         secondary = { TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_cancel)) } }) {
@@ -373,14 +390,14 @@ internal fun TriggerSheet(place: PlaceRow, triggers: List<GeofenceTriggerRow>, a
                     Text(t.text, style = MaterialTheme.typography.bodyMedium)
                 }
                 Switch(checked = t.enabled, onCheckedChange = { actions.onToggleTrigger(t, it) })
-                IconButton(onClick = { editing = t }) { Icon(Icons.Rounded.Edit, stringResource(R.string.places_trigger_edit), Modifier.size(18.dp)) }
+                IconButton(onClick = { editingId = t.id }) { Icon(Icons.Rounded.Edit, stringResource(R.string.places_trigger_edit), Modifier.size(18.dp)) }
                 IconButton(onClick = { actions.onDeleteTrigger(place, t) }) { Icon(Icons.Rounded.Delete, stringResource(R.string.places_trigger_delete), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
         if (triggers.size >= GeofencePlan.MAX_TRIGGERS) Text(stringResource(R.string.places_cap_triggers, GeofencePlan.MAX_TRIGGERS), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (adding) TriggerEditor(place, null, actions, onDismiss = { adding = false }, onDone = { adding = false })
-    editing?.let { t -> TriggerEditor(place, t, actions, onDismiss = { editing = null }, onDone = { editing = null }) }
+    editing?.let { t -> TriggerEditor(place, t, actions, onDismiss = { editingId = null }, onDone = { editingId = null }) }
 }
 
 /** Add or edit one trigger: event, action, text, cooldown and on/off, with the shared bounds. */

@@ -249,4 +249,14 @@
     <string name="data_sub_opencode_line">کلید OpenCode خود را جای‌گذاری کنید تا عامل شما روی طرح OpenCode شما اجرا شود.</string>
     <string name="data_sub_antigravity_plan">رایگان یا Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI داخل برنامه روی حساب Google شما اجرا می‌شود.</string>
+    <string name="stuck_title">کار گیر کرده</string>
+    <string name="stuck_count">%1$d در انتظار یک دست</string>
+    <string name="stuck_all_clear">هیچ چیز گیر نکرده است</string>
+    <string name="stuck_fix_all">همه را اصلاح کنید</string>
+    <string name="stuck_fix_failed">که آن را پاک نکرد. دوباره امتحان کنید.</string>
+    <string name="stuck_focus">یک جلسه متمرکز که کسی متوقف نشد</string>
+    <string name="stuck_snooze">یک چرت که به موقع آمد</string>
+    <string name="stuck_routine">روتینی که در نیمه راه متوقف شد</string>
+    <string name="stuck_helper">کمکی که روندش از بین رفته است</string>
+    <string name="stuck_loading">در حال بررسی مواردی که هنوز در حال اجرا هستند…</string>
 </resources>

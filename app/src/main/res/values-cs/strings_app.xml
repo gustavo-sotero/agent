@@ -147,4 +147,6 @@
     <string name="rel_dnd_lift_off">Jen tam, kde to systém dovolí</string>
     <string name="rel_test_reminder">Otestovat připomínku</string>
     <string name="rel_test_task">Testovací připomínka</string>
+    <string name="date_today">dnes</string>
+    <string name="date_yesterday">včera</string>
 </resources>

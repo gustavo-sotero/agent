@@ -155,4 +155,6 @@
     <string name="rel_dnd_lift_off">فقط حيث يسمح النظام</string>
     <string name="rel_test_reminder">اختبر تذكيراً الآن</string>
     <string name="rel_test_task">تذكير تجريبي</string>
+    <string name="date_today">اليوم</string>
+    <string name="date_yesterday">أمس</string>
 </resources>

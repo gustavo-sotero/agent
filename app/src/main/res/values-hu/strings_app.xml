@@ -139,4 +139,6 @@
     <string name="rel_dnd_lift_off">Csak ahol a rendszer engedi</string>
     <string name="rel_test_reminder">Emlékeztető tesztelése</string>
     <string name="rel_test_task">Teszt emlékeztető</string>
+    <string name="date_today">Ma</string>
+    <string name="date_yesterday">tegnap</string>
 </resources>

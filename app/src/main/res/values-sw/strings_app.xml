@@ -138,4 +138,6 @@
     <string name="rel_dnd_lift_off">Mahali tu ambapo mfumo unaruhusu</string>
     <string name="rel_test_reminder">Jaribu kikumbusho sasa</string>
     <string name="rel_test_task">Kikumbusho cha jaribio</string>
+    <string name="date_today">Leo</string>
+    <string name="date_yesterday">Jana</string>
 </resources>

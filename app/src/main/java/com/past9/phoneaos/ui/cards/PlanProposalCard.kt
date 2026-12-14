@@ -32,9 +32,7 @@ import com.past9.phoneaos.ui.AgentSheet
 import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.MinTarget
 import com.past9.phoneaos.ui.theme.Eyebrow
-import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /**
  * The four things "Plan my day" can be (D2): still working, a day to apply, a failure the person
@@ -65,8 +63,8 @@ fun PlanProposalCard(
     preview: PlanPreview? = null,
 ) {
     val zone = ZoneId.systemDefault()
-    val hm = DateTimeFormatter.ofPattern("HH:mm")
-    fun time(at: Long) = Instant.ofEpochMilli(at).atZone(zone).format(hm)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun time(at: Long) = com.past9.phoneaos.system.DateText.time(context, at, zone)
     AppCard(modifier, padding = PaddingValues(18.dp)) {
         Text(stringResource(R.string.home_plan_my_day), style = Eyebrow, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(4.dp))
@@ -88,7 +86,7 @@ fun PlanProposalCard(
                 )
             }
             Text(
-                stringResource(R.string.plan_bounds, hm.format(preview.workStart), hm.format(preview.workEnd), preview.bufferMin),
+                stringResource(R.string.plan_bounds, com.past9.phoneaos.system.DateText.timeOfDay(context, preview.workStart), com.past9.phoneaos.system.DateText.timeOfDay(context, preview.workEnd), preview.bufferMin),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

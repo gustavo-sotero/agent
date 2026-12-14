@@ -249,4 +249,14 @@
     <string name="data_sub_opencode_line">Επικόλλησε το κλειδί OpenCode και ο πράκτοράς σου τρέχει στο πακέτο OpenCode σου.</string>
     <string name="data_sub_antigravity_plan">Free ή Google AI</string>
     <string name="data_sub_antigravity_line">Το Antigravity CLI τρέχει μέσα στην εφαρμογή με τον λογαριασμό Google σου.</string>
+    <string name="stuck_title">Κολλημένη δουλειά</string>
+    <string name="stuck_count">%1$d σε αναμονή για ένα χέρι</string>
+    <string name="stuck_all_clear">Δεν έχει κολλήσει τίποτα</string>
+    <string name="stuck_fix_all">Διορθώστε όλα</string>
+    <string name="stuck_fix_failed">Αυτό δεν το ξεκαθάρισε. Προσπαθήστε ξανά.</string>
+    <string name="stuck_focus">Μια συνεδρία εστίασης που κανείς δεν σταμάτησε</string>
+    <string name="stuck_snooze">Μια αναβολή που ήρθε λόγω</string>
+    <string name="stuck_routine">Μια ρουτίνα που σταμάτησε στα μισά του δρόμου</string>
+    <string name="stuck_helper">Ένας βοηθός του οποίου η διαδικασία έχει φύγει</string>
+    <string name="stuck_loading">Έλεγχος τι λειτουργεί ακόμα…</string>
 </resources>

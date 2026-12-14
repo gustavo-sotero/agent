@@ -1,6 +1,10 @@
 package com.past9.phoneaos
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.past9.phoneaos.ui.screens.HabitActions
@@ -53,9 +57,13 @@ class HabitsEmptyTest {
         rule.onNodeWithText("21:00").assertExists()
     }
 
-    @Test fun theEmptyActionStillOpensABlankEditor() {
+    @Test fun theOneAddPlaceStillOpensABlankEditor() {
         empty()
-        rule.onNodeWithText("Create a habit").performClick()
+        // One place to add, not two: the empty state offers the templates, not a second "New habit" (plan step 28).
+        rule.onAllNodesWithTag("habits-add").assertCountEquals(1)
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        rule.onAllNodesWithText(app.getString(R.string.habits_new), useUnmergedTree = true).assertCountEquals(1)
+        rule.onNodeWithTag("habits-add").performClick()
         rule.onNodeWithText("08:00").assertExists()
     }
 }

@@ -29,12 +29,12 @@ class ReplannerTest {
     private val today = LocalDate.now().toString()
 
     @Before fun setUp() {
-        AppNotice.current.value = null
+        AppNotice.clear()
         runBlocking { db.plans().deleteFor(today) }
     }
 
     @After fun tearDown() {
-        AppNotice.current.value = null
+        AppNotice.clear()
         runBlocking { db.plans().deleteFor(today) }
     }
 
@@ -56,13 +56,13 @@ class ReplannerTest {
         val fresh = Replanner.check(ctx)
 
         assertNotNull(fresh)
-        assertNotNull(AppNotice.current.value)
+        assertNotNull(AppNotice.top)
         assertEquals(scheduled, db.tasks().task(first)!!.scheduledAt)
         db.tasks().deleteTask(second)
     }
 
     @Test fun noPlanMeansNoNotice() = runBlocking {
         assertNull(Replanner.check(ctx))
-        assertNull(AppNotice.current.value)
+        assertNull(AppNotice.top)
     }
 }

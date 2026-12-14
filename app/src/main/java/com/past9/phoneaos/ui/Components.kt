@@ -76,6 +76,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -211,12 +212,20 @@ fun AppCard(
     padding: PaddingValues = PaddingValues(18.dp),
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
+    onLongClickLabel: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (onLongClick != null) {
         // A card can carry a second gesture (a habit's editor, behind a long press) without losing the first.
+        // Both gestures are named, or TalkBack reads the same "double tap to activate" twice (C.14).
         Surface(
-            modifier = modifier.fillMaxWidth().combinedClickable(onClick = { onClick?.invoke() }, onLongClick = onLongClick),
+            modifier = modifier.fillMaxWidth().combinedClickable(
+                onClickLabel = onClickLabel,
+                onLongClickLabel = onLongClickLabel,
+                onClick = { onClick?.invoke() },
+                onLongClick = onLongClick,
+            ),
             shape = shape,
             color = container,
         ) {
@@ -260,11 +269,11 @@ fun MorphIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp
 val MinTarget: Dp = 48.dp
 
 /**
- * Every screen but the chat: a large flexible top bar that collapses as you scroll, and the way back. The chat is the
- * only screen that opens the drawer (it is the root of the back stack); these are pages you leave, so they lead back.
+ * Every screen but the chat: a large flexible top bar that collapses as you scroll. A top-level screen (a row of the
+ * sidebar) opens the drawer; a pushed page leads back. The browser and the chat draw their own bars.
  */
 @Composable
-fun SubScreen(title: String, subtitle: String?, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, fab: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
+fun SubScreen(title: String, subtitle: String?, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, fab: @Composable () -> Unit = {}, topLevel: Boolean = false, content: @Composable (PaddingValues) -> Unit) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
@@ -275,7 +284,7 @@ fun SubScreen(title: String, subtitle: String?, onBack: () -> Unit, actions: @Co
                 modifier = Modifier.padding(horizontal = com.past9.phoneaos.ui.sidePad(16.dp) - 16.dp),
                 title = { Text(title) },
                 subtitle = subtitle?.let { { Text(it) } },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.ui_back)) } },
+                navigationIcon = { if (topLevel) com.past9.phoneaos.ui.DrawerMenuButton() else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.ui_back)) } },
                 actions = actions,
                 scrollBehavior = scroll,
                 // On a wide screen the bar is inset to the content column, so it keeps one colour: a tinted band in the middle would read as a frame.
@@ -288,6 +297,17 @@ fun SubScreen(title: String, subtitle: String?, onBack: () -> Unit, actions: @Co
         // secondary screen. The navigation bar inset is already in the padding the page gets, so it is not counted twice.
         content = { pad -> Box(Modifier.fillMaxSize().consumeWindowInsets(PaddingValues(bottom = pad.calculateBottomPadding())).imePadding()) { content(pad) } },
     )
+}
+
+/**
+ * A screen that is still reading its rows: a centred spinner, never the empty state. It carries a test tag so a shot or
+ * a test can tell "nothing yet" from "nothing there".
+ */
+@Composable
+fun LoadingState(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().padding(vertical = 48.dp).testTag("state-loading"), contentAlignment = Alignment.Center) {
+        androidx.compose.material3.CircularProgressIndicator(Modifier.size(32.dp))
+    }
 }
 
 /**
@@ -327,6 +347,8 @@ fun ErrorState(
     onRetry: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = null,
     retryTag: String? = null,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
 ) {
     var showDetail by rememberSaveable(title, line, detail) { mutableStateOf(false) }
     val hasDetail = !detail.isNullOrBlank()
@@ -348,7 +370,7 @@ fun ErrorState(
                 )
             }
         }
-        if (hasDetail || onRetry != null || onDismiss != null) {
+        if (hasDetail || onRetry != null || onDismiss != null || onSecondary != null) {
             Spacer(Modifier.height(16.dp))
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -356,6 +378,7 @@ fun ErrorState(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (onRetry != null) Button(onClick = onRetry, modifier = Modifier.heightIn(min = MinTarget).let { if (retryTag != null) it.testTag(retryTag) else it }) { Text(stringResource(R.string.ui_retry)) }
+                if (onSecondary != null && secondaryLabel != null) OutlinedButton(onClick = onSecondary, modifier = Modifier.heightIn(min = MinTarget)) { Text(secondaryLabel) }
                 if (hasDetail) OutlinedButton(onClick = { showDetail = !showDetail }, modifier = Modifier.heightIn(min = MinTarget)) {
                     Text(stringResource(if (showDetail) R.string.ui_show_less else R.string.sub_details))
                 }
@@ -366,8 +389,12 @@ fun ErrorState(
 }
 
 @Composable
-fun StatusPill(text: String, container: Color, content: Color, modifier: Modifier = Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(50), color = container) {
+fun StatusPill(text: String, container: Color, content: Color, modifier: Modifier = Modifier, description: String? = null) {
+    Surface(
+        if (description == null) modifier else modifier.semantics { contentDescription = description },
+        shape = RoundedCornerShape(50),
+        color = container,
+    ) {
         Text(text, Modifier.padding(horizontal = 10.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium, color = content)
     }
 }
@@ -382,7 +409,7 @@ fun relativeTimeText(context: android.content.Context, ms: Long, now: Long = Sys
         d < 60 -> context.getString(R.string.ui_just_now); d < 3600 -> context.getString(R.string.ui_min_ago, d / 60)
         d < 86400 -> context.getString(R.string.ui_h_ago, d / 3600)
         d < 7 * 86400 -> context.getString(R.string.ui_d_ago, d / 86400)
-        else -> java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
+        else -> com.past9.phoneaos.system.DateText.shortDate(context, ms)
     }
 }
 

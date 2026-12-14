@@ -68,7 +68,12 @@ class WatchRelayService : WearableListenerService() {
         scope.launch {
             val client = Wearable.getChannelClient(this@WatchRelayService)
             val heard = runCatching {
-                val pcm = Tasks.await(client.getInputStream(channel), 10, TimeUnit.SECONDS).use { readCapped(it) }
+                val pcm = try {
+                    Tasks.await(client.getInputStream(channel), 10, TimeUnit.SECONDS).use { readAudio(it) }
+                } catch (e: Exception) {
+                    runCatching { Tasks.await(client.close(channel), 5, TimeUnit.SECONDS) }
+                    throw e
+                }
                 runCatching { Tasks.await(client.close(channel), 5, TimeUnit.SECONDS) }
                 if (pcm.size < WearPaths.PCM_RATE / 4) return@runCatching Heard(id, false, reason = "That was too short to hear.")
                 val text = PieceTranscriber.transcribe(this@WatchRelayService, pcm).trim()
@@ -81,15 +86,36 @@ class WatchRelayService : WearableListenerService() {
         }
     }
 
-    private fun readCapped(input: java.io.InputStream): ByteArray {
-        val out = ByteArrayOutputStream(); val buf = ByteArray(8192)
-        while (out.size() < Limits.AUDIO_MAX_BYTES) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n) }
-        return out.toByteArray()
-    }
-
     private fun send(node: String, path: String, data: ByteArray) {
         runCatching { Wearable.getMessageClient(this).sendMessage(node, path, data) }.onFailure { Log.w(TAG, "send $path: ${it.message}") }
     }
 
     private companion object { const val TAG = "WatchRelay" }
+}
+
+private val audioReader = java.util.concurrent.Executors.newCachedThreadPool { r ->
+    Thread(r, "watch-audio").apply { isDaemon = true }
+}
+
+/**
+ * Reads a watch take up to the size cap, but never waits forever: a watch that goes quiet mid-take must not hold the
+ * service's coroutine and channel. The caller already runs off the main thread.
+ */
+internal fun readAudio(input: java.io.InputStream, maxBytes: Int = Limits.AUDIO_MAX_BYTES, timeoutMs: Long = 20_000): ByteArray {
+    val future = audioReader.submit<ByteArray> { drain(input, maxBytes) }
+    return try {
+        future.get(timeoutMs, TimeUnit.MILLISECONDS)
+    } catch (e: java.util.concurrent.TimeoutException) {
+        runCatching { input.close() }
+        future.cancel(true)
+        throw java.io.IOException("The watch went quiet.", e)
+    } catch (e: java.util.concurrent.ExecutionException) {
+        throw (e.cause as? java.io.IOException) ?: java.io.IOException(e.message, e)
+    }
+}
+
+private fun drain(input: java.io.InputStream, maxBytes: Int): ByteArray {
+    val out = ByteArrayOutputStream(); val buf = ByteArray(8192)
+    while (out.size() < maxBytes) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n) }
+    return out.toByteArray()
 }

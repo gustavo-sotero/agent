@@ -296,8 +296,33 @@ class PeopleRepository(
             p.copy(gifts = p.gifts + GiftIdea(key, text.trim(), occasion.trim())) to key
         }
 
-    suspend fun removeDate(personId: Long, key: String) { edit(personId) { p -> p.copy(dates = p.dates.filterNot { it.key == key }) to null } }
-    suspend fun removeGift(personId: Long, key: String) { edit(personId) { p -> p.copy(gifts = p.gifts.filterNot { it.key == key }) to null } }
+    suspend fun removeDate(personId: Long, key: String): ImportantDate? {
+        var removed: ImportantDate? = null
+        edit(personId) { p ->
+            removed = p.dates.firstOrNull { it.key == key }
+            p.copy(dates = p.dates.filterNot { it.key == key }) to null
+        }
+        return removed
+    }
+
+    suspend fun removeGift(personId: Long, key: String): GiftIdea? {
+        var removed: GiftIdea? = null
+        edit(personId) { p ->
+            removed = p.gifts.firstOrNull { it.key == key }
+            p.copy(gifts = p.gifts.filterNot { it.key == key }) to null
+        }
+        return removed
+    }
+
+    /** Undo for [removeDate]: puts the same date back, key and reminder settings included, unless it is already there. */
+    suspend fun restoreDate(personId: Long, date: ImportantDate) = writeLock.withLock {
+        edit(personId) { p -> if (p.dates.any { it.key == date.key }) p to null else p.copy(dates = p.dates + date) to null }
+    }
+
+    /** Undo for [removeGift]: puts the same idea back, occasion included, unless it is already there. */
+    suspend fun restoreGift(personId: Long, gift: GiftIdea) = writeLock.withLock {
+        edit(personId) { p -> if (p.gifts.any { it.key == gift.key }) p to null else p.copy(gifts = p.gifts + gift) to null }
+    }
 
     suspend fun rename(personId: Long, name: String) = writeLock.withLock {
         val clean = name.trim().ifBlank { "Someone" }
@@ -438,12 +463,20 @@ fun parsePersonDate(text: String, today: LocalDate = LocalDate.now()): LocalDate
  */
 private fun Int.isPersonYear(): Boolean = this == 0 || this in 1900..2100
 
-/** A calendar day in words: "8 Nov", or "8 Nov 2025" when it is not this year. */
+/** A calendar day in words for the agent's own notes: "8 Nov", or "8 Nov 2025" when it is not this year. */
 fun addDateLabel(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String {
     val d = java.time.Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
     val f = if (d.year == LocalDate.now(zone).year) java.time.format.DateTimeFormatter.ofPattern("d MMM")
     else java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")
     return d.format(f)
+}
+
+/** The same day in the app's language, for the screen a person reads. */
+fun addDateLabel(context: android.content.Context, ms: Long): String {
+    val date = java.time.Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
+    val thisYear = LocalDate.now().year == date.year
+    return if (thisYear) com.past9.phoneaos.system.DateText.shortDate(context, ms)
+    else com.past9.phoneaos.system.DateText.mediumDate(context, ms)
 }
 
 /** Where a reminder's tap asks the app to go: that person's page. */

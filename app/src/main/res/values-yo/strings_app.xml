@@ -136,4 +136,6 @@
     <string name="rel_dnd_lift_off">Nikan nibiti eto gba laaye</string>
     <string name="rel_test_reminder">Dan iranti ni bayi</string>
     <string name="rel_test_task">Iranti idanwo</string>
+    <string name="date_today">Loni</string>
+    <string name="date_yesterday">Lana</string>
 </resources>

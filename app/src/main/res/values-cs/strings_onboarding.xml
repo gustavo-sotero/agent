@@ -251,4 +251,14 @@
     <string name="data_sub_opencode_line">Vložte svůj klíč OpenCode a váš agent poběží na vašem plánu OpenCode.</string>
     <string name="data_sub_antigravity_plan">Free nebo Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI běží uvnitř aplikace s vaším účtem Google.</string>
+    <string name="stuck_title">Zaseknutá práce</string>
+    <string name="stuck_count">%1$d čeká na ruku</string>
+    <string name="stuck_all_clear">Nic není zaseknuté</string>
+    <string name="stuck_fix_all">Opravit vše</string>
+    <string name="stuck_fix_failed">Tím se to nevyjasnilo. Zkuste to znovu.</string>
+    <string name="stuck_focus">Soustředění nikdo nezastavil</string>
+    <string name="stuck_snooze">Přišlo odložení</string>
+    <string name="stuck_routine">Rutina, která se zastavila na půli cesty</string>
+    <string name="stuck_helper">Pomocník, jehož proces je pryč</string>
+    <string name="stuck_loading">Kontrola, co stále běží…</string>
 </resources>

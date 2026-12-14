@@ -250,4 +250,14 @@
     <string name="data_sub_opencode_line">Cole sua chave do OpenCode e seu agente roda no seu plano do OpenCode.</string>
     <string name="data_sub_antigravity_plan">Grátis ou Google AI</string>
     <string name="data_sub_antigravity_line">O Antigravity CLI roda dentro do app na sua conta Google.</string>
+    <string name="stuck_title">Trabalho travado</string>
+    <string name="stuck_count">%1$d esperando por uma mão</string>
+    <string name="stuck_all_clear">Nada está preso</string>
+    <string name="stuck_fix_all">Corrigir tudo</string>
+    <string name="stuck_fix_failed">Isso não esclareceu. Tente novamente.</string>
+    <string name="stuck_focus">Uma sessão de foco que ninguém parou</string>
+    <string name="stuck_snooze">Uma soneca que veio devido</string>
+    <string name="stuck_routine">Uma rotina que parou no meio do caminho</string>
+    <string name="stuck_helper">Um ajudante cujo processo desapareceu</string>
+    <string name="stuck_loading">Verificando o que ainda está em execução…</string>
 </resources>

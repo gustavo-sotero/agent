@@ -33,6 +33,7 @@ import com.past9.phoneaos.ui.AppShell
 import com.past9.phoneaos.ui.ChatRoute
 import com.past9.phoneaos.ui.NavCounts
 import com.past9.phoneaos.ui.goShell
+import com.past9.phoneaos.ui.openChat
 import com.past9.phoneaos.ui.theme.AppTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -74,6 +75,8 @@ class ShellTest {
                             Row {
                                 TextButton(onClick = { nav.goShell("home", route) }) { Text("to home") }
                                 TextButton(onClick = { nav.goShell("tasks", route) }) { Text("to tasks") }
+                                TextButton(onClick = { nav.navigate("settings") }) { Text("to settings") }
+                                TextButton(onClick = { nav.navigate("key") }) { Text("to key") }
                             }
                             NavHost(nav, startDestination = ChatRoute, modifier = Modifier.weight(1f)) {
                                 composable(ChatRoute) { Text("CHAT") }
@@ -86,6 +89,9 @@ class ShellTest {
                                     }
                                 }
                                 composable("tasks") { Text("TASKS") }
+                                composable("settings") { Text("SETTINGS") }
+                                composable("key") { Text("KEY") }
+                                composable("pchat/{chat}") { Text("PCHAT") }
                             }
                         }
                     }
@@ -199,6 +205,157 @@ class ShellTest {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitUntil(5_000) { drawer.currentValue == DrawerValue.Closed }
         // The page underneath did not move: the drawer took the key.
+        rule.runOnUiThread { assertEquals("tasks", nav.currentBackStackEntry?.destination?.route) }
+    }
+
+    /** The current destination's route, read from the UI thread. */
+    private fun currentRoute(): String? {
+        var r: String? = null
+        rule.runOnUiThread { r = nav.currentBackStackEntry?.destination?.route }
+        return r
+    }
+
+    @Test
+    fun chatIsReachableWhenTheStackIsEmpty() {
+        showShell()
+        awaitShown("CHAT")
+        // Empty it: the last pop leaves no entry at all, the state that used to render a grey window.
+        rule.runOnUiThread { nav.popBackStack() }
+        rule.waitForIdle()
+        var empty = false
+        rule.runOnUiThread { empty = nav.currentBackStackEntry == null }
+        assertEquals(true, empty)
+        // The app draws its own way back — EmptyStackScreen, whose action is the same navigation MainActivity's
+        // onReload runs. This shell mirrors the graph, not that screen, so what is proven here is the recovery
+        // itself: one entry for the chat, on top of nothing.
+        rule.runOnUiThread {
+            nav.navigate(ChatRoute) { popUpTo(0) }
+        }
+        awaitShown("CHAT")
+        assertEquals(ChatRoute, currentRoute())
+        // One entry, not a pile: the recovery replaces the stack instead of stacking another chat on it. Building a
+        // destination above an empty stack also puts the graph's own entry back, so count chat entries, not the list.
+        var chats = 0
+        rule.runOnUiThread { chats = nav.currentBackStack.value.count { it.destination.route == ChatRoute } }
+        assertEquals(1, chats)
+    }
+
+    @Test
+    fun aTapOnTheCurrentRowDoesNotAddAnEntry() {
+        showShell()
+        awaitShown("CHAT")
+        var before = 0
+        rule.runOnUiThread { before = nav.currentBackStack.value.size }
+        var moved = true
+        rule.runOnUiThread { moved = nav.goShell(ChatRoute, ChatRoute) }
+        assertEquals(false, moved)
+        var after = 0
+        rule.runOnUiThread { after = nav.currentBackStack.value.size }
+        assertEquals(before, after)
+    }
+
+    @Test
+    fun openingTheChatFromAnywhereKeepsOneEntry() {
+        showShell()
+        awaitShown("CHAT")
+        rule.runOnUiThread { nav.goShell("home", nav.currentBackStackEntry?.destination?.route) }
+        awaitShown("HOME")
+        rule.runOnUiThread { nav.goShell("tasks", nav.currentBackStackEntry?.destination?.route) }
+        awaitShown("TASKS")
+        rule.runOnUiThread { nav.openChat() }
+        awaitShown("CHAT")
+        var chats = 0
+        var previous: String? = null
+        rule.runOnUiThread {
+            chats = nav.currentBackStack.value.count { it.destination.route == ChatRoute }
+            previous = nav.previousBackStackEntry?.destination?.route
+        }
+        assertEquals(1, chats)
+        // Nothing is left under the chat: it is the bottom of the stack.
+        assertEquals(null, previous)
+    }
+
+    @Test
+    fun aRowOpensItsOwnRoot() {
+        showShell()
+        awaitShown("CHAT")
+        rule.runOnUiThread { nav.navigate("home") }
+        awaitShown("HOME")
+        rule.runOnUiThread { nav.navigate("settings") }
+        awaitShown("SETTINGS")
+        rule.runOnUiThread { nav.navigate("key") }
+        awaitShown("KEY")
+        rule.runOnUiThread { nav.goShell("tasks", "key") }
+        awaitShown("TASKS")
+        rule.runOnUiThread { nav.goShell("home", "tasks") }
+        awaitShown("HOME")
+        var previous: String? = null
+        rule.runOnUiThread { previous = nav.previousBackStackEntry?.destination?.route }
+        // Home opened itself; the key page from the settings row did not follow it.
+        assertEquals("home", currentRoute())
+        assertEquals(ChatRoute, previous)
+    }
+
+    @Test
+    fun aRowTapOnItselfCollapsesToItsRoot() {
+        showShell()
+        awaitShown("CHAT")
+        rule.runOnUiThread { nav.navigate("home") }
+        awaitShown("HOME")
+        rule.runOnUiThread { nav.navigate("settings") }
+        awaitShown("SETTINGS")
+        rule.runOnUiThread { nav.navigate("key") }
+        awaitShown("KEY")
+        rule.runOnUiThread { nav.goShell("home", "key") }
+        awaitShown("HOME")
+        var hasKey = true
+        rule.runOnUiThread { hasKey = nav.currentBackStack.value.any { it.destination.route == "key" } }
+        assertEquals(false, hasKey)
+    }
+
+    @Test
+    fun aRowReopenedAfterAnotherRowStillOpensItsRoot() {
+        showShell()
+        awaitShown("CHAT")
+        rule.runOnUiThread { nav.navigate("home") }
+        awaitShown("HOME")
+        rule.runOnUiThread { nav.navigate("settings") }
+        awaitShown("SETTINGS")
+        rule.runOnUiThread { nav.navigate("key") }
+        awaitShown("KEY")
+        rule.runOnUiThread { nav.goShell("tasks", "key") }
+        awaitShown("TASKS")
+        // Leaving a row with a deep page saved must not make the row itself come back at that page.
+        rule.runOnUiThread { nav.goShell("settings", "tasks") }
+        rule.waitUntil(5_000) { currentRoute() == "settings" }
+        rule.runOnUiThread { assertEquals("settings", nav.currentBackStackEntry?.destination?.route) }
+    }
+
+    @Test
+    fun aDeepPageMarksItsRow() {
+        rule.setContent {
+            AppTheme(dark = false) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                    AppDrawerContent("Agent", NavCounts(), current = "key", onGo = {})
+                }
+            }
+        }
+        val app = RuntimeEnvironment.getApplication()
+        // Settings owns the key page, so Settings is the row that is marked while it is showing.
+        rule.onNodeWithText(app.getString(R.string.ui_nav_settings)).assertIsSelected()
+        rule.onNodeWithText(app.getString(R.string.ui_nav_tasks)).assertIsNotSelected()
+    }
+
+    @Test
+    fun externalNavigationClosesTheDrawer() {
+        showShell()
+        awaitShown("CHAT")
+        rule.runOnUiThread { kotlinx.coroutines.runBlocking { drawer.snapTo(DrawerValue.Open) } }
+        rule.waitForIdle()
+        rule.runOnUiThread { assertEquals(DrawerValue.Open, drawer.currentValue) }
+        // Not a drawer tap: a deep link or the paired computer navigates behind the sheet.
+        rule.runOnUiThread { nav.navigate("tasks") }
+        rule.waitUntil(5_000) { drawer.currentValue == DrawerValue.Closed }
         rule.runOnUiThread { assertEquals("tasks", nav.currentBackStackEntry?.destination?.route) }
     }
 

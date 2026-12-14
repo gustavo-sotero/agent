@@ -139,4 +139,6 @@
     <string name="rel_dnd_lift_off">فقط جایی که سیستم اجازه می‌دهد</string>
     <string name="rel_test_reminder">همین حالا یک یادآور را آزمایش کن</string>
     <string name="rel_test_task">یادآور آزمایشی</string>
+    <string name="date_today">امروز</string>
+    <string name="date_yesterday">دیروز</string>
 </resources>

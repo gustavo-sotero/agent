@@ -248,4 +248,14 @@
     <string name="data_sub_opencode_line">OpenCode 키를 붙여넣으면 에이전트가 OpenCode 요금제로 실행됩니다.</string>
     <string name="data_sub_antigravity_plan">무료 또는 Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI가 앱 안에서 Google 계정으로 실행됩니다.</string>
+    <string name="stuck_title">막힌 업무</string>
+    <string name="stuck_count">%1$d명이 도움을 기다리고 있습니다.</string>
+    <string name="stuck_all_clear">아무것도 붙어 있지 않습니다</string>
+    <string name="stuck_fix_all">모두 수정</string>
+    <string name="stuck_fix_failed">그것은 명확하지 않았습니다. 다시 시도해 보세요.</string>
+    <string name="stuck_focus">아무도 멈추지 않는 집중 세션</string>
+    <string name="stuck_snooze">기한이 다가온 다시 알림</string>
+    <string name="stuck_routine">중간에 멈춘 루틴</string>
+    <string name="stuck_helper">프로세스가 사라진 도우미</string>
+    <string name="stuck_loading">아직 실행 중인 항목을 확인하는 중…</string>
 </resources>

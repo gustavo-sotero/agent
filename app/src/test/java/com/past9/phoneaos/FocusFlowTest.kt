@@ -58,6 +58,14 @@ class FocusFlowTest {
         }
     }
 
+    @Test fun aStaleRunningRowIsExpiredInsteadOfBlockingANewBlock() = runBlocking {
+        val old = db.focus().insert(FocusPlan.start("antigo", 25, System.currentTimeMillis() - 26 * 60_000L))
+        val id = FocusAlarms.start(ctx, minutes = 25, label = "novo", taskId = null)
+        assertTrue(id != old)
+        assertEquals("done", db.focus().session(old)!!.state)
+        assertEquals("novo", db.focus().session(id)!!.label)
+    }
+
     @Test fun endAlarmMarksSessionDoneAndPostsCheckIn() = runBlocking {
         val id = FocusAlarms.start(ctx, minutes = 25, label = "estudo", taskId = null)
         FocusAlarms.fire(ctx, id)

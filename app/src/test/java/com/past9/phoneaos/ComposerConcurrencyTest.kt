@@ -151,14 +151,14 @@ class ComposerConcurrencyTest {
 
     @Test fun removingAnAttachmentOffersUndoThatPutsItBack() {
         val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
-        com.past9.phoneaos.ui.AppNotice.current.value = null
+        com.past9.phoneaos.ui.AppNotice.clear()
         val box = box("hi")
         box.addPhoto("a.jpg"); box.addDoc("d.txt", "d" to emptyList(), "/d")
         val acts = composerActionsFor(box, null, false, scope, send = { _, _, _ -> }, context = app)
 
         acts.onRemoveAttachment("a.jpg")
         assertEquals(emptyList<String>(), box.attachments.toList())
-        val photoNotice = com.past9.phoneaos.ui.AppNotice.current.value
+        val photoNotice = com.past9.phoneaos.ui.AppNotice.top
         assertEquals(app.getString(com.past9.phoneaos.R.string.chat_photo_removed), photoNotice?.text)
         assertEquals(app.getString(com.past9.phoneaos.R.string.ui_undo), photoNotice?.action)
         assertEquals(10_000L, photoNotice?.durationMs)
@@ -168,7 +168,7 @@ class ComposerConcurrencyTest {
 
         acts.onRemoveDoc("d.txt")
         assertEquals(emptyList<String>(), box.docs.keys.toList())
-        val docNotice = com.past9.phoneaos.ui.AppNotice.current.value
+        val docNotice = com.past9.phoneaos.ui.AppNotice.top
         assertEquals(app.getString(com.past9.phoneaos.R.string.chat_document_removed), docNotice?.text)
         com.past9.phoneaos.ui.AppNotice.dismiss(docNotice!!.id)
         docNotice.onAction?.invoke()
@@ -178,17 +178,17 @@ class ComposerConcurrencyTest {
 
     @Test fun aStaleAttachmentUndoExplainsItselfInsteadOfOverwritingNewerWork() {
         val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
-        com.past9.phoneaos.ui.AppNotice.current.value = null
+        com.past9.phoneaos.ui.AppNotice.clear()
         val box = box("hi")
         box.addPhoto("a.jpg"); box.addPhoto("b.jpg")
         val acts = composerActionsFor(box, null, false, scope, send = { _, _, _ -> }, context = app)
         acts.onRemoveAttachment("a.jpg")
-        val notice = com.past9.phoneaos.ui.AppNotice.current.value!!
+        val notice = com.past9.phoneaos.ui.AppNotice.top!!
         // He changed the box again: the old undo must refuse rather than silently reorder his work.
         box.addPhoto("c.jpg")
         com.past9.phoneaos.ui.AppNotice.dismiss(notice.id)
         notice.onAction?.invoke()
         assertEquals(listOf("b.jpg", "c.jpg"), box.attachments.toList())
-        assertEquals(app.getString(com.past9.phoneaos.R.string.ui_undo_conflict), com.past9.phoneaos.ui.AppNotice.current.value?.text)
+        assertEquals(app.getString(com.past9.phoneaos.R.string.ui_undo_conflict), com.past9.phoneaos.ui.AppNotice.top?.text)
     }
 }

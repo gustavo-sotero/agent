@@ -1,6 +1,13 @@
 package com.past9.phoneaos.agent
 
+import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** Something the agent can do. */
@@ -26,6 +33,8 @@ interface ToolContext {
     suspend fun notify(title: String, body: String)
     /** Same, callable from non-suspending callbacks. */
     fun notifyBlocking(title: String, body: String) = kotlinx.coroutines.runBlocking { notify(title, body) }
+    /** True while a question this turn asked is still on screen; the watchdog must not count that wait. */
+    val waitingForUser: Boolean get() = false
 }
 
 sealed interface AgentEvent {
@@ -50,6 +59,10 @@ class AgentLoop(
     private val tools: List<Tool>,
     /** No cap by default: the agent is long-running and stops when the work is done or the user stops it. */
     private val maxSteps: Int = Int.MAX_VALUE,
+    private val stallMs: Long = 4 * 60_000,
+    private val ceilingMs: Long = 45 * 60_000,
+    private val repeatLimit: Int = 6,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val byName = tools.associateBy { it.spec.name }
 
@@ -62,8 +75,12 @@ class AgentLoop(
         /** Messages sent in while it works (the main agent steering a helper). Read before every step. */
         incoming: suspend () -> List<String> = { emptyList() },
     ): String {
+        val watchdog = TurnWatchdog(stallMs, ceilingMs, clock).apply { start() }
         var lastText = ""
+        var lastCallKey: String? = null
+        var sameInARow = 0
         for (step in 1..maxSteps) {
+            watchdog.pulse()
             incoming().takeIf { it.isNotEmpty() }?.let { notes ->
                 val text = Block.Text(notes.joinToString("\n\n") { "[The main agent, while you work] $it" })
                 // Ride along in the last user message (after tool results) so the turn order stays valid everywhere.
@@ -72,21 +89,35 @@ class AgentLoop(
             }
             onEvent(AgentEvent.Thinking(step))
             Trim.fit(history)
-            val completion = try { provider.complete(system, history, tools.map { it.spec }, model) } catch (e: ProviderException) {
-                // A history the provider calls malformed would block every message from now on. Rebuild it
-                // without the earlier tool exchanges and try once more instead of making the user clear their data.
-                if (e.status != 400 || !Regex("tool", RegexOption.IGNORE_CASE).containsMatchIn(e.message.orEmpty())) throw e
-                val fixed = AgentRuntime.Repair.flatten(AgentRuntime.Repair.repair(history))
-                history.clear(); history.addAll(fixed)
-                provider.complete(system, history, tools.map { it.spec }, model)
+            val completion = guarded(watchdog, { ctx.waitingForUser }, { "the provider stopped answering" }, step) {
+                try { provider.complete(system, history, tools.map { it.spec }, model) } catch (e: ProviderException) {
+                    // A history the provider calls malformed would block every message from now on. Rebuild it
+                    // without the earlier tool exchanges and try once more instead of making the user clear their data.
+                    if (e.status != 400 || !Regex("tool", RegexOption.IGNORE_CASE).containsMatchIn(e.message.orEmpty())) throw e
+                    val fixed = AgentRuntime.Repair.flatten(AgentRuntime.Repair.repair(history))
+                    history.clear(); history.addAll(fixed)
+                    provider.complete(system, history, tools.map { it.spec }, model)
+                }
             }
             val reply = completion.message
             history += reply; onAppend(reply)
-            if (reply.text.isNotBlank()) { lastText = reply.text; onEvent(AgentEvent.Said(reply.text)) }
+            if (reply.text.isNotBlank()) {
+                lastText = reply.text
+                sameInARow = 0
+                lastCallKey = null
+                onEvent(AgentEvent.Said(reply.text))
+            }
             val calls = reply.toolCalls
             if (calls.isEmpty()) return lastText
 
             val results = calls.map { call ->
+                val key = call.name + "\u0000" + call.input.toString()
+                sameInARow = if (key == lastCallKey) sameInARow + 1 else 1
+                lastCallKey = key
+                if (sameInARow >= repeatLimit) {
+                    Log.w("AgentLoop", "turn stalled: ${Stall.REPEATED} after ${watchdog.elapsed()}ms (step $step) the same step repeated: ${call.name}")
+                    throw TurnStalled(Stall.REPEATED, "the same step repeated: ${call.name}", watchdog.elapsed())
+                }
                 onEvent(AgentEvent.ToolStarted(call))
                 val tool = byName[call.name]
                 val (out, err) = if (tool == null) "Unknown tool ${call.name}" to true else if (call.input.has(BAD_ARGUMENTS)) {
@@ -94,7 +125,11 @@ class AgentLoop(
                     "Error: the arguments for ${call.name} were not valid JSON${if (cut) " (your reply hit the length limit and was cut off)" else ""}; ${call.input.optInt(BAD_ARGUMENTS)} characters arrived. Nothing ran. " +
                         "Send a shorter call: put less in each one (for webapp_save, one or two tools per call and short js bodies, then save again to add more)." to true
                 } else try {
-                    tool.run(call.input, ctx) to false
+                    guarded(watchdog, { ctx.waitingForUser }, { "a tool stopped answering: ${call.name}" }, step) {
+                        tool.run(call.input, ctx)
+                    } to false
+                } catch (e: TurnStalled) {
+                    throw e
                 } catch (e: CancellationException) { throw e } catch (e: Exception) {
                     "Error: ${e.message ?: e::class.simpleName}" to true
                 } catch (e: Throwable) {
@@ -111,6 +146,55 @@ class AgentLoop(
             history += resultMsg; onAppend(resultMsg)
         }
         return lastText.ifBlank { "I stopped after $maxSteps steps without finishing. Tell me to carry on and I will pick it up." }
+    }
+
+    /**
+     * Runs one provider or tool call under the watchdog. The call lives in a child job; a poller pauses the clock
+     * while the user has a question on screen and cancels the child when a limit trips. The reason travels in a
+     * deferred — [kotlinx.coroutines.Job.cancel] only takes a CancellationException — and becomes [TurnStalled],
+     * which the turn reports as a failure instead of a user stop.
+     */
+    private suspend fun <T> guarded(
+        watchdog: TurnWatchdog,
+        waiting: () -> Boolean,
+        detail: () -> String,
+        step: Int,
+        block: suspend () -> T,
+    ): T = coroutineScope {
+        val reason = CompletableDeferred<Stall>()
+        watchdog.pulse()
+        val call = async { block() }
+        val poller = launch {
+            while (call.isActive && reason.isActive) {
+                if (waiting()) watchdog.pause() else {
+                    watchdog.resume()
+                    watchdog.stall()?.let { stall ->
+                        reason.complete(stall)
+                        Log.w("AgentLoop", "turn stalled: $stall after ${watchdog.elapsed()}ms (step $step)")
+                        call.cancel()
+                        return@launch
+                    }
+                }
+                delay(POLL_MS)
+            }
+        }
+        try {
+            val value = call.await()
+            poller.cancel()
+            watchdog.pulse()
+            value
+        } catch (e: CancellationException) {
+            poller.cancel()
+            if (reason.isCompleted) throw TurnStalled(reason.getCompleted(), detail(), watchdog.elapsed())
+            throw e
+        } catch (e: Throwable) {
+            poller.cancel()
+            throw e
+        }
+    }
+
+    private companion object {
+        const val POLL_MS = 250L
     }
 }
 

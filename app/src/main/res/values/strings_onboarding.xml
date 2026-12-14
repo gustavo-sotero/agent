@@ -219,6 +219,16 @@
     <string name="rel_done">Done</string>
     <string name="rel_fix_it">Fix it</string>
     <string name="rel_close">Close</string>
+    <string name="stuck_title">Stuck work</string>
+    <string name="stuck_count">%1$d waiting for a hand</string>
+    <string name="stuck_all_clear">Nothing is stuck</string>
+    <string name="stuck_fix_all">Fix all</string>
+    <string name="stuck_fix_failed">That did not clear it. Try again.</string>
+    <string name="stuck_focus">A focus session nobody stopped</string>
+    <string name="stuck_snooze">A snooze that came due</string>
+    <string name="stuck_routine">A routine that stopped halfway</string>
+    <string name="stuck_helper">A helper whose process is gone</string>
+    <string name="stuck_loading">Checking what is still running…</string>
     <string name="rel_intro">So your agent can speak up by itself: ring your reminders, tell you before a meeting, and bring back what was agreed after one.</string>
     <string name="rel_notifications">Notifications</string>
     <string name="rel_on">On</string>

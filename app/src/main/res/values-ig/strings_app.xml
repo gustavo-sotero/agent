@@ -136,4 +136,6 @@
     <string name="rel_dnd_lift_off">Naanị ebe sistemụ kwere</string>
     <string name="rel_test_reminder">Nwalee ncheta ugbu a</string>
     <string name="rel_test_task">Ncheta nnwale</string>
+    <string name="date_today">Taa</string>
+    <string name="date_yesterday">Ụnyaahụ</string>
 </resources>

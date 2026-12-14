@@ -235,9 +235,20 @@ def words(s):
 # English-run check must not read it (machines_key_envelope quotes the header to show its shape).
 ARMOR = re.compile(r"-----+\s*(?:BEGIN|END)[^-]*-----+", re.I)
 
+# A value identical to the English one is a value nobody translated: in the two Portuguese folders a person here
+# reads, it is reported at any length (plan step 30, check a). A locale that legitimately keeps an English word
+# allowlists that key instead; every other locale keeps the three-word floor below.
+STRICT = ("values-pt-rBR", "values-pt-rPT")
 
-def english_leak(lang, en, tr, key, brands, identical):
-    """Return a message or None."""
+
+def english_leak(lang, en, tr, key, brands, identical, strict=False):
+    """Return a message or None.
+
+    [strict] is for the locales a person here actually reads: there an identical value is a
+    translation that never happened, whatever its length, so one word is enough to report it.
+    Everywhere else the three-word floor stays, because a short machine-filled value ("Normal",
+    "Retry") is often the same in English and in the target language.
+    """
     ws = wrong_script(lang, tr)
     if ws:
         return "wrong script (%s)" % ws
@@ -247,9 +258,9 @@ def english_leak(lang, en, tr, key, brands, identical):
     tr_w = [w for w in words(tr) if w.lower() not in brands]
     if not tr_w:
         return None
-    if tr.strip() == en.strip() and len(en_w) >= 3:
+    if tr.strip() == en.strip() and len(en_w) >= (1 if strict else 3):
         return "identical to English"
-    if tr.strip().lower() == en.strip().lower() and len(en_w) >= 3 and lang not in ("fil", "id", "ms"):
+    if tr.strip().lower() == en.strip().lower() and len(en_w) >= (1 if strict else 3) and lang not in ("fil", "id", "ms"):
         return "identical to English (case aside)"
     if lang in NON_LATIN:
         run = best = 0
@@ -283,6 +294,7 @@ def english_leak(lang, en, tr, key, brands, identical):
 def check_folder(res, folder, source, brands, identical):
     problems = []
     lang = lang_of(folder)
+    strict = folder in STRICT
     tr = read_folder(res, folder, problems)
     src_keys, tr_keys = set(source), set(tr)
     for k in sorted(src_keys - tr_keys):
@@ -331,7 +343,7 @@ def check_folder(res, folder, source, brands, identical):
                 tags_s, tags_t = sorted(TAG.findall(src_other)), sorted(TAG.findall(text))
                 if tags_s != tags_t:
                     problems.append("%s[%s]: HTML tags differ %s vs %s" % (where, q, tags_t, tags_s))
-                leak = english_leak(lang, src_other, text, "%s.%s" % (name, q), brands, identical)
+                leak = english_leak(lang, src_other, text, "%s.%s" % (name, q), brands, identical, strict)
                 if leak:
                     problems.append("%s[%s]: %s: %r" % (where, q, leak, text[:80]))
             continue
@@ -349,7 +361,7 @@ def check_folder(res, folder, source, brands, identical):
             check_escape(b, w, problems)
             if not b.strip():
                 problems.append("%s: empty" % w)
-            leak = english_leak(lang, a, b, key, brands, identical)
+            leak = english_leak(lang, a, b, key, brands, identical, strict)
             if leak:
                 problems.append("%s: %s: %r" % (w, leak, b[:80]))
     return problems

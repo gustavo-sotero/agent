@@ -249,4 +249,14 @@
     <string name="data_sub_opencode_line">Kopanya senotlolo sa hao sa OpenCode \'me moemeli oa hao a sebetse leanong la hao la OpenCode.</string>
     <string name="data_sub_antigravity_plan">Mahala kapa Google Ai</string>
     <string name="data_sub_antigravity_line">Antigravity CLI e sebetsa ka hare ho app akhaonteng ea hao ea Google.</string>
+    <string name="stuck_title">Mosebetsi o tsitsitseng</string>
+    <string name="stuck_count">%1$d o emetse letsoho</string>
+    <string name="stuck_all_clear">Ha ho letho le khomaretsoeng</string>
+    <string name="stuck_fix_all">Lokisa tsohle</string>
+    <string name="stuck_fix_failed">Seo ha sea ka sa e hlaka. Leka hape.</string>
+    <string name="stuck_focus">Seboka se tsepamisisang maikutlo ha ho motho ea ileng a emisa</string>
+    <string name="stuck_snooze">Ho homotse ho tlileng ka nako</string>
+    <string name="stuck_routine">Mokhoa o ileng oa emisa bohareng</string>
+    <string name="stuck_helper">Mothusi eo ts\'ebetso ea hae e felileng</string>
+    <string name="stuck_loading">E hlahloba se ntseng se sebetsa...</string>
 </resources>

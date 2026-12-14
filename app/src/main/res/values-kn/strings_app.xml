@@ -140,4 +140,6 @@
     <string name="rel_dnd_lift_off">ಸಿಸ್ಟಮ್ ಅನುಮತಿಸಿದಲ್ಲಿ ಮಾತ್ರ</string>
     <string name="rel_test_reminder">ಈಗ ಜ್ಞಾಪನೆ ಪರೀಕ್ಷಿಸು</string>
     <string name="rel_test_task">ಪರೀಕ್ಷಾ ಜ್ಞಾಪನೆ</string>
+    <string name="date_today">ಇಂದು</string>
+    <string name="date_yesterday">ನಿನ್ನೆ</string>
 </resources>

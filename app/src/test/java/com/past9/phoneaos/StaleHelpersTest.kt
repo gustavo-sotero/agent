@@ -1,5 +1,8 @@
 package com.past9.phoneaos
 
+import android.content.Context
+import android.content.res.Resources
+import androidx.test.core.app.ApplicationProvider
 import com.past9.phoneaos.data.ChatItem
 import com.past9.phoneaos.ui.HelperLive
 import com.past9.phoneaos.ui.HelperView
@@ -11,6 +14,9 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * A helper row only counts as working while it is really at work (9 Nov 2026).
@@ -20,9 +26,12 @@ import org.junit.Test
  * These are the red-first tests for the one rule (ui/HelperLive.kt): a quiet window, a waiting limit, and the device
  * that owns the row.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class StaleHelpersTest {
     private val now = 1_800_000_000_000L
     private val hour = 3_600_000L
+    private val res: Resources = ApplicationProvider.getApplicationContext<Context>().resources
 
     @Before fun fixedClock() {
         HelperLive.forgetDevices()
@@ -70,7 +79,7 @@ class StaleHelpersTest {
         assertTrue("and it is not in the list", HelperLive.running(ghost, now).isEmpty())
         assertFalse(ghost[0].working)
         assertEquals("lost", ghost[0].shownState)
-        assertTrue("it says why, and how long", ghost[0].lostBecause.startsWith("Lost") && ghost[0].lostBecause.contains("260 h"))
+        assertTrue("it says why, and how long", HelperLive.lostBecause(ghost[0], res).startsWith("Lost") && HelperLive.lostBecause(ghost[0], res).contains("260 h"))
     }
 
     @Test
@@ -105,8 +114,8 @@ class StaleHelpersTest {
         val queued = views(helper(3, "Rebuild: tendering", now - 3 * hour, JSONObject().put("queued", true).put("updatedAt", now - 60_000L)))
         assertFalse(queued[0].working)
         assertNotEquals("working", queued[0].shownState)
-        assertEquals(1, HelperLive.reapPlan(queued, now).size)
-        assertEquals("stopped", JSONObject(HelperLive.reapPlan(queued, now)[0].meta).optString("state"))
+        assertEquals(1, HelperLive.reapPlan(queued, res, now).size)
+        assertEquals("stopped", JSONObject(HelperLive.reapPlan(queued, res, now)[0].meta).optString("state"))
         // Queued a moment ago: still waiting its turn, still working.
         val freshQueue = views(helper(4, "Rebuild: vault", now - 2 * 60_000L, JSONObject().put("queued", true).put("updatedAt", now - 60_000L)))
         assertTrue(freshQueue[0].working)
@@ -116,7 +125,7 @@ class StaleHelpersTest {
     fun theReaperEndsOnlyTheRowsThatStoppedWorking() {
         HelperLive.heardFrom("desk-1", "DESKTOP-MSHPVRG", now - 260 * hour)
         HelperLive.heardFrom("server-1", "impetix")
-        val plan = HelperLive.reapPlan(hisList(), now)
+        val plan = HelperLive.reapPlan(hisList(), res, now)
         assertEquals("7 ghosts, the live one is left alone", 7, plan.size)
         val ghost = plan.first()
         val m = JSONObject(ghost.meta)
@@ -158,7 +167,7 @@ class StaleHelpersTest {
         assertEquals("working", stuck.state)
         assertFalse("the quiet window alone already refuses it", stuck.working)
         val theirs = JSONObject().put("state", "done").put("endedAt", now - 259 * hour).put("result", "Rebuilt: 12 files, all green")
-        val fixed = HelperLive.reconciled(stuck, theirs, now)
+        val fixed = HelperLive.reconciled(stuck, theirs, res, now)
         assertTrue("the row is written back", fixed != null)
         val meta = JSONObject(fixed!!.meta)
         assertEquals("done", meta.optString("state"))
@@ -172,16 +181,16 @@ class StaleHelpersTest {
         assertEquals("done", after[0].shownState)
         assertFalse(after[0].working)
         // Nothing to do when the phone already agrees (a live computer is never rewritten over and over).
-        assertEquals(null, HelperLive.reconciled(after[0], theirs, now))
+        assertEquals(null, HelperLive.reconciled(after[0], theirs, res, now))
         // A stop reads the same way.
-        val stopped = HelperLive.reconciled(stuck, JSONObject().put("state", "stopped").put("endedAt", now - 259 * hour), now)!!
+        val stopped = HelperLive.reconciled(stuck, JSONObject().put("state", "stopped").put("endedAt", now - 259 * hour), res, now)!!
         assertEquals("stopped", JSONObject(stopped.meta).optString("state"))
         // The computer no longer has the row at all: lost here.
-        val gone = HelperLive.reconciled(stuck, null, now)!!
+        val gone = HelperLive.reconciled(stuck, null, res, now)!!
         assertEquals("lost", JSONObject(gone.meta).optString("state"))
         assertTrue(JSONObject(gone.meta).optString("endReason").contains("no longer has it"))
         // And a computer that still says working (a real run) changes nothing.
-        assertEquals(null, HelperLive.reconciled(stuck, JSONObject().put("state", "working"), now))
+        assertEquals(null, HelperLive.reconciled(stuck, JSONObject().put("state", "working"), res, now))
     }
 
     @Test
@@ -236,7 +245,7 @@ class StaleHelpersTest {
         assertEquals("working", stuck.state)
         assertFalse(stuck.working)
         val theirs = JSONObject().put("state", "done").put("endedAt", now - 259 * hour).put("result", "Rebuilt the vault screens")
-        val fixed = HelperLive.reconciled(stuck, theirs, now)!!
+        val fixed = HelperLive.reconciled(stuck, theirs, res, now)!!
         assertEquals("done", JSONObject(fixed.meta).optString("state"))
         val after = HelperView.from(listOf(fixed) + items.drop(1))
         assertEquals(0, HelperLive.count(after, now))
@@ -249,7 +258,7 @@ class StaleHelpersTest {
         val items = helper(8, "Fix the login screen", now - 4 * 60_000L, JSONObject().put("runOn", "server-1").put("now", "Reading files"), listOf(now - 60_000L)) +
             helper(9, "Write the tests", now - 3 * 60_000L, JSONObject().put("runOn", "server-1"), listOf(now - 30_000L))
         assertEquals(2, HelperLive.count(views(items), now))
-        val gone = HelperLive.dismissed(items.first(), now)!!
+        val gone = HelperLive.dismissed(items.first(), res, now)!!
         val m = JSONObject(gone.meta)
         assertEquals("stopped", m.optString("state"))
         assertEquals(now, m.optLong("endedAt"))
@@ -259,8 +268,8 @@ class StaleHelpersTest {
         assertEquals(1, HelperLive.count(after, now))
         assertEquals(listOf("Write the tests"), HelperLive.running(after, now).map { it.label })
         // Swiping a row that already ended, or a row that is not a helper, writes nothing.
-        assertEquals(null, HelperLive.dismissed(gone, now))
-        assertEquals(null, HelperLive.dismissed(ChatItem(5, "agent", "hello", "{}", now), now))
+        assertEquals(null, HelperLive.dismissed(gone, res, now))
+        assertEquals(null, HelperLive.dismissed(ChatItem(5, "agent", "hello", "{}", now), res, now))
     }
 
     @Test

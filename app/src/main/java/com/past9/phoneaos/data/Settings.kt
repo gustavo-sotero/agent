@@ -6,6 +6,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import com.past9.phoneaos.system.TimeText
 
 /** How the agent is powered. */
 enum class PowerMode { NONE, API_KEY, SUBSCRIPTION }
@@ -244,7 +245,7 @@ class SettingsStore(
     }
 
     fun setWorkHours(start: java.time.LocalTime, end: java.time.LocalTime) =
-        setExtraNow("work_hours", "%02d:%02d-%02d:%02d".format(start.hour, start.minute, end.hour, end.minute))
+        setExtraNow("work_hours", TimeText.range(start, end))
 
     fun defaultTaskMin(): Int = minutes("default_task_min", 25)
     fun planBufferMin(): Int = minutes("plan_buffer_min", 10)
@@ -256,10 +257,14 @@ class SettingsStore(
         runCatching { java.time.LocalTime.parse(extra("morning_summary_at") ?: "07:30") }.getOrNull() ?: java.time.LocalTime.of(7, 30)
 
     fun setMorningSummaryAt(at: java.time.LocalTime) =
-        setExtraNow("morning_summary_at", "%02d:%02d".format(at.hour, at.minute))
+        setExtraNow("morning_summary_at", TimeText.clock(at))
 
     fun inboxRetentionDays(): Int = (extra("inbox_retention_days")?.toIntOrNull() ?: 30).coerceIn(1, 365)
     fun setInboxRetentionDays(days: Int) = setExtraNow("inbox_retention_days", days.coerceIn(1, 365).toString())
+
+    /** How long chat rows are kept: 0 keeps them forever; the default is 90 days. */
+    fun chatRetentionDays(): Int = (extra("chat_retention_days")?.toIntOrNull() ?: ChatRetention.DEFAULT_DAYS).coerceIn(0, 3650)
+    fun setChatRetentionDays(days: Int) = setExtraNow("chat_retention_days", days.coerceIn(0, 3650).toString())
 
     /** Packages whose notifications never reach the inbox (V17: local mute, no model). */
     fun inboxMuted(): Set<String> = extra("inbox_muted")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()

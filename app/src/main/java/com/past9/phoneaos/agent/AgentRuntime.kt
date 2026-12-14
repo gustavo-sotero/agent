@@ -2,6 +2,7 @@ package com.past9.phoneaos.agent
 
 import androidx.room.withTransaction
 import android.content.Context
+import android.util.Log
 import com.past9.phoneaos.data.AppDb
 import com.past9.phoneaos.data.ChatItem
 import com.past9.phoneaos.data.PowerMode
@@ -14,11 +15,13 @@ import com.past9.phoneaos.tools.*
 import com.past9.phoneaos.triggers.ReminderEscalation
 import com.past9.phoneaos.triggers.Reminders
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -50,11 +53,22 @@ interface SubscriptionEngine {
 /** Who a system prompt is for. */
 enum class PromptRole { MAIN, HELPER, ROUTINE }
 
+/** What a background run does with its answer. NONE means the caller consumes it (a triage or a watcher). */
+enum class Post { CHAT_AND_NOTIFY, NONE }
+
 /** A helper the main agent set going: it lives until its job is done, the user stops it, or the app closes. */
 data class HelperRun(val id: Long, val label: String, val task: String, val startedAt: Long, val job: Job)
 
 /** What the top bar shows. */
 data class AgentStatus(val working: Boolean = false, val label: String = "", val helpers: Int = 0)
+
+/**
+ * One card button tap, with everything needed to record it and report it: the chat item it belongs to, the identity of
+ * the button inside that item, the label the user read, the render path it sat at, and the instruction the button sends.
+ * The path and the label are kept apart so a label containing a colon never has to be split back out of the key, and
+ * the instruction is separate because the words that go to the agent are longer than the label.
+ */
+data class ActSource(val itemId: Long, val key: String, val label: String, val path: String, val text: String = label)
 
 /** Hooks into the phone that the runtime needs but should not own (so tests can fake them). */
 interface PhoneBridge {
@@ -125,7 +139,14 @@ class AgentRuntime(
     val status: StateFlow<AgentStatus> = _status
     /** Set while the phone is linked to a computer: the computer runs the turns (remote/RemoteSession.kt). */
     @Volatile var remote: com.past9.phoneaos.remote.RemoteSink? = null
+    /** Taps already queued for a button: a second tap cannot queue the same instruction twice while the first waits. */
+    private val tapsQueued = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private fun tapId(source: ActSource): String = "${source.itemId}:${source.key}"
     private val pending = ConcurrentHashMap<Long, CompletableDeferred<String>>()
+    private val _pendingIds = MutableStateFlow<Set<Long>>(emptySet())
+    /** The question cards a live waiter is still waiting on, so the approvals screen can tell live rows from orphans. */
+    val pendingIds: StateFlow<Set<Long>> = _pendingIds.asStateFlow()
+    private fun publishPending() { _pendingIds.value = pending.keys.toSet() }
     /** Questions the MAIN agent is waiting on: typing in the chat answers these (helpers' questions are answered by tapping). */
     private val mainQuestions = ConcurrentHashMap.newKeySet<Long>()
     private val turnLock = Mutex()
@@ -279,7 +300,7 @@ class AgentRuntime(
         // Same for branches: one still marked running was cut off. Keep what it did and fold it back into the main line cleanly.
         // Its own turn (not inside the launch above), so awaitIdle and the merge bookkeeping see it.
         launchTurn {
-            val rows = db.chat().all().first().filter { it.kind == "branch" }
+            val rows = db.chat().branches()
             rows.filter { JSONObject(it.meta).optString("state") == "running" }.forEach { r ->
                 db.chat().update(r.copy(meta = JSONObject(r.meta).put("state", "interrupted").put("error", "Interrupted when the app closed.").toString()))
                 db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_interrupted_by_close, r.text.take(80))))
@@ -297,7 +318,7 @@ class AgentRuntime(
     internal suspend fun resumeCutOffHelpers(atStart: Boolean = false) = resumeLock.withLock {
         val now = System.currentTimeMillis()
         // Working or paused, and not running in this process. On the safety-net check a helper started a moment ago is left alone.
-        val cut = db.chat().all().first().filter { r ->
+        val cut = db.chat().resumableHelpers().filter { r ->
             r.kind == "helper" && JSONObject(r.meta).optString("state").let { it == "working" || it == "interrupted" } && !helpers.containsKey(r.id) &&
                 (atStart || now - JSONObject(r.meta).optLong("startedAt", 0) > 45_000)
         }
@@ -327,7 +348,7 @@ class AgentRuntime(
             val label = meta.optString("label").ifBlank { "Helper" }
             val session = meta.optString("session").takeIf { it.isNotBlank() }
             // What it had already done, from its own activity trail, so it carries on instead of starting over.
-            val trail = db.chat().all().first().filter { it.kind == "activity" && JSONObject(it.meta).optLong("helper") == row.id }.takeLast(8).joinToString("\n") { "- ${it.text}" }
+            val trail = db.chat().activityFor("%\"helper\":${row.id}%", 8).filter { JSONObject(it.meta).optLong("helper") == row.id }.reversed().joinToString("\n") { "- ${it.text}" }
             meta.optString("profile").takeIf { it.isNotBlank() }?.let { n -> profiles.find(n)?.let { helperProfile[row.id] = it.id } }
             meta.put("state", "working").remove("result")
             db.chat().update(row.copy(meta = meta.put("resumes", tries + 1).put("totalResumes", meta.optInt("totalResumes") + 1).put("stepsAtResume", steps).put("startedAt", System.currentTimeMillis()).toString()))
@@ -392,6 +413,7 @@ class AgentRuntime(
             planner.planDay, planner.planApply, planner.planShow,
             MemorySearchTool(db.memory()), MemorySaveTool(db.memory()), MemoryGetTool(db.memory()), MemoryUpdateTool(db.memory()),
             TaskListTool(db.tasks()), TaskAddTool(db.tasks()), TaskUpdateTool(db.tasks()), TaskDeleteTool(db.tasks()), TaskBreakdownTool(),
+            com.past9.phoneaos.tools.ListAddTool(context), com.past9.phoneaos.tools.ListCheckTool(context), com.past9.phoneaos.tools.ListItemsTool(context),
             com.past9.phoneaos.tools.ReminderSetTool(context),
             GoalCreateTool(db.tasks()), GoalUpdateTool(db.tasks()), GoalDeleteTool(db.tasks()),
             NotificationsTool(db.notifications()) { settings.state.value.notifApps }, com.past9.phoneaos.tools.NotificationActTool { settings.state.value.notifApps },
@@ -435,7 +457,7 @@ class AgentRuntime(
      * title, owner and due date. A task that was finished does not block the next one: the weekly job is a new task
      * when last week's is done. Memory has no such guard because memory_save replaces the page with the same title.
      */
-    private fun routineTools(): List<Tool> = tools(forHelper = true) + Gated(TaskAddTool(db.tasks(), skipDuplicates = true)) + Gated(TaskDeleteTool(db.tasks())) +
+    private fun routineTools(): List<Tool> = tools(forHelper = true) + Gated(TaskAddTool(db.tasks(), skipDuplicates = true, defaultSource = "routine")) + Gated(TaskDeleteTool(db.tasks())) +
         Gated(MemorySaveTool(db.memory())) +
         // People: a routine keeps the user's own people data (a helper does not, it only reads what it is given).
         Gated(com.past9.phoneaos.tools.PersonAddTool(people)) + Gated(com.past9.phoneaos.tools.PersonLogTool(people)) +
@@ -660,7 +682,7 @@ class AgentRuntime(
      *   already in the chat), just a line saying the work started.
      */
     /** A tap on a button the agent drew: goes to the agent in the background, with no message from the user in the chat. */
-    fun sendQuiet(text: String) = send(text, quiet = true)
+    fun sendQuiet(text: String, source: ActSource? = null) = send(text, quiet = true, source = source)
 
     /** Like [send], and returns only once the message was accepted; throws when it was not (the message box keeps its words). */
     suspend fun sendAccepted(text: String, images: List<String> = emptyList(), files: List<String> = emptyList(), voiceReply: Boolean = false, dictation: String? = null) {
@@ -670,9 +692,35 @@ class AgentRuntime(
     }
 
     /** [dictation]: the recording id of a take still being written down; the message goes now with its caption and is replaced in place (voice/Takes.kt). */
-    fun send(text: String, images: List<String> = emptyList(), files: List<String> = emptyList(), voiceReply: Boolean = false, fromCall: String? = null, quiet: Boolean = false, dictation: String? = null) {
-        remote?.let { it.send(text, images, files, quiet); return }
-        val clean = com.past9.phoneaos.remote.Outgoing.words(text, images, files) ?: return
+    fun send(text: String, images: List<String> = emptyList(), files: List<String> = emptyList(), voiceReply: Boolean = false, fromCall: String? = null, quiet: Boolean = false, dictation: String? = null, source: ActSource? = null) {
+        val r = remote
+        if (r != null) {
+            if (source == null) r.send(text, images, files, quiet)
+            else {
+                // A tap already queued for this button must not queue a second instruction.
+                if (tapsQueued.putIfAbsent(tapId(source), true) != null) return
+                val at = System.currentTimeMillis()
+                scope.launch {
+                    // Measured to itself: the row carries "sending" before the agent is asked, so the state survives a restart.
+                    if (!tapStateSafely(source, ChatAct.SENDING, at)) {
+                        // The tap could not be recorded, so it is not sent: the button stays tappable and invites a retry.
+                        tapsQueued.remove(tapId(source))
+                        return@launch
+                    }
+                    r.sendAct(text, images, files, quiet,
+                        onAccepted = { scope.launch { tapAccepted(source); tapsQueued.remove(tapId(source)) } },
+                        onFailed = { scope.launch { tapFailed(source); tapsQueued.remove(tapId(source)) } })
+                }
+            }
+            return
+        }
+        // A tap on a drawn button is data the moment it happens: it is written before the turn is queued (inside the
+        // lazy job, after the previous message settles), so the durable state follows the turn instead of racing it.
+        val clean = com.past9.phoneaos.remote.Outgoing.words(text, images, files)
+        if (clean == null) {
+            if (source != null) scope.launch { tapFailed(source) }
+            return
+        }
         // A question card is waiting and the user typed instead of tapping: the typed words ARE the answer.
         // Before, the message queued behind the open question and nothing happened.
         if (fromCall == null && !quiet && images.isEmpty() && files.isEmpty() && mainQuestions.isNotEmpty()) {
@@ -685,15 +733,207 @@ class AgentRuntime(
             }
         }
         // Messages are admitted one at a time, in the order sent: each decides against the newest line of work, so rapid ones chain.
+        // A tap already queued stays one instruction: the screen's bridge releases after 6 s, this does not.
+        if (source != null && tapsQueued.putIfAbsent(tapId(source), true) != null) return
+        // The row says "sending" now, not when the queue reaches it: a restart mid-wait must not reopen the button.
+        // Both writes stamp the moment of the tap, so a late one can never reopen a button a fast turn already failed.
+        val at = System.currentTimeMillis()
+        // The one write of this tap: it starts now for the screen, and the turn waits for it before being counted.
+        val recorded: kotlinx.coroutines.Deferred<Boolean>? = if (source != null) scope.async { tapStateSafely(source, ChatAct.SENDING, at) } else null
         var prev: Job? = null
-        val j = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { prev?.join(); admit(clean, images, files, voiceReply, fromCall, quiet, dictation) }
+        val j = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            prev?.join()
+            // Inside the chain: the write has landed before the turn starts, and a failed write stops the turn here.
+            if (recorded != null && !recorded.await()) return@launch
+            admit(clean, images, files, voiceReply, fromCall, quiet, dictation, source)
+        }
         prev = admitTail.getAndSet(j)
-        turnJobs += j; j.invokeOnCompletion { turnJobs.remove(j) }
+        turnJobs += j; j.invokeOnCompletion { turnJobs.remove(j); if (source != null) tapsQueued.remove(tapId(source)) }
         j.start()
     }
 
+    /** The tap reached an agent: the button says so for good, and the chat keeps one "You chose: …" line for it. */
+    private suspend fun tapAccepted(source: ActSource?) {
+        if (source == null) return
+        // Paired, the drawn rows live in the computer's mirror (MainActivity reads `remote?.db`), so the tap is written there.
+        val chat = tapRows().chat()
+        // The row this tap belongs to is gone: a line about it would point at nothing.
+        if (runCatching { chat.get(source.itemId) }.getOrNull() == null) return
+        // The line reports a tap the row says was taken: when the state cannot be written, no line is left behind
+        // pointing at a button that still invites the tap again.
+        if (setTapState(source, ChatAct.SENT) != TapWrite.WROTE) return
+        val meta = JSONObject().put("of", source.itemId).put("key", source.key)
+        val already = runCatching { chat.choiceOf(source.itemId, source.key) }.getOrNull()
+        if (already == null) runCatching {
+            chat.insert(ChatItem(kind = "choice", text = ChatAct.choiceText(source.label), meta = meta.toString()))
+        }.onFailure { com.past9.phoneaos.ui.AppNotice.say(context.getString(com.past9.phoneaos.R.string.chat_choice_failed)) }
+    }
+
+    /** The turn never got there: the button invites the tap again, and no line is left claiming it worked. */
+    private suspend fun tapFailed(source: ActSource?) {
+        if (source != null) runCatching { setTapState(source, ChatAct.FAILED) }
+    }
+
+    private enum class TapWrite { WROTE, REFUSED, FAILED }
+
+    /** The write a tap has to survive. A row that is gone or a DB failure returns FAILED (the screen says so); a tap
+     *  already settled or still running returns REFUSED (no notice, the button is already latched). */
+    private suspend fun tapStateSafely(source: ActSource, state: String, at: Long = System.currentTimeMillis()): Boolean {
+        val outcome = try { setTapState(source, state, at) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { TapWrite.FAILED }
+        return when (outcome) {
+            TapWrite.WROTE -> true
+            TapWrite.REFUSED -> false
+            TapWrite.FAILED -> {
+                ChatAct.refused(source.itemId, source.key)
+                com.past9.phoneaos.ui.AppNotice.sayOnce(context.getString(com.past9.phoneaos.R.string.chat_tap_failed))
+                false
+            }
+        }
+    }
+
+    /** The store the drawn chat rows live in: the computer's mirror when paired, the phone's own otherwise. */
+    private fun tapRows(): com.past9.phoneaos.data.AppDb =
+        (remote as? com.past9.phoneaos.remote.RemoteSession)?.db ?: db
+
+    private suspend fun setTapState(source: ActSource, state: String, at: Long = System.currentTimeMillis()): TapWrite {
+        val paired = (remote as? com.past9.phoneaos.remote.RemoteSession)?.db
+        return if (paired == null) metaLock.withLock {
+            try {
+                val row = db.chat().get(source.itemId) ?: return@withLock TapWrite.FAILED
+                val meta = JSONObject(row.meta)
+                if (tapBlocked(ChatAct.state(meta.toString(), source.key), state, at)) return@withLock TapWrite.REFUSED
+                ChatAct.mark(meta, source.key, state, at)
+                db.chat().update(row.copy(meta = meta.toString()))
+                TapWrite.WROTE
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { TapWrite.FAILED }
+        } else try {
+            val chat = paired.chat()
+            val row = chat.get(source.itemId) ?: return TapWrite.FAILED
+            val meta = JSONObject(row.meta)
+            if (tapBlocked(ChatAct.state(meta.toString(), source.key), state, at)) return TapWrite.REFUSED
+            ChatAct.mark(meta, source.key, state, at)
+            chat.update(row.copy(meta = meta.toString()))
+            TapWrite.WROTE
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { TapWrite.FAILED }
+    }
+
+    /** Writes are ordered by the moment of the tap: a late older write never reopens a failed/sent button, and a tap on
+     *  a button already sent (or still in flight) is not a second instruction. */
+    private fun tapBlocked(had: ActState?, state: String, at: Long): Boolean {
+        if (had != null && had.at > at) return true
+        if (state != ChatAct.SENDING || had == null) return false
+        if (had.state == ChatAct.SENT) return true
+        return had.state == ChatAct.SENDING && ChatAct.effective(had, at) == ChatAct.SENDING
+    }
+
+    /** What one delete captured, enough to put the same rows back with the same ids. */
+    data class DeletedTurn(val items: List<ChatItem>, val turns: List<TurnRow>)
+
+    private data class Resend(val userRow: Long, val again: Boolean)
+
+    /**
+     * Retry/Regenerate: reuse the user's own row instead of sending its text again. Null-when-refused is not used:
+     * false means the row is gone or the chat is busy, and nothing was written.
+     */
+    suspend fun resend(userItemId: Long, again: Boolean): Boolean {
+        val row = resendTarget(userItemId) ?: return false
+        val images = imagesOf(row)
+        launchMain {
+            turnLock.withLock {
+                val next = db.chat().nextUserAfter(userItemId)
+                if (again) {
+                    db.chat().deleteAnswersBetween(userItemId, next?.id ?: Long.MAX_VALUE)
+                    db.chat().choicesOf(userItemId, next?.id ?: Long.MAX_VALUE).forEach { db.chat().delete(it.id) }
+                    db.chat().turnsOf(userItemId).forEach { db.chat().deleteTurn(it.id) }
+                } else {
+                    // A retry keeps the partial work; only the failure lines of this exchange go away.
+                    db.chat().itemsBetween(userItemId, next?.id ?: Long.MAX_VALUE)
+                        .filter { it.kind == "notice" && runCatching { JSONObject(it.meta).optBoolean("error") }.getOrDefault(false) }
+                        .forEach { db.chat().delete(it.id) }
+                }
+                mainLine.userText = row.text
+                runTurn(row.text, images, fromUser = true, replyTo = userItemId, group = userItemId, resend = Resend(userItemId, again))
+            }
+        }
+        return true
+    }
+
+    /**
+     * Edit the user's own message and run the exchange again in place. The row keeps its id and time; the attachment
+     * suffix stays because only the visible body is replaced. Blank, unchanged and busy edits write nothing.
+     */
+    suspend fun editAndResend(userItemId: Long, text: String): Boolean {
+        val clean = text.trim()
+        if (clean.isEmpty()) return false
+        val row = resendTarget(userItemId) ?: return false
+        val markers = listOf(
+            "\n\n[Attached document:",
+            "\n\n[Shared with you",
+            com.past9.phoneaos.assist.AssistMessage.MARK,
+        )
+        val cut = markers.map { row.text.indexOf(it) }.filter { it >= 0 }.minOrNull()
+        val body = if (cut == null) row.text else row.text.substring(0, cut)
+        val suffix = if (cut == null) "" else row.text.substring(cut)
+        if (clean == body.trim()) return false
+        val images = imagesOf(row)
+        val meta = runCatching { JSONObject(row.meta) }.getOrDefault(JSONObject()).put("editedAt", System.currentTimeMillis())
+        val edited = row.copy(text = clean + suffix, meta = meta.toString())
+        launchMain {
+            turnLock.withLock {
+                db.chat().update(edited)
+                val next = db.chat().nextUserAfter(userItemId)
+                db.chat().deleteAnswersBetween(userItemId, next?.id ?: Long.MAX_VALUE)
+                db.chat().choicesOf(userItemId, next?.id ?: Long.MAX_VALUE).forEach { db.chat().delete(it.id) }
+                db.chat().turnsOf(userItemId).forEach { db.chat().deleteTurn(it.id) }
+                mainLine.userText = edited.text
+                runTurn(edited.text, images, fromUser = true, replyTo = userItemId, group = userItemId, resend = Resend(userItemId, true))
+            }
+        }
+        return true
+    }
+
+    private suspend fun resendTarget(userItemId: Long): ChatItem? {
+        if (remote != null || com.past9.phoneaos.remote.RemoteHub.session.value != null) return null
+        if (_status.value.working || helpers.isNotEmpty() || mainQuestions.isNotEmpty() || mainPending.get() > 0) return null
+        return db.chat().get(userItemId)?.takeIf { it.kind == "user" }
+    }
+
+    private fun imagesOf(row: ChatItem): List<String> = runCatching {
+        val a = JSONObject(row.meta).optJSONArray("images") ?: return@runCatching emptyList()
+        (0 until a.length()).map { a.getString(it) }
+    }.getOrDefault(emptyList())
+
+    /** Delete one exchange (the user row and what answered it), with what it takes to undo. */
+    suspend fun deleteTurn(userItemId: Long): DeletedTurn? {
+        if (remote != null || com.past9.phoneaos.remote.RemoteHub.session.value != null) return null
+        if (_status.value.working || helpers.isNotEmpty() || mainQuestions.isNotEmpty() || mainPending.get() > 0) return null
+        val row = db.chat().get(userItemId)?.takeIf { it.kind == "user" } ?: return null
+        val next = db.chat().nextUserAfter(userItemId)
+        // A "You chose" line reports a turn by its `meta.of`, not by its id: it can land after a later user row, so
+        // the id range alone would leave it behind.
+        val swept = db.chat().choicesOf(userItemId, next?.id ?: Long.MAX_VALUE)
+        val items = (listOf(row) + db.chat().itemsBetween(userItemId, next?.id ?: Long.MAX_VALUE) + swept)
+            .distinctBy { it.id }.filter { it.kind != "branch" }
+        val turns = db.chat().turnsOf(userItemId)
+        db.withTransaction {
+            items.forEach { db.chat().delete(it.id) }
+            turns.forEach { db.chat().deleteTurn(it.id) }
+        }
+        Log.d("AgentRuntime", "deleteTurn $userItemId: ${items.size} items, ${turns.size} turns")
+        return DeletedTurn(items, turns)
+    }
+
+    /** Put a deleted exchange back with the same ids. */
+    suspend fun restoreTurn(deleted: DeletedTurn) {
+        db.withTransaction {
+            deleted.items.forEach { db.chat().insert(it) }
+            deleted.turns.forEach { db.chat().insertTurn(it) }
+        }
+        Log.d("AgentRuntime", "restoreTurn: ${deleted.items.size} items, ${deleted.turns.size} turns")
+    }
+
     /** Put the user's message in the chat, then either run it as a turn, or (work is already running) fork a branch for it. */
-    private suspend fun admit(caption: String, images: List<String>, files: List<String>, voiceReply: Boolean, fromCall: String?, quiet: Boolean = false, dictation: String? = null) {
+    private suspend fun admit(caption: String, images: List<String>, files: List<String>, voiceReply: Boolean, fromCall: String?, quiet: Boolean = false, dictation: String? = null, source: ActSource? = null) {
         var clean = caption
         // Instant send: the caption is in the chat now; the whole take is written down here (own key) and replaces it in place
         // BEFORE the agent reads the message (it waits at most the take's cap), never the other way round.
@@ -727,19 +967,26 @@ class AgentRuntime(
             else heard
         if (target == null || rel == null) {
             mainLine.userText = heard
-            launchMain { turnLock.withLock { runTurn(forModel, images, replyTo = origin) } }
+            launchMain { turnLock.withLock { runTurn(forModel, images, replyTo = origin, group = origin ?: 0, source = source) } }
             return
         }
         // "ok thanks": no agent is worth forking for it. The running line just hears it.
-        if (rel == Relation.ACK) { target.notes += "[The user also said, no action needed] $clean"; pendingAdd("[The user said \"$clean\" while you worked. No action needed.]"); return }
+        if (rel == Relation.ACK) {
+            target.notes += "[The user also said, no action needed] $clean"
+            pendingAdd("[The user said \"$clean\" while you worked. No action needed.]")
+            // NonCancellable: a stop() cancels this coroutine, and a Room write in a cancelled one never lands.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { tapAccepted(source) }
+            return
+        }
         // Cost: never more than a few branches working at once; the rest wait their turn, in order.
         while (activeLines.values.count { it.id != "main" } >= Branching.MAX_BRANCHES) kotlinx.coroutines.delay(100)
         val parent = activeLines.values.maxByOrNull { it.seq } ?: target
-        startBranch(parent, rel, clean.ifEmpty { com.past9.phoneaos.remote.Outgoing.label(images, files) }, forModel, images, origin ?: 0)
+        startBranch(parent, rel, clean.ifEmpty { com.past9.phoneaos.remote.Outgoing.label(images, files) }, forModel, images, origin ?: 0, source)
     }
 
     /** Fork the running line's current state into a new agent that starts on the new message at once. */
-    private suspend fun startBranch(parent: Line, rel: Relation, text: String, forModel: String, images: List<String>, originId: Long) {
+    private suspend fun startBranch(parent: Line, rel: Relation, text: String, forModel: String, images: List<String>, originId: Long,
+                                     source: ActSource? = null) {
         val itemId = db.chat().insert(ChatItem(kind = "branch", text = text, meta = JSONObject().put("state", "running").put("relation", rel.word)
             .put("parent", parent.id).put("origin", originId).put("startedAt", System.currentTimeMillis()).toString()))
         val line = Line("b$itemId", lineSeq.incrementAndGet()).also { it.userText = text }
@@ -758,8 +1005,19 @@ class AgentRuntime(
             b.adopt = parent.id == "main"
         }
         val j = launchTurn {
-            try { runBranchTurn(b, forModel, images, first = true, base = base, parentSession = parentSession) }
-            finally { endBranchTurn(b) }
+            try {
+                runBranchTurn(b, forModel, images, first = true, base = base, parentSession = parentSession)
+            } finally {
+                // In the finally: a stop() cancels runBranchTurn, and a settle placed after the block would never run.
+                val cancelled = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isCancelled == true
+                endBranchTurn(b)
+                // A tap that forked a branch is settled only once that branch has run: a branch that failed or was
+                // stopped must leave the button tappable, with no "You chose" line claiming it worked (same rule as
+                // the main turn). NonCancellable: a Room write in a cancelled coroutine never lands.
+                if (source != null) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    if (b.outcome == "done" && !cancelled) tapAccepted(source) else tapFailed(source)
+                }
+            }
         }
         line.job = j
     }
@@ -838,8 +1096,9 @@ class AgentRuntime(
                 b.outcome = if (line.supersededBy != null) "superseded" else "stopped"
                 if (line.supersededBy == null) db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_stopped), meta = JSONObject().put("branch", b.item).toString()))
             } catch (e: Exception) {
-                b.outcome = "failed"; b.error = friendlyError(e)
-                db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_branch_failed, b.userText.take(50), friendlyError(e)), meta = JSONObject().put("error", true).put("branch", b.item).toString()))
+                noteStall(context, e)
+                b.outcome = "failed"; b.error = friendlyError(e, context)
+                db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_branch_failed, b.userText.take(50), b.error), meta = errorMeta(e).put("branch", b.item).toString()))
             } finally {
                 // A side thread's answer tells them too, when they are not looking at the chat (issue #15).
                 turnEnded(b.turn)
@@ -919,7 +1178,7 @@ class AgentRuntime(
      */
     private suspend fun mergeBranches() = turnLock.withLock {
         if (activeLines.isNotEmpty()) return@withLock
-        val rows = db.chat().all().first().filter { it.kind == "branch" }.sortedBy { JSONObject(it.meta).optLong("origin") }
+        val rows = db.chat().branches().sortedBy { JSONObject(it.meta).optLong("origin") }
         val sub = settings.state.value.mode == PowerMode.SUBSCRIPTION && subscription?.ready == true
         for (row in rows) {
             val m = JSONObject(row.meta)
@@ -929,7 +1188,7 @@ class AgentRuntime(
             val delta = db.chat().recentTurns("branch-${row.id}", 500).reversed().mapNotNull { runCatching { Msg.fromJson(JSONObject(it.json)) }.getOrNull() }
             var (steps, said) = Branching.digest(delta)
             if (delta.isEmpty()) {
-                val mine = db.chat().all().first().filter { JSONObject(it.meta).optLong("branch") == row.id }
+                val mine = db.chat().withMetaLike("%\"branch\":${row.id}%").filter { JSONObject(it.meta).optLong("branch") == row.id }
                 steps = mine.filter { it.kind == "activity" }.map { it.text }
                 said = mine.filter { it.kind == "agent" }.map { it.text }
             }
@@ -982,7 +1241,7 @@ class AgentRuntime(
         turnJobs.forEach { it.cancel() }
         helpers.values.forEach { it.job.cancel() }
         inbox.clear()
-        pending.values.forEach { it.cancel() }; pending.clear(); mainQuestions.clear()
+        pending.values.forEach { it.cancel() }; pending.clear(); mainQuestions.clear(); publishPending()
         escalations.values.forEach { it.result.cancel() }; escalations.clear(); redirects.clear()
         _status.value = AgentStatus(helpers = helpers.size)
     }
@@ -998,7 +1257,7 @@ class AgentRuntime(
     fun dismissHelper(id: Long) {
         remote?.let { it.dismissHelper(id); return }
         helpers[id]?.job?.cancel()
-        scope.launch { db.chat().get(id)?.let { cur -> com.past9.phoneaos.ui.HelperLive.dismissed(cur)?.let { runCatching { db.chat().update(it) } } } }
+        scope.launch { db.chat().get(id)?.let { cur -> com.past9.phoneaos.ui.HelperLive.dismissed(cur, context.resources)?.let { runCatching { db.chat().update(it) } } } }
     }
 
     /** The question card the agent is waiting on right now, if any (newest first). */
@@ -1006,36 +1265,58 @@ class AgentRuntime(
 
     /** The user tapped an option on a question card (in the app or on a notification). */
     fun answer(itemId: Long, option: String) {
+        // The shade's copy is answered whether the turn is local or on the paired computer.
+        com.past9.phoneaos.system.AndroidPhone.clear(context, itemId)
         remote?.let { it.answer(itemId, option); return }
+        // Taking the deferred out first is what makes one tap one answer: `pending` is the only proof the agent
+        // is still waiting, and it lives in memory, so a second tap, a replay from the shade or the watch, or a
+        // tap after the app was killed finds nothing. The card then stays unanswered instead of showing a chip
+        // the agent never received.
+        val waiting = pending.remove(itemId)
+        if (waiting == null) {
+            mainQuestions.remove(itemId); publishPending()
+            com.past9.phoneaos.ui.AppNotice.sayOnce(context.getString(com.past9.phoneaos.R.string.question_no_longer_waiting))
+            return
+        }
         scope.launch {
-            val row = db.chat().get(itemId)
-            if (row != null) {
-                val meta = JSONObject(row.meta).put("answer", option)
-                db.chat().update(row.copy(meta = meta.toString()))
-                // A focus check-in carries its session: the answer is the outcome the history records, and
-                // "stuck" asks the agent for a real next step instead of leaving the person with the question.
-                val focusId = meta.optLong("focus", 0L)
-                if (focusId > 0L) {
-                    val outcome = when (option) {
-                        context.getString(com.past9.phoneaos.R.string.focus_advanced) -> "advanced"
-                        context.getString(com.past9.phoneaos.R.string.focus_stuck) -> "stuck"
-                        context.getString(com.past9.phoneaos.R.string.focus_partial) -> "partial"
-                        else -> null
-                    }
-                    if (outcome != null) {
-                        db.focus().session(focusId)?.let { s -> db.focus().update(s.copy(outcome = outcome)) }
-                    }
-                    if (outcome == "stuck") {
-                        val helped = runCatching {
-                            runBackground("Focus help", "A focus block just ended and the person says they are stuck. " +
-                                "Give one concrete next step of at most two sentences, in their language, for: " +
-                                meta.optString("label").ifBlank { context.getString(com.past9.phoneaos.R.string.focus_title) })
-                        }.getOrNull()?.trim()
-                        if (!helped.isNullOrBlank()) db.chat().insert(ChatItem(kind = "agent", text = helped))
-                    }
-                }
+            // The agent is answered even if the row cannot be written: a hung turn is worse than a lost chip.
+            try { recordAnswer(itemId, option) } finally {
+                mainQuestions.remove(itemId); publishPending(); waiting.complete(option)
             }
-            pending.remove(itemId)?.complete(option); mainQuestions.remove(itemId)
+        }
+    }
+
+    /** Writes the chip and follows a focus check-in; only called when the question was still open. */
+    private suspend fun recordAnswer(itemId: Long, option: String) {
+        val row = db.chat().get(itemId) ?: return
+        val meta = JSONObject(row.meta)
+        // A focus check-in carries its session: the answer is the outcome the history records, and
+        // "stuck" asks the agent for a real next step instead of leaving the person with the question.
+        val focusId = meta.optLong("focus", 0L)
+        // The agent is answered either way (see `answer`), but a card that cannot record the chip would keep
+        // showing the buttons: say so instead of leaving the screen claiming nothing happened.
+        if (!setMeta(itemId) { it.put("answer", option) }) {
+            com.past9.phoneaos.ui.AppNotice.say(context.getString(com.past9.phoneaos.R.string.chat_answer_failed))
+        }
+        if (focusId <= 0L) return
+        val outcome = when (option) {
+            context.getString(com.past9.phoneaos.R.string.focus_advanced) -> "advanced"
+            context.getString(com.past9.phoneaos.R.string.focus_stuck) -> "stuck"
+            context.getString(com.past9.phoneaos.R.string.focus_partial) -> "partial"
+            else -> null
+        }
+        if (outcome != null) {
+            db.focus().session(focusId)?.let { s -> db.focus().update(s.copy(outcome = outcome)) }
+        }
+        if (outcome == "stuck") {
+            val helped = runCatching {
+                runBackground("Focus help", "A focus block just ended and the person says they are stuck. " +
+                    "Give one concrete next step of at most two sentences, in their language, for: " +
+                    meta.optString("label").ifBlank { context.getString(com.past9.phoneaos.R.string.focus_title) })
+            }.getOrNull()?.trim()
+            // Marked as routine output: it is not the main line's answer, so Regenerate is not offered on it.
+            if (!helped.isNullOrBlank()) db.chat().insert(ChatItem(kind = "agent", text = helped,
+                meta = JSONObject().put("routine", "Focus help").toString()))
         }
     }
 
@@ -1110,61 +1391,84 @@ class AgentRuntime(
         if (settings.state.value.composioEnabled && com.past9.phoneaos.tools.ComposioConnect.isConsumerKey(k)) com.past9.phoneaos.tools.ComposioConnect.ensureLoaded(k)
     }
 
-    private suspend fun runTurn(userText: String, images: List<String> = emptyList(), fromUser: Boolean = true, replyTo: Long? = null) {
-        ensureAppTools()
-        if (fromUser) { mainBudget.used = 0; mainLine.calls.used = 0 }
-        mainTurn.origin = replyTo; mainTurn.late = !fromUser
-        mainTurn.lastSaid = null
-        if (settings.state.value.mode == PowerMode.SUBSCRIPTION && subscription?.ready == true) return runSubscriptionTurn(userText, subscription!!, images)
-        val route = try { routed(com.past9.phoneaos.data.ModelRoute.CHAT) } catch (e: RouteFailure) {
-            // The route is saved but cannot be used: this message fails, with the reason, and nothing else answers it.
-            val why = e.message.orEmpty()
-            db.chat().insert(ChatItem(kind = "notice", text = why, meta = JSONObject().put("error", true).toString()))
-            phone.replyPosted(why)
-            return
-        }
-        val provider = if (route != null) routedProvider(route) else providerFactory(settings)
-        if (provider == null) {
-            val why = if (settings.state.value.mode == PowerMode.SUBSCRIPTION)
-                context.getString(com.past9.phoneaos.R.string.rt_sub_not_setup, settings.state.value.subKind.label) else context.getString(com.past9.phoneaos.R.string.rt_add_key)
-            db.chat().insert(ChatItem(kind = "notice", text = why))
-            // Nothing started, so nothing will end: tell them now instead of leaving the phone quiet (issue #15).
-            phone.replyPosted(why)
-            return
-        }
-        _status.value = _status.value.copy(working = true, label = "Thinking")
-        phone.workStarted()
-        mainLine.job = kotlin.coroutines.coroutineContext[Job]; mainLine.supersededBy = null
-        val history = loadHistory("main")
-        val first = Msg.user(userText, images)
-        history += first; db.chat().insertTurn(TurnRow(thread = "main", json = first.toJson().toString()))
-        mainLine.snapshot = history.toList()
-        val ctx = ChatContext("main", interactive = true)
+    private suspend fun runTurn(userText: String, images: List<String> = emptyList(), fromUser: Boolean = true, replyTo: Long? = null,
+                                group: Long = 0, resend: Resend? = null, source: ActSource? = null) {
+        // The tap is settled exactly once, in the finally that wraps the WHOLE turn: a Stop (or a correction closing
+        // the line) cancels this coroutine, and a Room write in a cancelled one never lands, so settling only around
+        // the model call left "sending" behind whenever the cancellation landed before it (ensureAppTools, routed,
+        // loadHistory). NonCancellable makes the settlement outlive that cancellation (agent/ChatAct.kt).
+        var accepted = false
         try {
-            val s = settings.state.value
-            onRoute(route) { AgentLoop(provider, route?.model ?: s.model, tools()).run(systemPrompt(userText), history, ctx,
-                onEvent = { e ->
-                    when (e) {
-                        is AgentEvent.Thinking -> _status.value = _status.value.copy(working = true, label = if (e.step == 1) "Thinking" else "Working")
-                        is AgentEvent.Said -> say(e.text)
-                        is AgentEvent.ToolStarted -> _status.value = _status.value.copy(label = labelFor(e.call.name))
-                        is AgentEvent.ToolFinished -> {}
-                    }
-                },
-                onAppend = { m -> db.chat().insertTurn(TurnRow(thread = "main", json = m.toJson().toString())); mainLine.snapshot = history.toList() },
-                incoming = { generateSequence { mainLine.notes.poll() }.toList() }) }
-        } catch (e: CancellationException) {
-            // A correction closed this line: its work is kept, and the branch that replaced it carries on. That isn't "Stopped".
-            if (mainLine.supersededBy == null) db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_stopped)))
-        } catch (e: Exception) {
-            // It failed while nobody was watching: the failure IS what this turn has to tell them (issue #15).
-            val why = friendlyError(e)
-            mainTurn.lastSaid = why
-            db.chat().insert(ChatItem(kind = "notice", text = why, meta = JSONObject().put("error", true).toString()))
+            ensureAppTools()
+            if (fromUser) { mainBudget.used = 0; mainLine.calls.used = 0 }
+            mainTurn.origin = replyTo; mainTurn.late = !fromUser
+            mainTurn.lastSaid = null
+            if (settings.state.value.mode == PowerMode.SUBSCRIPTION && subscription?.ready == true) {
+                accepted = runSubscriptionTurn(userText, subscription!!, images)
+                return
+            }
+            val route = try { routed(com.past9.phoneaos.data.ModelRoute.CHAT) } catch (e: RouteFailure) {
+                // The route is saved but cannot be used: this message fails, with the reason, and nothing else answers it.
+                val why = e.message.orEmpty()
+                db.chat().insert(ChatItem(kind = "notice", text = why, meta = JSONObject().put("error", true).toString()))
+                phone.replyPosted(why)
+                return
+            }
+            val provider = if (route != null) routedProvider(route) else providerFactory(settings)
+            if (provider == null) {
+                val why = if (settings.state.value.mode == PowerMode.SUBSCRIPTION)
+                    context.getString(com.past9.phoneaos.R.string.rt_sub_not_setup, settings.state.value.subKind.label) else context.getString(com.past9.phoneaos.R.string.rt_add_key)
+                db.chat().insert(ChatItem(kind = "notice", text = why))
+                // Nothing started, so nothing will end: tell them now instead of leaving the phone quiet (issue #15).
+                phone.replyPosted(why)
+                return
+            }
+            _status.value = _status.value.copy(working = true, label = "Thinking")
+            phone.workStarted()
+            mainLine.job = kotlin.coroutines.coroutineContext[Job]; mainLine.supersededBy = null
+            val history = loadHistory("main")
+            val first = if (resend != null && !resend.again && db.chat().turnsOf(resend.userRow).isNotEmpty()) Msg.user(RETRY_NOTE)
+                else Msg.user(userText, images)
+            history += first
+            db.chat().insertTurn(TurnRow(thread = "main", json = first.toJson().toString(), chatId = resend?.userRow ?: group))
+            mainLine.snapshot = history.toList()
+            val ctx = ChatContext("main", interactive = true)
+            var ok = false
+            try {
+                val s = settings.state.value
+                onRoute(route) { AgentLoop(provider, route?.model ?: s.model, tools()).run(systemPrompt(userText), history, ctx,
+                    onEvent = { e ->
+                        when (e) {
+                            is AgentEvent.Thinking -> _status.value = _status.value.copy(working = true, label = if (e.step == 1) "Thinking" else "Working")
+                            is AgentEvent.Said -> say(e.text)
+                            is AgentEvent.ToolStarted -> _status.value = _status.value.copy(label = labelFor(e.call.name))
+                            is AgentEvent.ToolFinished -> {}
+                        }
+                    },
+                    onAppend = { m -> db.chat().insertTurn(TurnRow(thread = "main", json = m.toJson().toString(), chatId = resend?.userRow ?: group)); mainLine.snapshot = history.toList() },
+                    incoming = { generateSequence { mainLine.notes.poll() }.toList() }) }
+                ok = true
+            } catch (e: CancellationException) {
+                // A correction closed this line: its work is kept, and the branch that replaced it carries on. That isn't "Stopped".
+                if (mainLine.supersededBy == null) db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_stopped)))
+            } catch (e: Exception) {
+                // It failed while nobody was watching: the failure IS what this turn has to tell them (issue #15).
+                noteStall(context, e)
+                val why = friendlyError(e, context)
+                mainTurn.lastSaid = why
+                db.chat().insert(ChatItem(kind = "notice", text = why, meta = errorMeta(e).toString()))
+            } finally {
+                lineEnded(mainLine)
+                turnEnded(mainTurn)
+                phone.workFinished()
+            }
+            accepted = ok
         } finally {
-            lineEnded(mainLine)
-            turnEnded(mainTurn)
-            phone.workFinished()
+            // The tap is settled once the turn is over, in the same place that wrote "sending": a failed or stopped
+            // turn leaves the button tappable again and no "You chose" line claiming it worked (agent/ChatAct.kt).
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                if (accepted) tapAccepted(source) else tapFailed(source)
+            }
         }
     }
 
@@ -1240,10 +1544,12 @@ class AgentRuntime(
         return r
     }
 
-    private suspend fun runSubscriptionTurn(userText: String, engine: SubscriptionEngine, images: List<String> = emptyList()) {
+    /** True when the harness turn actually ran and did not fail: the caller settles a card tap on it. */
+    private suspend fun runSubscriptionTurn(userText: String, engine: SubscriptionEngine, images: List<String> = emptyList()): Boolean {
         _status.value = _status.value.copy(working = true, label = "Thinking"); phone.workStarted()
         mainLine.job = kotlin.coroutines.coroutineContext[Job]; mainLine.supersededBy = null
         mainTurn.lastSaid = null
+        var ok = false
         try {
             var resume = settings.extra("claude_session")
             for (attempt in 1..2) {
@@ -1251,20 +1557,25 @@ class AgentRuntime(
                 // What finished branches did, written in front of this prompt (a harness session can't be edited from outside).
                 val merged = pendingPeek()
                 val prompt = if (merged.isEmpty()) userText else merged.joinToString("\n\n") + "\n\n" + userText
-                val r = consumeSub(engine.turn(prompt, systemPrompt(userText), resume, mcp.url, settings.localToken(), images, role = "main"), engine, mainTurn, resumed = resume != null)
+                val r = kotlinx.coroutines.withTimeoutOrNull(45 * 60_000) {
+                    consumeSub(engine.turn(prompt, systemPrompt(userText), resume, mcp.url, settings.localToken(), images, role = "main"), engine, mainTurn, resumed = resume != null)
+                } ?: throw TurnStalled(Stall.TOO_LONG, "ran longer than 45 min", 45 * 60_000)
+                ok = r.ok
                 // Only remember a conversation that actually worked, so a failed first turn can't poison the next.
                 if (r.ok && r.newSession != null) settings.setExtra("claude_session", r.newSession)
                 if (r.ok) pendingDrop(merged.size)
-                if (r.retry && attempt == 1) { settings.setExtra("claude_session", null); resume = null; continue }
+                if (r.retry && attempt == 1) { settings.setExtra("claude_session", null); resume = null; ok = false; continue }
                 break
             }
         } catch (e: CancellationException) {
             if (mainLine.supersededBy == null) db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_stopped)))
         } catch (e: Exception) {
-            val why = friendlyError(e)
+            noteStall(context, e)
+            val why = friendlyError(e, context)
             mainTurn.lastSaid = why
-            db.chat().insert(ChatItem(kind = "notice", text = why, meta = JSONObject().put("error", true).toString()))
+            db.chat().insert(ChatItem(kind = "notice", text = why, meta = errorMeta(e).toString()))
         } finally { lineEnded(mainLine); turnEnded(mainTurn); phone.workFinished() }
+        return ok
     }
 
     /** "API Error: 400 {...claude_code_version_too_old...}" -> a line the user can act on. */
@@ -1283,6 +1594,9 @@ class AgentRuntime(
     private val workerToolNames get() = tools(forHelper = true).map { it.spec.name }.toSet()
 
     // ---- helpers & routines -------------------------------------------------------------------
+
+    /** The helper rows this process is actually running, for the stuck-state check. */
+    fun liveHelperIds(): Set<Long> = helpers.keys.toSet()
 
     /** The models helpers can run on, each with what it's good for. Never empty: falls back to the one helper model. */
     fun helperRoster(): List<com.past9.phoneaos.data.HelperModel> {
@@ -1373,7 +1687,7 @@ class AgentRuntime(
         val pin = pins.agents.value.firstOrNull { it.lastHelper == id }
         val history = helperHistory[id] ?: pin?.let { pins.loadHistory(it.id).takeIf { h -> h.isNotEmpty() } } ?: mutableListOf(Msg.user(row.text))
         history += Msg.user(message)
-        setHelperMeta(id) { it.put("state", "working").put("pushes", it.optInt("pushes") + 1).put("startedAt", System.currentTimeMillis()).remove("endedAt") }
+        setMeta(id) { it.put("state", "working").put("pushes", it.optInt("pushes") + 1).put("startedAt", System.currentTimeMillis()).remove("endedAt") }
         db.chat().insert(ChatItem(kind = "activity", text = "Sent back: ${message.take(140)}", meta = JSONObject().put("tool", "agent").put("by", meta.optString("label")).put("helper", id).toString()))
         launchHelper(id, meta.optString("label").ifBlank { "Helper" }, history, message, helperSession[id], provider, sub, meta.optString("model"), brief = row.text)
         return "Helper #$id is back on it. Its new result will arrive as a message."
@@ -1387,10 +1701,12 @@ class AgentRuntime(
         db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_battery_tip)))
     }
 
-    /** One writer at a time: the step counter, the gate and the finish all edit the same row, and a read-modify-write that overlaps loses an edit. */
+    /** One writer at a time: the step counter, the gate, a button tap and the finish all edit the same row, and a read-modify-write that overlaps loses an edit. */
     private val metaLock = Mutex()
-    private suspend fun setHelperMeta(itemId: Long, edit: (JSONObject) -> Unit) = metaLock.withLock {
-        db.chat().get(itemId)?.let { row -> db.chat().update(row.copy(meta = JSONObject(row.meta).also(edit).toString())) }
+    private suspend fun setMeta(itemId: Long, edit: (JSONObject) -> Unit): Boolean = metaLock.withLock {
+        val row = db.chat().get(itemId) ?: return@withLock false
+        db.chat().update(row.copy(meta = JSONObject(row.meta).also(edit).toString()))
+        true
     }
 
     /** Words a helper uses when it gives up. Usually it can do it; it needs sending back. */
@@ -1439,7 +1755,7 @@ class AgentRuntime(
             else -> EscalationGate.Triage.PushBack(message)
         }
         if (!e.result.complete(t)) return "Helper #${e.helperId}'s request was already decided."
-        if (t is EscalationGate.Triage.PushBack) setHelperMeta(e.helperId) { it.put("gatePushes", it.optInt("gatePushes") + 1) }
+        if (t is EscalationGate.Triage.PushBack) setMeta(e.helperId) { it.put("gatePushes", it.optInt("gatePushes") + 1) }
         val logged = when (t) { is EscalationGate.Triage.Forward -> "forwarded"; is EscalationGate.Triage.Answer -> "self_answered"; else -> "pushed_back" }
         escalationLog.add(EscalationLog.entry(e.helperId, e.label, e.kind, e.question, logged, message, if (t is EscalationGate.Triage.Forward) t.needs else "", pushes))
         val name = agentName()
@@ -1485,7 +1801,7 @@ class AgentRuntime(
             session = helperSession[helper] ?: already?.session, pinnedAt = already?.pinnedAt ?: System.currentTimeMillis(),
             jobs = already?.jobs ?: listOf(java.time.Instant.ofEpochMilli(meta.optLong("startedAt", row.createdAt)).atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMM")) + ": " + label)))
         pins.saveHistory(id, history)
-        setHelperMeta(helper) { it.put("pinned", id).put("pinnedName", name) }
+        setMeta(helper) { it.put("pinned", id).put("pinnedName", name) }
         return "Pinned \"$name\" (from #$helper). When a job fits, send it there: delegate with agents [\"$name\"]. It keeps its whole context."
     }
 
@@ -1523,14 +1839,15 @@ class AgentRuntime(
             if (sub == null) HelperCheckpoint.replace(db, itemId, history)
             result = if (sub != null) runSubHelper(itemId, prompt, sys, resume, sub, model) else
                 AgentLoop(provider!!, model, tools(forHelper = true), maxSteps = 120).run(sys, history, ctx, onEvent = { e ->
-                    if (e is AgentEvent.ToolStarted) setHelperMeta(itemId) { it.put("now", labelFor(e.call.name)) }
-                    if (e is AgentEvent.Thinking) setHelperMeta(itemId) { it.put("steps", it.optInt("steps") + 1).put("lastStepAt", System.currentTimeMillis()) }
+                    if (e is AgentEvent.ToolStarted) setMeta(itemId) { it.put("now", labelFor(e.call.name)) }
+                    if (e is AgentEvent.Thinking) setMeta(itemId) { it.put("steps", it.optInt("steps") + 1).put("lastStepAt", System.currentTimeMillis()) }
                 }, onAppend = { m -> HelperCheckpoint.append(db, itemId, m) }, incoming = { steerInbox[itemId]?.let { q -> generateSequence { q.poll() }.toList() }.orEmpty() })
             state = "done"
         } catch (e: CancellationException) {
             state = "stopped"; result = "Stopped before it finished."
         } catch (e: Exception) {
-            result = friendlyError(e)
+            noteStall(context, e)
+            result = friendlyError(e, context)
         } catch (t: Throwable) {
             // An Error (out of memory, a missing class...) in this helper ends this helper only; the others carry on.
             Crashes.record(context, "helper #$itemId \"$label\": ${t::class.java.simpleName} ${t.message}", t)
@@ -1549,7 +1866,7 @@ class AgentRuntime(
                         jobs = (if (pin.jobs.lastOrNull() == job) pin.jobs else pin.jobs + job).takeLast(12)))
                 }
                 var pushes = 0
-                setHelperMeta(itemId) { pushes = it.optInt("pushes"); it.put("state", state).put("result", result.take(6000)).put("endedAt", System.currentTimeMillis()).remove("now") }
+                setMeta(itemId) { pushes = it.optInt("pushes"); it.put("state", state).put("result", result.take(6000)).put("endedAt", System.currentTimeMillis()).remove("now") }
                 helpers.remove(itemId); helperCtx.remove(itemId); refreshHelpers()
                 // A helper a branch started reports back to THAT branch, not the main line.
                 val branchId = helperBranch[itemId]
@@ -1595,11 +1912,11 @@ class AgentRuntime(
         var last = ""; var error: String? = null; var ok = false
         engine.turn(prompt, sys, resume, mcp.url + "/h/$itemId", settings.localToken(), emptyList(), model.ifBlank { null }, role = "helper").collect { e ->
             when (e.optString("type")) {
-                "session" -> e.optString("id").takeIf { it.isNotBlank() }?.let { helperSession[itemId] = it; setHelperMeta(itemId) { m -> m.put("session", it) } }
+                "session" -> e.optString("id").takeIf { it.isNotBlank() }?.let { helperSession[itemId] = it; setMeta(itemId) { m -> m.put("session", it) } }
                 "text" -> e.optString("text").takeIf { it.isNotBlank() }?.let { last = it }
                 "tool" -> {
                     val name = e.optString("name")
-                    setHelperMeta(itemId) { it.put("now", labelFor(name)) }
+                    setMeta(itemId) { it.put("now", labelFor(name)) }
                     if (workerToolNames.none { it == name }) db.chat().insert(ChatItem(kind = "activity", text = describeExternalTool(name, e.optString("detail")),
                         meta = JSONObject().put("tool", toolGroup(name)).put("by", helpers[itemId]?.label ?: "helper").put("helper", itemId).toString()))
                 }
@@ -1613,14 +1930,16 @@ class AgentRuntime(
 
     /** What every helper is doing (running ones first), for helpers_status. */
     private suspend fun helpersReport(): String {
-        val all = db.chat().all().first()
-        val hs = all.filter { it.kind == "helper" }.takeLast(10)
+        val hs = db.chat().recentHelpers(10).sortedBy { it.id }
         if (hs.isEmpty()) return "No helpers have run yet."
         val nowMs = System.currentTimeMillis()
+        val stepsById = hs.associate { h ->
+            h.id to db.chat().activityFor("%\"helper\":${h.id}%", 5).filter { JSONObject(it.meta).optLong("helper") == h.id }.reversed().joinToString("; ") { it.text }
+        }
         return hs.sortedByDescending { JSONObject(it.meta).optString("state") == "working" }.joinToString("\n\n") { h ->
             val m = JSONObject(h.meta); val st = m.optString("state")
             val mins = ((m.optLong("endedAt").takeIf { it > 0 } ?: nowMs) - m.optLong("startedAt", h.createdAt)) / 60_000
-            val steps = all.filter { it.kind == "activity" && JSONObject(it.meta).optLong("helper") == h.id }.takeLast(5).joinToString("; ") { it.text }
+            val steps = stepsById[h.id].orEmpty()
             "#${h.id} ${m.optString("label")} [$st, ${mins}m]\nBrief: ${h.text.take(240)}" +
                 (if (st == "working") "\nNow: ${m.optString("now").ifBlank { "thinking" }}" + (if (steps.isNotBlank()) "\nRecent steps: $steps" else "")
                 else "\nResult: ${m.optString("result").take(500)}")
@@ -1641,21 +1960,22 @@ class AgentRuntime(
     /**
      * @param silentIf the answer means "nothing to say" (a check-in that found nothing): it is not posted to the chat
      *   and no notification goes out.
+     * @param notifyFailure when the run never starts or fails: let the runtime announce it. A caller that reports the
+     *   run's own text itself (a watcher repair) turns this off so the person gets one notification, not two.
      */
     suspend fun runBackground(name: String, prompt: String, silentIf: ((String) -> Boolean)? = null,
-                              /** What this run is: an instruction from an automation app runs as the main agent, a routine as a routine. */
                               role: PromptRole = PromptRole.ROUTINE,
-                              /** Which route's model this run uses: routines and wake-ups the Routines route, watchers the Watchers route. */
                               route: com.past9.phoneaos.data.ModelRoute = if (role == PromptRole.MAIN) com.past9.phoneaos.data.ModelRoute.CHAT else com.past9.phoneaos.data.ModelRoute.ROUTINE,
-                              /** The routine this run belongs to: its reminder decides how the result is announced. */
-                              routine: TriggerRow? = null): String {
+                              routine: TriggerRow? = null,
+                              post: Post = Post.CHAT_AND_NOTIFY,
+                              notifyFailure: Boolean = true): String {
         ensureAppTools()
         val sub = subscriptionForBackground()
         val picked = if (sub == null) { try { routed(route) } catch (e: RouteFailure) {
             // Saved but unusable: the run fails and says so, it does not quietly use the default.
             val msg = context.getString(com.past9.phoneaos.R.string.rt_routine_failed, name, e.message.orEmpty())
-            db.chat().insert(ChatItem(kind = "notice", text = msg))
-            announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), e.message.orEmpty().take(180))
+            if (post == Post.CHAT_AND_NOTIFY) db.chat().insert(ChatItem(kind = "notice", text = msg))
+            if (notifyFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), e.message.orEmpty().take(180))
             return e.message.orEmpty()
         } } else null
         val provider = if (sub != null) null else if (picked != null) routedProvider(picked) else providerFactory(settings)
@@ -1663,8 +1983,8 @@ class AgentRuntime(
             val msg = if (settings.state.value.mode == PowerMode.SUBSCRIPTION)
                 context.getString(com.past9.phoneaos.R.string.rt_routine_no_sub, settings.state.value.subKind.label, name)
             else context.getString(com.past9.phoneaos.R.string.rt_routine_no_ai, name)
-            db.chat().insert(ChatItem(kind = "notice", text = msg))
-            announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), msg)
+            if (post == Post.CHAT_AND_NOTIFY) db.chat().insert(ChatItem(kind = "notice", text = msg))
+            if (notifyFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), msg)
             return msg
         }
         val ctx = ChatContext("routine", interactive = false)
@@ -1675,12 +1995,17 @@ class AgentRuntime(
             val out = if (sub != null) runRoutineOnSubscription(sub, "Routine \"$name\": $prompt", sys, ctx)
                 else onRoute(picked) { AgentLoop(provider!!, picked?.model ?: settings.state.value.model, routineTools()).run(sys, mutableListOf(Msg.user("Routine \"$name\": $prompt")), ctx) }
             if (silentIf?.invoke(out) == true) return out
-            db.chat().insert(ChatItem(kind = "agent", text = out, meta = JSONObject().put("routine", name).toString()))
-            announce(routine, name, out.lineSequence().firstOrNull { it.isNotBlank() }?.take(180) ?: context.getString(com.past9.phoneaos.R.string.rt_done))
+            if (post == Post.CHAT_AND_NOTIFY) {
+                db.chat().insert(ChatItem(kind = "agent", text = out, meta = JSONObject().put("routine", name).toString()))
+                announce(routine, name, out.lineSequence().firstOrNull { it.isNotBlank() }?.take(180) ?: context.getString(com.past9.phoneaos.R.string.rt_done))
+            }
             out
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            val msg = friendlyError(e)
-            db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_routine_failed, name, msg)))
+            noteStall(context, e)
+            val msg = friendlyError(e, context)
+            Crashes.record(context, "background \"$name\": ${e::class.java.simpleName} ${e.message}", e)
+            if (post == Post.CHAT_AND_NOTIFY) db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_routine_failed, name, msg)))
+            else if (notifyFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), msg)
             msg
         } finally { phone.workFinished() }
     }
@@ -1708,13 +2033,15 @@ class AgentRuntime(
         helperCtx[id] = ctx
         var last = ""; var error: String? = null; var ok = false
         try {
-            engine.turn(prompt, sys, null, mcp.url + "/h/$id", settings.localToken(), emptyList(), null, role = "helper").collect { e ->
-                when (e.optString("type")) {
-                    "text" -> e.optString("text").takeIf { it.isNotBlank() }?.let { last = it }
-                    "done" -> ok = e.optBoolean("ok", true)
-                    "error" -> error = e.optString("message").takeIf { it.isNotBlank() }
+            kotlinx.coroutines.withTimeoutOrNull(45 * 60_000) {
+                engine.turn(prompt, sys, null, mcp.url + "/h/$id", settings.localToken(), emptyList(), null, role = "helper").collect { e ->
+                    when (e.optString("type")) {
+                        "text" -> e.optString("text").takeIf { it.isNotBlank() }?.let { last = it }
+                        "done" -> ok = e.optBoolean("ok", true)
+                        "error" -> error = e.optString("message").takeIf { it.isNotBlank() }
+                    }
                 }
-            }
+            } ?: throw TurnStalled(Stall.TOO_LONG, "ran longer than 45 min", 45 * 60_000)
         } finally { helperCtx.remove(id) }
         if (!ok && last.isBlank()) throw IllegalStateException(error?.take(300) ?: "The routine stopped without an answer")
         return last
@@ -1767,7 +2094,12 @@ class AgentRuntime(
      * back at the next read, and the next turn still carried the old history (issue #14, 4 Nov 2026). The computer
      * files the closed chat to memory on its own, in the background, so nothing here waits on a model.
      */
-    fun clearConversation() = scope.launch { clearChat() }
+    fun clearConversation() = scope.launch { clearChat(); bumpConversation() }
+
+    /** Bumped whenever the conversation is replaced or restored; the chat keys its first-open state on it. */
+    private val _conversationEpoch = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val conversationEpoch: kotlinx.coroutines.flow.StateFlow<Int> = _conversationEpoch
+    private fun bumpConversation() { _conversationEpoch.value = _conversationEpoch.value + 1 }
 
     /**
      * What a new conversation threw away, kept in memory only: the undo is a notice ten seconds long, not a file.
@@ -1784,6 +2116,7 @@ class AgentRuntime(
         if (runCatching { com.past9.phoneaos.remote.RemoteHub.session.value }.getOrNull() != null) return null
         val before = snapshotConversation()
         clearChat()
+        bumpConversation()
         return before
     }
 
@@ -1798,6 +2131,7 @@ class AgentRuntime(
         }
         settings.setExtra("branch_pending", null)
         unmerged.set(0)
+        bumpConversation()
     }
 
     /**
@@ -1836,6 +2170,9 @@ class AgentRuntime(
             return askUser(question, options, null)
         }
 
+        // Any open question counts, including one a helper forwarded to the user: the turn is waiting, not stalled.
+        override val waitingForUser: Boolean get() = pending.isNotEmpty()
+
         override suspend fun propose(title: String, steps: List<com.past9.phoneaos.tools.breakdown.ProposedStep>, goalId: Long?): Boolean {
             if (!interactive || helperItem != null) return false
             val meta = JSONObject().put("steps", org.json.JSONArray().apply {
@@ -1853,7 +2190,7 @@ class AgentRuntime(
             val options = AskOptions.withNo(asked)
             val id = db.chat().insert(ChatItem(kind = "question", text = question, meta = JSONObject().put("options", org.json.JSONArray(options))
                 .apply { helperItem?.let { put("helper", it).put("by", display) }; why?.let { put("why", it).put("whyBy", agentName()) }; branchItem?.let { put("branch", it) } }.toString()))
-            val d = CompletableDeferred<String>(); pending[id] = d
+            val d = CompletableDeferred<String>(); pending[id] = d; publishPending()
             if (helperItem == null) mainQuestions += id
             val prev = _status.value; if (helperItem == null) _status.value = prev.copy(label = "Waiting for you")
             val isApproval = question.startsWith("APPROVAL|")
@@ -1994,7 +2331,15 @@ class AgentRuntime(
             else -> "Working"
         }
 
-        fun friendlyError(e: Exception): String = when {
+        fun friendlyError(e: Exception, context: Context? = null): String = when {
+            e is TurnStalled -> when (e.stall) {
+                Stall.NO_PROGRESS -> context?.getString(com.past9.phoneaos.R.string.rt_turn_stalled) ?: "The AI stopped responding (no progress for 4 min)."
+                Stall.TOO_LONG -> context?.getString(com.past9.phoneaos.R.string.rt_turn_too_long) ?: "This turn ran too long and was stopped (45 min)."
+                Stall.REPEATED -> {
+                    val tool = e.detail.substringAfterLast(": ").trim().ifBlank { "a step" }
+                    context?.getString(com.past9.phoneaos.R.string.rt_turn_stalled_repeated, tool) ?: "The AI repeated the same step ($tool)."
+                }
+            }
             e is RouteFailure -> e.message.orEmpty()
             e is ProviderException && e.status == 401 -> "Your API key was rejected. Check it in Settings."
             e is ProviderException && e.status == 429 -> "The AI provider says we are sending too much right now (rate limit or out of credit). Try again shortly."
@@ -2003,6 +2348,16 @@ class AgentRuntime(
             e is ProviderException && e.status == 400 && (e.message ?: "").contains("image", true) -> "This model can't look at images. Pick a vision model in Settings, or send it as text."
             else -> "Something went wrong: ${e.message?.take(240)}"
         }
+
+        /** The failure notice's meta: every error, plus the technical reason the watchdog recorded. */
+        fun errorMeta(e: Exception): JSONObject = JSONObject().put("error", true).apply { if (e is TurnStalled) put("detail", e.detail) }
+
+        /** One line in the crash log when the watchdog ended a turn: its kind and duration, never the text. */
+        fun noteStall(context: Context, e: Exception) {
+            if (e is TurnStalled) Crashes.record(context, "turn stalled: ${e.stall} after ${e.elapsedMs}ms")
+        }
+
+        const val RETRY_NOTE = "[Retry requested. Continue from where you stopped; the earlier work above is still valid.]"
     }
 }
 

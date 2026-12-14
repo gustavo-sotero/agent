@@ -249,4 +249,14 @@
     <string name="data_sub_opencode_line">Kopanya senotlolo sa gago sa OpenCode mme moemedi wa gago a dire mo leanong la gago la OpenCode.</string>
     <string name="data_sub_antigravity_plan">Ya mahala kgotsa Google Ai</string>
     <string name="data_sub_antigravity_line">Antigravity CLI e dira mo teng ga app mo akhaontong ya gago ya Google.</string>
+    <string name="stuck_title">Tiro e e kgoreleditsweng</string>
+    <string name="stuck_count">%1$d e emetse seatla</string>
+    <string name="stuck_all_clear">Ga gona sepe se se kgomaretseng</string>
+    <string name="stuck_fix_all">Baakanya tsotlhe</string>
+    <string name="stuck_fix_failed">Seo ga se a ka sa e phepafatsa. Leka gape.</string>
+    <string name="stuck_focus">Thulaganyo ya go tsepamisa mogopolo ga go ope yo o emisitseng</string>
+    <string name="stuck_snooze">Go diega go go tlileng</string>
+    <string name="stuck_routine">Tlwaelo e e neng ya ema mo bogareng jwa tsela</string>
+    <string name="stuck_helper">Mothusi yo thulaganyo ya gagwe e fedileng</string>
+    <string name="stuck_loading">Go tlhola gore ke eng se se santseng se dira...</string>
 </resources>

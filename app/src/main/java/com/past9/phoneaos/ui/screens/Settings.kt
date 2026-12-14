@@ -1,4 +1,4 @@
-﻿package com.past9.phoneaos.ui.screens
+package com.past9.phoneaos.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,7 +39,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 data class SettingsActions(
@@ -156,7 +155,7 @@ class SettingsLoaders(
 )
 
 /** Everything the Inbox sheet needs, read once off-main when it opens. */
-data class InboxSettingsSnapshot(val autoTask: Boolean, val days: Int, val muted: Set<String>, val apps: List<String>)
+data class InboxSettingsSnapshot(val autoTask: Boolean, val days: Int, val muted: Set<String>, val apps: List<String>, val chatDays: Int = com.past9.phoneaos.data.ChatRetention.DEFAULT_DAYS)
 
 enum class SettingsSectionId { YOU, POWER, ROUTING, RUNTIME, VOICE, BACKGROUND, INBOX, PLACES, AUTOMATION, SCREEN, BROWSER, LINKED, DATA }
 
@@ -329,6 +328,16 @@ fun SettingsScreen(
                 else -> problems.first().replaceFirstChar { it.titlecase(Locale.getDefault()) }
             }, Icons.Rounded.NotificationsActive) { reliability = true })
         if (reliability) ReliabilitySheet { reliability = false; onReload() }
+        var stuck by remember { mutableStateOf(false) }
+        var stuckTick by remember { mutableIntStateOf(0) }
+        val stuckCount = rememberLoaded(stuckTick) { com.past9.phoneaos.system.StuckInputs.count(ctx) }
+        add(SettingsEntry("background-stuck", SettingsSectionId.BACKGROUND, stringResource(R.string.stuck_title),
+            when {
+                stuckCount == null -> ""
+                stuckCount == 0 -> stringResource(R.string.stuck_all_clear)
+                else -> stringResource(R.string.stuck_count, stuckCount)
+            }, Icons.Rounded.History) { stuck = true })
+        if (stuck) StuckSheet(onDismiss = { stuck = false; stuckTick++; onReload() })
         var handoffs by remember { mutableStateOf(false) }
         val handoff = lines.handoff
         add(SettingsEntry("background-handoffs", SettingsSectionId.BACKGROUND, stringResource(R.string.settings_handoffs),
@@ -354,7 +363,7 @@ fun SettingsScreen(
             else stringResource(R.string.settings_wake_word_off), Icons.Rounded.RecordVoiceOver) { wakeWord = true })
         if (wakeWord) WakeWordSheet { wakeWord = false }
         add(SettingsEntry("background-week-start", SettingsSectionId.BACKGROUND, startOfWeek,
-            weekStartDay?.let { DateTimeFormatter.ofPattern("EEEE", Locale.getDefault()).format(it) }.orEmpty(),
+            weekStartDay?.let { com.past9.phoneaos.system.DateText.weekday(ctx, weekdayMillis(it)) }.orEmpty(),
             Icons.Rounded.CalendarToday, enabled = weekStartDay != null) { if (weekStartDay != null) weekSheet = true })
         var spokenNow by remember { mutableStateOf<Boolean?>(null) }
         val spokenOn = spokenNow ?: lines.spoken ?: false
@@ -454,7 +463,7 @@ fun SettingsScreen(
     }
 
     val clearSearchDesc = stringResource(R.string.settings_search_clear)
-    SubScreen(stringResource(R.string.settings_title), null, actions.onBack) { pad ->
+    SubScreen(stringResource(R.string.settings_title), null, actions.onBack, topLevel = true) { pad ->
         LazyColumn(
             Modifier.padding(pad).fillMaxSize().testTag("settings-list"),
             contentPadding = PaddingValues(bottom = 48.dp),
@@ -516,7 +525,7 @@ fun SettingsScreen(
         DayOfWeek.entries.map { day ->
             com.past9.phoneaos.ui.SheetChoice(
                 day.value.toString(),
-                DateTimeFormatter.ofPattern("EEEE", Locale.getDefault()).format(day),
+                com.past9.phoneaos.system.DateText.weekday(ctx, weekdayMillis(day)),
                 line = if (day == weekStartDay) stringResource(R.string.settings_habit_week_start_sub) else "",
                 selected = day == weekStartDay,
             )
@@ -644,10 +653,11 @@ private fun InboxSettingsSheet(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val snapshot = rememberLoaded(Unit) {
         val settings = App.graph(ctx).settings
-        InboxSettingsSnapshot(settings.inboxAutoTask(), settings.inboxRetentionDays(), settings.inboxMuted(), settings.state.value.notifApps.sorted())
+        InboxSettingsSnapshot(settings.inboxAutoTask(), settings.inboxRetentionDays(), settings.inboxMuted(), settings.state.value.notifApps.sorted(), settings.chatRetentionDays())
     }
     var autoTaskNow by remember { mutableStateOf<Boolean?>(null) }
     var daysNow by remember { mutableStateOf<Int?>(null) }
+    var chatDaysNow by remember { mutableStateOf<Int?>(null) }
     var mutedNow by remember { mutableStateOf<Set<String>?>(null) }
 
     com.past9.phoneaos.ui.AgentSheet(onDismiss) {
@@ -698,6 +708,30 @@ private fun InboxSettingsSheet(onDismiss: () -> Unit) {
             // The Inbox keeps items for the days chosen above; the notification history is separate and always a week.
             Text(
                 stringResource(R.string.settings_inbox_retention_note, com.past9.phoneaos.system.NotificationReader.RETENTION_DAYS),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(stringResource(R.string.settings_chat_retention), style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(8.dp))
+            val chatDays = chatDaysNow ?: snapshot.chatDays
+            com.past9.phoneaos.ui.ChoiceChips(
+                listOf(
+                    Triple("0", stringResource(R.string.settings_chat_retention_keep), null),
+                    Triple("30", stringResource(R.string.settings_chat_retention_30), null),
+                    Triple("90", stringResource(R.string.settings_chat_retention_90), null),
+                    Triple("180", stringResource(R.string.settings_chat_retention_180), null),
+                ),
+                chatDays.toString(),
+                { pick ->
+                    val next = pick.toIntOrNull() ?: com.past9.phoneaos.data.ChatRetention.DEFAULT_DAYS
+                    chatDaysNow = next
+                    scope.launch(Dispatchers.IO) { App.graph(ctx).settings.setChatRetentionDays(next) }
+                },
+            )
+            Text(
+                stringResource(R.string.settings_chat_retention_note, com.past9.phoneaos.data.ChatRetention.DEFAULT_DAYS),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
@@ -809,3 +843,7 @@ private fun AutomationSheet(
         }
     }
 }
+
+private fun weekdayMillis(day: java.time.DayOfWeek): Long =
+    java.time.LocalDate.of(2024, 1, 1).plusDays((day.value - 1).toLong())
+        .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()

@@ -84,8 +84,13 @@ import kotlinx.coroutines.withContext
 /** A write-down from the saved audio that is running, by recording: it goes on when he leaves the screen. */
 private object Again { val running = mutableStateMapOf<String, String>() }
 
-private fun whenLine(d: SavedDictation): String =
-    java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(d.startedAt))
+@Composable
+private fun whenLine(d: SavedDictation): String {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return com.past9.phoneaos.system.DateText.weekdayShort(context, d.startedAt) + " " +
+        com.past9.phoneaos.system.DateText.shortDate(context, d.startedAt) + ", " +
+        com.past9.phoneaos.system.DateText.time(context, d.startedAt)
+}
 
 /** A recording's length in the reader's language: minutes and seconds, or seconds alone. */
 @Composable

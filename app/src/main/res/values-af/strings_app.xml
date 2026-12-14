@@ -138,4 +138,6 @@
     <string name="rel_dnd_lift_off">Net waar die stelsel dit toelaat</string>
     <string name="rel_test_reminder">Toets nou \'n herinnering</string>
     <string name="rel_test_task">Toetsherinnering</string>
+    <string name="date_today">Vandag</string>
+    <string name="date_yesterday">Gister</string>
 </resources>

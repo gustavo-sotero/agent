@@ -140,4 +140,6 @@
     <string name="rel_dnd_lift_off">ਸਿਰਫ਼ ਜਿੱਥੇ ਸਿਸਟਮ ਆਗਿਆ ਦੇਵੇ</string>
     <string name="rel_test_reminder">ਹੁਣ ਰਿਮਾਈਂਡਰ ਟੈਸਟ ਕਰੋ</string>
     <string name="rel_test_task">ਟੈਸਟ ਰਿਮਾਈਂਡਰ</string>
+    <string name="date_today">ਅੱਜ</string>
+    <string name="date_yesterday">ਕੱਲ੍ਹ</string>
 </resources>

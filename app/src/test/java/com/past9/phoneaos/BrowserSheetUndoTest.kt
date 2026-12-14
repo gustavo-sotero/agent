@@ -38,8 +38,8 @@ class BrowserSheetUndoTest {
     private val ctx get() = ApplicationProvider.getApplicationContext<android.content.Context>()
     private fun s(id: Int, vararg args: Any) = ctx.getString(id, *args)
 
-    @Before fun unconfined() { Loads.io = Dispatchers.Unconfined; AppNotice.current.value = null }
-    @After fun reset() { Loads.io = Dispatchers.IO; AppNotice.current.value = null }
+    @Before fun unconfined() { Loads.io = Dispatchers.Unconfined; AppNotice.clear() }
+    @After fun reset() { Loads.io = Dispatchers.IO; AppNotice.clear() }
 
     private fun actions(canRestore: Boolean, onRemove: () -> Unit = {}, onRestore: (String, Int) -> Boolean = { _, _ -> true }) = BrowserSettingsActions(
         origins = { listOf("https://a.example.com", "https://b.example.com", "https://c.example.com") },
@@ -65,7 +65,7 @@ class BrowserSheetUndoTest {
         show(actions(canRestore = true, onRemove = { }, onRestore = { o, i -> restored = o; restoredAt = i; true }))
         rule.onNodeWithContentDescription(s(R.string.browser_remove_site, "b.example.com")).performClick()
         rule.waitForIdle()
-        val notice = AppNotice.current.value
+        val notice = AppNotice.top
         assertEquals(10_000L, notice?.durationMs)
         assertEquals(s(R.string.ui_undo), notice?.action)
         notice?.onAction?.invoke()
@@ -89,9 +89,9 @@ class BrowserSheetUndoTest {
         show(actions(canRestore = true, onRestore = { _, _ -> false }))
         rule.onNodeWithContentDescription(s(R.string.browser_remove_site, "b.example.com")).performClick()
         rule.waitForIdle()
-        AppNotice.current.value?.onAction?.invoke()
+        AppNotice.top?.onAction?.invoke()
         rule.waitForIdle()
-        assertEquals(s(R.string.ui_undo_conflict), AppNotice.current.value?.text)
+        assertEquals(s(R.string.ui_undo_conflict), AppNotice.top?.text)
         assertTrue(IsolatedOrigins.remove(IsolatedOrigins.DEFAULT, "https://web.whatsapp.com").isEmpty())
     }
 }

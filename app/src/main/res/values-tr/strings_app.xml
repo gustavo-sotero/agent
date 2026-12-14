@@ -139,4 +139,6 @@
     <string name="rel_dnd_lift_off">Yalnızca sistemin izin verdiği yerde</string>
     <string name="rel_test_reminder">Şimdi bir hatırlatıcı test et</string>
     <string name="rel_test_task">Test hatırlatıcısı</string>
+    <string name="date_today">Bugün</string>
+    <string name="date_yesterday">Dün</string>
 </resources>

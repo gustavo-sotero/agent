@@ -6,8 +6,14 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.res.stringResource
 import com.past9.phoneaos.R
 import androidx.compose.ui.semantics.contentDescription
@@ -22,6 +28,7 @@ import com.past9.phoneaos.ui.ChoiceSheet
 import com.past9.phoneaos.ui.SheetChoice
 import com.past9.phoneaos.ui.theme.Eyebrow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.time.ZonedDateTime
 
@@ -58,8 +65,10 @@ sealed interface NeedTarget {
     data class ChatAt(val itemId: Long) : NeedTarget
     /** The project chat a card was asked in. */
     data class ProjectChat(val chat: String) : NeedTarget
-    /** That task, opened on the Tasks screen (the agent's tab for its own steps). */
+    /** The task, opened on the Tasks screen (the agent's tab for its own steps). */
     data class Task(val taskId: Long, val agentTab: Boolean) : NeedTarget
+    /** The approvals queue: every approval and question that still waits, one screen (plan D35). */
+    data object Approvals : NeedTarget
     /** That inbox item, opened in the Inbox (Phase VIII fills the screen; the notifications list leads there until then). */
     data class Inbox(val itemId: Long) : NeedTarget
     /** Nothing to open any more; [line] says so plainly. */
@@ -76,7 +85,8 @@ object Needs {
     const val MISSING = "This is no longer there"
 
     private fun meta(i: ChatItem) = runCatching { JSONObject(i.meta) }.getOrDefault(JSONObject())
-    private fun waiting(i: ChatItem) = i.kind == "question" && !meta(i).has("answer")
+    internal fun waiting(i: ChatItem) = (i.kind == "question" || Approval.isApproval(i)) &&
+        !meta(i).has("answer") && !meta(i).optBoolean(Approval.CLEARED_KEY)
 
     /** The cards, blocked steps and inbox items that need him, from the live rows, oldest ask first. */
     fun needs(items: List<ChatItem>, tasks: List<TaskRow>, inbox: List<InboxItemRow> = emptyList()): List<Need> =
@@ -118,7 +128,9 @@ object Needs {
             return if (item.state == "new") NeedTarget.Inbox(item.id) else NeedTarget.Gone(HANDLED)
         }
         val q = items.firstOrNull { it.id == n.itemId } ?: return NeedTarget.Gone(MISSING)
-        return if (waiting(q)) NeedTarget.ChatAt(q.id) else NeedTarget.Gone(HANDLED)
+        if (!waiting(q)) return NeedTarget.Gone(HANDLED)
+        // An approval opens the queue that shows the same rows as the drawer badge; a question opens the chat at its card.
+        return if (n.kind == "approval") NeedTarget.Approvals else NeedTarget.ChatAt(q.id)
     }
 
     /** The project chat a card came from, when it came from one. */
@@ -222,37 +234,77 @@ class NeedStore(load: () -> String? = { null }, private val save: (String) -> Un
 /** A tap on Home asks the chat to scroll to one card; the chat takes it once it has drawn. */
 object ChatFocus { val id = MutableStateFlow<Long?>(null) }
 
-/** A tap on Home asks the Tasks screen to open one task; the screen takes it when it opens. */
+/** A tap on Home asks the Tasks screen to open one task; the screen takes it when it opens, or collects it while alive. */
 object TaskFocus {
-    @Volatile var target: NeedTarget.Task? = null
-    fun take(): NeedTarget.Task? = target.also { target = null }
+    /** Observed by Tasks while it is composed, so a task asked for from Home reaches a screen that is already open. */
+    val id = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
+    /** Whether the task belongs on the agent's tab. */
+    @Volatile var agentTab: Boolean = false
+    fun open(task: NeedTarget.Task) { agentTab = task.agentTab; id.value = task.taskId }
+    fun consume(taskId: Long) { if (id.value == taskId) id.value = null }
+    /** A goal asked for from Home: the agent tab opens scoped to it. */
+    val goal = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
+    fun openGoal(goalId: Long) { agentTab = true; goal.value = goalId }
+    fun consumeGoal(goalId: Long) { if (goal.value == goalId) goal.value = null }
+    fun takeGoal(): Long? = goal.value?.also { goal.value = null }
+    fun take(): NeedTarget.Task? = id.value?.let { taskId -> id.value = null; NeedTarget.Task(taskId, agentTab) }
 }
 
 /** A Home card that swipes one way, with what the swipe will do named behind it. */
 @Composable
 fun NeedSwipe(label: String, actionLabel: String, icon: ImageVector, onSwiped: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val state = rememberSwipeToDismissBoxState(positionalThreshold = { it * 0.4f })
     // The row and what the swipe does, in the action's own words: the old prefix said "swipe to clear" on every card,
     // which contradicted a to-do whose swipe completes it ("Done") instead of clearing it.
     val swipeCd = label + ". " + actionLabel
     val cs = MaterialTheme.colorScheme
-    SwipeToDismissBox(
-        state = state,
-        modifier = modifier.semantics { contentDescription = swipeCd },
-        enableDismissFromStartToEnd = false,
-        enableDismissFromEndToStart = true,
-        onDismiss = { onSwiped() },
-        backgroundContent = {
-            // Only while it moves: a card with rounder corners must not show this behind its corners at rest.
-            if (state.dismissDirection != SwipeToDismissBoxValue.Settled) Surface(shape = MaterialTheme.shapes.large, color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-                    Text(actionLabel, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-                    Spacer(Modifier.width(8.dp))
-                    Icon(icon, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var dx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var width by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    val progress = (-dx / width).coerceIn(0f, 1f)
+    Box(
+        modifier
+            .semantics { contentDescription = swipeCd }
+            .onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
+            // Only a drag that starts leftwards is claimed. SwipeToDismissBox installed a detector on the disabled
+            // axis too, so a rightward drag near the card did nothing and the drawer opened everywhere else (#51).
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var claimed = false
+                    var released = false
+                    while (!released) {
+                        val e = awaitPointerEvent()
+                        val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) { released = true; break }
+                        val delta = c.position.x - down.position.x
+                        if (!claimed) {
+                            if (kotlin.math.abs(delta) > viewConfiguration.touchSlop) {
+                                if (delta < 0) claimed = true else break // a right drag belongs to the page
+                            }
+                        }
+                        if (claimed) {
+                            dx = delta.coerceAtMost(0f)
+                            c.consume()
+                        }
+                    }
+                    if (claimed) {
+                        if (-dx >= width * 0.4f) { dx = 0f; onSwiped() }
+                        else scope.launch {
+                            androidx.compose.animation.core.animate(dx, 0f) { value, _ -> dx = value }
+                        }
+                    }
                 }
+            },
+    ) {
+        if (progress > 0f) Surface(shape = MaterialTheme.shapes.large, color = cs.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                Text(actionLabel, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                Spacer(Modifier.width(8.dp))
+                Icon(icon, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
             }
-        },
-    ) { content() }
+        }
+        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(dx.toInt(), 0) }) { content() }
+    }
 }
 
 /** In place of a card whose target is gone: what happened, and a way to clear it. Never an empty screen. */
@@ -311,10 +363,10 @@ fun NeedSheet(n: Need, onPick: (String) -> Unit, onDismiss: () -> Unit) {
 /** [Needs.choices] in the phone's language: its ids and English stay as they are for the logic and its tests. */
 @Composable
 private fun localChoice(c: SheetChoice, n: Need): SheetChoice = when (c.id) {
-    "open" -> c.copy(title = stringResource(R.string.ui_open), line = stringResource(when { n.kind == "todo" -> R.string.home_need_open_todo; n.kind == "blocked" -> R.string.home_need_open_blocked; else -> R.string.home_need_open_chat }))
+    "open" -> c.copy(title = stringResource(R.string.ui_open), line = stringResource(when { n.kind == "todo" -> R.string.home_need_open_todo; n.kind == "blocked" -> R.string.home_need_open_blocked; n.kind == "approval" -> R.string.approvals_title; else -> R.string.home_need_open_chat }))
     "project" -> c.copy(title = stringResource(R.string.home_need_project), line = stringResource(R.string.home_need_project_line))
     "done" -> c.copy(title = stringResource(R.string.tasks_done), line = stringResource(R.string.home_need_tick))
-    "hour" -> c.copy(title = stringResource(R.string.home_need_snooze_hour), line = Needs.snoozeUntil("hour")?.let { stringResource(R.string.home_need_back_at, com.past9.phoneaos.ui.clockAt(it)) } ?: stringResource(R.string.home_need_snooze_hour_line))
+    "hour" -> c.copy(title = stringResource(R.string.home_need_snooze_hour), line = Needs.snoozeUntil("hour")?.let { stringResource(R.string.home_need_back_at, com.past9.phoneaos.ui.clockAt(androidx.compose.ui.platform.LocalContext.current, it)) } ?: stringResource(R.string.home_need_snooze_hour_line))
     "evening" -> c.copy(title = stringResource(R.string.home_need_snooze_evening), line = stringResource(R.string.home_need_back_at, "18:00"))
     "morning" -> c.copy(title = stringResource(R.string.home_need_snooze_morning), line = stringResource(R.string.home_need_back_at, "08:00"))
     "drop" -> c.copy(title = stringResource(R.string.home_need_drop), line = stringResource(if (n.isTask) R.string.home_need_drop_task else R.string.home_need_drop_question))

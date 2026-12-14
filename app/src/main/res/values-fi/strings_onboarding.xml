@@ -248,4 +248,14 @@
     <string name="data_sub_opencode_line">Liitä OpenCode-avaimesi, niin agenttisi toimii OpenCode-paketillasi.</string>
     <string name="data_sub_antigravity_plan">Ilmainen tai Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI toimii sovelluksessa Google-tililläsi.</string>
+    <string name="stuck_title">Jumissa työ</string>
+    <string name="stuck_count">%1$d odottaa kättä</string>
+    <string name="stuck_all_clear">Mikään ei ole jumissa</string>
+    <string name="stuck_fix_all">Korjaa kaikki</string>
+    <string name="stuck_fix_failed">Se ei selventänyt sitä. Yritä uudelleen.</string>
+    <string name="stuck_focus">Tarkennusistunto, jota kukaan ei pysäyttänyt</string>
+    <string name="stuck_snooze">Erääntyvä torkku</string>
+    <string name="stuck_routine">Rutiini, joka pysähtyi puoliväliin</string>
+    <string name="stuck_helper">Auttaja, jonka prosessi on poissa</string>
+    <string name="stuck_loading">Tarkistetaan, mikä on vielä käynnissä…</string>
 </resources>

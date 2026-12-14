@@ -184,7 +184,7 @@ class DraftScreensTest(private val dark: Boolean) {
         rule.onNode(hasSetTextAction()).performTextInput("Reunião de 15 min")
         rule.onNodeWithText("Save name").performClick()
         rule.mainClock.advanceTimeBy(800)
-        val notice = com.past9.phoneaos.ui.AppNotice.current.value
+        val notice = com.past9.phoneaos.ui.AppNotice.top
         assertEquals("Undo", notice?.action)
         assertEquals(10_000L, notice?.durationMs)
         assertTrue(rule.onAllNodesWithText("Reunião de 15 min").fetchSemanticsNodes().isNotEmpty())

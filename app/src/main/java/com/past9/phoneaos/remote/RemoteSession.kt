@@ -51,6 +51,9 @@ interface RemoteSink {
     fun send(text: String, images: List<String>, quiet: Boolean)
     /** With files of any kind (a shared voice note, PDF or document): they must reach the computer with the message. */
     fun send(text: String, images: List<String>, files: List<String>, quiet: Boolean) = send(text, images, quiet)
+    /** A drawn button's tap going to the computer: [onAccepted] once it took it, [onFailed] when it did not. */
+    fun sendAct(text: String, images: List<String>, files: List<String>, quiet: Boolean, onAccepted: () -> Unit, onFailed: () -> Unit) =
+        send(text, images, files, quiet)
     /** Returns once the computer accepted it; throws when it did not. */
     suspend fun sendAccepted(text: String, images: List<String>) = send(text, images, false)
     suspend fun sendAccepted(text: String, images: List<String>, files: List<String>) = sendAccepted(text, images)
@@ -103,6 +106,8 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         private set
     val ids = RemoteIds()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** One answer per card: two taps (or a tap and the shade) must not both write and both call. */
+    private val answerLock = Mutex()
     private val clients = ConcurrentHashMap<String, OkHttpClient>()
     private val kick = Channel<Unit>(Channel.CONFLATED)
 
@@ -698,17 +703,23 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     override fun send(text: String, images: List<String>, quiet: Boolean) = send(text, images, emptyList(), quiet)
 
     override fun send(text: String, images: List<String>, files: List<String>, quiet: Boolean) {
+        sendAct(text, images, files, quiet, {}, {})
+    }
+
+    override fun sendAct(text: String, images: List<String>, files: List<String>, quiet: Boolean, onAccepted: () -> Unit, onFailed: () -> Unit) {
         // His words as they are: photos or files with no words go out with empty text.
-        val clean = Outgoing.words(text, images, files) ?: return
+        val clean = Outgoing.words(text, images, files) ?: run { onFailed(); return }
         scope.launch {
             try {
                 deliver(clean, images, null, null, files)
+                onAccepted()
                 // A message the computer sent on to a project chat ('@Acme ...') starts no run here: read the real state,
                 // or the chat stays on "Working" with a Stop button (29 Oct 2026, seen on his phone).
                 runCatching { readRunState() }
             } catch (e: Exception) {
                 turnRunning = false; publishStatus()
                 notice("Couldn't send that to ${brainName()}: ${e.message}")
+                onFailed()
             }
         }
     }
@@ -716,16 +727,21 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     override fun answer(itemId: Long, option: String) {
         // A question from a lent tool (ask_user on this phone for the computer's agent), answered in the chat.
         if (RemoteAsk.answerItem(itemId, option)) {
-            scope.launch { db.chat().get(itemId)?.let { db.chat().update(it.copy(meta = JSONObject(it.meta).put("answer", option).toString())) } }
+            scope.launch { answerLock.withLock { claimAnswer(itemId, option) } }
+            com.past9.phoneaos.system.AndroidPhone.clear(app, itemId)
             return
         }
         val rid = ids.remote(itemId) ?: return
         scope.launch {
-            val item = db.chat().get(itemId)
-            item?.let { db.chat().update(it.copy(meta = JSONObject(it.meta).put("answer", option).apply { remove("decideFailed"); remove("decideNote") }.toString())) }
+            // A card that already carries an answer was settled elsewhere (a second tap, the shade, the watch, a
+            // replay after the process died): it gets no second answer and no second RPC. A failed call clears the
+            // answer again below, so a retry still goes through.
+            val item = answerLock.withLock { claimAnswer(itemId, option) } ?: return@launch
+            // Answered on this phone: the shade's copy of the question goes with it.
+            com.past9.phoneaos.system.AndroidPhone.clear(app, itemId)
             runCatching {
-                val kind = item?.let { runCatching { JSONObject(it.meta).optString("remoteKind") }.getOrNull() }
-                    ?: item?.kind.orEmpty()
+                val kind = item.let { runCatching { JSONObject(it.meta).optString("remoteKind") }.getOrNull() }
+                    ?: item.kind.orEmpty()
                 val reply = RemoteRows.replyCall(if (kind == "approval") "approval" else "question", option)
                 call(reply.method, listOf(rid, reply.value))
             }.onFailure { e ->
@@ -741,6 +757,21 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 if (!conflict) notice("Couldn't answer on ${brainName()}: ${e.message}")
             }
         }
+    }
+
+    /**
+     * Records [option] on the card and returns the row, or null when the card already carries an answer: a settled
+     * card is never answered twice. Callers hold [answerLock], so two taps cannot both read an empty answer.
+     */
+    internal suspend fun claimAnswer(itemId: Long, option: String): ChatItem? {
+        val item = db.chat().get(itemId) ?: return null
+        val m = JSONObject(item.meta)
+        if (m.optString("answer").isNotEmpty()) return null
+        val next = item.copy(
+            meta = m.put("answer", option).apply { remove("decideFailed"); remove("decideNote") }.toString(),
+        )
+        db.chat().update(next)
+        return next
     }
 
     /**
@@ -801,7 +832,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             val row = db.chat().get(id) ?: return@launch
             // Still at work as far as the phone can tell: the swipe stops it on the computer too.
             if (HelperLive.isLive(HelperView(row, emptyList()))) stopHelper(id)
-            reapLock.withLock { db.chat().get(id)?.let { cur -> HelperLive.dismissed(cur)?.let { runCatching { db.chat().update(it) } } } }
+            reapLock.withLock { db.chat().get(id)?.let { cur -> HelperLive.dismissed(cur, app.resources)?.let { runCatching { db.chat().update(it) } } } }
         }
     }
 
@@ -883,7 +914,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         if (rows.isEmpty()) return
         val all = db.chat().all().first()
         val steps = all.filter { it.kind == "activity" && JSONObject(it.meta).has("helper") }.groupBy { JSONObject(it.meta).optLong("helper") }
-        val plan = HelperLive.reapPlan(rows.map { HelperView(it, steps[it.id].orEmpty()) })
+        val plan = HelperLive.reapPlan(rows.map { HelperView(it, steps[it.id].orEmpty()) }, app.resources)
         plan.forEach { r -> runCatching { db.chat().update(r.row.copy(meta = r.meta)) } }
         if (plan.isNotEmpty()) android.util.Log.i("HelperLive", "wrote back ${plan.size} helper row(s) that had stopped working")
     }
@@ -916,7 +947,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
                 }
                 // The row as the computer has it now, or null when it no longer has it at all.
                 val theirs = device?.let { d -> runCatching { JSONObject(d.optString("meta").ifBlank { "{}" }) }.getOrDefault(JSONObject()) }
-                val fixed = HelperLive.reconciled(HelperView(row, steps[row.id].orEmpty()), theirs, at) ?: continue
+                val fixed = HelperLive.reconciled(HelperView(row, steps[row.id].orEmpty()), theirs, app.resources, at) ?: continue
                 if (runCatching { db.chat().update(fixed) }.isSuccess) wrote++
             }
             if (wrote > 0) android.util.Log.i("HelperLive", "took the computer's word for $wrote helper row(s) that had ended")
@@ -1736,7 +1767,9 @@ object RemoteHub {
     @Volatile private var loaded = false
 
     private fun linkedDb(app: Context): AppDb = db ?: synchronized(this) {
-        db ?: androidx.room.Room.databaseBuilder(app, AppDb::class.java, "linked.db").addMigrations(AppDb.MIGRATION_5_6).fallbackToDestructiveMigration(true).build().also { db = it }
+        db ?: androidx.room.Room.databaseBuilder(app, AppDb::class.java, "linked.db")
+            .addMigrations(AppDb.MIGRATION_5_6, AppDb.MIGRATION_6_7, AppDb.MIGRATION_7_8, AppDb.MIGRATION_8_9, AppDb.MIGRATION_9_10, AppDb.MIGRATION_10_11, AppDb.MIGRATION_11_12)
+            .fallbackToDestructiveMigration(true).build().also { db = it }
     }
 
     @Synchronized

@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,6 +38,7 @@ import com.past9.phoneaos.data.InboxItemRow
 import com.past9.phoneaos.data.TaskRow
 import com.past9.phoneaos.data.TriggerRow
 import com.past9.phoneaos.plan.Block
+import com.past9.phoneaos.system.DateText
 import com.past9.phoneaos.triggers.Routines
 import com.past9.phoneaos.ui.AgentAvatar
 import com.past9.phoneaos.ui.AppNotice
@@ -54,7 +56,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -84,6 +85,10 @@ data class HomeState(
     val inbox: List<com.past9.phoneaos.data.InboxItemRow> = emptyList(),
     /** The next commitment on the calendar, with the mark before it; null until the calendar knows one. */
     val nextCommitment: CommitmentCard? = null,
+    /** The calendar read failed, so "nothing today" would be a claim the phone cannot make. */
+    val commitmentFailed: Boolean = false,
+    /** The first frame, before the calendar has answered: the slot says it is reading, never "nothing". */
+    val commitmentLoading: Boolean = false,
     /** Today's applied plan; when it has blocks the commitment slot shows the timeline instead. */
     val timeline: List<com.past9.phoneaos.plan.Block> = emptyList(),
     /** The habits the digest counts; loaded with the rest of the screen, never queried here. */
@@ -128,20 +133,17 @@ data class HomeActions(
     val onNextCommitment: () -> Unit = {},
     /** "Plan my day", the commitment block's empty state (the planner fills it in). */
     val onPlanMyDay: () -> Unit = {},
+    /** C.11: the calendar read failed; the card offers the read again instead of offering to plan a day it could not read. */
+    val onReloadCommitment: () -> Unit = {},
     val onFocus: () -> Unit = {},
     /** The quick capture above the digest: opens the same new-task sheet the list uses. */
     val onCapture: () -> Unit = {},
-    /**
-     * The way back to the chat. The chat is the app's main page, so Home is a page beside it, not the root above it,
-     * and it always carries the arrow the other drawer pages carry. A host with nothing to go back to passes null.
-     */
-    val onBack: (() -> Unit)? = null,
 )
 
 /** What the agent is doing right now, in one human line. */
 @Composable
 fun nowLine(s: HomeState): String {
-    val pending = s.items.count { it.kind == "question" && !JSONObject(it.meta).has("answer") }
+    val pending = s.items.count { Needs.waiting(it) }
     return when {
         pending > 0 -> pluralStringResource(R.plurals.home_now_waiting, pending, pending)
         s.status.working -> if (s.status.helpers > 0) pluralStringResource(R.plurals.home_now_working_helpers, s.status.helpers, s.status.label, s.status.helpers) else s.status.label + "…"
@@ -157,8 +159,9 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
                /** Cards already found gone (card key to what to say), for previews; a tap fills this in. */
                startGone: Map<String, String> = emptyMap(), startSheet: String? = null) {
     val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val today = dayKey(s.now)
-    val pending = s.items.filter { it.kind == "question" && !JSONObject(it.meta).has("answer") }
+    val pending = s.items.filter { Needs.waiting(it) }
     // Needs you and the to-dos come from the live rows every time: an answered card or a ticked task is simply not
     // here any more. What he cleared or snoozed is filtered out by card.
     val store = actions.needs ?: remember { NeedStore() }
@@ -201,7 +204,7 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
     val latest = s.items.lastOrNull { it.kind == "agent" || it.kind == "voice" }
     // A short date says the day without taking the width of the greeting; the long form was the first thing on a
     // screen that should open with what the day asks, not with a calendar line (A.5).
-    val headerDate = Instant.ofEpochMilli(s.now).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE d MMM"))
+    val headerDate = DateText.weekdayShort(context, s.now) + " " + DateText.shortDate(context, s.now)
     val day = remember(s.tasks, s.habits, s.habitMarks, s.now, today) {
         com.past9.phoneaos.ui.digest(s, s.habits, s.habitMarks, today)
     }
@@ -211,11 +214,8 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
     val primary: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
         item {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                actions.onBack?.let { back ->
-                    IconButton(onClick = back) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.ui_back), tint = cs.onSurfaceVariant)
-                    }
-                }
+                // Home is a row of the sidebar, so it opens the drawer; there is no page to go back to.
+                com.past9.phoneaos.ui.DrawerMenuButton()
                 Column(Modifier.weight(1f).padding(start = 4.dp)) {
                     Text(headerDate, style = MaterialTheme.typography.labelLarge, color = cs.primary)
                     Text(greeting(s.userName), style = MaterialTheme.typography.headlineMedium)
@@ -278,7 +278,7 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
         } else {
             // The next commitment, fed by the calendar (Phase IV); until then the block offers the planner.
             item { SectionHeader(stringResource(R.string.home_next_commitment), stringResource(R.string.home_next_commitment_sub), Modifier.padding(start = 4.dp, top = 6.dp)) }
-            item(key = "commitment") { CommitmentBlock(s.nextCommitment, actions.onTasks, actions.onPlanMyDay) }
+            item(key = "commitment") { CommitmentBlock(s.nextCommitment, actions.onNextCommitment, actions.onPlanMyDay, failed = s.commitmentFailed, loading = s.commitmentLoading, onRetry = actions.onReloadCommitment) }
         }
         if (needs.isNotEmpty()) {
             item {
@@ -361,6 +361,12 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
         item {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(vertical = 6.dp)) {
+                    // The one action the day usually needs sits with the to-dos, not below the digest where it falls
+                    // off the first screen.
+                    Button(onClick = actions.onCapture, shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).heightIn(min = 48.dp)) {
+                        Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.home_capture))
+                    }
                     if (myTodos.isEmpty()) Text(stringResource(R.string.home_todos_hint), Modifier.padding(18.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
                     myTodos.take(3).forEach { t ->
                         val n = todoNeeds.first { it.taskId == t.id }
@@ -382,13 +388,9 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
             }
         }
         // Capture first, digest after: the one action the day usually needs is adding the thing it just told you.
-        item {
-            Button(onClick = actions.onCapture, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.home_capture))
-            }
-        }
         item { SectionHeader(stringResource(R.string.home_digest), null, Modifier.padding(start = 4.dp, top = 6.dp)) }
         item(key = "digest") {
+            val digestContext = androidx.compose.ui.platform.LocalContext.current
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 day.chunked(2).forEach { pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -401,7 +403,11 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
                             }
                             val value = when (item.key) {
                                 com.past9.phoneaos.ui.DigestKeys.HABITS -> "${item.value}/${item.target ?: item.value}"
-                                com.past9.phoneaos.ui.DigestKeys.NEXT -> if (item.value < 0) "—" else "%02d:%02d".format(item.value / 60, item.value % 60)
+                                com.past9.phoneaos.ui.DigestKeys.NEXT -> if (item.value < 0) "—" else {
+                                    val zone = java.time.ZoneId.systemDefault()
+                                    val midnight = java.time.LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+                                    com.past9.phoneaos.system.DateText.time(digestContext, midnight + item.value * 60_000L)
+                                }
                                 else -> item.value.toString()
                             }
                             DigestChip(label, value, Modifier.weight(1f))
@@ -459,13 +465,12 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
 @Composable
 private fun TimelineBlock(blocks: List<Block>, onPlan: () -> Unit, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val zone = ZoneId.systemDefault()
-    val fmt = DateTimeFormatter.ofPattern("HH:mm")
+    val context = LocalContext.current
     Surface(onClick = onClick, shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 6.dp)) {
             blocks.forEachIndexed { i, b ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${fmt.format(Instant.ofEpochMilli(b.start).atZone(zone))}–${fmt.format(Instant.ofEpochMilli(b.end).atZone(zone))}", style = MaterialTheme.typography.labelLarge, color = cs.primary)
+                    Text("${DateText.time(context, b.start)}–${DateText.time(context, b.end)}", style = MaterialTheme.typography.labelLarge, color = cs.primary)
                     Spacer(Modifier.width(14.dp))
                     Text(b.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
@@ -480,15 +485,39 @@ private fun TimelineBlock(blocks: List<Block>, onPlan: () -> Unit, onClick: () -
 
 /** The commitment block: the next event and the mark before it, or the planner's one tap while the day is empty. */
 @Composable
-private fun CommitmentBlock(c: CommitmentCard?, onOpen: () -> Unit, onPlan: () -> Unit) {
+private fun CommitmentBlock(c: CommitmentCard?, onOpen: () -> Unit, onPlan: () -> Unit, failed: Boolean = false, loading: Boolean = false, onRetry: () -> Unit = {}) {
+    val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
+    // C.11: "Nothing on your calendar yet" on the frame before the calendar answers is the app asserting something it
+    // has not read. Until it has, the strip shows a spinner and makes no claim.
+    if (loading && c == null && !failed) {
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+            com.past9.phoneaos.ui.LoadingState()
+        }
+        return
+    }
     if (c == null) {
+        // A read that failed is not an empty day: the card says which of the two it is, and offers the read again
+        // through the shared ErrorState rather than a planner that has nothing to plan from.
+        if (failed) {
+            com.past9.phoneaos.ui.ErrorState(
+                title = stringResource(R.string.home_commitment_failed),
+                line = stringResource(R.string.ui_action_failed),
+                onRetry = onRetry,
+            )
+            return
+        }
         Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Event, null, tint = cs.primary)
                 Spacer(Modifier.width(14.dp))
-                Text(stringResource(R.string.home_commitment_none), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-                TextButton(onClick = onPlan) { Text(stringResource(R.string.home_plan_my_day)) }
+                Text(
+                    stringResource(R.string.home_commitment_none),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant,
+                )
+                TextButton(onClick = onPlan, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) { Text(stringResource(R.string.home_plan_my_day)) }
             }
         }
         return
@@ -500,7 +529,7 @@ private fun CommitmentBlock(c: CommitmentCard?, onOpen: () -> Unit, onPlan: () -
             Column(Modifier.weight(1f)) {
                 Text(c.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(buildList {
-                    add(dueLabel(c.begin))
+                    add(com.past9.phoneaos.ui.dueLabel(context, c.begin))
                     add(stringResource(R.string.home_commitment_minutes, c.minutesLeft))
                     if (c.nextMarkLabel.isNotBlank()) add(c.nextMarkLabel)
                 }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -550,7 +579,7 @@ internal fun InboxNeedCard(i: InboxItemRow, onClick: () -> Unit, onMore: () -> U
 internal fun NeedsYouCard(q: ChatItem, actions: HomeActions, onMore: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     val approval = Approval.isApproval(q)
-    val action = if (approval) Approval.of(q).summary else q.text
+    val action = if (approval) Approval.of(q, LocalContext.current).summary else q.text
     val opts = JSONObject(q.meta).optJSONArray("options")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
     com.past9.phoneaos.tools.ConnectRequest.parse(q.text)?.let { req ->
         Surface(shape = MaterialTheme.shapes.extraLarge, color = cs.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
@@ -606,15 +635,16 @@ fun TodoLine(t: TaskRow, today: LocalDate, onToggle: (TaskRow) -> Unit,
              /** Home keeps amber for the needs block alone; the list still marks today with it. */
              emphasizeToday: Boolean = true) {
     val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
     // The one source of a task's sub-line, everywhere it is drawn.
     val zone = ZoneId.systemDefault()
     val now = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
     val fields = subFields(t, now, zone)
     val parts = mutableListOf<String>()
     if (SubField.BLOCKED in fields) parts.add(stringResource(R.string.tasks_needs, t.blocker))
-    if (SubField.LATE in fields) { val due = t.dueAt; if (due != null) parts.add(stringResource(R.string.tasks_late, dueLabel(due))) }
-    else if (SubField.DUE in fields) { val due = t.dueAt; if (due != null) parts.add(dueLabel(due)) }
-    if (SubField.SCHEDULED in fields) { val at = t.scheduledAt; if (at != null) parts.add(stringResource(R.string.tasks_scheduled, dueLabel(at))) }
+    if (SubField.LATE in fields) { val due = t.dueAt; if (due != null) parts.add(stringResource(R.string.tasks_late, com.past9.phoneaos.ui.dueLabel(context, due))) }
+    else if (SubField.DUE in fields) { val due = t.dueAt; if (due != null) parts.add(com.past9.phoneaos.ui.dueLabel(context, due)) }
+    if (SubField.SCHEDULED in fields) { val at = t.scheduledAt; if (at != null) parts.add(stringResource(R.string.tasks_scheduled, com.past9.phoneaos.ui.dueLabel(context, at))) }
     if (SubField.NOTES in fields) parts.add(t.notes)
     if (SubField.YOURS in fields) parts.add(stringResource(R.string.tasks_you))
     val label = parts.joinToString(" - ").takeIf { it.isNotBlank() }

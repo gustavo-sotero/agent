@@ -248,4 +248,14 @@
     <string name="data_sub_opencode_line">粘贴你的 OpenCode 密钥，你的智能体就会使用你的 OpenCode 套餐运行。</string>
     <string name="data_sub_antigravity_plan">免费或 Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI 在应用内使用你的 Google 账号运行。</string>
+    <string name="stuck_title">工作陷入困境</string>
+    <string name="stuck_count">%1$d 等待出手</string>
+    <string name="stuck_all_clear">没有什么被卡住</string>
+    <string name="stuck_fix_all">全部修复</string>
+    <string name="stuck_fix_failed">这并没有弄清楚。再试一次。</string>
+    <string name="stuck_focus">无人停止的焦点会议</string>
+    <string name="stuck_snooze">到期的小睡</string>
+    <string name="stuck_routine">半途而废的例行公事</string>
+    <string name="stuck_helper">进程消失的助手</string>
+    <string name="stuck_loading">检查仍在运行的内容...</string>
 </resources>

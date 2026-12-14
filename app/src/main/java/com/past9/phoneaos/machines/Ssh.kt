@@ -35,6 +35,9 @@ data class Creds(val password: String?, val privateKey: String?, val passphrase:
 object Ssh {
     init { Crypto.install() }
 
+    /** How long a peer may stay silent while connecting and authenticating. After that, a long quiet command is allowed. */
+    const val HANDSHAKE_TIMEOUT_MS = com.past9.phoneaos.system.NetLimits.SSH_HANDSHAKE_MS
+
     fun fingerprint(key: PublicKey): String {
         val blob = Buffer.PlainBuffer().putPublicKey(key).compactData
         return "SHA256:" + Base64.getEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(blob))
@@ -67,25 +70,36 @@ object Ssh {
         }
     }
 
-    private fun client(pin: Pin) = SSHClient(DefaultConfig()).apply { addHostKeyVerifier(pin); connectTimeout = 15_000; timeout = 0 }
+    private fun client(pin: Pin, timeoutMs: Int) = SSHClient(DefaultConfig()).apply { addHostKeyVerifier(pin); connectTimeout = 15_000; timeout = timeoutMs }
 
     /**
      * Opens a session. [via] is the gateway machine (with its creds) when this one is only reachable through it.
      * Throws [SshException] with a message a person can act on.
+     *
+     * [handshakeTimeoutMs] bounds the socket read only while connecting and authenticating: a peer that accepts the
+     * connection and then says nothing fails here instead of hanging forever. Once signed in the timeout returns to 0,
+     * so a long command that stays quiet keeps working as before.
      */
-    fun open(m: Machine, cr: Creds, via: Pair<Machine, Creds>? = null): Session {
+    fun open(
+        m: Machine,
+        cr: Creds,
+        via: Pair<Machine, Creds>? = null,
+        handshakeTimeoutMs: Int = HANDSHAKE_TIMEOUT_MS,
+    ): Session {
         var hop: SSHClient? = null
         try {
             if (via != null) {
                 val hp = Pin(via.first.hostKey)
-                hop = client(hp)
+                hop = client(hp, handshakeTimeoutMs)
                 try { hop.connect(via.first.host, via.first.port) } catch (e: Exception) { throw unreachable(via.first, hp, e) }
                 auth(hop, via.first, via.second)
+                hop.timeout = 0
             }
             val pin = Pin(m.hostKey)
-            val c = client(pin)
+            val c = client(pin, handshakeTimeoutMs)
             try { if (hop != null) c.connectVia(hop.newDirectConnection(m.host, m.port)) else c.connect(m.host, m.port) } catch (e: Exception) { throw unreachable(m, pin, e) }
             auth(c, m, cr)
+            c.timeout = 0
             return Session(c, hop, pin.seen ?: "")
         } catch (e: Exception) {
             runCatching { hop?.disconnect() }

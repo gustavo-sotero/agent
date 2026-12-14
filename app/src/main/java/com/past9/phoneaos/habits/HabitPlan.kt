@@ -112,7 +112,7 @@ object HabitPlan {
 
     /** Done this week and the week's target: seven for daily, the chosen days for weekly. */
     fun weeklyProgress(h: HabitRow, marks: Map<LocalDate, HabitMark>, today: LocalDate, weekStart: DayOfWeek): Pair<Int, Int> {
-        val start = weekStart(today, weekStart)
+        val start = weekStartDate(today, weekStart)
         var done = 0
         for (i in 0..6) if (reached(h, marks[start.plusDays(i.toLong())])) done++
         val target = when (h.frequency) {
@@ -123,8 +123,21 @@ object HabitPlan {
         return done to target
     }
 
-    private fun weekStart(today: LocalDate, first: DayOfWeek): LocalDate =
+    /**
+     * Whether a `times_per_week` habit has already met its quota for the week that contains [date]. Other cadences
+     * have no weekly quota; a daily habit is bounded by each day's own target.
+     */
+    fun quotaReached(h: HabitRow, marks: Map<LocalDate, HabitMark>, date: LocalDate, first: DayOfWeek = DayOfWeek.MONDAY): Boolean {
+        if (h.frequency != "times_per_week") return false
+        val (done, target) = weeklyProgress(h, marks, date, first)
+        return done >= target
+    }
+
+    /** The first day of the week containing [today], which is the default Monday unless the user chose another. */
+    fun weekStartDate(today: LocalDate, first: DayOfWeek = DayOfWeek.MONDAY): LocalDate =
         today.with(TemporalAdjusters.previousOrSame(first))
+
+    private fun weekStart(today: LocalDate, first: DayOfWeek): LocalDate = weekStartDate(today, first)
 
     private fun chosenDays(h: HabitRow): Set<Int> =
         h.daysOfWeek.split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..7 }.toSet()

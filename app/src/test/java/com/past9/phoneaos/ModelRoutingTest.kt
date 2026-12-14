@@ -182,7 +182,7 @@ class ModelRoutingTest {
     @Test fun theWatcherCodePathsAskForTheWatchersRoute() {
         // Watchers.kt cannot run in a unit test without a browser; this pins that both of its runs ask for the watchers route.
         val src = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }.resolve("com/past9/phoneaos/triggers/Watchers.kt").readText()
-        assertEquals("both the fire and the repair run use the watchers route", 2, Regex("""runBackground\([^\n]*route = com\.past9\.phoneaos\.data\.ModelRoute\.WATCHER\)""").findAll(src).count())
+        assertEquals("both the fire and the repair run use the watchers route", 2, Regex("""runBackground\([^\n]*route = com\.past9\.phoneaos\.data\.ModelRoute\.WATCHER[^\n]*\)""").findAll(src).count())
     }
 
     @Test fun aChatTurnRunsOnTheChatRoute() = runBlocking {

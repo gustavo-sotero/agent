@@ -8,6 +8,7 @@ import java.net.URLEncoder
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.launch
 
 /**
  * Small text files saved off the main thread: each save is written to a temp name, synced and renamed, so a kill at any
@@ -59,20 +60,39 @@ class DraftFiles(private val dir: File, private val saver: QuietSaver = QuietSav
 
     private inner class Cell(val key: String, first: String) : MutableState<String> {
         private val inner = mutableStateOf(first)
+        /** Set once the user has written here: a late preload never overwrites typing that already happened. */
+        private var touched = false
         override var value: String
             get() = inner.value
             set(v) {
+                touched = true
                 if (v == inner.value) return
                 inner.value = v
                 saver.save(fileOf(key), v.ifEmpty { null })
             }
         override fun component1() = value
         override fun component2(): (String) -> Unit = { value = it }
+        /** Fill from disk without (re)writing it: only an untouched, still-empty box takes it. */
+        fun preloaded(text: String) { if (!touched && inner.value.isEmpty()) inner.value = text }
     }
 
-    /** The one state for this chat's box, in this process. */
+    /** The one state for this chat's box, in this process. It never reads the disk: [preload] fills it on IO. */
     fun cell(key: String): MutableState<String> = synchronized(cells) {
-        cells.getOrPut(key) { Cell(key, runCatching { fileOf(key).takeIf { it.isFile }?.readText() }.getOrNull().orEmpty()) }
+        cells.getOrPut(key) { Cell(key, "") }
+    }
+
+    /** Fill every box that has not been typed into, from the files on disk. Meant to run on an IO dispatcher. */
+    suspend fun preload(): Int {
+        var filled = 0
+        val names = runCatching { dir.listFiles { f -> f.isFile && f.name.endsWith(".txt") }?.toList().orEmpty() }
+            .getOrDefault(emptyList())
+        for (f in names) {
+            val key = runCatching { java.net.URLDecoder.decode(f.name.removeSuffix(".txt"), "UTF-8") }.getOrNull() ?: continue
+            val text = runCatching { f.readText() }.getOrNull() ?: continue
+            synchronized(cells) { cells.getOrPut(key) { Cell(key, "") } }.preloaded(text)
+            filled++
+        }
+        return filled
     }
 
     /** Whether this chat's box holds words (read once: restoring an answer card's reply box after a restart). */
@@ -88,10 +108,23 @@ object DraftStore {
 
     fun init(dir: File) { if (files == null) files = DraftFiles(dir) }
 
-    /** Tests: use this folder from now on, as a fresh process would. */
-    fun openAt(dir: File) { files = DraftFiles(dir) }
+    /** Tests: use this folder from now on, as a fresh process that already finished its start-up preload. */
+    fun openAt(dir: File) {
+        val next = DraftFiles(dir)
+        kotlinx.coroutines.runBlocking { next.preload() }
+        files = next
+    }
 
     fun cell(key: String): MutableState<String> = files?.cell(key) ?: synchronized(scratch) { scratch.getOrPut(key) { mutableStateOf("") } }
     fun has(key: String): Boolean = cell(key).value.isNotBlank()
+    /** Read the draft files once, at app start, off the main thread: the chat's first frame never touches the disk. */
+    fun preload(scope: kotlinx.coroutines.CoroutineScope) {
+        val f = files ?: return
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { f.preload() }
+                .onSuccess { android.util.Log.i("Drafts", "preloaded $it drafts") }
+                .onFailure { android.util.Log.w("Drafts", "preload failed: ${it.message}") }
+        }
+    }
     fun flush() { files?.flush() }
 }

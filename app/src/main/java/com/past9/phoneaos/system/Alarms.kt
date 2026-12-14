@@ -157,11 +157,13 @@ object Rearm {
         runCatching { com.past9.phoneaos.triggers.HabitReminders.syncAll(context, force = true) }
         runCatching { com.past9.phoneaos.triggers.FocusAlarms.rearm(context, boot) }
         runCatching { com.past9.phoneaos.places.Geofences.sync(context) }
+        runCatching { com.past9.phoneaos.inbox.InboxActions.rearm(context) }
         // Wake-ups: the booked ones ring from the saved snapshot even before the computer is reached again.
         runCatching { com.past9.phoneaos.wakeup.WakeHub.evaluate(context) }
         runCatching { com.past9.phoneaos.wakeup.WakeChannel.ensure(context) }
         // The wake word listener, if it is switched on. If Android will not start it from here, it says so in a notification.
         runCatching { com.past9.phoneaos.wakeword.WakeWord.sync(context) }
         runCatching { com.past9.phoneaos.triggers.Routines.catchUp(context) }
+        runCatching { com.past9.phoneaos.data.ChatRetention.pruneIfDue(context, App.graph(context).settings, App.graph(context).db) }
     }
 }

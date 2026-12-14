@@ -26,9 +26,6 @@ import com.past9.phoneaos.ui.AppSheet
 import com.past9.phoneaos.wakeup.WakePermissions
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * "Reminders on time": what on this phone holds the agent back, each with the one tap that fixes it.
@@ -122,11 +119,11 @@ fun ReliabilitySheet(onDismiss: () -> Unit) {
         androidx.compose.runtime.produceState<org.json.JSONObject?>(null, tick) {
             value = kotlinx.coroutines.withContext(com.past9.phoneaos.ui.Loads.io) { runCatching { ReminderRingService.testRecord(context) }.getOrNull() }
         }.value?.let { r ->
-            val fmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
             val after = r.optInt("filter_after", r.optInt("filter", -1))
             val bypass = if (r.isNull("bypass")) stringResource(R.string.rel_off) else if (r.optBoolean("bypass")) stringResource(R.string.rel_on) else stringResource(R.string.rel_off)
             Text(stringResource(R.string.svc_reminder_test_result,
-                fmt.format(Date(r.optLong("scheduled"))), fmt.format(Date(r.optLong("fired"))),
+                com.past9.phoneaos.system.DateText.timeSeconds(context, r.optLong("scheduled")),
+                com.past9.phoneaos.system.DateText.timeSeconds(context, r.optLong("fired")),
                 r.optInt("filter", -1), after, bypass),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

@@ -193,7 +193,11 @@ object Calendar {
 
     private val online = listOf("meet.google.com", "zoom.us", "teams.microsoft.com", "teams.live.com", "webex.com", "whereby.com", "gotomeeting", "fathom.video")
 
-    fun events(context: Context, now: Long = System.currentTimeMillis()): List<EventInfo> {
+    fun events(context: Context, now: Long = System.currentTimeMillis()): List<EventInfo> =
+        eventsOrNull(context, now) ?: emptyList()
+
+    /** Like [events], but null when the phone's calendar provider refused the query: a failure must not read as an empty day. */
+    fun eventsOrNull(context: Context, now: Long = System.currentTimeMillis()): List<EventInfo>? {
         if (!allowed(context)) return emptyList()
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
             android.content.ContentUris.appendId(it, now - 5 * 3_600_000L); android.content.ContentUris.appendId(it, now + WakePlan.HORIZON)
@@ -202,8 +206,9 @@ object Calendar {
             CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_LOCATION, CalendarContract.Instances.DESCRIPTION,
             CalendarContract.Instances.SELF_ATTENDEE_STATUS, CalendarContract.Instances.STATUS)
         val out = mutableListOf<EventInfo>()
-        runCatching {
-            context.contentResolver.query(uri, cols, null, null, CalendarContract.Instances.BEGIN)?.use { c ->
+        return try {
+            val cursor = context.contentResolver.query(uri, cols, null, null, CalendarContract.Instances.BEGIN) ?: return null
+            cursor.use { c ->
                 while (c.moveToNext()) {
                     if (c.getInt(8) == CalendarContract.Events.STATUS_CANCELED) continue
                     val id = c.getLong(0)
@@ -212,8 +217,10 @@ object Calendar {
                         online.any { it in text }, c.getInt(7) == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED)
                 }
             }
+            out
+        } catch (e: Exception) {
+            null
         }
-        return out
     }
 
     private fun attendees(context: Context, eventId: Long): Int = runCatching {

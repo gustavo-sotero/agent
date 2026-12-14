@@ -139,4 +139,6 @@
     <string name="rel_dnd_lift_off">फक्त जिथे सिस्टम परवानगी देते</string>
     <string name="rel_test_reminder">आता स्मरणपत्र तपासा</string>
     <string name="rel_test_task">चाचणी स्मरणपत्र</string>
+    <string name="date_today">आज</string>
+    <string name="date_yesterday">काल</string>
 </resources>

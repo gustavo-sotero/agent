@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.R
 import com.past9.phoneaos.data.HabitRow
 import com.past9.phoneaos.habits.HabitSchedule
+import com.past9.phoneaos.system.TimeText
 import com.past9.phoneaos.triggers.QuietHours
 import java.time.LocalDate
 import java.time.LocalTime
@@ -149,4 +150,4 @@ private fun TimeRow(label: String, value: String, error: String?, onClick: () ->
 
 private fun parseClockText(value: String): LocalTime? = runCatching { LocalTime.parse(value.trim()) }.getOrNull()
 
-private fun clockText(t: LocalTime): String = "%02d:%02d".format(t.hour, t.minute)
+private fun clockText(t: LocalTime): String = TimeText.clock(t)

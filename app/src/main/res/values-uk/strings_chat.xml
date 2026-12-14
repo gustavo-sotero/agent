@@ -69,7 +69,6 @@
     <string name="chat_show_steps">Показати кроки</string>
     <string name="chat_screenshot_gone">Знімок екрана більше недоступний</string>
     <string name="chat_you_answered">ВИ ВІДПОВІЛИ</string>
-    <string name="chat_opened_sign_in">Відкрито вхід</string>
     <string name="chat_declined">Відхилено</string>
     <string name="chat_answered">Відповіли</string>
     <string name="chat_connect_an_app">ПІДКЛЮЧІТЬ ЗАСТОСУНОК</string>
@@ -220,4 +219,26 @@
     <string name="chat_history_position">%1$d–%2$d з %3$d</string>
     <string name="chat_history_beginning">Початок</string>
     <string name="chat_history_later">Наступні повідомлення</string>
+    <string name="ui_nav_activity">діяльність</string>
+
+    <string name="openui_sending">Sending…</string>
+    <string name="openui_sent_at">Sent %1$s</string>
+    <string name="openui_sent_failed">Tap to retry</string>
+    <string name="open_link_failed">That link could not be opened.</string>
+    <string name="chat_choice_line">You chose: %1$s</string>
+    <string name="chat_choice_failed">The tap was recorded, but the choice could not be added to the chat.</string>
+    <string name="question_no_longer_waiting">That question is no longer waiting for an answer.</string>
+
+    <string name="chat_new_project">Project chat…</string>
+    <string name="chat_select_text">Select text</string>
+    <string name="chat_regen_only_last">Only the latest answer can be regenerated</string>
+
+    <string name="new_below_latest">Jump to latest</string>
+    <string name="new_below_one">1 new message</string>
+    <string name="new_below_many">%1$d new messages</string>
+    <string name="chat_send_to">Send to %1$s</string>
+
+    <string name="chat_tap_failed">The tap could not be recorded, so nothing was sent. Try again.</string>
+
+    <string name="chat_answer_failed">The answer reached the agent, but the question card could not be updated.</string>
 </resources>

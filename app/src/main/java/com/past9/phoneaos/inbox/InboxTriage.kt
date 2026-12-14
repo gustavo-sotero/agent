@@ -1,6 +1,7 @@
 package com.past9.phoneaos.inbox
 
 import android.content.Context
+import android.util.Log
 import androidx.room.withTransaction
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -8,8 +9,11 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.past9.phoneaos.App
+import com.past9.phoneaos.agent.Crashes
+import com.past9.phoneaos.agent.Post
 import com.past9.phoneaos.data.InboxItemRow
 import com.past9.phoneaos.data.TaskRow
+import com.past9.phoneaos.system.AgentLog
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -38,12 +42,20 @@ object InboxTriage {
         if (items.isEmpty()) return 0
 
         // A failed or unusable answer writes nothing: every item stays untriaged and the next run retries it.
-        val advice = runCatching {
-            parse(g.runtime.runBackground("Inbox triage", prompt(items)))
-        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return 0
+        val raw = runCatching {
+            g.runtime.runBackground("Inbox triage", prompt(items), post = Post.NONE)
+        }.getOrNull()
+        val advice = parse(raw)?.takeIf { it.isNotEmpty() }
+        if (advice == null) {
+            Log.w("InboxTriage", "unreadable answer: ${raw.orEmpty().take(200)}")
+            Crashes.record(context, "inbox triage: unreadable answer ${raw.orEmpty().take(200)}")
+            AgentLog.record(db, "triage", 0, "Inbox triage", "unreadable answer", "failed", g.app)
+            return 0
+        }
         val autoTask = g.settings.inboxAutoTask()
 
         var done = 0
+        var tasks = 0
         for (item in items) {
             // No verdict for this row: leave it new so the next batch asks again, instead of inventing "normal".
             val a = advice[item.id] ?: continue
@@ -52,12 +64,15 @@ object InboxTriage {
                 var taskId = item.taskId
                 val suggestion = a?.task.orEmpty().trim()
                 if (autoTask && suggestion.isNotEmpty()) {
+                    tasks++
                     taskId = db.tasks().insertTask(
                         TaskRow(
                             title = suggestion,
                             notes = item.body,
                             owner = "user",
                             status = "todo",
+                            source = "inbox",
+                            sourceRef = item.id.toString(),
                             createdAt = now,
                             updatedAt = now,
                         )
@@ -77,7 +92,19 @@ object InboxTriage {
             }
             done++
         }
+        notice(items, advice)?.let { (title, body) -> g.phone.notify(title, body) }
+        AgentLog.record(db, "triage", 0, "Inbox triage", "$done triaged, $tasks tasks", if (done > 0) "ok" else "info", g.app)
         return done
+    }
+
+    /** One notification for a triage batch, from parsed fields only; null when there is nothing human to say. */
+    fun notice(items: List<InboxItemRow>, advice: Map<Long, Advice>): Pair<String, String>? {
+        for (item in items) {
+            val a = advice[item.id] ?: continue
+            val why = a.why.trim()
+            if (why.isNotEmpty()) return item.title to why
+        }
+        return null
     }
 
     fun ensure(context: Context) {
@@ -106,7 +133,7 @@ object InboxTriage {
         }
     }
 
-    private data class Advice(val priority: String, val why: String, val task: String)
+    data class Advice(val priority: String, val why: String, val task: String)
 
     /** The model's verdicts, or null when the answer cannot be used at all (blank, no JSON, broken JSON). */
     private fun parse(raw: String?): Map<Long, Advice>? {

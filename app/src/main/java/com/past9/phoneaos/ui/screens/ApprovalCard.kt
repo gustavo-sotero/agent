@@ -54,8 +54,10 @@ data class Approval(
     val note: String = "",
     val request: String = "",
     val recommendation: String = "",
+    /** Cleared from the approvals queue: no longer waiting, but never decided either. */
+    val cleared: Boolean = false,
 ) {
-    val pending get() = answer.isEmpty()
+    val pending get() = answer.isEmpty() && !cleared
     val approved get() = answer == "Approve"
     val isCommand get() = details.startsWith("$ ")
     val decided get() = when { approved -> "Approved"; answer == "Decline" -> "Declined"; else -> "Answered" }
@@ -66,11 +68,13 @@ data class Approval(
         const val FAILED_KEY = "decideFailed"
         /** Meta key for the computer's "already decided / already answered" sentence. */
         const val NOTE_KEY = "decideNote"
+        /** Meta key set when a stale row is cleared off the queue instead of decided. */
+        const val CLEARED_KEY = "cleared"
 
         fun isApproval(item: ChatItem) = item.kind == "approval" || item.text.startsWith("APPROVAL|") ||
             runCatching { JSONObject(item.meta).optString("remoteKind") }.getOrDefault("") == "approval"
 
-        fun of(item: ChatItem): Approval {
+        fun of(item: ChatItem, context: android.content.Context? = null): Approval {
             val m = runCatching { JSONObject(item.meta) }.getOrNull() ?: JSONObject()
             val parts = if (item.text.startsWith("APPROVAL|")) item.text.split("|", limit = 3) else listOf("", item.text, "")
             // The computer's own words win: the text form swaps a '|' in the summary so it can be split.
@@ -90,11 +94,12 @@ data class Approval(
                 ?: when (val scope = m.optString("scope")) { "" -> ""; "computer" -> "your computer"; "phone" -> "this phone"; else -> scope }
             val source = m.optJSONObject("request")
             val at = source?.optLong("at") ?: 0L
-            val request = if (source != null && source.optString("id").isNotBlank() && at > 0L && source.optString("text").isNotBlank()) {
-                val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(at))
-                "You asked for this at $time: \"${source.optString("text")}\""
+            // Only a surface that passes its Context shows this line; the voice/watch callers read the summary alone,
+            // and there is no locale-correct way to name a clock without a Context.
+            val request = if (context != null && source != null && source.optString("id").isNotBlank() && at > 0L && source.optString("text").isNotBlank()) {
+                context.getString(R.string.approval_asked_at, com.past9.phoneaos.system.DateText.time(context, at), source.optString("text"))
             } else ""
-            return Approval(item.id, summary, details, target, askedBy, why, m.optString("answer"), m.optBoolean(FAILED_KEY), m.optString(NOTE_KEY), request, m.optString("escalatedWhy"))
+            return Approval(item.id, summary, details, target, askedBy, why, m.optString("answer"), m.optBoolean(FAILED_KEY), m.optString(NOTE_KEY), request, m.optString("escalatedWhy"), m.optBoolean(CLEARED_KEY))
         }
     }
 }
@@ -109,7 +114,8 @@ fun ApprovalCard(item: ChatItem, onAnswer: (Long, String) -> Unit) { ApprovalCar
 
 @Composable
 fun ApprovalCard(item: ChatItem, onAnswer: (Long, String) -> Unit, agentName: String) {
-    val a = remember(item.id, item.text, item.meta) { Approval.of(item) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val a = remember(item.id, item.text, item.meta, context) { Approval.of(item, context) }
     var open by remember(item.id) { mutableStateOf(false) }
     var sent by remember(item.id) { mutableStateOf(false) }
     // His decision landed: the sheet has done its job. If it did not go through, the card says so and keeps its buttons.
@@ -156,7 +162,8 @@ fun ApprovalSheet(item: ChatItem, onAnswer: (Long, String) -> Unit, onDismiss: (
 
 @Composable
 fun ApprovalSheet(item: ChatItem, onAnswer: (Long, String) -> Unit, onDismiss: () -> Unit, agentName: String) {
-    val a = remember(item.id, item.text, item.meta) { Approval.of(item) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val a = remember(item.id, item.text, item.meta, context) { Approval.of(item, context) }
     var sent by remember(item.id) { mutableStateOf(false) }
     LaunchedEffect(a.answer) { if (sent && !a.pending) onDismiss() }
     ApprovalSheet(a, onDecide = { sent = true; onAnswer(item.id, it) }, onDismiss = onDismiss, agentName = agentName)
@@ -320,5 +327,9 @@ object CardConflict {
 internal fun RequestContext(a: Approval, agentName: String, full: Boolean) {
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     if (a.request.isNotBlank()) Text(a.request, style = MaterialTheme.typography.bodySmall, color = color, maxLines = if (full) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
-    if (a.recommendation.isNotBlank()) Text("${agentName.ifBlank { "Your agent" }} recommends: ${a.recommendation}", style = MaterialTheme.typography.bodySmall, color = color)
+    if (a.recommendation.isNotBlank()) Text(
+        stringResource(R.string.approval_recommends, shown(agentName.ifBlank { stringResource(R.string.chat_your_agent) }), a.recommendation),
+        style = MaterialTheme.typography.bodySmall,
+        color = color,
+    )
 }

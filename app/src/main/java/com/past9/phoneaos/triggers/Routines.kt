@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.past9.phoneaos.App
 import com.past9.phoneaos.data.TriggerRow
+import com.past9.phoneaos.system.TimeText
 import com.past9.phoneaos.tools.parseWhen
 import org.json.JSONObject
 import kotlinx.coroutines.launch
@@ -40,7 +41,15 @@ fun parseClock(text: String): Pair<Int, Int>? {
 }
 
 /** The same clock time written back the way the routine spec keeps it. */
-fun clockSpec(hour: Int, minute: Int): String = "%02d:%02d".format(hour, minute)
+fun clockSpec(hour: Int, minute: Int): String = TimeText.clock(hour, minute)
+
+/**
+ * How a reschedule replaces the queued job. From inside the running worker the job must be appended, not replaced:
+ * REPLACE would cancel the worker that is asking for the next run. From anywhere else REPLACE is right, so an edited
+ * time drops the old slot instead of leaving two.
+ */
+fun policyFor(running: Boolean): ExistingWorkPolicy =
+    if (running) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
 
 /** An exact date and time for a one-off routine, as the spec stores it (an ISO local date-time). */
 fun parseAt(spec: String): java.time.LocalDateTime? =
@@ -65,7 +74,7 @@ fun parseWeekly(spec: String): Triple<Set<Int>, Int, Int>? = runCatching {
             days.size == 1 -> long[days.first() - 1]
             else -> days.sorted().joinToString(", ") { long[it - 1].take(3) }
         }
-        context?.getString(com.past9.phoneaos.R.string.svc_weekly_every, d, h, m) ?: "Every $d at %02d:%02d".format(h, m)
+        context?.getString(com.past9.phoneaos.R.string.svc_weekly_every, d, h, m) ?: "Every $d at " + TimeText.clock(h, m)
     } ?: context?.getString(com.past9.phoneaos.R.string.svc_weekly) ?: "Weekly"
 
     private fun name(id: Long) = "routine-$id"
@@ -153,6 +162,10 @@ fun parseWeekly(spec: String): Triple<Set<Int>, Int, Int>? = runCatching {
         if (!t.enabled || t.kind !in timed) com.past9.phoneaos.system.ExactAlarms.cancel(context, com.past9.phoneaos.system.ExactAlarms.ACTION_ROUTINE, t.id)
         if (!t.enabled) { wm.cancelUniqueWork(name(t.id)); return }
         val data = workDataOf("id" to t.id)
+        val running = runCatching {
+            wm.getWorkInfosForUniqueWork(name(t.id)).get().any { it.state == androidx.work.WorkInfo.State.RUNNING }
+        }.getOrDefault(false)
+        val policy = policyFor(running)
         when (t.kind) {
             "interval", "email", Watchers.KIND, com.past9.phoneaos.cards.CardScripts.KIND -> {
                 val minutes = if (t.kind == "email") 15L else (t.spec.toLongOrNull() ?: 60L).coerceAtLeast(15)
@@ -163,7 +176,7 @@ fun parseWeekly(spec: String): Triple<Set<Int>, Int, Int>? = runCatching {
             Overnight.KIND -> {
                 // The night shift waits for the charger as well as the clock.
                 val delay = nextRunIn(t) ?: return
-                wm.enqueueUniqueWork(name(t.id), ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<RoutineWorker>().setInitialDelay(delay, TimeUnit.MILLISECONDS)
+                wm.enqueueUniqueWork(name(t.id), policy, OneTimeWorkRequestBuilder<RoutineWorker>().setInitialDelay(delay, TimeUnit.MILLISECONDS)
                     .setInputData(data).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresCharging(true).build()).build())
             }
             else -> {
@@ -174,7 +187,7 @@ fun parseWeekly(spec: String): Triple<Set<Int>, Int, Int>? = runCatching {
                 // hours late on a sleeping Samsung); the job below stays as the backup and the ledger runs the slot once.
                 // A one-off ("at") is usually something the user wants to hear at that minute: an alarm-clock alarm.
                 com.past9.phoneaos.system.ExactAlarms.set(context, com.past9.phoneaos.system.ExactAlarms.ACTION_ROUTINE, t.id, slot, clock = t.kind == "at")
-                wm.enqueueUniqueWork(name(t.id), ExistingWorkPolicy.REPLACE,
+                wm.enqueueUniqueWork(name(t.id), policy,
                     OneTimeWorkRequestBuilder<RoutineWorker>().setInitialDelay(delay, TimeUnit.MILLISECONDS)
                         .setInputData(workDataOf("id" to t.id, "slot" to slot)).setConstraints(net).build())
             }
@@ -254,9 +267,11 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         if (!t.enabled && !inputData.getBoolean("manual", false)) return Result.success()
 
         if (t.kind == com.past9.phoneaos.cards.CardScripts.KIND) {
-            val out = runCatching { com.past9.phoneaos.cards.CardScripts.tick(applicationContext, t) }.getOrElse { applicationContext.getString(com.past9.phoneaos.R.string.svc_routine_refresh_failed, it.message) }
+            val ok = runCatching { com.past9.phoneaos.cards.CardScripts.tick(applicationContext, t) }
+            val out = ok.getOrElse { applicationContext.getString(com.past9.phoneaos.R.string.svc_routine_refresh_failed, it.message) }
             payload = out
             g.db.triggers().get(id)?.let { g.db.triggers().upsert(it.copy(lastRunAt = System.currentTimeMillis(), lastResult = out.take(300))) }
+            com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, out, if (ok.isSuccess) "ok" else "failed", g.app)
             return Result.success()
         }
         if (t.kind == Watchers.KIND) {
@@ -266,10 +281,12 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             return Result.success()
         }
         if (t.kind == Overnight.KIND) {
-            val out = runCatching { Overnight.run(g, full = true) }.getOrElse { applicationContext.getString(com.past9.phoneaos.R.string.svc_routine_overnight_failed, it.message) }
+            val ok = runCatching { Overnight.run(g, full = true) }
+            val out = ok.getOrElse { applicationContext.getString(com.past9.phoneaos.R.string.svc_routine_overnight_failed, it.message) }
             payload = out
             g.db.triggers().upsert(t.copy(lastRunAt = System.currentTimeMillis(), lastResult = out.take(500)))
             if (!manual) Routines.schedule(applicationContext, g.db.triggers().get(id)!!)
+            if (ok.isFailure) com.past9.phoneaos.system.AgentLog.record(g.db, "night", 0, "Overnight", out, "failed", g.app)
             return Result.success()
         }
         // Once per scheduled slot, however many things start it (the queued job, a catch-up, a WorkManager retry).
@@ -279,7 +296,10 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         var lateNote = ""
         if (timedRun) {
             val verdict = RunLedger.claim(store, id, slot, retried = runAttemptCount > 0)
-            if (verdict == RunLedger.Verdict.SKIP) return Result.success()
+            if (verdict == RunLedger.Verdict.SKIP) {
+                com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, "Already ran for this slot; skipped.", "skipped", g.app)
+                return Result.success()
+            }
             if (verdict == RunLedger.Verdict.RERUN) lateNote = "(The app was closed partway through the last attempt at this, so some of it may already be done. Check before you redo anything.)\n"
             if (System.currentTimeMillis() - slot > 10 * 60_000) lateNote += "(This was due at ${java.time.Instant.ofEpochMilli(slot).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withSecond(0).withNano(0)} and runs late because the phone or app was off then. Run it once; don't repeat missed days.)\n"
         }
@@ -292,22 +312,39 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 // Gmail unreachable. Retrying forever kept this periodic job in backoff for days (it never once
                 // completed on his phone): try twice, then record why and wait for the next period.
                 if (runAttemptCount < 2) return Result.retry()
-                g.db.triggers().get(id)?.let { g.db.triggers().upsert(it.copy(lastRunAt = System.currentTimeMillis(), lastResult = applicationContext.getString(com.past9.phoneaos.R.string.svc_routine_gmail_failed, call.exceptionOrNull()?.message?.take(200)))) }
+                val why = applicationContext.getString(com.past9.phoneaos.R.string.svc_routine_gmail_failed, call.exceptionOrNull()?.message?.take(200))
+                g.db.triggers().get(id)?.let { g.db.triggers().upsert(it.copy(lastRunAt = System.currentTimeMillis(), lastResult = why)) }
+                com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, why, "failed", g.app)
                 return Result.success()
             }
-            val newest = Routines.newestMessageId(res.optJSONObject("data") ?: res) ?: return Result.success()
-            if (cursor.isBlank()) { g.db.triggers().upsert(t.copy(cursor = newest)); return Result.success() } // first look: just remember
-            if (newest == cursor) return Result.success()
+            val newest = Routines.newestMessageId(res.optJSONObject("data") ?: res) ?: run {
+                com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, "No matching email in the answer.", "info", g.app)
+                return Result.success()
+            }
+            if (cursor.isBlank()) { // first look: just remember
+                g.db.triggers().upsert(t.copy(cursor = newest))
+                com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, "First look; remembered the newest match.", "info", g.app)
+                return Result.success()
+            }
+            if (newest == cursor) {
+                com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, "No new email.", "info", g.app)
+                return Result.success()
+            }
             cursor = newest
             prompt = "A new email matched \"${t.spec}\" (message id $newest). Read it with your Gmail tools, then: ${t.prompt}"
         }
 
-        val out = g.runtime.runBackground(t.name, prompt, routine = t)
+        val out = runCatching { g.runtime.runBackground(t.name, prompt, routine = t) }.getOrElse { e ->
+            // The run itself threw: leave a failed line in the feed, then let WorkManager see the failure as before.
+            com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, e.message ?: e::class.java.simpleName, "failed", g.app)
+            throw e
+        }
         payload = out
         // Re-read: the row may have been edited while this ran.
         val now = g.db.triggers().get(id) ?: return Result.success()
         g.db.triggers().upsert(now.copy(lastRunAt = System.currentTimeMillis(), lastResult = out.take(500), cursor = cursor,
             enabled = if (t.kind == "at" && !manual) false else now.enabled))
+        com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, out, if (lateNote.isBlank()) "ok" else "info", g.app)
         if (timedRun) RunLedger.done(store, id, slot)
         if ((t.kind == "daily" || t.kind == "weekly") && !manual) g.db.triggers().get(id)?.let { Routines.schedule(applicationContext, it) }
         return Result.success()

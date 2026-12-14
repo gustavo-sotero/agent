@@ -270,7 +270,8 @@ fun ApprovalInSheet(item: ChatItem, onAnswer: (Long, String) -> Unit) { Approval
 
 @Composable
 fun ApprovalInSheet(item: ChatItem, onAnswer: (Long, String) -> Unit, agentName: String) {
-    val a = remember(item.id, item.text, item.meta) { Approval.of(item) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val a = remember(item.id, item.text, item.meta, context) { Approval.of(item, context) }
     val cs = MaterialTheme.colorScheme
     var open by remember(item.id) { mutableStateOf(false) }
     var deciding by remember(item.id) { mutableStateOf(false) }
@@ -286,7 +287,7 @@ fun ApprovalInSheet(item: ChatItem, onAnswer: (Long, String) -> Unit, agentName:
             Text(stringResource(R.string.assist_asked_by, a.askedBy) + if (a.target.isNotBlank()) stringResource(R.string.assist_on_target, a.target) else "", style = MaterialTheme.typography.bodySmall, color = cs.onTertiaryContainer.copy(alpha = 0.8f))
             com.past9.phoneaos.ui.screens.RequestContext(a, agentName, full = false)
             if (a.details.isNotBlank()) { Spacer(Modifier.height(10.dp)); ApprovalBody(a.details, full = false) }
-            if (a.failed) { Spacer(Modifier.height(8.dp)); Text(Approval.FAILED, style = MaterialTheme.typography.bodyMedium, color = cs.error) }
+            if (a.failed) { Spacer(Modifier.height(8.dp)); Text(stringResource(R.string.chat_approval_failed), style = MaterialTheme.typography.bodyMedium, color = cs.error) }
             Spacer(Modifier.height(12.dp))
             ApprovalDecisionButtons(enabled = !deciding, onDecide = { deciding = true; onAnswer(item.id, it) })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

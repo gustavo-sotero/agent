@@ -139,4 +139,6 @@
     <string name="rel_dnd_lift_off">Μόνο όπου το επιτρέπει το σύστημα</string>
     <string name="rel_test_reminder">Δοκίμασε υπενθύμιση τώρα</string>
     <string name="rel_test_task">Δοκιμαστική υπενθύμιση</string>
+    <string name="date_today">Σήμερα</string>
+    <string name="date_yesterday">Χθες</string>
 </resources>

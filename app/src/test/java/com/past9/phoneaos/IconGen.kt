@@ -62,6 +62,7 @@ class IconGen {
                 val default = m.id == "scout" && a.id == "iris"
                 aliases.append("""        <activity-alias android:name=".Icon_$id" android:targetActivity=".MainActivity" android:exported="true" android:enabled="$default" android:icon="@mipmap/ic_app_$id" android:roundIcon="@mipmap/ic_app_$id">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
 """)
             }

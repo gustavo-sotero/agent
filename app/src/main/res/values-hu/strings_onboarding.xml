@@ -249,4 +249,14 @@
     <string name="data_sub_opencode_line">Illeszd be az OpenCode-kulcsodat, és az ügynököd az OpenCode-csomagodon fut.</string>
     <string name="data_sub_antigravity_plan">Free vagy Google AI</string>
     <string name="data_sub_antigravity_line">Az Antigravity CLI az alkalmazáson belül fut a Google-fiókoddal.</string>
+    <string name="stuck_title">Elakadt munka</string>
+    <string name="stuck_count">%1$d leosztásra vár</string>
+    <string name="stuck_all_clear">Semmi sem akadt el</string>
+    <string name="stuck_fix_all">Az összes javítása</string>
+    <string name="stuck_fix_failed">Ez nem tisztázott. Próbáld újra.</string>
+    <string name="stuck_focus">Fókuszálás, amelyet senki sem hagyott abba</string>
+    <string name="stuck_snooze">Esedékes szundi</string>
+    <string name="stuck_routine">Egy rutin, ami félúton megállt</string>
+    <string name="stuck_helper">Egy segítő, akinek a folyamata megszűnt</string>
+    <string name="stuck_loading">A még futó dolgok ellenőrzése…</string>
 </resources>

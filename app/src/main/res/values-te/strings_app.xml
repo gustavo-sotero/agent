@@ -140,4 +140,6 @@
     <string name="rel_dnd_lift_off">సిస్టమ్ అనుమతించిన చోట మాత్రమే</string>
     <string name="rel_test_reminder">ఇప్పుడే రిమైండర్ పరీక్షించు</string>
     <string name="rel_test_task">పరీక్ష రిమైండర్</string>
+    <string name="date_today">ఈరోజు</string>
+    <string name="date_yesterday">నిన్న</string>
 </resources>

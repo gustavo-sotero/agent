@@ -2,9 +2,11 @@ package com.past9.phoneaos.habits
 
 import com.past9.phoneaos.triggers.QuietHours
 import com.past9.phoneaos.data.HabitRow
+import com.past9.phoneaos.system.TimeText
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.DayOfWeek
 import java.time.ZonedDateTime
 
 /**
@@ -50,11 +52,15 @@ object HabitSchedule {
         date: LocalDate,
         mark: HabitMark?,
         quiet: QuietHours,
+        marks: Map<LocalDate, HabitMark> = emptyMap(),
+        weekStart: DayOfWeek = DayOfWeek.MONDAY,
     ): ZonedDateTime? {
         if (!habit.active || habit.reminderIntensity == "none") return null
         for (i in 0..366L) {
             val day = date.plusDays(i)
             if (!HabitPlan.applies(habit, day)) continue
+            // D7: a times-per-week habit is finished for the week once its quota is met; the next window is next week.
+            if (HabitPlan.quotaReached(habit, marks, day, weekStart)) continue
             val dayMark = if (i == 0L) mark else null
             if (dayMark?.answered == true || HabitPlan.reached(habit, dayMark)) continue
             for (slot in slots(habit, day, quiet)) {
@@ -116,5 +122,5 @@ object HabitSchedule {
     private fun parseTime(value: String): LocalTime? =
         runCatching { LocalTime.parse(value.trim()) }.getOrNull()
 
-    private fun format(t: LocalTime): String = "%02d:%02d".format(t.hour, t.minute)
+    private fun format(t: LocalTime): String = TimeText.clock(t)
 }

@@ -8,6 +8,8 @@ import com.past9.phoneaos.screen.ScreenBlocklist
 import com.past9.phoneaos.screen.ScreenLanding
 import com.past9.phoneaos.screen.ScreenProtocol
 import com.past9.phoneaos.screen.ScreenRelease
+import com.past9.phoneaos.system.Gate
+import com.past9.phoneaos.system.NetLimits
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.DataInputStream
@@ -30,6 +32,8 @@ import java.io.DataOutputStream
  */
 object HelperMain {
     private const val IDLE_RELEASE_MS = 10 * 60_000L
+    /** The helper shares the app's listener bounds: it is compiled into the app module even though it runs as shell. */
+    private val gate = Gate(NetLimits.HELPER_CONNECTIONS)
     private const val DISPLAY_NAME = "Agent background screen"
     /** How long the app may be gone (an update, a restart) before its apps are removed from the hidden display. */
     private const val CLIENT_GRACE_MS = 6_000L
@@ -77,7 +81,17 @@ object HelperMain {
         Sys.leaveAdbGroup()
         Thread.setDefaultUncaughtExceptionHandler { t, e -> System.err.println("screen helper: ${t.name}: $e"); e.printStackTrace() }
         println("screen helper: started for $pkg (port $port, version ${ScreenProtocol.VERSION}, pid ${android.os.Process.myPid()}, ${blocklist.rules} blocked-app rules)")
-        Thread({ while (true) { val s = try { server.accept() } catch (e: Throwable) { break }; Thread({ serve(s) }, "screen-client").apply { isDaemon = true; start() } } }, "screen-accept").start()
+        Thread({
+            while (true) {
+                val s = try { server.accept() } catch (e: Throwable) { break }
+                if (!gate.enter()) {
+                    log("${NetLimits.HELPER_CONNECTIONS} helper connections in use, rejecting one")
+                    runCatching { s.close() }
+                    continue
+                }
+                Thread({ try { serve(s) } finally { gate.leave() } }, "screen-client").apply { isDaemon = true; start() }
+            }
+        }, "screen-accept").start()
         Thread({
             var n = 0
             while (true) {
@@ -147,10 +161,13 @@ object HelperMain {
             val auth = ScreenProtocol.read(inp).json
             if (hello.optString("nonce").length < 8 || auth.optString("proof") != ScreenProtocol.proof(token, mine)) { s.close(); return }
             ScreenProtocol.write(out, ScreenProtocol.ok())
-            s.soTimeout = 0
+            s.soTimeout = NetLimits.HELPER_IDLE_TIMEOUT_MS
             watch.came(); counted = true
             while (true) {
-                val m = try { ScreenProtocol.read(inp) } catch (e: java.io.IOException) { break }
+                val m = try { ScreenProtocol.read(inp) } catch (e: java.io.IOException) {
+                    if (e is java.net.SocketTimeoutException) log("client idle past ${NetLimits.HELPER_IDLE_TIMEOUT_MS}ms")
+                    break
+                }
                 lastAsked = SystemClock.uptimeMillis()
                 var bin: ByteArray? = null
                 val reply = try { handle(m.json) { bin = it } } catch (t: Throwable) {

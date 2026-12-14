@@ -348,9 +348,9 @@ cmd_verify() {
   [ "$QUIET" -eq 1 ] || say "translations: ok"
 
   md=app/src/main/java/com/past9/phoneaos
-  grep -q 'version = 9,' "$md/data/Db.kt" || die "roomVersionIsNine: data/Db.kt is not at version 9"
-  grep -q 'addMigrations(.*MIGRATION_8_9' "$md/data/Db.kt" || die "roomVersionIsNine: MIGRATION_8_9 is not wired into addMigrations"
-  [ "$QUIET" -eq 1 ] || say "room: version = 9 with migrations 5..9 wired"
+  grep -q 'version = 12,' "$md/data/Db.kt" || die "roomVersionIsTwelve: data/Db.kt is not at version 12"
+  grep -q 'addMigrations(.*MIGRATION_11_12' "$md/data/Db.kt" || die "roomVersionIsTwelve: MIGRATION_11_12 is not wired into addMigrations"
+  [ "$QUIET" -eq 1 ] || say "room: version = 12 with migrations 5..12 wired"
 
   local t
   for t in receive_file phone_logs habit_ place_ inbox_; do

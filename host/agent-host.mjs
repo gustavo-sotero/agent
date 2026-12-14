@@ -289,8 +289,23 @@ export function createServer(host) {
   }
   const body = (req) => new Promise((res, rej) => { let s = ''; req.on('data', (d) => { s += d; if (s.length > 1e6) rej(httpError(413, 'too large')) }); req.on('end', () => { try { res(s ? JSON.parse(s) : {}) } catch { rej(httpError(400, 'bad json')) } }) })
   const send = (res, status, obj) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(j(obj)) }
-  return http.createServer(async (req, res) => {
+  let streams = 0
+  // Mirrors app/src/main/java/com/past9/phoneaos/system/NetLimits.kt; JS cannot import the Kotlin object, so keep the
+  // two lists in step when a ceiling changes.
+  const LIMITS = { maxConnections: 64, headersMs: 20_000, keepAliveMs: 5_000, requestMs: 60_000, sseMax: 32 }
+  // Node only checks these deadlines every connectionsCheckingInterval (30 s by default), so a 60 s request ceiling
+  // would actually land somewhere under 90 s. Check every second instead; HOST_CHECK_MS is the test knob.
+  const checkMs = Number(process.env.HOST_CHECK_MS) || 1_000
+  const server = http.createServer({ connectionsCheckingInterval: checkMs }, async (req, res) => {
     try {
+      // Node's requestTimeout stops applying once the handler is dispatched, so a client that sends headers and then
+      // stalls the body would hold the socket forever. Keep our own deadline; it reads the property so tests can shrink it.
+      const deadline = setTimeout(() => {
+        if (req.complete || res.writableEnded) return
+        try { if (!res.headersSent) { res.writeHead(408, { connection: 'close' }); res.end() } else res.destroy() } catch { try { req.destroy() } catch {} }
+      }, server.requestTimeout)
+      const clearDeadline = () => clearTimeout(deadline)
+      req.on('end', clearDeadline); req.on('close', clearDeadline); res.on('close', clearDeadline)
       const url = new URL(req.url, 'http://x'); const p = url.pathname.replace(/\/+$/, '')
       if (!authed(req)) return send(res, 401, { error: 'unauthorised' })
       if (req.method === 'GET' && p === '/v1/health') return send(res, 200, { ok: true, version: VERSION, host: os.hostname(), platform: process.platform, jobs: host.jobs.size, linked: host.notifier.linked, outbox: host.notifier.pending().length, time: Date.now() })
@@ -307,19 +322,33 @@ export function createServer(host) {
           const after = Number(url.searchParams.get('after') || 0)
           if (url.searchParams.get('follow') !== '1') return send(res, 200, { events: host.eventsAfter(id, after), job: host.get(id) })
           host.get(id)
+          if (streams >= LIMITS.sseMax) return send(res, 503, { error: 'too many event streams' })
+          streams++
+          res.setTimeout(0)
           res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
+          res.flushHeaders()
           let last = after
           const push = (e) => { if (e.seq > last) { last = e.seq; res.write(`id: ${e.seq}\ndata: ${j(e)}\n\n`) } }
           const off = host.subscribe(id, push)            // subscribe first, then replay, so nothing falls in the gap
           host.eventsAfter(id, after).forEach(push)
           const ping = setInterval(() => res.write(': ping\n\n'), 15000)
-          req.on('close', () => { off(); clearInterval(ping) })
+          let cleaned = false
+          // A dropped socket can surface as close, as an error on either side, or as both: release the slot once.
+          const cleanup = () => { if (cleaned) return; cleaned = true; streams--; off(); clearInterval(ping) }
+          req.on('close', cleanup)
+          req.on('error', cleanup)
+          res.on('error', cleanup)
           return
         }
       }
       send(res, 404, { error: 'not found' })
     } catch (e) { send(res, e.status || 500, { error: e.message }) }
   })
+  server.maxConnections = LIMITS.maxConnections
+  server.headersTimeout = LIMITS.headersMs
+  server.keepAliveTimeout = LIMITS.keepAliveMs
+  server.requestTimeout = LIMITS.requestMs
+  return server
 }
 
 // ---- cli -------------------------------------------------------------------------------------------------------

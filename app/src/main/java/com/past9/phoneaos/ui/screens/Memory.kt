@@ -176,10 +176,13 @@ fun MemoryScreen(
     initialNote: TransferNote? = null,
     /** A linked computer's memory: import and bulk changes are off, and single deletes confirm. */
     linked: Boolean = false,
+    /** Still reading the first page: say so instead of "nothing in memory". */
+    loading: Boolean = false,
 ) {
     var note by remember { mutableStateOf(initialNote) }
     var busy by remember { mutableStateOf<String?>(null) }
-    var adding by remember { mutableStateOf(false) }
+    // C.12: a rotation used to close the new-page sheet; the sheet itself now keeps what was typed.
+    var adding by rememberSaveable { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
     var deleteError by remember { mutableStateOf<String?>(null) }
     var pendingPermanent by remember { mutableStateOf<List<MemoryRow>?>(null) }
@@ -222,7 +225,7 @@ fun MemoryScreen(
             }
         }
     }
-    SubScreen(stringResource(R.string.memory_title), shownCount ?: pluralStringResource(R.plurals.memory_sub, state.total, state.total), actions.onBack,
+    SubScreen(stringResource(R.string.memory_title), shownCount ?: pluralStringResource(R.plurals.memory_sub, state.total, state.total), actions.onBack, topLevel = true,
         actions = {
             if (selecting) TextButton(onClick = { selecting = false; selected.clear() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_cancel)) }
             else IconButton(onClick = { selecting = true }, enabled = state.rows.isNotEmpty(), modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Checklist, stringResource(R.string.memory_select)) }
@@ -242,15 +245,32 @@ fun MemoryScreen(
             note?.let { n -> item(key = "transfer-note") { TransferCard(n) { pick -> if (pick == "unsorted") onQuery(query.copy(unsortedOnly = true, limit = MemoryLimits.PAGE)); note = null } } }
             deleteError?.let { e -> item(key = "delete-error") { LocalErrorCard(e) { deleteError = null } } }
             // With nothing in memory yet (a fresh install, or after a wipe) bringing it back is the first thing to offer.
-            if (state.total == 0 && busy == null && note == null && query.query.isBlank()) item(key = "transfer-first") { TransferSection(pickFile, saveFile, canExport = false, canImport = !linked, modifier = Modifier.padding(top = 12.dp)) }
+            if (!loading && state.total == 0 && busy == null && note == null && query.query.isBlank()) item(key = "transfer-first") { TransferSection(pickFile, saveFile, canExport = false, canImport = !linked, modifier = Modifier.padding(top = 12.dp)) }
             if (kinds.size > 1 || unsorted > 0) item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item { FilterChip(query.kind == null && !query.unsortedOnly, { onQuery(query.copy(kind = null, unsortedOnly = false, limit = MemoryLimits.PAGE)) }, label = { Text(stringResource(R.string.memory_all)) }, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp)) }
-                    if (unsorted > 0) item { FilterChip(query.unsortedOnly, { onQuery(query.copy(unsortedOnly = !query.unsortedOnly, limit = MemoryLimits.PAGE)) }, label = { Text(stringResource(R.string.memory_unsorted_chip, unsorted)) }, leadingIcon = { Icon(Icons.Rounded.Inbox, null, Modifier.size(16.dp)) }, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp)) }
-                    items(kinds, key = { "k$it" }) { k -> FilterChip(query.kind == k, { onQuery(query.copy(kind = if (query.kind == k) null else k, limit = MemoryLimits.PAGE)) }, label = { Text(kindLabel(k)) }, leadingIcon = { Icon(pageIcon(k), null, Modifier.size(16.dp)) }, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp)) }
+                // One filter control for the whole app (step 28): a single choice between All, the unsorted pile and
+                // one page kind, instead of chips that could combine into a state no screen explains.
+                val options = buildList {
+                    add(Triple("all", stringResource(R.string.memory_all), null))
+                    if (unsorted > 0) add(Triple("unsorted", stringResource(R.string.memory_unsorted_chip, unsorted), Icons.Rounded.Inbox))
+                    kinds.forEach { add(Triple("k:$it", kindLabel(it), pageIcon(it))) }
                 }
+                val chosen = when {
+                    query.unsortedOnly -> "unsorted"
+                    query.kind != null -> "k:${query.kind}"
+                    else -> "all"
+                }
+                com.past9.phoneaos.ui.ChoiceChips(options, chosen, onSelect = { id ->
+                    onQuery(
+                        when {
+                            id == "all" -> query.copy(kind = null, unsortedOnly = false, limit = MemoryLimits.PAGE)
+                            id == "unsorted" -> query.copy(kind = null, unsortedOnly = true, limit = MemoryLimits.PAGE)
+                            else -> query.copy(kind = id.removePrefix("k:"), unsortedOnly = false, limit = MemoryLimits.PAGE)
+                        },
+                    )
+                })
             }
-            if (state.total == 0 && query.query.isBlank()) item { EmptyState(stringResource(R.string.memory_empty), stringResource(R.string.memory_empty_body)) }
+            if (loading && state.total == 0) item(key = "memory-loading") { com.past9.phoneaos.ui.LoadingState() }
+            else if (state.total == 0 && query.query.isBlank()) item { EmptyState(stringResource(R.string.memory_empty), stringResource(R.string.memory_empty_body)) }
             else if (state.rows.isEmpty()) item { EmptyState(stringResource(R.string.memory_no_match), stringResource(R.string.memory_no_match_body, query.query)) }
             if (pinned.isNotEmpty() && query.query.isBlank() && !query.unsortedOnly && query.kind == null && !selecting) {
                 item { SectionHeader(stringResource(R.string.memory_pinned), stringResource(R.string.memory_pinned_sub), Modifier.padding(start = 4.dp, top = 6.dp)) }
@@ -415,10 +435,14 @@ fun MemoryScreen(memories: List<MemoryRow>, actions: MemoryActions, bottomPaddin
 @Composable
 fun WikiPageScreen(page: MemoryRow?, backlinks: List<MemoryRow>, knownTitles: Set<String>, onBack: () -> Unit, onOpenTitle: (String) -> Unit,
                    onSave: (MemoryRow, Boolean, (MemorySaveResult) -> Unit) -> Unit, onDelete: (List<MemoryRow>, (MemoryDeleteResult) -> Unit) -> Unit, onAsk: (String) -> Unit,
-                   linked: Boolean = false) {
+                   linked: Boolean = false, loading: Boolean = false, failed: Boolean = false, onRetry: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
-    var editing by remember { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
     var confirmingDelete by remember { mutableStateOf(false) }
+    // A read that has not answered yet is not a missing page: the title stays neutral until the row lands, because
+    // "Not found" over a spinner is a claim the screen cannot make (C.11).
+    if (page == null && loading) { SubScreen(stringResource(R.string.memory_title), null, onBack) { pad -> Box(Modifier.padding(pad)) { com.past9.phoneaos.ui.LoadingState() } }; return }
+    if (page == null && failed) { SubScreen(stringResource(R.string.memory_title), null, onBack) { pad -> Box(Modifier.padding(pad)) { com.past9.phoneaos.ui.ErrorState(stringResource(R.string.memory_title), stringResource(R.string.ui_action_failed), onRetry = onRetry) } }; return }
     if (page == null) { SubScreen(stringResource(R.string.memory_not_found), null, onBack) { pad -> Box(Modifier.padding(pad)) { EmptyState(stringResource(R.string.memory_gone), stringResource(R.string.memory_gone_body)) } }; return }
     SubScreen(page.title, stringResource(R.string.memory_updated, kindLabel(page.kind), relativeTimeL(page.updatedAt)), onBack, actions = {
         IconButton(onClick = { onSave(page.copy(pinned = !page.pinned), true) {} }) { Icon(if (page.pinned) Icons.Rounded.PushPin else Icons.Rounded.PushPin, if (page.pinned) stringResource(R.string.memory_unpin) else stringResource(R.string.memory_pin), tint = if (page.pinned) cs.primary else cs.onSurfaceVariant) }
@@ -454,13 +478,16 @@ fun WikiPageScreen(page: MemoryRow?, backlinks: List<MemoryRow>, knownTitles: Se
     }
     if (editing) PageEditor(page, onOpenTitleRow = null, onDismiss = { editing = false }, onSave = { draft, allow, done ->
         onSave(draft, allow) { result -> if (result is MemorySaveResult.Saved) editing = false; done(result) }
-    }, onDelete = { confirmingDelete = true })
-    if (confirmingDelete) {
-        val run = { confirmingDelete = false; editing = false; onDelete(listOf(page)) {} }
-        if (linked) com.past9.phoneaos.ui.ConfirmSheet(Icons.Rounded.Delete, stringResource(R.string.memory_title), stringResource(R.string.memory_delete_one_title, page.title),
-            stringResource(R.string.memory_linked_delete_line), stringResource(R.string.memory_delete_one_confirm), onConfirm = run, onDismiss = { confirmingDelete = false }, cancel = stringResource(R.string.ui_cancel), destructive = true)
-        else run()
-    }
+    }, onDelete = {
+        // Step 9: a page this phone owns is undone from the notice, so it goes now; a linked page belongs to the
+        // computer's memory, where forgetting cannot be undone, so it asks first. Neither decision is made during
+        // composition: the sheet is drawn from state, the delete from a click.
+        if (linked) confirmingDelete = true else { editing = false; onDelete(listOf(page)) {} }
+    })
+    if (confirmingDelete) com.past9.phoneaos.ui.ConfirmSheet(Icons.Rounded.Delete, stringResource(R.string.memory_title), stringResource(R.string.memory_delete_one_title, page.title),
+        stringResource(R.string.memory_linked_delete_line), stringResource(R.string.memory_delete_one_confirm),
+        onConfirm = { confirmingDelete = false; editing = false; onDelete(listOf(page)) {} },
+        onDismiss = { confirmingDelete = false }, cancel = stringResource(R.string.ui_cancel), destructive = true)
 }
 
 /**
@@ -475,10 +502,11 @@ internal fun PageEditor(
     onSave: (MemoryRow, Boolean, (MemorySaveResult) -> Unit) -> Unit = { _, _, _ -> },
     onDelete: (() -> Unit)? = null,
 ) {
-    var title by remember(m.id) { mutableStateOf(m.title) }
-    var body by remember(m.id) { mutableStateOf(m.body) }
-    var tags by remember(m.id) { mutableStateOf(m.topics) }
-    var kind by remember(m.id) { mutableStateOf(m.kind) }
+    // C.12: a rotation used to throw away the page being written; the four fields the user typed are saved.
+    var title by rememberSaveable(m.id) { mutableStateOf(m.title) }
+    var body by rememberSaveable(m.id) { mutableStateOf(m.body) }
+    var tags by rememberSaveable(m.id) { mutableStateOf(m.topics) }
+    var kind by rememberSaveable(m.id) { mutableStateOf(m.kind) }
     var collisions by remember { mutableStateOf<List<MemoryRow>?>(null) }
     var failure by remember { mutableStateOf<MemoryFailure?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -540,21 +568,33 @@ fun MemoryTwoPane(
     state: MemoryListState, query: MemoryQueryState, onQuery: (MemoryQueryState) -> Unit, openId: Long?, onPick: (Long?) -> Unit,
     page: MemoryRow?, backlinks: List<MemoryRow>, knownTitles: Set<String>, actions: MemoryActions, bottomPadding: Dp,
     onOpenTitle: (String) -> Unit, onAsk: (String) -> Unit,
+    loading: Boolean = false,
+    // A linked computer's page cannot be restored from this phone, so the pane must ask first, like the full screen.
+    linked: Boolean = false,
+    // The route reads the selected page off the list's row snapshot; its first frame is a read in flight, not "no page".
+    pageLoading: Boolean = false,
+    pageFailed: Boolean = false,
 ) {
     val listWidth = 400.dp
     Row(Modifier.fillMaxSize()) {
         androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.LocalPaneWidth provides listWidth) {
             Box(Modifier.width(listWidth).fillMaxHeight()) {
-                MemoryScreen(state, query, onQuery, actions.copy(onOpen = { m -> onPick(m.id) }), bottomPadding)
+                MemoryScreen(state, query, onQuery, actions.copy(onOpen = { m -> onPick(m.id) }), bottomPadding, loading = loading)
             }
         }
         androidx.compose.material3.VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         val rest = com.past9.phoneaos.ui.windowWidthDp() - listWidth
         androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.LocalPaneWidth provides rest) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
-                if (page == null) EmptyState(stringResource(R.string.memory_no_pages), stringResource(R.string.memory_no_pages_body), Modifier.align(Alignment.Center))
-                else WikiPageScreen(page, backlinks, knownTitles, onBack = actions.onBack, onOpenTitle = onOpenTitle, onSave = actions.onSave,
-                    onDelete = { rows, done -> actions.onDelete(rows) { r -> done(r); onPick(null) } }, onAsk = onAsk)
+                when {
+                    page != null -> WikiPageScreen(page, backlinks, knownTitles, onBack = actions.onBack, onOpenTitle = onOpenTitle, onSave = actions.onSave,
+                        onDelete = { rows, done -> actions.onDelete(rows) { r -> done(r); onPick(null) } }, onAsk = onAsk,
+                        linked = linked)
+                    openId == null -> EmptyState(stringResource(R.string.memory_no_pages), stringResource(R.string.memory_no_pages_body), Modifier.align(Alignment.Center))
+                    pageLoading -> com.past9.phoneaos.ui.LoadingState()
+                    pageFailed -> com.past9.phoneaos.ui.ErrorState(stringResource(R.string.memory_title), stringResource(R.string.ui_action_failed))
+                    else -> EmptyState(stringResource(R.string.memory_gone), stringResource(R.string.memory_gone_body), Modifier.align(Alignment.Center))
+                }
             }
         }
     }

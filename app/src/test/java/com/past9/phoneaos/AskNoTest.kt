@@ -27,9 +27,17 @@ class AskNoTest {
     @get:Rule val rule = createComposeRule()
 
     private val picked = mutableListOf<String>(); private val sent = mutableListOf<String>()
-    private fun show(question: String, options: List<String>, why: String? = null) {
+    private val taps = mutableListOf<String>()
+    private fun show(question: String, options: List<String>, why: String? = null, withTarget: Boolean = false) {
         rule.setContent { AppTheme(dark = true) { Surface(color = MaterialTheme.colorScheme.surface) {
-            CompositionLocalProvider(LocalOpenUiSend provides { sent += it }) { AskCard("Needs you", why, question, options, { picked += it }) }
+            if (withTarget) CompositionLocalProvider(
+                LocalOpenUiSend provides { sent += it },
+                // A target is what the chat provides: the pick card must ignore it, or a tapped option would be
+                // recorded as a card button and latched.
+                com.past9.phoneaos.ui.openui.LocalOpenUiTarget provides
+                    com.past9.phoneaos.ui.openui.OpenUiTarget(9L, "{}") { src -> taps += src.key },
+            ) { AskCard("Needs you", why, question, options, { picked += it }) }
+            else CompositionLocalProvider(LocalOpenUiSend provides { sent += it }) { AskCard("Needs you", why, question, options, { picked += it }) }
         } } }
     }
 
@@ -71,9 +79,12 @@ class AskNoTest {
     }
 
     @Test fun aTappedButtonStaysTappable() {
-        show("Open the browser and sign in?", listOf("Open browser", "Done"))
+        // Even with a chat target in scope (the provider the message gives every card), a pick card answers: the
+        // button never latches, so a second option is still one tap away.
+        show("Open the browser and sign in?", listOf("Open browser", "Done"), withTarget = true)
         rule.onNodeWithText("Open browser").performClick()
         rule.onNodeWithText("Done").performClick()
         assertEquals(listOf("Open browser", "Done"), picked)
+        assertTrue("a pick card never records a card tap: $taps", taps.isEmpty())
     }
 }

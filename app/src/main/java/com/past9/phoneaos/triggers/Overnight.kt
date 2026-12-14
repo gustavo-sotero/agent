@@ -4,6 +4,7 @@ import android.content.Context
 import com.past9.phoneaos.App
 import com.past9.phoneaos.Graph
 import com.past9.phoneaos.data.TriggerRow
+import com.past9.phoneaos.system.AgentLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -115,9 +116,15 @@ object Overnight {
                 appendLine("\nOPEN TASKS\n${tasks.ifBlank { "(none)" }}")
                 appendLine("\nROUTINES\n${routines.ifBlank { "(none)" }}")
             }
-            val out = g.runtime.quietRun(prompt, withMemoryTools = full) ?: return g.app.getString(com.past9.phoneaos.R.string.svc_overnight_no_ai)
+            val out = g.runtime.quietRun(prompt, withMemoryTools = full) ?: run {
+                AgentLog.record(g.db, "night", 0, "Overnight", "no answer", "failed", g.app)
+                return g.app.getString(com.past9.phoneaos.R.string.svc_overnight_no_ai)
+            }
             val json = runCatching { JSONObject(out.substring(out.indexOf('{'), out.lastIndexOf('}') + 1)) }.getOrNull()
-                ?: return g.app.getString(com.past9.phoneaos.R.string.svc_overnight_no_screen)
+                ?: run {
+                    AgentLog.record(g.db, "night", 0, "Overnight", "unreadable brief", "failed", g.app)
+                    return g.app.getString(com.past9.phoneaos.R.string.svc_overnight_no_screen)
+                }
             val day = if (LocalTime.now().hour >= 20) LocalDate.now().plusDays(1).toString() else today()
             val b = Brief(day, json.optString("greeting").ifBlank { if (s.userName.isBlank()) g.app.getString(com.past9.phoneaos.R.string.svc_morning_greeting_anon) else g.app.getString(com.past9.phoneaos.R.string.svc_morning_greeting, name) }, json.optString("line"), json.optString("body"),
                 (0 until (json.optJSONArray("ideas")?.length() ?: 0)).mapNotNull { i -> json.optJSONArray("ideas")?.optJSONObject(i) }
@@ -131,6 +138,7 @@ object Overnight {
                 g.runtime.awaitIdle(); g.runtime.compact()
             }
             g.settings.setExtra("overnight_last", System.currentTimeMillis().toString())
+            AgentLog.record(g.db, "night", 0, "Overnight", b.line.ifBlank { b.greeting }, "ok", g.app)
             g.app.getString(com.past9.phoneaos.R.string.svc_overnight_ready, b.line.ifBlank { b.greeting })
         } finally { _working.value = false }
     }

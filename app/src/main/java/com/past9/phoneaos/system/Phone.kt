@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import com.past9.phoneaos.App
 import com.past9.phoneaos.MainActivity
 import com.past9.phoneaos.R
@@ -32,10 +33,16 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
 
     override fun notify(title: String, body: String, questionItemId: Long?, options: List<String>) {
         // A notification can't draw cards: show what they are about instead of their code.
-        val shown = com.past9.phoneaos.ui.openui.OpenUiLang.plainText(body)
+        val shown = com.past9.phoneaos.ui.plainForCopy(body)
         // A note the agent sent (not a question: those are asks): kept a few hours so the assistant can say what it just told him.
         if (questionItemId == null) com.past9.phoneaos.assist.NotifyLog.record(context, title, shown)
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        // A question opens the approvals queue: answering it there is the same write as answering it in the chat.
+        val open = PendingIntent.getActivity(
+            context, 0,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("open", if (questionItemId != null) "approvals" else "chat"),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val st = App.graph(context).settings.state.value
         val agent = Identity.publishAgentShortcut(context, st.agentName, st.mascot, st.accent)
         val me = androidx.core.app.Person.Builder().setName(st.userName.ifBlank { context.getString(R.string.svc_you) }).setKey("me").build()
@@ -49,7 +56,7 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
             val pi = PendingIntent.getBroadcast(context, nid * 10 + i,
                 Intent(context, AnswerReceiver::class.java).putExtra("item", questionItemId).putExtra("option", opt).putExtra("nid", nid), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             b.addAction(0, opt, pi)
-        }
+        } else b.addAction(replyAction(context, Identity.statIcon(context, st.mascot), nid))
         runCatching { NotificationManagerCompat.from(context).notify(nid, b.build()) } // no permission yet: chat still has it
     }
 
@@ -75,12 +82,23 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
         // Tapping it opens the conversation itself; reading it there takes it out of the shade.
         val open = PendingIntent.getActivity(context, NID_REPLY,
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("open", "chat"), PendingIntent.FLAG_IMMUTABLE)
-        val shown = short(text)
+        val shown = short(com.past9.phoneaos.ui.plainForCopy(text))
         val b = NotificationCompat.Builder(context, CH_MESSAGES).setSmallIcon(Identity.statIcon(context, st.mascot))
             .setColor(tint(st.accent)).setContentTitle(st.agentName.ifBlank { context.getString(com.past9.phoneaos.R.string.svc_your_agent) }).setContentText(shown)
             .setAutoCancel(true).setContentIntent(open)
         Identity.asAgent(context, b, "", shown)
+        b.addAction(replyAction(context, Identity.statIcon(context, st.mascot), NID_REPLY))
         runCatching { NotificationManagerCompat.from(context).notify(NID_REPLY, b.build()) }
+    }
+
+    /** Type back without opening the app: only the reply action is mutable, and only it carries the text. */
+    private fun replyAction(context: Context, icon: Int, nid: Int): NotificationCompat.Action {
+        val pi = PendingIntent.getBroadcast(context, nid,
+            Intent(context, ReplyReceiver::class.java).setAction(ACTION_REPLY).putExtra("nid", nid),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+        val input = RemoteInput.Builder(EXTRA_REPLY).setLabel(context.getString(R.string.chat_reply_hint)).build()
+        return NotificationCompat.Action.Builder(icon, context.getString(R.string.chat_reply), pi)
+            .addRemoteInput(input).setAllowGeneratedReplies(true).build()
     }
 
     /** How much of a reply the shade shows: one paragraph's worth. The whole reply stays in the chat. */
@@ -112,11 +130,15 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
 
     companion object {
         const val CH_MESSAGES = "messages"; const val CH_WORK = "work"
+        const val EXTRA_REPLY = "reply_text"
+        const val ACTION_REPLY = "com.past9.phoneaos.REPLY"
         /** The one notification a finished turn leaves behind. Far above every other id here, so it can never land on a
          *  question card's (a chat row's id) or a reminder's (200_000 + id). */
         const val NID_REPLY = 1_500_000_042
         /** The chat is open: whatever waited in the shade for it has been read. */
         fun clearReply(context: Context) { runCatching { NotificationManagerCompat.from(context).cancel(NID_REPLY) } }
+        /** A question that was answered or cleared has nothing left to show in the shade. */
+        fun clear(context: Context, itemId: Long) { runCatching { NotificationManagerCompat.from(context).cancel(itemId.toInt()) } }
         /** Work in this process right now (helpers, a chat turn, a routine) and how many of it is helpers. */
         @Volatile var activeCount = 0
         @Volatile var helperCount = 0

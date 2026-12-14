@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import http from 'node:http'
+import net from 'node:net'
 import { Host, Notifier, createServer, MAX_RESUMES } from '../agent-host.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -18,7 +19,7 @@ async function boot(home = tmp()) {
   await new Promise((r) => srv.listen(0, '127.0.0.1', r))
   const base = `http://127.0.0.1:${srv.address().port}`
   const call = (method, p, body, token = host.token) => fetch(base + p, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
-  return { host, srv, base, call, home, close: () => new Promise((r) => srv.close(r)) }
+  return { host, srv, base, call, home, close: () => new Promise((r) => { srv.closeAllConnections?.(); srv.close(r) }) }
 }
 
 test('refuses a caller without the token', async () => {
@@ -152,4 +153,70 @@ test('a finished job reaches the sync service (row + push) and survives the serv
   assert.equal(notifier.pending().length, 0)
   assert.equal(await notifier.flush(), 0, 'nothing is sent twice')
   await new Promise((r) => srv.close(r)); sync.close()
+})
+
+test('bounds its connections, headers, request and event streams', async () => {
+  const h = await boot()
+  assert.equal(h.srv.maxConnections, 64)
+  assert.equal(h.srv.headersTimeout, 20000)
+  assert.equal(h.srv.keepAliveTimeout, 5000)
+  assert.equal(h.srv.requestTimeout, 60000)
+  await h.close()
+})
+
+test('refuses the thirty-third live event stream', async () => {
+  const h = await boot(); process.env.FAKE_MS = '5000'
+  const { id } = await (await h.call('POST', '/v1/jobs', { task: 'many streams', engine: 'claude' })).json()
+  const open = () => new Promise((resolve, reject) => {
+    const req = http.get(`${h.base}/v1/jobs/${id}/events?follow=1&after=999`, { headers: { authorization: `Bearer ${h.host.token}` } }, (res) => resolve({ req, res }))
+    req.on('error', reject)
+  })
+  const held = []
+  for (let i = 0; i < 32; i++) held.push(await open())
+  const extra = await open()
+  assert.equal(extra.res.statusCode, 503)
+  extra.res.resume(); extra.req.destroy()
+  for (const x of held) { x.res.destroy(); x.req.destroy() }
+  delete process.env.FAKE_MS
+  await h.close()
+})
+
+test('closes a request whose body never arrives', async () => {
+  process.env.HOST_CHECK_MS = '100'
+  const h = await boot()
+  try {
+    h.srv.requestTimeout = 250
+    const got = await new Promise((resolve) => {
+      const s = net.connect(h.srv.address().port, '127.0.0.1', () => {
+        s.write(`POST /v1/jobs HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${h.host.token}\r\nContent-Type: application/json\r\nContent-Length: 10\r\n\r\n{`)
+      })
+      let buf = ''
+      let done = false
+      const finish = () => { if (done) return; done = true; resolve(buf) }
+      s.on('data', (d) => { buf += d })
+      s.on('close', finish)
+      s.on('error', finish)
+      setTimeout(() => { s.destroy(); finish() }, 4000)
+    })
+    assert.match(got, /408|Connection: close/i)
+  } finally {
+    delete process.env.HOST_CHECK_MS
+    await h.close()
+  }
+})
+
+test('an event stream is exempt from the request timeout', async () => {
+  const h = await boot(); process.env.FAKE_MS = '3000'
+  const { id } = await (await h.call('POST', '/v1/jobs', { task: 'long stream', engine: 'claude' })).json()
+  h.srv.requestTimeout = 200
+  const stream = await new Promise((resolve, reject) => {
+    const req = http.get(`${h.base}/v1/jobs/${id}/events?follow=1&after=999`, { headers: { authorization: `Bearer ${h.host.token}` } }, (res) => resolve({ req, res }))
+    req.on('error', reject)
+  })
+  await new Promise((r) => setTimeout(r, 600))
+  assert.equal(stream.res.destroyed, false)
+  assert.equal(stream.res.complete, false)
+  stream.res.destroy(); stream.req.destroy()
+  delete process.env.FAKE_MS
+  await h.close()
 })

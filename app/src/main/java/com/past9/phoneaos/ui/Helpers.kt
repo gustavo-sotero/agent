@@ -1,5 +1,6 @@
 package com.past9.phoneaos.ui
 
+import android.content.res.Resources
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,8 +50,6 @@ data class HelperView(val item: ChatItem, val steps: List<ChatItem>) {
     val working get() = HelperLive.isLive(this)
     /** What the screens draw: a row that says working but is not live any more is drawn as lost, with the reason. */
     val shownState: String get() = HelperLive.shownState(this)
-    /** Why a row that says working is not at work any more ("Lost: nothing from it for 9 days"). */
-    val lostBecause: String get() = HelperLive.lostBecause(this)
     /** Waiting in the line for a free slot, not running yet (the computer writes queued: true). */
     val queued: Boolean get() = meta.optBoolean("queued")
     /** The device that owns this run: its id, and the name the desktop wrote for it (meta.runOn / runsOnName). */
@@ -85,18 +85,24 @@ data class HelperView(val item: ChatItem, val steps: List<ChatItem>) {
     }
 }
 
-/** "under a minute", "4 min", "1 h 12 min". */
-fun spanLabel(ms: Long): String {
+/** Why a row that says working is not at work any more ("Lost: nothing from it for 9 days"), in the phone's language. */
+@Composable
+private fun lostLine(h: HelperView): String = HelperLive.lostBecause(h, LocalContext.current.resources)
+
+/** "under a minute", "4 min", "1 h 12 min", in the language the phone is set to. */
+fun spanLabel(res: Resources, ms: Long): String {
     val m = (ms / 60_000).coerceAtLeast(0)
-    return when { m < 1 -> "under a minute"; m < 60 -> "$m min"; else -> "${m / 60} h${if (m % 60 > 0) " ${m % 60} min" else ""}" }
+    return when {
+        m < 1 -> res.getString(R.string.ui_under_a_minute)
+        m < 60 -> res.getString(R.string.ui_span_min, m)
+        m % 60 > 0 -> res.getString(R.string.ui_span_h_min, m / 60, m % 60)
+        else -> res.getString(R.string.ui_span_h, m / 60)
+    }
 }
 
 /** "under a minute", "4 min", "1 h 12 min". */
 @Composable
-fun spanLabelL(ms: Long): String {
-    val m = (ms / 60_000).coerceAtLeast(0)
-    return when { m < 1 -> stringResource(R.string.ui_under_a_minute); m < 60 -> stringResource(R.string.ui_span_min, m); m % 60 > 0 -> stringResource(R.string.ui_span_h_min, m / 60, m % 60); else -> stringResource(R.string.ui_span_h, m / 60) }
-}
+fun spanLabelL(ms: Long): String = spanLabel(LocalContext.current.resources, ms)
 
 private fun plainFirstLine(md: String): String = md.lineSequence().map { it.trim().trimStart('-', '*', '#', '>', ' ').replace("**", "").replace("`", "") }
     .firstOrNull { it.isNotBlank() }.orEmpty()
@@ -198,7 +204,7 @@ fun HelperCard(h: HelperView, onClick: () -> Unit, modifier: Modifier = Modifier
                 if (h.profile.isNotBlank()) ProfileTag(h.profile, h.profileColor, Modifier.padding(top = 2.dp, bottom = 2.dp))
                 val line = when {
                     h.working -> (h.now.ifBlank { h.steps.lastOrNull()?.text ?: stringResource(R.string.ui_getting_started) }) + "…"
-                    h.shownState == "lost" -> h.lostBecause
+                    h.shownState == "lost" -> lostLine(h)
                     h.result.isNotBlank() -> plainFirstLine(h.result)
                     else -> plainFirstLine(h.item.text)
                 }
@@ -273,7 +279,7 @@ fun HelperSheet(h: HelperView, onStop: ((Long) -> Unit)?, onDismiss: () -> Unit,
             if (h.shownState == "lost" && h.result.isBlank()) {
                 Section(stringResource(R.string.ui_what_happened), stringResource(R.string.ui_lost_sub))
                 Surface(shape = MaterialTheme.shapes.large, color = look.container, modifier = Modifier.fillMaxWidth()) {
-                    Text(h.lostBecause, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = look.content)
+                    Text(lostLine(h), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = look.content)
                 }
             }
 

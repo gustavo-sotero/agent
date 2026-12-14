@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -37,13 +39,23 @@ import java.time.ZonedDateTime
 /**
  * A due time is a moment, not a chip.
  *
- * The editor used to read the stored instant back as the nearest preset (14:00 tomorrow → "tomorrow" → 09:00), so
+ * The editor used to read the stored instant back as the nearest preset (14:00 tomorrow â†’ "tomorrow" â†’ 09:00), so
  * merely opening and saving a task silently moved its reminder. These tests pin the exact round trip and the fact
  * that a reminder edit waits for Save.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w390dp-h844dp-xxhdpi")
 class TaskTimestampTest {
+
+    @org.junit.Before fun freshDrafts() {
+        com.past9.phoneaos.data.DraftStore.openAt(java.io.File(RuntimeEnvironment.getApplication().cacheDir, "task-timestamp-" + System.nanoTime()))
+        android.provider.Settings.System.putString(
+            RuntimeEnvironment.getApplication().contentResolver,
+            android.provider.Settings.System.TIME_12_24,
+            "24",
+        )
+    }
+
     @get:Rule val rule = createComposeRule()
 
     private fun str(id: Int) = RuntimeEnvironment.getApplication().getString(id)
@@ -76,7 +88,7 @@ class TaskTimestampTest {
 
     @Test
     fun theExactTimeIsShownInTheRow() {
-        val text = dueLabel(afternoon, zone)
+        val text = dueLabel(RuntimeEnvironment.getApplication(), afternoon, zone)
         assertTrue("14:00 must be drawn with its time: $text", text.contains("14"))
     }
 
@@ -116,17 +128,22 @@ class TaskTimestampTest {
         rule.onNodeWithTag("task-when").assertTextContains(str(R.string.tasks_no_date))
     }
 
+    /** A4: a quick chip lands as the exact instant, not as "some time tomorrow". */
     @Test
     fun aQuickChipWritesAnExactInstant() {
-        var saved: TaskRow? = null
-        show(TaskRow(id = 9, title = "Renew licence", owner = "user"), TaskActions(onSave = { saved = it }))
-        rule.onNodeWithText("Renew licence").performClick()
-        rule.onNodeWithText(str(R.string.tasks_edit)).performClick()
-        rule.onNodeWithTag("task-when").performScrollTo().performClick()
+        val due = mutableStateOf<Long?>(null)
+        rule.setContent {
+            AppTheme(dark = false) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                    WhenRow(due.value, { due.value = it })
+                }
+            }
+        }
+        rule.onNodeWithTag("task-when").performClick()
         rule.onNodeWithText(str(R.string.tasks_tomorrow)).performClick()
-        rule.onNodeWithText(str(R.string.chat_save)).performClick()
-        val at = java.time.Instant.ofEpochMilli(saved!!.dueAt!!).atZone(zone)
-        assertEquals(java.time.LocalDate.now(zone).plusDays(1), at.toLocalDate())
-        assertEquals(LocalTime.of(9, 0), at.toLocalTime())
+        rule.waitForIdle()
+        val picked = java.time.Instant.ofEpochMilli(due.value!!).atZone(zone)
+        assertEquals(java.time.LocalDate.now(zone).plusDays(1), picked.toLocalDate())
+        assertEquals(LocalTime.of(9, 0), picked.toLocalTime())
     }
 }

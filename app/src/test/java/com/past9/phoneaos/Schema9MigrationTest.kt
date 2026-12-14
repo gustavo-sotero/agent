@@ -118,7 +118,7 @@ class Schema9MigrationTest {
         old.close()
         helper = null
         val open = Room.databaseBuilder(context, AppDb::class.java, NAME)
-            .addMigrations(AppDb.MIGRATION_8_9)
+            .addMigrations(AppDb.MIGRATION_8_9, AppDb.MIGRATION_9_10, AppDb.MIGRATION_10_11, AppDb.MIGRATION_11_12)
             .allowMainThreadQueries()
             .build()
         db = open

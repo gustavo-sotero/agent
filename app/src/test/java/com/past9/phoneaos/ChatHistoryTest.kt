@@ -109,6 +109,21 @@ class ChatHistoryTest {
         assertEquals(1, chatSearchMatches(items, "gate again 399").size)
     }
 
+    /**
+     * Step 25: what is drawn grows with the loaded rows. A window that only moves one page would keep drawing the same
+     * rows under a control that promises more, which is exactly the dead button the audit found.
+     */
+    @Test
+    fun growingTheSliceReachesTheNewestRowAndClamps() {
+        assertEquals(ChatWindow(280, 900), ChatWindow.grownToNewest(280, 900))
+        assertEquals(ChatWindow(0, 900), ChatWindow.grownToNewest(-40, 900))
+        assertEquals(ChatWindow(0, 0), ChatWindow.grownToNewest(12, 0))
+        val grown = ChatWindow.grownToNewest(780, 900)
+        assertTrue(780 in grown.start until grown.endExclusive)
+        assertTrue("the newest row stays reachable", 899 in grown.start until grown.endExclusive)
+        assertEquals(900 - 780, grown.size)
+    }
+
     @Test
     fun regenerationUsesTheLatestEarlierUserMessageWithoutTouchingHistory() {
         val items = listOf(item(1, "user", "first"), item(2, "agent", "answer"), item(3, "user", "second"),

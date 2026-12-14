@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One static shortcut: the sheet a widget could not type into. Static shortcuts attach to the launcher component,
+     which here is an activity alias, so this resource is referenced from every alias too. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="capture"
+        android:shortcutShortLabel="@string/home_capture">
+        <intent
+            android:action="com.past9.phoneaos.action.CAPTURE"
+            android:targetClass="com.past9.phoneaos.MainActivity"
+            android:targetPackage="com.past9.phoneaos" />
+    </shortcut>
+</shortcuts>

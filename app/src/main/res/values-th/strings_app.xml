@@ -135,4 +135,6 @@
     <string name="rel_dnd_lift_off">เฉพาะที่ระบบอนุญาต</string>
     <string name="rel_test_reminder">ทดสอบการเตือนตอนนี้</string>
     <string name="rel_test_task">การเตือนทดสอบ</string>
+    <string name="date_today">วันนี้</string>
+    <string name="date_yesterday">เมื่อวาน</string>
 </resources>

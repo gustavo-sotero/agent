@@ -43,7 +43,7 @@ class RequestApprovalUiTest(private val dark: Boolean) {
         return ChatItem(id = if (withRequest) 1L else 2L, kind = "approval", text = "Read the folder", meta = meta.toString(), createdAt = 1L)
     }
     @Test fun requestIsParsedAndLegacyCardStillWorks() {
-        assertTrue(Approval.of(card(true)).request.startsWith("You asked for this at "))
+        assertTrue(Approval.of(card(true), RuntimeEnvironment.getApplication()).request.startsWith("You asked for this at "))
         assertEquals("Approve this read because it follows your request.", Approval.of(card(true)).recommendation)
         assertEquals("", Approval.of(card(false)).request)
     }

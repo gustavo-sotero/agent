@@ -139,4 +139,6 @@
     <string name="rel_dnd_lift_off">Nur wenn das System es erlaubt</string>
     <string name="rel_test_reminder">Erinnerung jetzt testen</string>
     <string name="rel_test_task">Test-Erinnerung</string>
+    <string name="date_today">Heute</string>
+    <string name="date_yesterday">Gestern</string>
 </resources>

@@ -1562,4 +1562,59 @@
     <string name="wake_why_full">У вас уже встановлено %1$d пробудження, найбільше, що зберігає цей телефон (%2$d). Спочатку скасуйте один.</string>
     <string name="screen_record_no_space">На цьому телефоні недостатньо вільного місця для іншого запису. Спочатку видаліть запис.</string>
     <string name="screen_record_full">Цей телефон зберігає записи %1$d, і він їх має. Спочатку видаліть одну.</string>
+    <string name="rt_turn_stalled">ШІ перестав відповідати, тому я зупинив цей хід. Спробуйте ще раз.</string>
+    <string name="rt_turn_stalled_repeated">ШІ повторював той самий крок (%1$s), тому я зупинив цей хід. Спробуйте ще раз.</string>
+    <string name="rt_turn_too_long">Цей хід тривав занадто довго, тому я зупинив його. Спробуйте ще раз.</string>
+    <string name="chat_resend">Send again</string>
+    <string name="chat_quote">Quote</string>
+    <string name="chat_turn_deleted">Message deleted</string>
+    <string name="chat_turn_busy">Зачекайте, доки завершиться поточний хід.</string>
+    <string name="chat_delete">Delete</string>
+    <!-- English fallback: the shell, person states and an unknown deep link (allowlisted in scripts/translation-allowlist.txt). -->
+    <string name="shell_empty_title">Nothing is open</string>
+    <string name="shell_empty_line">The screen stack came up empty. Reloading takes you back to the chat.</string>
+    <string name="person_missing_title">This person is not here</string>
+    <string name="person_missing_line">The row was removed, here or by the agent. Nothing was opened.</string>
+    <string name="person_corrupt_title">This person could not be opened</string>
+    <string name="person_corrupt_line">The row is still on the phone, but its sealed copy cannot be read. Nothing was deleted.</string>
+    <string name="open_unknown">This link asks for a screen this app does not have: %1$s</string>
+    <string name="chat_edit">Редагувати</string>
+    <string name="chat_edit_title">Редагувати повідомлення</string>
+    <string name="chat_edit_hint">Що ти хотів сказати</string>
+    <string name="chat_reply_hint">Введіть відповідь</string>
+
+    <string name="chat_refining">Refining</string>
+    <string name="chat_sent_as_heard">Sent as heard</string>
+    <string name="chat_retry_short">Retry</string>
+    <string name="chat_collapse">Collapse</string>
+    <string name="chat_expand">Expand</string>
+    <string name="tasks_deleted">Task deleted.</string>
+    <string name="lists_deleted">List deleted.</string>
+    <string name="lists_item_deleted">Item deleted.</string>
+    <string name="chat_send_failed_title">Your message didn\'t send</string>
+    <string name="chat_send_failed_body">Open the chat to try again. Your words are still there.</string>
+    <string name="focus_minutes_range">A block lasts from 5 to 120 minutes</string>
+    <string name="chat_replace_turn">Replace this turn?</string>
+    <string name="chat_replace_turn_line">Everything your agent answered after this message goes with it, and it can\'t be brought back. Deleting it from the menu stays undoable; this does not.</string>
+    <string name="chat_replace_confirm">Replace</string>
+
+    <string name="chat_search_partial">Only the messages already loaded are searched here.</string>
+    <string name="chat_search_everything">Search the whole chat</string>
+    <string name="chat_search_whole">Results from every message, not just the ones loaded.</string>
+
+    <string name="chat_send_failed_named">Your message to %1$s didn\'t send. Open the chat to try again.</string>
+
+    <string name="helpers_lost_queued">Lost its place in the line %1$s ago</string>
+    <string name="helpers_lost_not_listed">Lost: not on the list of what is working there, %1$s after it last moved</string>
+    <string name="helpers_lost_no_word_from">Lost: no word from %1$s for %2$s</string>
+    <string name="helpers_lost_nothing">Lost: nothing from it for %1$s</string>
+    <string name="helpers_lost_owner_gone">Lost: the computer that ran it no longer has it</string>
+    <string name="helpers_dismissed_here">Dismissed on this phone</string>
+
+    <plurals name="chat_replace_turn_count">
+        <item quantity="few">%1$d replies below this message will be deleted.</item>
+        <item quantity="many">%1$d replies below this message will be deleted.</item>
+        <item quantity="one">%1$d reply below this message will be deleted.</item>
+        <item quantity="other">%1$d replies below this message will be deleted.</item>
+    </plurals>
 </resources>

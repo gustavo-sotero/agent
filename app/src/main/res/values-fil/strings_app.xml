@@ -139,4 +139,6 @@
     <string name="rel_dnd_lift_off">Sa lugar lang na pinapayagan ng system</string>
     <string name="rel_test_reminder">Subukan ang paalala ngayon</string>
     <string name="rel_test_task">Paalala sa pagsubok</string>
+    <string name="date_today">Ngayong araw</string>
+    <string name="date_yesterday">Kahapon</string>
 </resources>

@@ -146,8 +146,22 @@ fun CardSheet(c: Card, dark: Boolean, accent: String, actions: CardSheetActions,
             if (c.isOpenUi) {
                 // New cards: drawn natively in the live accent and theme. A tap on a button asks the agent, a link opens the browser.
                 val src = remember(c.openui, c.data) { c.openUiSource() }
+                // The sheet is not a chat item, so a tap latches here for the life of the sheet and no longer: it is
+                // recorded as `sent` once the runtime takes it (there is no turn to report back on, and a `sending`
+                // would age into `failed` and re-enable the button) and the sheet stays open, so the user sees the
+                // button answer instead of landing in a chat that lost the card (audit B.6).
+                val sheetMeta = remember(c.id) { mutableStateOf("{}") }
+                val act = actions.onAct
+                val target = act?.let { fn ->
+                    com.past9.phoneaos.ui.openui.OpenUiTarget(id = -1L, meta = sheetMeta.value) { tap ->
+                        fn(c, tap.text)
+                        sheetMeta.value = com.past9.phoneaos.agent.ChatAct.mark(sheetMeta.value, tap.key,
+                            com.past9.phoneaos.agent.ChatAct.SENT, System.currentTimeMillis())
+                    }
+                }
                 CompositionLocalProvider(com.past9.phoneaos.ui.openui.LocalOpenUiSend provides { text -> actions.onAsk(c, text) },
-                    com.past9.phoneaos.ui.openui.LocalOpenUiAct provides actions.onAct?.let { act -> { text: String -> act(c, text) } }) {
+                    com.past9.phoneaos.ui.openui.LocalOpenUiAct provides act?.let { fn -> { text: String -> fn(c, text) } },
+                    com.past9.phoneaos.ui.openui.LocalOpenUiTarget provides target) {
                     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp).navigationBarsPadding()) {
                         com.past9.phoneaos.ui.openui.OpenUiBlock(src)
                     }

@@ -107,6 +107,8 @@ fun PeopleScreen(
     people: List<Person>, actions: PeopleActions, bottomPadding: Dp = 120.dp, now: Long = System.currentTimeMillis(),
     corruptIds: List<Long> = emptyList(), totalCount: Int = people.size, scanCapped: Boolean = false,
     importDenied: Boolean = false, errorLine: String? = null,
+    /** Still reading the sealed rows: say so instead of claiming the list is empty. */
+    loading: Boolean = false,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(PeopleSort.NAME.name) }
@@ -134,7 +136,7 @@ fun PeopleScreen(
         (shown.days.count { it.value >= QUIET_DAYS }) == 0 -> stringResource(R.string.people_sub_all, shown.matches)
         else -> stringResource(R.string.people_sub_quiet, shown.matches, shown.days.count { it.value >= QUIET_DAYS })
     }
-    SubScreen(stringResource(R.string.people_title), subtitle, actions.onBack,
+    SubScreen(stringResource(R.string.people_title), subtitle, actions.onBack, topLevel = true,
         actions = {
             IconButton(onClick = actions.onImport) { Icon(Icons.Rounded.Contacts, stringResource(R.string.people_import)) }
         },
@@ -142,6 +144,10 @@ fun PeopleScreen(
             ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Rounded.PersonAdd, null) },
                 text = { Text(stringResource(R.string.people_add)) }, modifier = Modifier.padding(bottom = (bottomPadding - 40.dp).coerceAtLeast(0.dp)))
         }) { pad ->
+        if (loading && people.isEmpty() && corruptIds.isEmpty() && !importDenied && errorLine == null) {
+            Box(Modifier.padding(pad)) { com.past9.phoneaos.ui.LoadingState() }
+            return@SubScreen
+        }
         if (people.isEmpty() && corruptIds.isEmpty() && !importDenied && errorLine == null) {
             Column(Modifier.padding(pad).fillMaxWidth()) {
                 EmptyState(stringResource(R.string.people_empty_title), stringResource(R.string.people_empty_line))

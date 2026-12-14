@@ -140,4 +140,6 @@
     <string name="rel_dnd_lift_off">Fela kwa setlhopha se letlang</string>
     <string name="rel_test_reminder">Lekanya kgakololo jaanong</string>
     <string name="rel_test_task">Kgakololo ya teko</string>
+    <string name="date_today">Gompieno</string>
+    <string name="date_yesterday">Maabane</string>
 </resources>

@@ -248,4 +248,14 @@
     <string name="data_sub_opencode_line">Tampal kunci OpenCode anda dan ejen anda berjalan pada pelan OpenCode anda.</string>
     <string name="data_sub_antigravity_plan">Percuma atau Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI berjalan di dalam aplikasi pada akaun Google anda.</string>
+    <string name="stuck_title">Kerja buntu</string>
+    <string name="stuck_count">%1$d menunggu tangan</string>
+    <string name="stuck_all_clear">Tiada yang tersekat</string>
+    <string name="stuck_fix_all">Betulkan semua</string>
+    <string name="stuck_fix_failed">Itu tidak menjelaskannya. Cuba lagi.</string>
+    <string name="stuck_focus">Sesi fokus tiada siapa yang berhenti</string>
+    <string name="stuck_snooze">Tunda yang tiba masanya</string>
+    <string name="stuck_routine">Rutin yang terhenti separuh jalan</string>
+    <string name="stuck_helper">Seorang pembantu yang prosesnya hilang</string>
+    <string name="stuck_loading">Menyemak apa yang masih berjalan…</string>
 </resources>

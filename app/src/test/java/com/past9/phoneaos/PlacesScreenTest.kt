@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -18,6 +19,7 @@ import com.past9.phoneaos.ui.screens.PlaceActions
 import com.past9.phoneaos.ui.screens.PlaceEditor
 import com.past9.phoneaos.ui.screens.PlacesScreen
 import com.past9.phoneaos.ui.theme.AppTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,6 +59,23 @@ class PlacesScreenTest {
             }
         }
         rule.onNodeWithText(ctx.getString(R.string.places_no_play)).assertIsDisplayed()
+    }
+
+    @Test fun whileTheTriggersAreStillBeingReadTheCardDoesNotSayThereAreNone() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        rule.setContent {
+            AppTheme {
+                PlacesScreen(
+                    places = listOf(com.past9.phoneaos.data.PlaceRow(id = 1, name = "Home", lat = 0.0, lng = 0.0, radiusM = 200, kind = "home", address = "", createdAt = 0L)),
+                    triggers = emptyList(),
+                    environment = ready,
+                    actions = PlaceActions(),
+                    triggersLoading = true,
+                )
+            }
+        }
+        // C.11: an empty list here is a read that has not come back, not a fact about the place.
+        assertEquals(0, rule.onAllNodesWithText(ctx.getString(R.string.places_no_triggers)).fetchSemanticsNodes().size)
     }
 
     /** A fix that never arrives must not close the editor: it stays, says why, and offers Retry and typed coordinates. */

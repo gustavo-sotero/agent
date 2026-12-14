@@ -15,6 +15,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The second road for pairing (see [PairLan]): while the pairing screen is up the watch listens on a TCP port on the local network and
@@ -24,6 +25,12 @@ import java.net.Socket
  */
 object WatchLanPair {
     private const val TAG = "WatchLanPair"
+    /** Same bounds as NetLimits in the app; the watch module cannot import that package. */
+    private const val MAX_CONNECTIONS = 2
+    private const val WINDOW_MS = 120_000L
+    /** The time-boxed pairing window; a test shortens it. */
+    internal var windowMs = WINDOW_MS
+    private val clients = AtomicInteger()
     private var server: ServerSocket? = null
     private var thread: Thread? = null
     private var nsd: NsdManager? = null
@@ -36,6 +43,8 @@ object WatchLanPair {
             server = s
             PairLog.i("watch: lan listener added port=${s.localPort}")
             thread = Thread({ serve(c.applicationContext, s) }, "watch-lan-pair").apply { isDaemon = true; start() }
+            // The pairing window is time-boxed: the socket does not stay open for the life of the app.
+            Thread({ Thread.sleep(windowMs); stopIfCurrent(s) }, "watch-lan-window").apply { isDaemon = true; start() }
             advertise(c.applicationContext, s.localPort)
         }
         val ip = localAddress() ?: return ""
@@ -44,6 +53,11 @@ object WatchLanPair {
 
     /** The port being listened on, or 0 when not listening (for the log). */
     @Synchronized fun port(): Int = server?.localPort ?: 0
+
+    /** The window that expires belongs to one listener; a later start must not be closed by an earlier timer. */
+    @Synchronized private fun stopIfCurrent(s: ServerSocket) {
+        if (server === s) stop()
+    }
 
     @Synchronized fun stop() {
         if (server != null) PairLog.i("watch: lan listener removed port=${server?.localPort}")
@@ -69,8 +83,17 @@ object WatchLanPair {
     private fun serve(c: Context, s: ServerSocket) {
         while (!s.isClosed) {
             val sock = runCatching { s.accept() }.getOrNull() ?: break
-            runCatching { handle(c, sock) }.onFailure { Log.w(TAG, "request: ${it.message}") }
-            runCatching { sock.close() }
+            if (clients.incrementAndGet() > MAX_CONNECTIONS) {
+                clients.decrementAndGet()
+                runCatching { sock.close() }
+                continue
+            }
+            try {
+                runCatching { handle(c, sock) }.onFailure { Log.w(TAG, "request: ${it.message}") }
+            } finally {
+                clients.decrementAndGet()
+                runCatching { sock.close() }
+            }
         }
     }
 

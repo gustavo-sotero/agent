@@ -249,4 +249,14 @@
     <string name="data_sub_opencode_line">Plak je OpenCode-sleutel en je agent draait op je OpenCode-abonnement.</string>
     <string name="data_sub_antigravity_plan">Gratis of Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI draait in de app op je Google-account.</string>
+    <string name="stuck_title">Vastgelopen werk</string>
+    <string name="stuck_count">%1$d wachtend op een hand</string>
+    <string name="stuck_all_clear">Niets zit vast</string>
+    <string name="stuck_fix_all">Repareer alles</string>
+    <string name="stuck_fix_failed">Dat maakte het niet duidelijk. Probeer het opnieuw.</string>
+    <string name="stuck_focus">Een focussessie waar niemand mee stopte</string>
+    <string name="stuck_snooze">Een dutje dat moest komen</string>
+    <string name="stuck_routine">Een routine die halverwege stopte</string>
+    <string name="stuck_helper">Een helper wiens proces verdwenen is</string>
+    <string name="stuck_loading">Controleren wat er nog actief is...</string>
 </resources>

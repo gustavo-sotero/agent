@@ -135,4 +135,6 @@
     <string name="rel_dnd_lift_off">តែកន្លែងដែលប្រព័ន្ធអនុញ្ញាត</string>
     <string name="rel_test_reminder">សាកល្បងការរំលឹកឥឡូវ</string>
     <string name="rel_test_task">ការរំលឹកសាកល្បង</string>
+    <string name="date_today">ថ្ងៃនេះ</string>
+    <string name="date_yesterday">ម្សិលមិញ</string>
 </resources>

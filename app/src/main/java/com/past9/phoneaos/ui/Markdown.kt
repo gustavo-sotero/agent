@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.past9.phoneaos.ui.openui.OpenUiLang
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -211,4 +212,61 @@ private fun TableView(t: MdTable, style: TextStyle, color: Color, onWikiLink: ((
             }
         }
     }
+}
+
+/**
+ * The same message as words: Markdown syntax gone, meaning and line breaks kept.
+ * Copy, share and the reply notification all use it, so no `**`, `#`, table pipe or link target reaches plain text.
+ */
+fun plainForCopy(markdown: String): String {
+    val body = stripSynthetic(OpenUiLang.plainText(markdown))
+    val lines = mutableListOf<String>()
+    var fenced = false
+    for (part in MdTable.split(body)) {
+        when (part) {
+            is MdPart.OpenUi -> Unit
+            is MdPart.Table -> {
+                lines += part.table.header.joinToString(" \u00B7 ") { plainInline(it) }
+                part.table.rows.forEach { row -> lines += row.joinToString(" \u00B7 ") { plainInline(it) } }
+            }
+            is MdPart.Prose -> part.text.split("\n").forEach { line ->
+                if (line.trim().startsWith("```") || line.trim().startsWith("~~~")) { fenced = !fenced }
+                else lines += if (fenced) line else plainLine(line)
+            }
+        }
+    }
+    return lines.joinToString("\n").trim()
+}
+
+/** One prose line without its block syntax; blank lines are kept for paragraph breaks. */
+private fun plainLine(line: String): String {
+    val t = line.trimStart()
+    if (t.isBlank()) return ""
+    if (Regex("""^([-*_])\1{2,}\s*$""").containsMatchIn(t)) return ""
+    val s = t
+        .replace(Regex("""^#{1,6}\s+"""), "")
+        .replace(Regex("""\s+#{1,6}\s*$"""), "")
+        .replace(Regex("""^>\s?"""), "")
+    return plainInline(s)
+}
+
+/** One span without its emphasis, code or link wrapper. A link keeps its label; a picture keeps its description. */
+private fun plainInline(text: String): String = text
+    .replace(Regex("""!\[([^\]]*)\]\([^)]*\)""")) { it.groupValues[1] }
+    .replace(Regex("""\[([^\]]+)\]\([^)]*\)""")) { it.groupValues[1] }
+    .replace(Regex("""`([^`]*)`""")) { it.groupValues[1] }
+    .replace(Regex("""\*\*(.+?)\*\*""")) { it.groupValues[1] }
+    .replace(Regex("""__(.+?)__""")) { it.groupValues[1] }
+    .replace(Regex("""~~(.+?)~~""")) { it.groupValues[1] }
+    .replace(Regex("""(?<![*\w])\*([^*\n]+)\*(?!\*)""")) { it.groupValues[1] }
+    .replace(Regex("""(?<![_\w])_([^_\n]+)_""")) { it.groupValues[1] }
+
+/** Drops only what the app itself appended: image markers and the synthetic document/share/sheet blocks. */
+private fun stripSynthetic(text: String): String {
+    var out = text.replace(Regex("""\[\[image:[^\]\n]*\]\]"""), "")
+    for (marker in listOf("\n\n[Attached document:", "\n\n[Shared with you", "\n\n[Assistant sheet", "[Assistant sheet")) {
+        val at = out.indexOf(marker)
+        if (at >= 0) out = out.substring(0, at)
+    }
+    return out
 }

@@ -150,7 +150,7 @@ class DateTimeContractTest {
         // Both presets and the custom form, with the landing time said in words.
         rule.onNodeWithText(s(R.string.snooze_ten)).assertExists()
         rule.onNodeWithText(s(R.string.snooze_hour)).assertExists()
-        rule.onNodeWithText(s(R.string.snooze_until, Snooze.label(60), clockAt(now + 60 * 60_000L))).assertExists()
+        rule.onNodeWithText(s(R.string.snooze_until, Snooze.label(60), clockAt(ApplicationProvider.getApplicationContext(), now + 60 * 60_000L))).assertExists()
         saveSnooze().assertIsEnabled().performClick()
         rule.waitForIdle()
         assertEquals(60, picked)
@@ -167,7 +167,7 @@ class DateTimeContractTest {
         rule.onNode(hasSetTextAction()).performTextClearance()
         rule.onNode(hasSetTextAction()).performTextInput("90")
         rule.waitForIdle()
-        rule.onNodeWithText(s(R.string.snooze_until, Snooze.label(90), clockAt(now + 90 * 60_000L))).assertExists()
+        rule.onNodeWithText(s(R.string.snooze_until, Snooze.label(90), clockAt(ApplicationProvider.getApplicationContext(), now + 90 * 60_000L))).assertExists()
         saveSnooze().assertIsEnabled().performClick()
         rule.waitForIdle()
         assertEquals(90, picked)

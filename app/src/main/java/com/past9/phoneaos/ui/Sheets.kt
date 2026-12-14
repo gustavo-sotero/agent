@@ -121,8 +121,12 @@ fun SheetHead(icon: ImageVector, eyebrow: String, title: String, line: String? =
     if (line != null) Text(line, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
 }
 
-/** One option in a [ChoiceSheet]. [mark] is a small coloured tile (a profile's or project's colour). */
-data class SheetChoice(val id: String, val title: String, val line: String = "", val icon: ImageVector? = null, val mark: androidx.compose.ui.graphics.Color? = null, val selected: Boolean = false)
+/**
+ * One option in a [ChoiceSheet]. [mark] is a small coloured tile (a profile's or project's colour).
+ * [enabled] false is for a row kept on screen to say why it cannot be used: it still shows its [line], and a tap
+ * does nothing instead of closing the sheet on an action that will not run.
+ */
+data class SheetChoice(val id: String, val title: String, val line: String = "", val icon: ImageVector? = null, val mark: androidx.compose.ui.graphics.Color? = null, val selected: Boolean = false, val enabled: Boolean = true)
 
 /**
  * Pick one, as a slide-up sheet of big on-brand rows (never link-text buttons in a centred box): the profile an app is
@@ -143,7 +147,11 @@ fun ChoiceSheet(icon: ImageVector, eyebrow: String, title: String, choices: List
 @Composable
 fun ChoiceRow(c: SheetChoice, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Surface(onClick = onClick, shape = MaterialTheme.shapes.large, color = if (c.selected) cs.primaryContainer else cs.surfaceContainerHigh, contentColor = if (c.selected) cs.onPrimaryContainer else cs.onSurface,
+    Surface(onClick = onClick, enabled = c.enabled, shape = MaterialTheme.shapes.large, color = if (c.selected) cs.primaryContainer else cs.surfaceContainerHigh, contentColor = when {
+            !c.enabled -> cs.onSurface.copy(alpha = 0.38f)
+            c.selected -> cs.onPrimaryContainer
+            else -> cs.onSurface
+        },
         modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             when {
@@ -233,71 +241,110 @@ data class Notice(
 )
 
 object AppNotice {
+    /** How many lines can be in the air at once. A fourth drops the oldest, whose undo is then out of reach. */
+    const val MAX_LIVE = 3
+
     private val nextId = java.util.concurrent.atomic.AtomicLong(0)
 
-    /** The one line in the air, if any. A test reads this instead of the screen. */
-    val current = kotlinx.coroutines.flow.MutableStateFlow<Notice?>(null)
+    /** The lines in the air, newest first. A test reads this instead of the screen. */
+    val current = kotlinx.coroutines.flow.MutableStateFlow<List<Notice>>(emptyList())
+
+    /** The newest line, if any: what a reader of one notice at a time wants. */
+    val top: Notice? get() = current.value.firstOrNull()
 
     /** A plain line: four seconds, nothing to press. */
     fun say(text: String) {
-        current.value = Notice(nextId.incrementAndGet(), text)
+        post(Notice(nextId.incrementAndGet(), text))
+    }
+
+    /**
+     * A plain line that is already in the air is not said twice: a reader who taps the same dead control three times
+     * hears the same sentence once, instead of stacking three identical lines (plan decision 29).
+     */
+    fun sayOnce(text: String) {
+        if (current.value.any { it.text == text }) return
+        say(text)
     }
 
     /** A line with one way back, held long enough to reach. */
     fun say(text: String, action: String, durationMs: Long = 10_000, onAction: () -> Unit) {
-        current.value = Notice(nextId.incrementAndGet(), text, action, onAction, durationMs)
+        post(Notice(nextId.incrementAndGet(), text, action, onAction, durationMs))
+    }
+
+    /** Empties the queue, so a test (or a reset) starts from a quiet screen. */
+    fun clear() {
+        current.value = emptyList()
+    }
+
+    private fun post(line: Notice) {
+        while (true) {
+            val live = current.value
+            val next = (listOf(line) + live).take(MAX_LIVE)
+            if (current.compareAndSet(live, next)) return
+        }
     }
 
     /**
-     * Clears only the notice it names, so a timer never eats a newer line. Returns whether that notice was the one
-     * showing: a click or a timer that arrives after the line was replaced clears nothing and reports false.
+     * Clears only the notice it names, so a timer never eats a newer line and a second undo never kills the first.
+     * Returns whether that notice was still waiting: a click or a timer that arrives after the line was dropped or
+     * already taken clears nothing and reports false.
      */
     fun dismiss(id: Long): Boolean {
         while (true) {
-            val showing = current.value ?: return false
-            if (showing.id != id) return false
-            if (current.compareAndSet(showing, null)) return true
+            val live = current.value
+            if (live.none { it.id == id }) return false
+            if (current.compareAndSet(live, live.filterNot { it.id == id })) return true
         }
     }
 }
 
 /**
- * Draws the one line in the air. TalkBack hears it politely (it does not interrupt what is being read), the line
- * clears before its action runs so a replaced or expired notice can never fire the wrong undo, and an action that
- * throws becomes a plain "that didn't work" line instead of a crash.
+ * Draws the lines in the air, newest on top. TalkBack hears each politely (it does not interrupt what is being read),
+ * a line clears before its action runs so a dropped or expired notice can never fire the wrong undo, and an action
+ * that throws becomes a plain "that didn't work" line instead of a crash.
  */
 @Composable
 fun AppNoticeHost(modifier: Modifier = Modifier) {
-    val notice by AppNotice.current.collectAsState()
+    val lines by AppNotice.current.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(notice?.id) {
-        val shown = notice ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(shown.durationMs)
-        AppNotice.dismiss(shown.id)
-    }
-    androidx.compose.animation.AnimatedVisibility(notice != null, modifier, enter = androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn(),
+    androidx.compose.animation.AnimatedVisibility(lines.isNotEmpty(), modifier, enter = androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn(),
         exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut()) {
-        val cs = MaterialTheme.colorScheme
-        val shown = notice
-        Surface(onClick = { shown?.let { AppNotice.dismiss(it.id) } }, shape = MaterialTheme.shapes.medium, color = cs.inverseSurface, contentColor = cs.inverseOnSurface, shadowElevation = 6.dp,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth()
-                .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }) {
-            Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(shown?.text.orEmpty(), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(vertical = 12.dp))
-                if (shown?.action != null) TextButton(onClick = {
-                    val line = shown ?: return@TextButton
-                    // Dismiss first: if this click arrives after the line expired or was replaced, nothing runs.
-                    if (!AppNotice.dismiss(line.id)) return@TextButton
-                    try {
-                        line.onAction?.invoke()
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        AppNotice.say(context.getString(R.string.ui_action_failed))
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth(),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            lines.forEach { shown ->
+                androidx.compose.runtime.key(shown.id) {
+                    // Each line keeps its own clock: a second notice never restarts the first one's countdown.
+                    LaunchedEffect(shown.id) {
+                        kotlinx.coroutines.delay(shown.durationMs)
+                        AppNotice.dismiss(shown.id)
                     }
-                }) {
-                    Text(shown.action!!, style = MaterialTheme.typography.labelLarge, color = cs.inversePrimary)
+                    AppNoticeLine(shown, context)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppNoticeLine(shown: Notice, context: android.content.Context) {
+    val cs = MaterialTheme.colorScheme
+    Surface(onClick = { AppNotice.dismiss(shown.id) }, shape = MaterialTheme.shapes.medium, color = cs.inverseSurface, contentColor = cs.inverseOnSurface, shadowElevation = 6.dp,
+        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }) {
+        Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(shown.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(vertical = 12.dp))
+            if (shown.action != null) TextButton(onClick = {
+                // Dismiss first: if this click arrives after the line expired or was dropped, nothing runs.
+                if (!AppNotice.dismiss(shown.id)) return@TextButton
+                try {
+                    shown.onAction?.invoke()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppNotice.say(context.getString(R.string.ui_action_failed))
+                }
+            }) {
+                Text(shown.action, style = MaterialTheme.typography.labelLarge, color = cs.inversePrimary)
             }
         }
     }

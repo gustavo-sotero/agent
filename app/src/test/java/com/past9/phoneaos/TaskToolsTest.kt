@@ -111,4 +111,67 @@ class TaskToolsTest {
         assertNull(row.nextAt)
         assertEquals("todo", runBlocking { db.tasks().task(id) }!!.status)
     }
+
+    @Test fun taskAddStoresRepeatPriorityScheduleAndOrigin() {
+        val due = java.time.LocalDate.now().plusDays(1)
+        runBlocking {
+            TaskAddTool(db.tasks()).run(JSONObject().put("title", "Water plants").put("owner", "user")
+                .put("due", due.toString()).put("repeat", "daily").put("priority", "high")
+                .put("scheduled_at", due.toString()).put("source", "capture"), toolCtx)
+        }
+        val t = runBlocking { db.tasks().openTasks() }.single { it.title == "Water plants" }
+        assertEquals("daily", t.repeatRule)
+        assertEquals("high", t.priority)
+        assertEquals(t.dueAt, t.scheduledAt)
+        assertEquals("capture", t.source)
+    }
+
+    @Test fun taskAddDefaultsTheOriginToTheAgent() {
+        runBlocking { TaskAddTool(db.tasks()).run(JSONObject().put("title", "Draft the reply").put("owner", "agent"), toolCtx) }
+        assertEquals("agent", runBlocking { db.tasks().openTasks() }.single { it.title == "Draft the reply" }.source)
+    }
+
+    @Test fun aRepeatingTaskCannotBeAddedWithoutADate() {
+        val answer = runBlocking {
+            TaskAddTool(db.tasks()).run(JSONObject().put("title", "Water plants").put("owner", "user").put("repeat", "daily"), toolCtx)
+        }
+        org.junit.Assert.assertTrue(answer.startsWith("Not added:"))
+        assertNull(runBlocking { db.tasks().openTasks() }.firstOrNull { it.title == "Water plants" })
+    }
+
+    @Test fun completingARepeatingTaskThroughTheToolInsertsTheNextOccurrence() {
+        val due = java.time.LocalDate.now().plusDays(1).atTime(9, 0)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val id = runBlocking { db.tasks().insertTask(TaskRow(title = "Pills", owner = "user", dueAt = due, repeatRule = "daily")) }
+        val answer = runBlocking { TaskUpdateTool(db.tasks()).run(JSONObject().put("id", id).put("status", "done"), toolCtx) }
+        val done = runBlocking { db.tasks().task(id) }!!
+        val next = runBlocking { db.tasks().openTasks() }.single { it.title == "Pills" }
+        assertEquals("done", done.status)
+        assertEquals("todo", next.status)
+        assertEquals(done.seriesId, next.seriesId)
+        org.junit.Assert.assertTrue(next.dueAt!! > due)
+        assertEquals(true, answer.contains("next"))
+        // A second completion of the same row changes nothing.
+        runBlocking { TaskUpdateTool(db.tasks()).run(JSONObject().put("id", id).put("status", "done"), toolCtx) }
+        assertEquals(1, runBlocking { db.tasks().openTasks() }.count { it.title == "Pills" })
+    }
+
+    @Test fun theLinkedGuardRejectsRepeatAndOrigin() {
+        val answer = runBlocking {
+            TaskAddTool(db.tasks(), isLinked = { true })
+                .run(JSONObject().put("title", "Pills").put("owner", "user").put("repeat", "daily"), toolCtx)
+        }
+        org.junit.Assert.assertTrue(answer.startsWith("Not added:"))
+        org.junit.Assert.assertTrue(answer.contains("local mode"))
+        assertNull(runBlocking { db.tasks().openTasks() }.firstOrNull { it.title == "Pills" })
+    }
+
+    @Test fun theLinkedGuardAlsoRejectsARecurringCompletionNextRow() {
+        val due = java.time.LocalDate.now().plusDays(1).atTime(9, 0)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val id = runBlocking { db.tasks().insertTask(TaskRow(title = "Pills", owner = "user", dueAt = due, repeatRule = "daily")) }
+        runBlocking { TaskUpdateTool(db.tasks(), isLinked = { true }).run(JSONObject().put("id", id).put("status", "done"), toolCtx) }
+        assertEquals("done", runBlocking { db.tasks().task(id) }!!.status)
+        assertEquals(0, runBlocking { db.tasks().openTasks() }.count { it.title == "Pills" })
+    }
 }

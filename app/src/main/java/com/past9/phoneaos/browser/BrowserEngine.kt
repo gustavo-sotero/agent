@@ -79,7 +79,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
 
     /** Every window, main or popup, gets the same profile, settings and handlers. */
     @SuppressLint("SetJavaScriptEnabled")
-    private fun newWebView(): WebView = WebView(context.applicationContext).apply {
+    private fun newWebView(): WebView = com.past9.phoneaos.ui.DrawerSafeWebView(context.applicationContext).apply {
         // Each profile is its own cookie jar: work and personal accounts stay signed in side by side.
         // WebView hides SharedArrayBuffer unless the app names the site. WhatsApp Web's calling needs it (threaded
         // WebAssembly), and so do editors and models that run in the page. The list is the user's own (Settings >

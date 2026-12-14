@@ -235,7 +235,7 @@ fun MiniAppFrame(id: String, apps: List<MiniAppInfo>, dark: Boolean, accent: Str
             sid == null -> Box(inset, contentAlignment = Alignment.Center) { LoadingIndicator() }
             else -> key(version) {
                 AndroidView(modifier = inset, factory = { context ->
-                    WebView(context).also { web ->
+                    com.past9.phoneaos.ui.DrawerSafeWebView(context).also { web ->
                         web.settings.apply {
                             javaScriptEnabled = true
                             allowFileAccess = false

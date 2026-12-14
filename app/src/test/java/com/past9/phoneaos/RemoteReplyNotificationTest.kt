@@ -8,8 +8,14 @@ import com.past9.phoneaos.data.AppDb
 import com.past9.phoneaos.data.ChatItem
 import com.past9.phoneaos.remote.Link
 import com.past9.phoneaos.remote.RemoteSession
+import com.past9.phoneaos.remote.RemoteSink
 import com.past9.phoneaos.system.AndroidPhone
 import com.past9.phoneaos.system.ChatOnScreen
+import com.past9.phoneaos.agent.AgentRuntime
+import com.past9.phoneaos.data.SettingsStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -51,6 +57,30 @@ class RemoteReplyNotificationTest {
 
     /** The computer's row as it lands in the mirrored chat (RemoteRows puts it there; the text is what matters here). */
     private suspend fun said_(text: String) { db.chat().insert(ChatItem(kind = "agent", text = text)) }
+
+    @Test fun answeringARemoteQuestionTakesItOutOfTheShade() = runBlocking {
+        val id = db.chat().insert(ChatItem(kind = "question", text = "Which one?", meta = "{}"))
+        androidx.core.app.NotificationManagerCompat.from(app).notify(id.toInt(),
+            androidx.core.app.NotificationCompat.Builder(app, AndroidPhone.CH_MESSAGES)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle("Which one?").build())
+        assertNotNull("the question waits in the shade", shadowOf(nm).getNotification(id.toInt()))
+
+        var answered: Pair<Long, String>? = null
+        val sink = object : RemoteSink {
+            override fun send(text: String, images: List<String>, quiet: Boolean) {}
+            override fun answer(itemId: Long, option: String) { answered = itemId to option }
+            override fun stop() {}
+            override fun stopHelper(id: Long): Boolean = false
+        }
+        val rt = AgentRuntime(app, db, SettingsStore(app), CoroutineScope(SupervisorJob() + Dispatchers.IO), AndroidPhone(app), { null })
+        rt.remote = sink
+
+        rt.answer(id, "A")
+
+        assertEquals(id to "A", answered)
+        assertNull("the computer was told and the shade copy is gone", shadowOf(nm).getNotification(id.toInt()))
+    }
 
     @Test fun aTurnTheComputerRanTellsThePhone() = runBlocking {
         said_("Yesterday's answer, already read.")

@@ -75,15 +75,15 @@ class HomeShotsTest(private val dark: Boolean) {
         rule.onRoot().captureRoboImage(File("build/design/$name-${if (dark) "dark" else "light"}.png").path)
     }
 
-    @Test fun busyDay() { start { HomeScreen(busy, HomeActions(onBack = {})) }; cap("home") }
+    @Test fun busyDay() { start { HomeScreen(busy, HomeActions()) }; cap("home") }
 
     @Test fun commitmentCard() {
         RuntimeEnvironment.setQualifiers("w390dp-h1400dp-xxhdpi")
         rule.mainClock.autoAdvance = false
-        rule.setContent { AppTheme(dark = dark) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { HomeScreen(busy, HomeActions(onBack = {})) } } }
+        rule.setContent { AppTheme(dark = dark) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { HomeScreen(busy, HomeActions()) } } }
         rule.mainClock.advanceTimeBy(900)
         cap("home-commitment")
     }
 
-    @Test fun emptyDay() { start { HomeScreen(state(empty = true), HomeActions(onBack = {})) }; cap("home-empty") }
+    @Test fun emptyDay() { start { HomeScreen(state(empty = true), HomeActions()) }; cap("home-empty") }
 }

@@ -249,4 +249,14 @@
     <string name="data_sub_opencode_line">Namathelisa isitshixo sakho se-OpenCode yaye i-agent yakho isebenza kwisicwangciso sakho se-OpenCode.</string>
     <string name="data_sub_antigravity_plan">Isimahla okanye i-Google Ai</string>
     <string name="data_sub_antigravity_line">I-Antigravity CLI isebenza ngaphakathi kwi-app kwi-akhawunti yakho ye-Google.</string>
+    <string name="stuck_title">Umsebenzi omile</string>
+    <string name="stuck_count">%1$d ulinde isandla</string>
+    <string name="stuck_all_clear">Akukho nto ibambekayo</string>
+    <string name="stuck_fix_all">Lungisa zonke</string>
+    <string name="stuck_fix_failed">Loo nto ayizange icace. Zama kwakhona.</string>
+    <string name="stuck_focus">Iseshoni yokugxila akukho mntu uyekayo</string>
+    <string name="stuck_snooze">Ukusnuza kwafika</string>
+    <string name="stuck_routine">Inkqubo eye yamisa phakathi</string>
+    <string name="stuck_helper">Umncedi onkqubo yakhe ihambile</string>
+    <string name="stuck_loading">Ijonga ukuba yintoni esaqhubayo...</string>
 </resources>

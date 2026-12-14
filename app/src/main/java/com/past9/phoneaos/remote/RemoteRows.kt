@@ -6,9 +6,13 @@ import com.past9.phoneaos.data.GoalRow
 import com.past9.phoneaos.data.MemoryRow
 import com.past9.phoneaos.data.TaskRow
 import com.past9.phoneaos.data.TriggerRow
+import com.past9.phoneaos.tasks.RepeatRule
 import com.past9.phoneaos.triggers.ReminderEscalation
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
+
+/** A string field where an explicit JSON null reads as empty; org.json's optString would say "null" instead. */
+private fun JSONObject.text(name: String): String = optString(name).takeIf { it != "null" }.orEmpty()
 
 /**
  * Row ids. The computer names rows by string ids; the phone's screens use number ids, and the chat is shown in id
@@ -280,6 +284,17 @@ object RemoteRows {
             reminderRepeatMin = if (o.isNull("reminderRepeatMin")) null else o.optInt("reminderRepeatMin"),
             reminderMaxTries = if (o.isNull("reminderMaxTries")) null else o.optInt("reminderMaxTries"),
             reminderRingMs = if (o.isNull("reminderRingMs")) DEFAULT_RING_MS else o.optInt("reminderRingMs").coerceIn(1, ReminderEscalation.RING_CAP),
+            // The editor's own fields travel too: a round-trip must not erase what the user set on either side.
+            estimateMin = if (o.isNull("estimateMin")) null else o.optInt("estimateMin").takeIf { it > 0 },
+            difficulty = o.text("difficulty").takeIf { it.isNotBlank() },
+            prereq = o.optString("prereq"),
+            order = o.optInt("order", 0),
+            priority = o.optString("priority").ifBlank { "normal" },
+            scheduledAt = if (o.isNull("scheduledAt")) null else o.optLong("scheduledAt").takeIf { it > 0 },
+            repeatRule = RepeatRule.parse(o.text("repeatRule")).encode(),
+            seriesId = o.text("seriesId"),
+            source = o.text("source"),
+            sourceRef = o.text("sourceRef"),
         )
     }
 
@@ -376,6 +391,12 @@ object RemoteRows {
         put("reminderRepeatMin", t.reminderRepeatMin ?: JSONObject.NULL)
         put("reminderMaxTries", t.reminderMaxTries ?: JSONObject.NULL)
         put("reminderRingMs", t.reminderRingMs)
+        put("estimateMin", t.estimateMin ?: JSONObject.NULL)
+        put("difficulty", t.difficulty ?: JSONObject.NULL)
+        put("prereq", t.prereq); put("order", t.order); put("priority", t.priority)
+        put("scheduledAt", t.scheduledAt ?: JSONObject.NULL)
+        put("repeatRule", t.repeatRule); put("seriesId", t.seriesId)
+        put("source", t.source); put("sourceRef", t.sourceRef)
         put("updatedAt", System.currentTimeMillis())
     }
 

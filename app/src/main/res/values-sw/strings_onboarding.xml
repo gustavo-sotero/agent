@@ -248,4 +248,14 @@
     <string name="data_sub_opencode_line">Bandika ufunguo wako wa OpenCode na wakala wako anaendeshwa kwenye mpango wako wa OpenCode.</string>
     <string name="data_sub_antigravity_plan">Bure au Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI huendeshwa ndani ya programu kwenye akaunti yako ya Google.</string>
+    <string name="stuck_title">Kazi iliyokwama</string>
+    <string name="stuck_count">%1$d wakisubiri mkono</string>
+    <string name="stuck_all_clear">Hakuna kitu kilichokwama</string>
+    <string name="stuck_fix_all">Rekebisha zote</string>
+    <string name="stuck_fix_failed">Hilo halikuiweka wazi. Jaribu tena.</string>
+    <string name="stuck_focus">Kipindi cha kuzingatia hakuna mtu aliyeacha</string>
+    <string name="stuck_snooze">Sinzia iliyokuja</string>
+    <string name="stuck_routine">Utaratibu ambao ulisimama katikati</string>
+    <string name="stuck_helper">Msaidizi ambaye mchakato wake umekwenda</string>
+    <string name="stuck_loading">Inaangalia ni nini bado kinaendelea...</string>
 </resources>

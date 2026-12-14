@@ -1,12 +1,12 @@
 package com.past9.phoneaos.ui
 
+import android.content.Context
 import com.past9.phoneaos.data.TaskRow
+import com.past9.phoneaos.system.DateText
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * How a task reads, in one place. Home, the list, the done list and the sheet all take their
@@ -19,15 +19,10 @@ enum class SubField { BLOCKED, LATE, DUE, SCHEDULED, NOTES, YOURS }
 
 enum class TaskFilter { OPEN, TODAY, LATE, DONE }
 
-private val shortDate: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
-private val shortDateTime: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", Locale.getDefault())
-
 /** The same date line everywhere: a bare day when it falls at 09:00, the time otherwise. */
-fun dueLabel(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String {
-    val at = Instant.ofEpochMilli(ms).atZone(zone)
+fun dueLabel(context: Context, ms: Long, zone: ZoneId = ZoneId.systemDefault()): String =
     // Always the exact time: a 09:00 deadline used to be drawn as a bare date, so a real time looked like "no time".
-    return at.format(shortDateTime)
-}
+    DateText.dateTime(context, ms, zone)
 
 fun lateness(dueAt: Long?, now: Long, zone: ZoneId = ZoneId.systemDefault()): Lateness {
     if (dueAt == null) return Lateness.NONE
@@ -147,6 +142,7 @@ fun estimateStep(current: Int?, up: Boolean): Int? {
  * today and tomorrow are.
  */
 fun whenLabel(
+    context: Context,
     dueAt: Long?,
     now: ZonedDateTime,
     noDate: String = "No date",
@@ -156,11 +152,11 @@ fun whenLabel(
     if (dueAt == null) return noDate
     val at = Instant.ofEpochMilli(dueAt).atZone(now.zone)
     val day = at.toLocalDate()
-    val time = at.format(DateTimeFormatter.ofPattern("HH:mm"))
+    val time = DateText.time(context, dueAt, now.zone)
     return when (day) {
         now.toLocalDate() -> "$today, $time"
         now.toLocalDate().plusDays(1) -> "$tomorrow, $time"
-        else -> at.format(shortDateTime)
+        else -> DateText.dateTime(context, dueAt, now.zone)
     }
 }
 

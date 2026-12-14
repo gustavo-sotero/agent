@@ -26,6 +26,18 @@ class HabitPlanTest {
         pairs.associate { it.first to com.past9.phoneaos.habits.HabitMark(it.second, if (it.second == "done") 1 else 0) }
 
     @Test
+    fun aTimesPerWeekHabitStopsAtItsWeeklyQuota() {
+        val h = habit(frequency = "times_per_week", perWeek = 3)
+        val monday = HabitPlan.weekStartDate(today)
+        val three = marks(monday to "done", monday.plusDays(1) to "done", today to "done")
+        assertTrue(HabitPlan.quotaReached(h, three, today))
+        assertFalse("a new week starts the quota over", HabitPlan.quotaReached(h, three, today.plusWeeks(1)))
+        val two = marks(monday to "done", monday.plusDays(1) to "done")
+        assertFalse(HabitPlan.quotaReached(h, two, today))
+        assertFalse("a daily habit has no weekly quota", HabitPlan.quotaReached(habit(), three, today))
+    }
+
+    @Test
     fun pausedAndNotApplicableAreNeutral() {
         val d1 = today.minusDays(2)
         val d2 = today.minusDays(1)
@@ -136,6 +148,24 @@ class HabitPlanTest {
             LocalDate.of(2027, 11, 1) to "done",
         )
         assertEquals(3, HabitPlan.dayStreak(habit(), overlap, LocalDate.of(2027, 11, 1)))
+    }
+
+    @Test
+    fun aNonMondayWeekStartIsHonored() {
+        val sunday = LocalDate.of(2026, 11, 29)
+        val h = habit(frequency = "times_per_week", perWeek = 3)
+        val m = marks(
+            LocalDate.of(2026, 11, 23) to "done",
+            LocalDate.of(2026, 11, 24) to "done",
+            LocalDate.of(2026, 11, 25) to "done",
+        )
+        assertEquals(sunday, HabitPlan.weekStartDate(sunday, DayOfWeek.SUNDAY))
+        assertEquals(LocalDate.of(2026, 11, 23), HabitPlan.weekStartDate(sunday, DayOfWeek.MONDAY))
+        // Sunday opens a fresh week, so the three check-ins from the week before do not count.
+        assertEquals(0 to 3, HabitPlan.weeklyProgress(h, m, sunday, DayOfWeek.SUNDAY))
+        assertFalse(HabitPlan.quotaReached(h, m, sunday, DayOfWeek.SUNDAY))
+        // With Monday as the first day those three are this week's quota.
+        assertTrue(HabitPlan.quotaReached(h, m, sunday, DayOfWeek.MONDAY))
     }
 
     @Test

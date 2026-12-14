@@ -131,6 +131,33 @@ class InboxTriageTest {
         assertTrue(rows.map { it.id }.containsAll(ids.drop(5)))
     }
 
+    @Test fun aBatchThatCannotBeReadIsRecordedOnceAsAFailure() = runBlocking {
+        // The activity feed is the only durable record of what triage did; a failed batch must leave one row.
+        val g = App.graph(ctx)
+        g.settings.setNotifApp("com.bradesco", true)
+        g.db.inbox().upsert(
+            InboxItemRow(
+                source = "notification",
+                sourceRef = "com.bradesco:${System.nanoTime()}",
+                app = "Banco",
+                title = "pagar boleto",
+                body = "vencimento hoje",
+                receivedAt = 1,
+                createdAt = 1,
+            ),
+        )
+        try {
+            assertEquals(0, com.past9.phoneaos.inbox.InboxTriage.run(ctx))
+            val event = g.db.agentEvents().recent(1).first()
+            assertEquals("triage", event.kind)
+            assertEquals("failed", event.status)
+            assertEquals("unreadable answer", event.line)
+        } finally {
+            g.db.inbox().prune(Long.MAX_VALUE)
+            g.settings.setNotifApp("com.bradesco", false)
+        }
+    }
+
     @Test fun disabledAppReachesNeitherTheModelNorTriage() = runBlocking {
         // Not on the allowlist: the gate drops it before any prompt is built, and nothing is stamped.
         val g = App.graph(ctx)

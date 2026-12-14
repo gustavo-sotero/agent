@@ -12,6 +12,7 @@ import com.past9.phoneaos.agent.LlmProvider
 import com.past9.phoneaos.agent.Msg
 import com.past9.phoneaos.agent.ToolSpec
 import com.past9.phoneaos.data.AppDb
+import com.past9.phoneaos.data.ChatItem
 import com.past9.phoneaos.data.PowerMode
 import com.past9.phoneaos.data.Provider
 import com.past9.phoneaos.data.SettingsStore
@@ -81,6 +82,43 @@ class ReplyNotificationTest {
         val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         return "$words $title $text"
+    }
+
+    @Test fun answeringTakesTheQuestionOutOfTheShade() = runBlocking {
+        val id = db.chat().insert(ChatItem(kind = "question", text = "Which one?", meta = "{}"))
+        androidx.core.app.NotificationManagerCompat.from(app).notify(id.toInt(),
+            NotificationCompat.Builder(app, AndroidPhone.CH_MESSAGES)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle("Which one?").build())
+        assertNotNull("the question waits in the shade", shadowOf(nm).getNotification(id.toInt()))
+
+        runtime(ScriptedProvider(say("ok"))).answer(id, "A")
+
+        assertNull("the answered question leaves the shade", shadowOf(nm).getNotification(id.toInt()))
+    }
+
+    @Test fun aReplyIsAnnouncedWithoutItsMarkdown() = runBlocking {
+        val rt = runtime(ScriptedProvider(say("**Done.** See `notes.md` for the rest.")))
+        ChatOnScreen.resumed = false
+        rt.send("check the notes")
+        withTimeout(20_000) { rt.awaitIdle() }
+
+        val words = said(reply()!!)
+        assertFalse("no bold markers in the shade: $words", words.contains("**"))
+        assertTrue(words, words.contains("Done."))
+        assertTrue(words, words.contains("notes.md"))
+    }
+
+    @Test fun aQuestionOpensTheApprovalsQueue() {
+        phone.notify("Approve this?", "Send the report to Ana", 42L, listOf("Approve", "Decline"))
+
+        val n = shadowOf(nm).getNotification(42)
+        assertNotNull("a question is announced under its own id", n)
+        val opened = shadowOf(n!!.contentIntent).savedIntent
+        assertEquals("tapping it lands on the queue", "approvals", opened.getStringExtra("open"))
+
+        AndroidPhone.clear(app, 42L)
+        assertNull("deciding it takes the shade's copy away", shadowOf(nm).getNotification(42))
     }
 
     @Test fun aFinishedTurnLeavesOneNotificationCarryingTheReply() = runBlocking {
@@ -176,14 +214,21 @@ class ReplyNotificationTest {
 
     @Test fun aPhoneWithNoAiSetUpSaysSoInsteadOfGoingQuiet() {
         // Nothing can run, so no turn will ever end: the notice itself is the only thing that can tell him.
-        val rt = AgentRuntime(app, db, settings, CoroutineScope(SupervisorJob() + Dispatchers.IO), phone, providerFactory = { null })
+        // The bridge is recorded here instead of read back from the notification shade: every test in the suite posts
+        // under the same reply id, and a late reply from another class could replace this one between two polls (a
+        // full-suite failure that never reproduced alone). What the runtime asks the phone to say is the seam under
+        // test; the notification itself is AndroidPhone's job, proven by its own cases.
+        val heard = RecordingPhone()
+        val rt = AgentRuntime(app, db, settings, CoroutineScope(SupervisorJob() + Dispatchers.IO), heard, providerFactory = { null })
         ChatOnScreen.resumed = false
         rt.send("hello")
-        val end = System.currentTimeMillis() + 10_000
-        while (reply() == null && System.currentTimeMillis() < end) Thread.sleep(50)
-        val n = reply()
-        assertNotNull("it says why nothing happened", n)
-        assertTrue(said(n!!), said(n).contains("API key"))
+        // The words come from the same resource the runtime uses, so a suite that switched the phone's language still
+        // matches them (the literal English "API key" did not).
+        val expected = if (settings.state.value.mode == PowerMode.SUBSCRIPTION)
+            app.getString(R.string.rt_sub_not_setup, settings.state.value.subKind.label) else app.getString(R.string.rt_add_key)
+        val end = System.currentTimeMillis() + 60_000
+        while (System.currentTimeMillis() < end && heard.said.none { it.contains(expected) }) Thread.sleep(20)
+        assertTrue("it says why nothing happened: ${heard.said}", heard.said.any { it.contains(expected) })
     }
 }
 
@@ -192,4 +237,14 @@ private class FailingProvider(private val why: String) : LlmProvider {
     override val name = "failing"
     override suspend fun complete(system: String, messages: List<Msg>, tools: List<ToolSpec>, model: String, maxTokens: Int): Completion =
         throw IllegalStateException(why)
+}
+
+/** What the runtime asked the phone to say, kept in memory: no notification shade, no id shared with other tests. */
+private class RecordingPhone : com.past9.phoneaos.agent.PhoneBridge {
+    val said = java.util.concurrent.CopyOnWriteArrayList<String>()
+    override fun notify(title: String, body: String, questionItemId: Long?, options: List<String>) { said += body }
+    override fun openLink(url: String) {}
+    override fun workStarted() {}
+    override fun workFinished() {}
+    override fun replyPosted(reply: String) { said += reply }
 }

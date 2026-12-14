@@ -11,7 +11,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.past9.phoneaos.R
 import com.past9.phoneaos.ui.theme.Eyebrow
 import com.past9.phoneaos.ui.theme.LocalExtra
 import kotlinx.coroutines.launch
@@ -29,17 +31,16 @@ fun PayPalLine(connected: String?, save: suspend (String, String) -> String?, re
             Icon(Icons.Rounded.Payments, null, tint = cs.primary)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
-                Text("PayPal", style = MaterialTheme.typography.titleSmall)
-                Text(connected ?: "Invoices, pay links and refunds. Every payment waits for your yes", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                Text(stringResource(R.string.paypal_title), style = MaterialTheme.typography.titleSmall)
+                Text(connected ?: stringResource(R.string.paypal_subtitle), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
             }
-            if (connected != null) Icon(Icons.Rounded.CheckCircle, "On", tint = LocalExtra.current.success)
+            if (connected != null) Icon(Icons.Rounded.CheckCircle, stringResource(R.string.paypal_on), tint = LocalExtra.current.success)
             else Icon(Icons.Rounded.ChevronRight, null, tint = cs.onSurfaceVariant)
         }
         if (open) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
             if (connected != null) {
-                Text("Your agent can draft and send invoices, make pay links, check who paid, collect payments and refund. " +
-                    "Sending, collecting and refunding always stop for your Approve first.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                TextButton(onClick = { remove(); open = false }) { Text("Remove PayPal", color = cs.error) }
+                Text(stringResource(R.string.paypal_description), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                TextButton(onClick = { remove(); open = false }) { Text(stringResource(R.string.paypal_remove), color = cs.error) }
             } else PayPalKeyForm(save) { open = false }
         }
     }
@@ -53,17 +54,16 @@ fun PayPalKeyForm(save: suspend (String, String) -> String?, onSaved: () -> Unit
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     Column {
-        Text("SANDBOX: TEST MONEY ONLY", style = Eyebrow, color = MaterialTheme.colorScheme.primary)
+        Text(stringResource(R.string.paypal_sandbox), style = Eyebrow, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(6.dp))
-        Text("In developer.paypal.com open Apps & Credentials, Sandbox, your app. Copy its Client ID and Secret here. " +
-            "Switch on Invoicing and Transaction search under the app's Features.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.paypal_instructions), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(10.dp))
-        com.past9.phoneaos.ui.AppTextField(id, { id = it.trim(); error = null }, label = { Text("Client ID") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium)
+        com.past9.phoneaos.ui.AppTextField(id, { id = it.trim(); error = null }, label = { Text(stringResource(R.string.paypal_client_id)) }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium)
         Spacer(Modifier.height(8.dp))
-        com.past9.phoneaos.ui.AppTextField(secret, { secret = it.trim(); error = null }, label = { Text("Secret") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+        com.past9.phoneaos.ui.AppTextField(secret, { secret = it.trim(); error = null }, label = { Text(stringResource(R.string.paypal_secret)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, isError = error != null, supportingText = error?.let { { Text(it) } })
         Spacer(Modifier.height(8.dp))
         Button(onClick = { scope.launch { busy = true; error = save(id, secret); busy = false; if (error == null) onSaved() } },
-            enabled = id.length > 10 && secret.length > 10 && !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Checking…" else "Connect PayPal") }
+            enabled = id.length > 10 && secret.length > 10 && !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) stringResource(R.string.paypal_checking) else stringResource(R.string.paypal_connect)) }
     }
 }

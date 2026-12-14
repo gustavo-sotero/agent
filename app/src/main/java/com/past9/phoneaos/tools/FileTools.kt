@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import java.io.InputStream
 
 /** The open screen shows Android's file picker when the agent asks for files. */
 object FilePickBroker {
@@ -68,7 +69,11 @@ class FilesPickTool(private val context: Context) : Tool {
         val head = "## $name ($type, ${size / 1024} KB)"
         return when {
             type.startsWith("text/") || type.contains("json") || type.contains("csv") || type.contains("xml") || name.endsWith(".md") ->
-                head + "\n" + (cr.openInputStream(uri)?.use { it.readBytes().decodeToString() } ?: "").take(30_000)
+                head + "\n" + (cr.openInputStream(uri)?.use { i ->
+                    val capped = readCapped(i, TEXT_MAX_BYTES)
+                    val text = capped.bytes.decodeToString()
+                    text.take(30_000) + if (capped.truncated || text.length > 30_000) truncationNote("64 KB") else ""
+                } ?: "")
             type == "application/pdf" -> head + "\n" + pdfText(uri).let { t ->
                 // A scanned PDF has no text layer: show the model the pages as pictures instead, in the page's own shape.
                 if (t.startsWith("(This PDF has no readable text")) {
@@ -88,10 +93,12 @@ class FilesPickTool(private val context: Context) : Tool {
             name.endsWith(".docx", true) || type.contains("wordprocessingml") -> head + "\n" + runCatching {
                 java.util.zip.ZipInputStream(cr.openInputStream(uri)!!).use { z ->
                     generateSequence { z.nextEntry }.firstOrNull { it.name == "word/document.xml" }?.let {
-                        z.readBytes().decodeToString().replace("</w:p>", "\n").replace(Regex("<[^>]+>"), "").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+                        val capped = readCapped(z, DOCX_MAX_BYTES)
+                        val text = capped.bytes.decodeToString().replace("</w:p>", "\n").replace(Regex("<[^>]+>"), "").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+                        text.take(30_000) + if (capped.truncated || text.length > 30_000) truncationNote("256 KB") else ""
                     }.orEmpty()
                 }
-            }.getOrDefault("").take(30_000)
+            }.getOrDefault("")
             else -> "$head\n(Can't read this kind of file as text.)"
         }
     }
@@ -155,25 +162,58 @@ class FilesPickTool(private val context: Context) : Tool {
 
     /** PDFs: pull the text layer out of the raw stream (works for most statements and invoices). */
     private fun pdfText(uri: Uri): String {
-        val raw = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return ""
-        val out = StringBuilder()
-        val streams = Regex("stream\\r?\\n").findAll(raw.decodeToString(throwOnInvalidSequence = false)).map { it.range.last + 1 }.toList()
-        for (start in streams) {
-            val endIdx = indexOf(raw, "endstream".toByteArray(), start).takeIf { it > 0 } ?: continue
-            val chunk = raw.copyOfRange(start, endIdx)
-            val text = runCatching { java.util.zip.InflaterInputStream(chunk.inputStream()).readBytes().decodeToString() }.getOrElse { chunk.decodeToString() }
-            Regex("\\(((?:\\\\.|[^\\\\)])*)\\)\\s*Tj|\\[(.*?)]\\s*TJ").findAll(text).forEach { m ->
-                val s = m.groupValues[1].ifEmpty { Regex("\\(((?:\\\\.|[^\\\\)])*)\\)").findAll(m.groupValues[2]).joinToString("") { it.groupValues[1] } }
-                out.append(s.replace("\\(", "(").replace("\\)", ")")).append(' ')
-            }
-            if (text.contains("ET")) out.append('\n')
-            if (out.length > 30_000) break
-        }
-        return out.toString().replace(Regex("[ \\t]+"), " ").trim().ifBlank { "(This PDF has no readable text layer; it may be a scan.)" }.take(30_000)
+        val capped = context.contentResolver.openInputStream(uri)?.use { readCapped(it, PDF_MAX_BYTES) } ?: return ""
+        val text = pdfTextFrom(capped.bytes)
+        return if (capped.truncated) text + truncationNote("8 MB") else text
     }
+}
 
-    private fun indexOf(a: ByteArray, b: ByteArray, from: Int): Int {
-        outer@ for (i in from..a.size - b.size) { for (j in b.indices) if (a[i + j] != b[j]) continue@outer; return i }
-        return -1
+/**
+ * How much of a shared file is read before the model sees it. The whole file used to be allocated first and truncated
+ * after; a large file picked on the phone could exhaust the heap before any of it was shown.
+ */
+internal const val TEXT_MAX_BYTES = 64 * 1024
+internal const val DOCX_MAX_BYTES = 256 * 1024
+internal const val PDF_MAX_BYTES = 8 * 1024 * 1024
+
+internal data class Capped(val bytes: ByteArray, val truncated: Boolean)
+
+/** Reads at most [maxBytes]; [Capped.truncated] says whether the stream had more after the cap. */
+internal fun readCapped(input: InputStream, maxBytes: Int): Capped {
+    val out = java.io.ByteArrayOutputStream(minOf(maxBytes, 64 * 1024))
+    val buf = ByteArray(8192)
+    var total = 0
+    while (total < maxBytes) {
+        val n = input.read(buf, 0, minOf(buf.size, maxBytes - total))
+        if (n < 0) break
+        out.write(buf, 0, n)
+        total += n
     }
+    val truncated = total >= maxBytes && input.read() >= 0
+    return Capped(out.toByteArray(), truncated)
+}
+
+private fun truncationNote(label: String): String = "\n\n(The file is larger than $label; only the first part was read.)"
+
+/** The PDF text layer, from bytes already capped by the caller. */
+internal fun pdfTextFrom(raw: ByteArray): String {
+    val out = StringBuilder()
+    val streams = Regex("stream\\r?\\n").findAll(raw.decodeToString(throwOnInvalidSequence = false)).map { it.range.last + 1 }.toList()
+    for (start in streams) {
+        val endIdx = indexOfBytes(raw, "endstream".toByteArray(), start).takeIf { it > 0 } ?: continue
+        val chunk = raw.copyOfRange(start, endIdx)
+        val text = runCatching { java.util.zip.InflaterInputStream(chunk.inputStream()).readBytes().decodeToString() }.getOrElse { chunk.decodeToString() }
+        Regex("\\(((?:\\\\.|[^\\\\)])*)\\)\\s*Tj|\\[(.*?)]\\s*TJ").findAll(text).forEach { m ->
+            val s = m.groupValues[1].ifEmpty { Regex("\\(((?:\\\\.|[^\\\\)])*)\\)").findAll(m.groupValues[2]).joinToString("") { it.groupValues[1] } }
+            out.append(s.replace("\\(", "(").replace("\\)", ")")).append(' ')
+        }
+        if (text.contains("ET")) out.append('\n')
+        if (out.length > 30_000) break
+    }
+    return out.toString().replace(Regex("[ \\t]+"), " ").trim().ifBlank { "(This PDF has no readable text layer; it may be a scan.)" }.take(30_000)
+}
+
+private fun indexOfBytes(a: ByteArray, b: ByteArray, from: Int): Int {
+    outer@ for (i in from..a.size - b.size) { for (j in b.indices) if (a[i + j] != b[j]) continue@outer; return i }
+    return -1
 }

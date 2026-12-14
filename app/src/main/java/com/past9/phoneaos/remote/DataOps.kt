@@ -1,6 +1,8 @@
 package com.past9.phoneaos.remote
 
 import android.content.Context
+import android.util.Log
+import androidx.room.withTransaction
 import com.past9.phoneaos.App
 import com.past9.phoneaos.data.AppDb
 import com.past9.phoneaos.data.MemoryDeleteResult
@@ -10,8 +12,11 @@ import com.past9.phoneaos.data.MemoryMutations
 import com.past9.phoneaos.data.MemoryRestoreResult
 import com.past9.phoneaos.data.MemoryRow
 import com.past9.phoneaos.data.MemorySaveResult
+import com.past9.phoneaos.data.ListItemRow
+import com.past9.phoneaos.data.ListRow
 import com.past9.phoneaos.data.TaskRow
 import com.past9.phoneaos.data.TriggerRow
+import com.past9.phoneaos.tasks.CompletionPlan
 import com.past9.phoneaos.triggers.Routines
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -51,15 +56,81 @@ class DataOps(
         r.upsert("task", RemoteRows.taskInput(t, r.ids))
     }
 
-    fun insertTask(t: TaskRow) {
-        val r = remote ?: run { scope.launch { g.db.tasks().insertTask(t) }; return }
-        r.upsert("task", RemoteRows.taskInput(t, r.ids)) { row -> r.db.tasks().let { d -> RemoteRows.task(row, r.ids).let { if (d.task(it.id) == null) d.insertTask(it) else d.updateTask(it) } } }
+    /** Insert one task. [onError] hears about a write that did not land: a next occurrence must never vanish silently. */
+    fun insertTask(t: TaskRow, onError: (Throwable) -> Unit = {}) {
+        val r = remote
+        if (r == null) {
+            scope.launch {
+                runCatching { g.db.tasks().insertTask(t) }
+                    .onFailure { Log.w("TaskComplete", "insert failed task=${t.id}", it); onError(it) }
+            }
+            return
+        }
+        runCatching {
+            r.upsert("task", RemoteRows.taskInput(t, r.ids)) { row -> r.db.tasks().let { d -> RemoteRows.task(row, r.ids).let { if (d.task(it.id) == null) d.insertTask(it) else d.updateTask(it) } } }
+        }.onFailure(onError)
+    }
+
+    /**
+     * Write a completion: the done occurrence and its next one land together, or neither does. Linked, only the row
+     * changes — the desktop protocol cannot store recurrence yet, so no next occurrence is invented there (plan D31).
+     */
+    fun completeTask(plan: CompletionPlan, onError: (Throwable) -> Unit = {}) {
+        val r = remote
+        if (r == null) {
+            scope.launch {
+                runCatching { g.db.tasks().applyCompletion(plan.done, plan.next) }
+                    .onFailure { Log.w("TaskComplete", "completion failed task=${plan.done.id}", it); onError(it) }
+            }
+            return
+        }
+        updateTask(plan.done)
+    }
+
+    /** Put the task back exactly as it was and, when it is known, remove the occurrence the completion inserted. */
+    fun undoCompletion(plan: CompletionPlan, insertedId: Long?, onError: (Throwable) -> Unit = {}) {
+        val r = remote
+        if (r == null) {
+            scope.launch {
+                runCatching {
+                    g.db.withTransaction {
+                        insertedId?.let { g.db.tasks().deleteTask(it) }
+                        g.db.tasks().updateTask(plan.before)
+                    }
+                }.onFailure { Log.w("TaskComplete", "undo failed task=${plan.before.id}", it); onError(it) }
+            }
+            return
+        }
+        updateTask(plan.before)
     }
 
     fun deleteTask(id: Long) {
         val r = remote ?: run { scope.launch { g.db.tasks().deleteTask(id) }; return }
         r.remove("task", id)
         scope.launch { r.db.tasks().deleteTask(id) }
+    }
+
+    /**
+     * Put a deleted task back as it was. The same write as [insertTask], named for the undo so the caller reads as the
+     * reverse of [deleteTask]; a linked computer is told again because [deleteTask] told it to drop the row.
+     */
+    fun restoreTask(t: TaskRow, onError: (Throwable) -> Unit = {}) = insertTask(t, onError)
+
+    /**
+     * Put a deleted list and its items back in one transaction, so a crash cannot leave a list with no rows. Lists are
+     * phone-only (plan D32), so there is no computer to tell. Returns false when the ids were taken in the meantime.
+     */
+    suspend fun restoreList(row: ListRow, items: List<ListItemRow>): Boolean = try {
+        g.db.withTransaction {
+            g.db.listDao().insertList(row)
+            items.forEach { g.db.listDao().insertItem(it) }
+        }
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w("ListDelete", "restore failed list=${row.id}", e)
+        false
     }
 
     /**

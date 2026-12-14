@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -27,6 +28,8 @@ import com.past9.phoneaos.people.addDateLabel
 import com.past9.phoneaos.people.nextDate
 import com.past9.phoneaos.people.parsePersonDate
 import com.past9.phoneaos.people.spokeLine
+import com.past9.phoneaos.ui.EmptyState
+import com.past9.phoneaos.ui.ErrorState
 import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.AppSheet
 import com.past9.phoneaos.ui.ChoiceChips
@@ -39,8 +42,7 @@ import com.past9.phoneaos.ui.theme.Eyebrow
 import java.time.LocalDate
 import java.time.ZoneId
 
-data class PersonActions(
-    val onBack: () -> Unit = {},
+data class PersonActions(    val onBack: () -> Unit = {},
     /** kind (call, message, note), what was said */
     val onLog: (String, String) -> Unit = { _, _ -> },
     /** label, comes round every year, date as typed, days before */
@@ -61,6 +63,41 @@ data class PersonActions(
     /** One more 50-row page of the timeline. */
     val onLoadMoreLogs: () -> Unit = {},
 )
+
+/**
+ * What the person route knows: still reading, a real person, gone, or a row that cannot be opened. Missing and
+ * Corrupt are different answers — a row that will not open is not gone — so they get different screens, and neither
+ * pops itself.
+ */
+sealed interface PersonUi {
+    data object Loading : PersonUi
+    data class Ready(val person: Person) : PersonUi
+    data object Missing : PersonUi
+    data class Corrupt(val id: Long) : PersonUi
+}
+
+/** One person's route: the loading state first, then the person, or the explanation for why there is none. */
+@Composable
+fun PersonRoute(state: PersonUi, logs: List<PersonLog>, logCount: Int, actions: PersonActions,
+                bottomPadding: Dp = 120.dp, now: Long = System.currentTimeMillis()) {
+    when (state) {
+        PersonUi.Loading -> Box(Modifier.fillMaxSize().testTag("person-loading"), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        PersonUi.Missing -> SubScreen(stringResource(R.string.people_title), null, actions.onBack) { pad ->
+            Box(Modifier.padding(pad)) {
+                EmptyState(stringResource(R.string.person_missing_title), stringResource(R.string.person_missing_line),
+                    action = { TextButton(onClick = actions.onBack) { Text(stringResource(R.string.ui_back)) } })
+            }
+        }
+        is PersonUi.Corrupt -> SubScreen(stringResource(R.string.people_title), null, actions.onBack) { pad ->
+            Box(Modifier.padding(pad)) {
+                ErrorState(stringResource(R.string.person_corrupt_title), stringResource(R.string.person_corrupt_line))
+            }
+        }
+        is PersonUi.Ready -> PersonScreen(state.person, logs, actions, bottomPadding = bottomPadding, now = now, logCount = logCount)
+    }
+}
 
 /** One person: log a call or a note in one tap, their dates, the present ideas, and everything you have logged. */
 @Composable
@@ -269,12 +306,13 @@ private fun GiftLine(g: GiftIdea, onRemove: () -> Unit) {
 @Composable
 private fun LogLine(l: PersonLog) {
     val cs = MaterialTheme.colorScheme
+    val context = androidx.compose.ui.platform.LocalContext.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
         Icon(when (l.kind) { "call" -> Icons.Rounded.Call; "message" -> Icons.AutoMirrored.Rounded.Chat; "met" -> Icons.Rounded.Groups; "note" -> Icons.Rounded.EditNote; else -> Icons.Rounded.Schedule },
             null, Modifier.size(18.dp).padding(top = 2.dp), tint = cs.primary)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text("${logLabel(l.kind)} · ${addDateLabel(l.at)}", style = Eyebrow, color = cs.onSurfaceVariant)
+            Text("${logLabel(l.kind)} · ${addDateLabel(context, l.at)}", style = Eyebrow, color = cs.onSurfaceVariant)
             if (l.text.isNotBlank()) Text(l.text, style = MaterialTheme.typography.bodyMedium)
         }
     }

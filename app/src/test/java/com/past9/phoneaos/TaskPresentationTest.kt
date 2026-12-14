@@ -18,9 +18,25 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /** The one place a task's lateness, sub-line and order are decided; every screen reads it. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class TaskPresentationTest {
+
+    private val context get() = RuntimeEnvironment.getApplication()
+
+    @org.junit.Before fun useA24HourClock() {
+        android.provider.Settings.System.putString(
+            context.contentResolver,
+            android.provider.Settings.System.TIME_12_24,
+            "24",
+        )
+    }
 
     private val zone = ZoneId.of("UTC")
 
@@ -158,11 +174,11 @@ class TaskPresentationTest {
     @Test
     fun whenLabelNamesTheNearDaysAndKeepsTheHour() {
         val at = ZonedDateTime.of(2026, 3, 2, 12, 0, 0, 0, zone)
-        assertEquals("No date", whenLabel(null, at))
-        assertTrue(whenLabel(today, at).startsWith("Today, "))
-        assertTrue(whenLabel(today, at).endsWith(", 09:00"))
-        assertTrue(whenLabel(tomorrow, at).startsWith("Tomorrow, "))
-        val other = whenLabel(later, at)
+        assertEquals("No date", whenLabel(context, null, at))
+        assertTrue(whenLabel(context, today, at).startsWith("Today, "))
+        assertTrue(whenLabel(context, today, at).endsWith(", 09:00"))
+        assertTrue(whenLabel(context, tomorrow, at).startsWith("Tomorrow, "))
+        val other = whenLabel(context, later, at)
         assertTrue("the day is the stored one", other.contains("5"))
         assertTrue("a quarter-past style time survives", other.endsWith(", 09:00"))
     }

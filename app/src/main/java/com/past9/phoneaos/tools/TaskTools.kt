@@ -12,12 +12,16 @@ import com.past9.phoneaos.agent.strList
 import com.past9.phoneaos.data.GoalRow
 import com.past9.phoneaos.data.TaskDao
 import com.past9.phoneaos.data.TaskRow
+import com.past9.phoneaos.remote.RemoteHub
+import com.past9.phoneaos.tasks.RepeatRule
+import com.past9.phoneaos.tasks.planCompletion
 import com.past9.phoneaos.tools.breakdown.StepPlan
 import com.past9.phoneaos.triggers.ReminderEscalation
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 
 fun parseWhen(s: String): Long? {
     if (s.isBlank()) return null
@@ -25,6 +29,31 @@ fun parseWhen(s: String): Long? {
     return runCatching { LocalDateTime.parse(s.trim().replace(' ', 'T')).atZone(z).toInstant().toEpochMilli() }.getOrNull()
         ?: runCatching { LocalDate.parse(s.trim()).atTime(9, 0).atZone(z).toInstant().toEpochMilli() }.getOrNull()
 }
+
+private val PRIORITIES = listOf("low", "normal", "high")
+private val TASK_SOURCES = listOf("you", "agent", "routine", "capture", "geofence", "inbox")
+
+/** Rules the model sent that mean nothing; said once each so a chatty model cannot flood the log. */
+private val warnedRepeatRules = ConcurrentHashMap.newKeySet<String>()
+
+/** The closed grammar, with one warning per unrecognised value; an unknown rule is a non-recurring task. */
+private fun repeatOf(raw: String): RepeatRule {
+    val rule = RepeatRule.parse(raw)
+    val text = raw.trim().lowercase()
+    if (text.isNotEmpty() && text != "none" && rule == RepeatRule.None && warnedRepeatRules.add(text)) {
+        android.util.Log.w("TaskRepeat", "invalid rule=$text")
+    }
+    return rule
+}
+
+/**
+ * Repeat and origin are hidden and rejected while a computer is linked: the desktop protocol cannot carry those
+ * fields yet, so sending them would lose them on the next round-trip. Local mode has the whole feature.
+ */
+private fun linkedFieldRejection(input: JSONObject): String? =
+    if (input.has("repeat") || input.has("source") || input.has("source_ref"))
+        "Recurring tasks and task origin are available in local mode until the computer app is updated."
+    else null
 
 class GoalCreateTool(private val dao: TaskDao) : Tool {
     override val spec = ToolSpec("goal_create", "Start a goal for something bigger the user wants (e.g. 'Plan the Durban trip') and break it into tasks. The user sees goals and tasks in the Tasks tab.",
@@ -35,7 +64,7 @@ class GoalCreateTool(private val dao: TaskDao) : Tool {
         // Steps under a goal are the agent's own work unless the user must do them (prefix "You:").
         if (arr != null) for (i in 0 until arr.length()) {
             val t = arr.getString(i); val mine = t.startsWith("You:", true)
-            ids += dao.insertTask(TaskRow(goalId = gid, title = if (mine) t.substringAfter(':').trim() else t, owner = if (mine) "user" else "agent"))
+            ids += dao.insertTask(TaskRow(goalId = gid, title = if (mine) t.substringAfter(':').trim() else t, owner = if (mine) "user" else "agent", source = "agent"))
         }
         ctx.activity("New goal: ${input.optString("title")} · ${ids.size} tasks", JSONObject().put("tool", "tasks"))
         return "Goal #$gid created with tasks ${ids.joinToString { "#$it" }}"
@@ -45,8 +74,14 @@ class GoalCreateTool(private val dao: TaskDao) : Tool {
 /**
  * @param skipDuplicates for a routine, which runs again and again: a task still open with the same title, owner and due
  *   date is not added a second time. The main agent is told instead, because it can see the whole list and decides.
+ * @param defaultSource what the row records as its origin when the model names none ("agent", or "routine" in a routine).
  */
-class TaskAddTool(private val dao: TaskDao, private val skipDuplicates: Boolean = false) : Tool {
+class TaskAddTool(
+    private val dao: TaskDao,
+    private val skipDuplicates: Boolean = false,
+    private val defaultSource: String = "agent",
+    private val isLinked: () -> Boolean = { RemoteHub.session.value != null },
+) : Tool {
     override val spec = ToolSpec("task_add", "Add a task. owner 'user' puts it on the user's own to-do list (things THEY must do, or reminders they asked for); owner 'agent' is a step you will do yourself. Optional goal and due date.",
         schema(listOf("title", "owner"), "title" to str("The task"), "owner" to enumOf("Whose task", "user", "agent"), "notes" to str("Details"), "goal_id" to int("Goal it belongs to"), "due" to str("Due, ISO like 2026-10-06T14:00 or 2026-10-06"),
             "reminder" to enumOf("Reminder intensity: none, gentle, normal or insistent", ReminderEscalation.OFF, *ReminderEscalation.INTENSITIES.toTypedArray()),
@@ -58,12 +93,30 @@ class TaskAddTool(private val dao: TaskDao, private val skipDuplicates: Boolean 
             "estimate_min" to int("Minutes the step takes"),
             "difficulty" to enumOf("How hard it feels", *StepPlan.DIFFICULTIES.toTypedArray()),
             "prereq" to str("What must exist first, in the user's words; empty when nothing"),
-            "order" to int("Position inside its goal, starting at 0")))
+            "order" to int("Position inside its goal, starting at 0"),
+            "priority" to enumOf("How pressing it is", *PRIORITIES.toTypedArray()),
+            "scheduled_at" to str("When you plan to work on it, ISO like 2026-10-06T14:00; separate from the due date"),
+            "repeat" to str("Repeat: none, daily, weekdays, every:<days> (1-365) or monthly:<day> (1-31); needs a due date"),
+            "source" to enumOf("Where it came from; defaults to agent", *TASK_SOURCES.toTypedArray()),
+            "source_ref" to str("Opaque origin detail, like an inbox item id")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val owner = if (input.optString("owner") == "agent") "agent" else "user"
         val difficulty = input.optString("difficulty").trim().lowercase()
         if (difficulty.isNotBlank() && difficulty !in StepPlan.DIFFICULTIES) return "Not added: difficulty is easy, medium or hard."
         val dueAt = parseWhen(input.optString("due"))
+        if (isLinked()) linkedFieldRejection(input)?.let { return "Not added: $it" }
+        val repeat = repeatOf(input.optString("repeat"))
+        if (repeat != RepeatRule.None && dueAt == null) return "Not added: a repeating task needs a due date."
+        val priority = if (input.has("priority")) {
+            val p = input.optString("priority").trim().lowercase()
+            if (p !in PRIORITIES) return "Not added: priority is ${PRIORITIES.joinToString()}."
+            p
+        } else "normal"
+        val source = if (input.has("source")) {
+            val s = input.optString("source").trim().lowercase()
+            if (s !in TASK_SOURCES) return "Not added: source is ${TASK_SOURCES.joinToString()}."
+            s
+        } else defaultSource
         // A routine comes round again: the same job still waiting on the list is not added twice.
         if (skipDuplicates) dao.openTasks().firstOrNull {
             it.title.trim().equals(input.optString("title").trim(), true) && it.owner == owner && it.dueAt == dueAt
@@ -88,13 +141,21 @@ class TaskAddTool(private val dao: TaskDao, private val skipDuplicates: Boolean 
             estimateMin = input.optInt("estimate_min").takeIf { it > 0 },
             difficulty = difficulty.takeIf { it in StepPlan.DIFFICULTIES },
             prereq = input.optString("prereq").trim(),
-            order = input.optInt("order").coerceAtLeast(0)))
+            order = input.optInt("order").coerceAtLeast(0),
+            priority = priority,
+            scheduledAt = parseWhen(input.optString("scheduled_at")),
+            repeatRule = repeat.encode(),
+            source = source,
+            sourceRef = input.optString("source_ref").trim()))
         ctx.activity((if (owner == "agent") "Planned: " else "Added to your to-dos: ") + input.optString("title"), JSONObject().put("tool", "tasks"))
-        return "Task #$id added"
+        return "Task #$id added" + (repeat.takeIf { it != RepeatRule.None }?.let { " (repeats ${it.encode()})" } ?: "")
     }
 }
 
-class TaskUpdateTool(private val dao: TaskDao) : Tool {
+class TaskUpdateTool(
+    private val dao: TaskDao,
+    private val isLinked: () -> Boolean = { RemoteHub.session.value != null },
+) : Tool {
     override val spec = ToolSpec("task_update", "Change a task's status (todo, doing, done, blocked), title, notes or due date. Mark your steps doing/done as you go. When blocked, say exactly what would unblock it in 'blocker'. A task that no longer applies is removed with task_delete, not given another status.",
         schema(listOf("id"), "id" to int("Task id"), "status" to enumOf("New status", *STATUSES.toTypedArray()), "title" to str("New title"), "notes" to str("New notes"), "blocker" to str("What is needed to unblock, from whom"),
             "due" to str("New due date, ISO like 2026-10-06T14:00 or 2026-10-06; 'none' clears it"),
@@ -107,12 +168,16 @@ class TaskUpdateTool(private val dao: TaskDao) : Tool {
             "estimate_min" to int("Minutes the step takes; 0 clears it"),
             "difficulty" to enumOf("How hard it feels; 'none' clears it", *(StepPlan.DIFFICULTIES + "none").toTypedArray()),
             "prereq" to str("What must exist first, in the user's words; empty clears it"),
-            "order" to int("Position inside its goal, starting at 0")))
+            "order" to int("Position inside its goal, starting at 0"),
+            "priority" to enumOf("How pressing it is", *PRIORITIES.toTypedArray()),
+            "scheduled_at" to str("When you plan to work on it, ISO like 2026-10-06T14:00; 'none' clears it"),
+            "repeat" to str("Repeat: none, daily, weekdays, every:<days> (1-365) or monthly:<day> (1-31); needs a due date")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val t = dao.task(input.getLong("id")) ?: return "No such task"
         val status = input.optString("status")
         // Anything else (cancelled, deleted...) would leave the task open on the user's list.
         if (status.isNotBlank() && status !in STATUSES) return "Not changed: status is one of ${STATUSES.joinToString()}. To remove the task, use task_delete."
+        if (isLinked()) linkedFieldRejection(input)?.let { return "Not changed: $it" }
         val difficulty = if (input.has("difficulty")) {
             val d = input.optString("difficulty").trim().lowercase()
             when {
@@ -123,6 +188,14 @@ class TaskUpdateTool(private val dao: TaskDao) : Tool {
         } else t.difficulty
         val due = input.optString("due").trim()
         val dueAt = when { due.isBlank() -> t.dueAt; due.equals("none", true) -> null; else -> parseWhen(due) ?: return "Not changed: due must be ISO like 2026-10-06T14:00 or 2026-10-06, or 'none'." }
+        val repeat = if (input.has("repeat")) repeatOf(input.optString("repeat")) else RepeatRule.parse(t.repeatRule)
+        if (repeat != RepeatRule.None && dueAt == null) return "Not changed: a repeating task needs a due date."
+        val priority = if (input.has("priority")) {
+            val p = input.optString("priority").trim().lowercase()
+            if (p !in PRIORITIES) return "Not changed: priority is ${PRIORITIES.joinToString()}."
+            p
+        } else t.priority
+        val scheduledAt = if (input.has("scheduled_at")) parseWhen(input.optString("scheduled_at")) else t.scheduledAt
         val reminderIn = if (input.has("reminder")) input.optString("reminder") else t.reminder
         if (reminderIn != ReminderEscalation.OFF && reminderIn !in ReminderEscalation.INTENSITIES) return "Not changed: reminder is none, gentle, normal or insistent."
         val sound = if (input.has("sound")) {
@@ -134,8 +207,9 @@ class TaskUpdateTool(private val dao: TaskDao) : Tool {
             if (input.has("max_tries")) input.optInt("max_tries") else t.reminderMaxTries,
             if (input.has("urgent")) input.optBoolean("urgent") else t.urgent,
             if (input.has("ring_ms")) input.optInt("ring_ms") else t.reminderRingMs)
+        val now = System.currentTimeMillis()
         val updated = t.copy(status = status.ifBlank { t.status }, title = input.optString("title").ifBlank { t.title },
-            notes = input.optString("notes").ifBlank { t.notes }, dueAt = dueAt, updatedAt = System.currentTimeMillis(),
+            notes = input.optString("notes").ifBlank { t.notes }, dueAt = dueAt, updatedAt = now,
             urgent = rule.urgent, reminder = reminderIn, reminderSound = sound,
             reminderRepeatMin = if (input.has("repeat_min")) rule.repeatMin else t.reminderRepeatMin,
             reminderMaxTries = if (input.has("max_tries")) rule.maxTries else t.reminderMaxTries,
@@ -144,15 +218,25 @@ class TaskUpdateTool(private val dao: TaskDao) : Tool {
             difficulty = difficulty,
             prereq = if (input.has("prereq")) input.optString("prereq").trim() else t.prereq,
             order = if (input.has("order")) input.optInt("order").coerceAtLeast(0) else t.order,
+            priority = priority,
+            scheduledAt = scheduledAt,
+            repeatRule = repeat.encode(),
             blocker = if (input.optString("status") == "blocked") input.optString("blocker").ifBlank { t.blocker } else if (input.has("status")) "" else t.blocker)
-        dao.updateTask(updated)
+        // One completion rule for the whole app: a repeating task also gets its next occurrence, never twice.
+        val plan = if (updated.status == "done" && t.status != "done" && repeat != RepeatRule.None)
+            planCompletion(updated.copy(status = t.status, updatedAt = t.updatedAt), now, ZoneId.systemDefault())
+                .let { it.copy(before = t) }
+        else null
+        if (plan != null) dao.applyCompletion(plan.done, if (isLinked()) null else plan.next) else dao.updateTask(updated)
+        val settled = plan?.done ?: updated
         // A goal is achieved when every one of its tasks is done.
         t.goalId?.let { gid ->
             val all = dao.tasksFor(gid)
             if (all.isNotEmpty() && all.all { it.status == "done" }) dao.goal(gid)?.let { dao.updateGoal(it.copy(status = "achieved")) }
         }
-        ctx.activity(if (updated.status == "done") "Done: ${t.title}" else "Task ${t.title} → ${updated.status}", JSONObject().put("tool", "tasks"))
-        return "Task #${t.id} is ${updated.status}" + (updated.dueAt?.let { ", due ${dueText(it)}" } ?: "")
+        ctx.activity(if (settled.status == "done") "Done: ${t.title}" else "Task ${t.title} → ${settled.status}", JSONObject().put("tool", "tasks"))
+        val next = if (plan != null && !isLinked()) plan.next?.dueAt?.let { ", next ${dueText(it)}" }.orEmpty() else ""
+        return "Task #${t.id} is ${settled.status}" + (settled.dueAt?.let { ", due ${dueText(it)}" } ?: "") + next
     }
 
     companion object { val STATUSES = listOf("todo", "doing", "done", "blocked") }

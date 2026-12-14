@@ -248,4 +248,14 @@
     <string name="data_sub_opencode_line">Klistra in din OpenCode-nyckel så körs din agent på din OpenCode-plan.</string>
     <string name="data_sub_antigravity_plan">Gratis eller Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI körs i appen på ditt Google-konto.</string>
+    <string name="stuck_title">Fast jobb</string>
+    <string name="stuck_count">%1$d väntar på en hand</string>
+    <string name="stuck_all_clear">Inget har fastnat</string>
+    <string name="stuck_fix_all">Fixa allt</string>
+    <string name="stuck_fix_failed">Det klarade inte det. Försök igen.</string>
+    <string name="stuck_focus">En fokussession som ingen stoppade</string>
+    <string name="stuck_snooze">En snooze som kom pga</string>
+    <string name="stuck_routine">En rutin som upphörde halvvägs</string>
+    <string name="stuck_helper">En hjälpare vars process är borta</string>
+    <string name="stuck_loading">Kontrollerar vad som fortfarande körs...</string>
 </resources>

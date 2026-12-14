@@ -41,6 +41,13 @@ class FocusToolsTest {
         }
     }
 
+    @Test fun aStaleRowIsExpiredInsteadOfReportedAsRunning() = runBlocking {
+        val old = db.focus().insert(FocusPlan.start("antigo", 25, System.currentTimeMillis() - 26 * 60_000L))
+        val status = JSONObject(FocusStatusTool(ctx).run(JSONObject(), toolCtx))
+        assertEquals("idle", status.getString("state"))
+        assertEquals("done", db.focus().session(old)!!.state)
+    }
+
     @Test fun startThenStatusThenStop() = runBlocking {
         val started = JSONObject(FocusStartTool(ctx).run(JSONObject().put("label", "estudo").put("minutes", 25), toolCtx))
         val id = started.getLong("id")

@@ -135,4 +135,6 @@
     <string name="rel_dnd_lift_off">システムが許可する場合のみ</string>
     <string name="rel_test_reminder">今すぐリマインダーをテスト</string>
     <string name="rel_test_task">テストリマインダー</string>
+    <string name="date_today">今日</string>
+    <string name="date_yesterday">昨日</string>
 </resources>

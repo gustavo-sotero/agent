@@ -248,4 +248,14 @@
     <string name="data_sub_opencode_line">Lẹ kọ́kọ́rọ́ OpenCode rẹ agent rẹ yóò sì ṣiṣẹ́ lórí ètò OpenCode rẹ.</string>
     <string name="data_sub_antigravity_plan">Ọ̀fẹ́ tàbí Google Ai</string>
     <string name="data_sub_antigravity_line">Antigravity CLI ń ṣiṣẹ́ nínú app lórí àkáǹtì Google rẹ.</string>
+    <string name="stuck_title">Di iṣẹ</string>
+    <string name="stuck_count">%1$d nduro fun ọwọ kan</string>
+    <string name="stuck_all_clear">Ko si ohun ti o di</string>
+    <string name="stuck_fix_all">Ṣe atunṣe gbogbo rẹ</string>
+    <string name="stuck_fix_failed">Iyẹn ko ṣe kedere. Gbiyanju lẹẹkansi.</string>
+    <string name="stuck_focus">Akoko idojukọ ko si ẹnikan ti o duro</string>
+    <string name="stuck_snooze">A snooze ti o wá nitori</string>
+    <string name="stuck_routine">Ilana ti o duro ni agbedemeji</string>
+    <string name="stuck_helper">Oluranlọwọ ti ilana rẹ ti lọ</string>
+    <string name="stuck_loading">Ṣiṣayẹwo ohun ti o tun nṣiṣẹ…</string>
 </resources>

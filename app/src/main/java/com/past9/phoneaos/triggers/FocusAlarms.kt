@@ -36,9 +36,24 @@ object FocusAlarms {
 
     fun notificationId(sessionId: Long): Int = BASE_ID + sessionId.toInt()
 
+    /**
+     * The live block, if there is one. A row left running past its end (a lost alarm, a force-stop) is expired here, so
+     * start, pause and the screen all see the same answer instead of a block that never ends.
+     */
+    suspend fun current(context: Context): FocusSessionRow? {
+        val g = App.graph(context)
+        val row = g.db.focus().running() ?: return null
+        val now = System.currentTimeMillis()
+        if (!FocusPlan.isStale(row, now)) return row
+        g.db.focus().update(FocusPlan.expire(row, now))
+        runCatching { ExactAlarms.cancel(context, ExactAlarms.ACTION_FOCUS, row.id) }
+        runCatching { NotificationManagerCompat.from(context).cancel(notificationId(row.id)) }
+        return null
+    }
+
     suspend fun start(context: Context, minutes: Int, label: String, taskId: Long? = null): Long {
         val g = App.graph(context)
-        g.db.focus().running()?.let { return it.id }
+        current(context)?.let { return it.id }
         val now = System.currentTimeMillis()
         val row = FocusPlan.start(label.ifBlank { context.getString(R.string.focus_title) }, minutes, now, taskId)
         val id = g.db.focus().insert(row)
@@ -83,7 +98,7 @@ object FocusAlarms {
     /** A reboot abandons whatever was running; on a clock or timezone change the session is only re-armed. */
     suspend fun rearm(context: Context, boot: Boolean = true) {
         val g = App.graph(context)
-        val row = g.db.focus().running() ?: return
+        val row = current(context) ?: return
         val now = System.currentTimeMillis()
         if (!boot) {
             // The wall clock moved under the session: keep it, and put the end back at the remaining time.
@@ -206,7 +221,7 @@ class FocusActions(private val context: Context) {
     private val now: Long get() = System.currentTimeMillis()
 
     suspend fun pause(): Boolean {
-        val row = db.focus().running() ?: return false
+        val row = FocusAlarms.current(context) ?: return false
         val paused = FocusPlan.pause(row, now)
         db.focus().update(paused)
         ExactAlarms.cancel(context, ExactAlarms.ACTION_FOCUS, row.id)
@@ -215,7 +230,7 @@ class FocusActions(private val context: Context) {
     }
 
     suspend fun resume(): Boolean {
-        val row = db.focus().running() ?: return false
+        val row = FocusAlarms.current(context) ?: return false
         if (row.state != "paused") return false
         val at = now
         val resumed = FocusPlan.resume(row, at)
@@ -227,7 +242,7 @@ class FocusActions(private val context: Context) {
 
     /** +5 min, or [ExtendOutcome.AtCeiling] at 120 so the caller can say why nothing changed (H3). */
     suspend fun extend(): ExtendOutcome {
-        val row = db.focus().running() ?: return ExtendOutcome.NoSession
+        val row = FocusAlarms.current(context) ?: return ExtendOutcome.NoSession
         if (!FocusPlan.canExtend(row)) return ExtendOutcome.AtCeiling
         val extended = FocusPlan.extend(row)
         db.focus().update(extended)
@@ -240,7 +255,7 @@ class FocusActions(private val context: Context) {
 
     /** The one stop that keeps the session's outcome (a block that finished). */
     suspend fun stop(outcome: String?, note: String = ""): Boolean {
-        val row = db.focus().running() ?: return false
+        val row = FocusAlarms.current(context) ?: return false
         db.focus().update(FocusPlan.stop(row, now, outcome, note))
         ExactAlarms.cancel(context, ExactAlarms.ACTION_FOCUS, row.id)
         NotificationManagerCompat.from(context).cancel(FocusAlarms.notificationId(row.id))

@@ -249,4 +249,14 @@
     <string name="data_sub_opencode_line">I-paste ang OpenCode key mo at tatakbo ang iyong agent sa OpenCode plan mo.</string>
     <string name="data_sub_antigravity_plan">Libre o Google AI</string>
     <string name="data_sub_antigravity_line">Tumatakbo ang Antigravity CLI sa loob ng app sa Google account mo.</string>
+    <string name="stuck_title">Natigil sa trabaho</string>
+    <string name="stuck_count">%1$d naghihintay ng kamay</string>
+    <string name="stuck_all_clear">Walang naipit</string>
+    <string name="stuck_fix_all">Ayusin lahat</string>
+    <string name="stuck_fix_failed">Hindi iyon nilinaw. Subukan muli.</string>
+    <string name="stuck_focus">Isang focus session na walang tumigil</string>
+    <string name="stuck_snooze">Isang snooze na dumating</string>
+    <string name="stuck_routine">Isang routine na huminto sa kalagitnaan</string>
+    <string name="stuck_helper">Isang katulong na wala na ang proseso</string>
+    <string name="stuck_loading">Sinusuri kung ano ang tumatakbo pa...</string>
 </resources>

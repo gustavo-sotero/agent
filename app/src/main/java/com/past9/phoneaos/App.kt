@@ -24,8 +24,7 @@ class Graph(context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, t ->
         com.past9.phoneaos.agent.Crashes.record(context.applicationContext, "background job: ${t::class.java.simpleName} ${t.message}", t)
     })
-    val db = AppDb.open(app)
-    /** People (the personal CRM, issue #13): every read and write goes through it, sealed with the device key. */
+    val db = AppDb.open(app)    /** People (the personal CRM, issue #13): every read and write goes through it, sealed with the device key. */
     val people get() = runtime.people
     val settings = SettingsStore(app)
     val phone = AndroidPhone(app)
@@ -213,6 +212,8 @@ class App : Application(), coil.ImageLoaderFactory {
         CrashGuard.install(this)
         // What is in the message boxes, and any dictation the last run was cut off in.
         com.past9.phoneaos.data.DraftStore.init(java.io.File(filesDir, "drafts"))
+        // The drafts come off the disk once, here, on IO: the chat's first frame never reads a file.
+        com.past9.phoneaos.data.DraftStore.preload(graph.scope)
         com.past9.phoneaos.voice.DictationHub.onProcessStart(this)
         // Dictated messages that were sent at once and still wait for their whole take to be written down carry on.
         kotlin.concurrent.thread(name = "aos-takes") { runCatching { com.past9.phoneaos.voice.Takes.start(this) } }

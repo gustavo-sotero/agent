@@ -6,5 +6,12 @@ object Routes {
     const val Habits = "habits"
     const val Inbox = "inbox"
     const val Tasks = "tasks"
+    const val Calendar = "calendar"
+    const val Lists = "lists"
+    const val ListDetail = "list/{id}"
+    const val Approvals = "approvals"
+    const val Activity = "activity"
+
+    fun listDetail(id: Long) = "list/$id"
     const val Places = "places"
 }

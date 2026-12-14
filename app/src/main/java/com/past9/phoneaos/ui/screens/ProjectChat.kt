@@ -86,6 +86,10 @@ fun projectSearchMatches(message: ProjectChatMessage, query: String): Boolean {
 fun projectComposerProblem(failure: ComposerFailure, retry: (() -> Unit)?): ProjectChatProblem =
     ProjectChatProblem(ProjectChatProblemKind.SEND, failure.detail, retry = retry, summaryRes = failure.summaryRes)
 
+/** A send failure is drawn beside the composer; the list must not say it again. */
+internal fun showsListProblem(problem: ProjectChatProblem?): Boolean =
+    problem != null && problem.kind != ProjectChatProblemKind.SEND
+
 /**
  * One of the computer's project chats, opened from a "Sent to ..." line. It reads that chat's newest messages by index
  * (data.where), follows it live from the events the link already carries, and sends what he types into it. Nothing is
@@ -230,6 +234,11 @@ fun ProjectChatScreen(chat: String, name: String, onBack: () -> Unit,
             }, stop = { session?.let { stopChat(it) } },
                 onFailed = { failure -> problem = projectComposerProblem(failure) { box.retry?.invoke() } })
             Column {
+                val pinned = problem
+                if (pinned != null && pinned.kind == ProjectChatProblemKind.SEND) {
+                    // Pinned beside the box: a list item scrolls away, and a failed send is what the user is acting on.
+                    ProjectSendFailureRow(pinned, onRetry = { pinned.retry?.invoke(); problem = null })
+                }
                 if (live != null && agentsFolded) Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = 16.dp, end = 16.dp, top = 6.dp)) {
                     com.past9.phoneaos.remote.AgentsPill(live, onOpen = {
                         fold.set(true)
@@ -237,7 +246,9 @@ fun ProjectChatScreen(chat: String, name: String, onBack: () -> Unit,
                     })
                 }
                 MessageComposer(box.draft, { box.draft = it }, working, acts, box.attachments, box.docs.keys.toList(), tools?.listening(box) == true, placeholder = stringResource(R.string.proj_message_to, name), dictationOwner = box, sending = box.sending, waiting = box.finishing,
-                    failed = box.failed, onRetry = box.retry)
+                    // A send failure is drawn once: the pinned row right above the box already says it, so the
+                    // composer's own banner stays out of the way (B.1: the same failure twice reads like two failures).
+                    failed = if (problem?.kind == ProjectChatProblemKind.SEND) null else box.failed, onRetry = box.retry)
             }
         },
     ) { pad ->
@@ -268,19 +279,21 @@ fun ProjectChatScreen(chat: String, name: String, onBack: () -> Unit,
                 }
             }
             val p = problem
-            if (p != null) item(key = "problem") {
+            // A failed send already has its pinned line beside the composer; drawing it again here would say "not sent" twice.
+            if (p != null && showsListProblem(p)) item(key = "problem") {
                 Box(Modifier.fillMaxWidth().testTag("project-chat-error")) {
                     ErrorState(
                         title = stringResource(p.summaryRes ?: when (p.kind) {
                             ProjectChatProblemKind.OLDER -> R.string.proj_read_failed_title
                             ProjectChatProblemKind.STOP -> R.string.proj_stop_failed_title
-                            ProjectChatProblemKind.SEND -> R.string.proj_send_failed
+                            ProjectChatProblemKind.SEND -> R.string.chat_send_failed_title
                             ProjectChatProblemKind.PHOTOS -> R.string.proj_photos_failed_title
                             ProjectChatProblemKind.CARD_REPLY -> R.string.proj_reply_failed_title
                             else -> R.string.proj_read_failed_title
                         }),
                         line = when (p.kind) {
-                            ProjectChatProblemKind.SEND -> stringResource(R.string.proj_send_failed)
+                            // The summary carries the reason; the plural placeholder is filled here, never drawn raw.
+                            ProjectChatProblemKind.SEND -> p.detail?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.proj_send_failed, it) } ?: stringResource(R.string.chat_send_failed_body)
                             ProjectChatProblemKind.CARD_REPLY -> stringResource(R.string.proj_reply_failed_title)
                             else -> p.detail ?: stringResource(R.string.chat_not_linked)
                         },
@@ -389,5 +402,24 @@ private fun RowPictures(row: JSONObject, session: RemoteSession?) {
             Spacer(Modifier.width(8.dp))
             Text(pluralStringResource(R.plurals.proj_photos_tap, count, count), style = MaterialTheme.typography.labelLarge)
         }
+    }
+}
+
+/**
+ * The failed send pinned above the composer. Extracted so the row itself can be tested without a live remote session:
+ * it says the failure once, offers Retry, and the target meets the 48 dp floor.
+ */
+@Composable
+internal fun ProjectSendFailureRow(problem: ProjectChatProblem, onRetry: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp).testTag("project-send-failed"),
+        verticalAlignment = Alignment.CenterVertically) {
+        val said = problem.detail
+        Text(
+            if (said.isNullOrBlank()) stringResource(R.string.chat_send_failed_body) else stringResource(R.string.proj_send_failed, said),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_retry)) }
     }
 }

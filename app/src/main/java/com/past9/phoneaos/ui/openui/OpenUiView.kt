@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.StarHalf
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -54,6 +56,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.past9.phoneaos.R
+import com.past9.phoneaos.agent.ActSource
+import com.past9.phoneaos.agent.ChatAct
+import com.past9.phoneaos.system.DateText
 import com.past9.phoneaos.ui.openui.OpenUiLang.Action
 import com.past9.phoneaos.ui.openui.OpenUiLang.Node
 
@@ -71,6 +76,22 @@ val LocalOpenUiAct = compositionLocalOf<((String) -> Unit)?> { null }
  * own words to this and nothing is sent to the chat.
  */
 val LocalOpenUiPick = compositionLocalOf<((String) -> Unit)?> { null }
+
+/**
+ * The chat item a drawn block belongs to, with the meta it has already recorded: a button that acts in the user's
+ * name reads its tap state from here and reports the tap with the item's identity. Null outside a chat message
+ * (a screen, the card sheet, a test), where a button keeps the old behaviour.
+ */
+data class OpenUiTarget(val id: Long, val meta: String, val onTap: (ActSource) -> Unit)
+
+val LocalOpenUiTarget = compositionLocalOf<OpenUiTarget?> { null }
+
+/** A tap on this button whose durable write failed: the screen drops its local latch so it can be tried again. */
+@Composable
+internal fun rememberTapRefusal(itemId: Long?, key: String): com.past9.phoneaos.agent.TapRefusal? {
+    val refusal by com.past9.phoneaos.agent.ChatAct.refusals.collectAsState()
+    return refusal?.takeIf { it.itemId == itemId && it.key == key }
+}
 
 /** Which card and item the composable being drawn sits in, so a tap can say what it is about. */
 private val LocalOpenUiScope = compositionLocalOf { OpenUiLang.Scope() }
@@ -106,12 +127,12 @@ private fun Node.list(k: String) = (props[k] as? List<*>).orEmpty()
 private fun Node.nodes(k: String) = list(k).filterIsInstance<Node>()
 
 @Composable
-private fun Comp(n: Node) {
+private fun Comp(n: Node, path: String = "0") {
     val cs = MaterialTheme.colorScheme
     when (n.type) {
-        "Stack" -> StackComp(n)
-        "Card" -> CardComp(n)
-        "Product" -> ProductComp(n)
+        "Stack" -> StackComp(n, path)
+        "Card" -> CardComp(n, path)
+        "Product" -> ProductComp(n, path)
         "CardHeader" -> CardHeaderComp(n)
         "TextContent" -> n.str("text")?.let { t ->
             val style = when (n.str("size")) { "small" -> MaterialTheme.typography.bodyMedium; "large" -> MaterialTheme.typography.bodyLarge
@@ -128,28 +149,21 @@ private fun Comp(n: Node) {
         }
         "Icon" -> IconChip(OpenUiIcons.forTextOr(n.str("name")), 36.dp)
         "EntityList" -> EntityRows(n)
-        "TextCallout" -> Comp(Node("Callout", n.props + ("variant" to (n.str("variant")?.replace("danger", "error") ?: "neutral"))))
+        "TextCallout" -> Comp(Node("Callout", n.props + ("variant" to (n.str("variant")?.replace("danger", "error") ?: "neutral"))), path)
         "Table" -> TableComp(n.nodes("columns"))
         "BarChart" -> Chart(n, bars = true)
         "LineChart" -> Chart(n, bars = false)
         "PieChart" -> Pie(n)
-        "Buttons" -> ButtonsComp(n)
-        "Button" -> ActionButton(n, Modifier.fillMaxWidth())
+        "Buttons" -> ButtonsComp(n, path)
+        "Button" -> ActionButton(n, path, Modifier.fillMaxWidth())
         "ListBlock" -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            n.nodes("items").forEachIndexed { i, it -> ListRow(i + 1, it, numbered = n.str("variant") != "image") }
+            n.nodes("items").forEachIndexed { i, it -> ListRow(i + 1, "$path/$i", it, numbered = n.str("variant") != "image") }
         }
         "Steps" -> Column {
             val items = n.nodes("items")
-            items.forEachIndexed { i, s -> ListRow(i + 1, Node("ListItem", mapOf("title" to s.str("title"), "subtitle" to s.str("details"))), true, connectBelow = i < items.size - 1) }
+            items.forEachIndexed { i, s -> ListRow(i + 1, "$path/$i", Node("ListItem", mapOf("title" to s.str("title"), "subtitle" to s.str("details"))), true, connectBelow = i < items.size - 1) }
         }
-        "FollowUpBlock" -> { val send = LocalOpenUiSend.current
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { n.nodes("items").forEach { f -> val t = f.str("text") ?: ""
-                Surface(onClick = { send(t) }, shape = RoundedCornerShape(50), color = cs.surfaceContainerHighest) {
-                    Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(t, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, color = cs.primary)
-                        Spacer(Modifier.width(8.dp))
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(16.dp), tint = cs.primary)
-                    } } } } }
+        "FollowUpBlock" -> FollowUpBlock(n, path)
         "TagBlock" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             n.list("tags").filterIsInstance<String>().forEach { TagChip(it, null, null) } }
         "Tag" -> TagChip(n.str("text") ?: "", n.str("variant"), n.str("icon"))
@@ -165,7 +179,7 @@ private fun heroSplit(title: String?): Pair<String, String>? = title?.let { HERO
 private fun digits(v: Any?) = v?.toString().orEmpty().filter { it.isDigit() }
 
 @Composable
-private fun CardComp(n: Node) {
+private fun CardComp(n: Node, path: String) {
     val cs = MaterialTheme.colorScheme
     val kids = n.nodes("children")
     val header = kids.firstOrNull { it.type == "CardHeader" }
@@ -186,10 +200,10 @@ private fun CardComp(n: Node) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 var section: String? = null
                 androidx.compose.runtime.CompositionLocalProvider(LocalHeroAmount provides heroSplit(header?.str("title"))?.first, LocalCardHint provides hint, LocalFirstFacts provides firstFacts) {
-                    kids.forEach { k ->
-                        if (k === lead) return@forEach
+                    kids.forEachIndexed { i, k ->
+                        if (k === lead) return@forEachIndexed
                         if (k.type == "InlineHeader" && header != null) section = k.str("heading")
-                        androidx.compose.runtime.CompositionLocalProvider(LocalOpenUiScope provides OpenUiLang.Scope(card = title, item = section)) { Comp(k) }
+                        androidx.compose.runtime.CompositionLocalProvider(LocalOpenUiScope provides OpenUiLang.Scope(card = title, item = section)) { Comp(k, "$path/$i") }
                     }
                 }
                 val sources = n.list("sources").filterIsInstance<Map<*, *>>()
@@ -365,7 +379,7 @@ private fun count(v: Double) = String.format(java.util.Locale.US, "%,d", v.toLon
 private fun fmtRating(r: Double) = String.format(java.util.Locale.US, "%.1f", r.coerceIn(0.0, 5.0))
 
 @Composable
-private fun ProductComp(n: Node) {
+private fun ProductComp(n: Node, path: String) {
     val cs = MaterialTheme.colorScheme
     val name = n.str("name").orEmpty()
     val rating = (n.props["rating"] as? Double)?.takeIf { it > 0 }
@@ -395,7 +409,7 @@ private fun ProductComp(n: Node) {
                 (n.props["actions"] as? Node)?.let { a ->
                     Spacer(Modifier.height(4.dp))
                     // A tap names this product, so "Add to cart" is about this one.
-                    androidx.compose.runtime.CompositionLocalProvider(LocalOpenUiScope provides OpenUiLang.Scope(card = name)) { Comp(a) }
+                    androidx.compose.runtime.CompositionLocalProvider(LocalOpenUiScope provides OpenUiLang.Scope(card = name)) { Comp(a, "$path/actions") }
                 }
             }
         }
@@ -405,24 +419,41 @@ private fun ProductComp(n: Node) {
 // ---- Buttons: big pills that squash when pressed ----
 
 @Composable
-private fun ButtonsComp(n: Node) {
+private fun ButtonsComp(n: Node, path: String) {
     val bs = n.nodes("buttons")
     if (bs.isEmpty()) return
     // Two choices sit side by side (Approve / Decline); more, or a column asked for, stack at full width.
     val short = bs.size == 2 && bs.all { (it.str("label") ?: "").length <= 10 }
-    if (n.str("direction") == "column" || !short && bs.size > 1) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { bs.forEach { ActionButton(it, Modifier.fillMaxWidth()) } }
-    else if (bs.size == 1) ActionButton(bs[0], Modifier.fillMaxWidth())
-    else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { bs.forEach { ActionButton(it, Modifier.weight(1f)) } }
+    if (n.str("direction") == "column" || !short && bs.size > 1) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { bs.forEachIndexed { i, b -> ActionButton(b, "$path/$i", Modifier.fillMaxWidth()) } }
+    else if (bs.size == 1) ActionButton(bs[0], "$path/0", Modifier.fillMaxWidth())
+    else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { bs.forEachIndexed { i, b -> ActionButton(b, "$path/$i", Modifier.weight(1f)) } }
 }
 
 @Composable
-private fun ActionButton(n: Node, modifier: Modifier) {
+private fun ActionButton(n: Node, path: String, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
-    val run = runner(n.props["action"]); val label = n.str("label") ?: ""
+    val ctx = LocalContext.current
+    val label = n.str("label") ?: ""
+    val runAll = runner(n.props["action"])
+    // A button that both opens a link and asks the agent: with a target the ask goes through it, so the link part runs here alone.
+    val runLinks = runner(n.props["action"], assistant = false)
+    val instruction = instructionOf(n.props["action"])
     val picking = LocalOpenUiPick.current != null
     val tellsAgent = !picking && n.props["action"].let { a -> a is Action.ToAssistant || (a is List<*> && a.any { it is Action.ToAssistant }) }
-    // The tap leaves no message in the chat, so the button itself says it went.
-    var sent by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val target = LocalOpenUiTarget.current
+    val actKey = remember(path, label) { ChatAct.key(path, label) }
+    val recorded = remember(target?.meta, actKey) { target?.let { ChatAct.state(it.meta, actKey) } }
+    // A `sending` from a turn that died (the app was killed) reads as failed, so the button never stays dead.
+    val state = ChatAct.effective(recorded, System.currentTimeMillis())
+    val latchable = tellsAgent && target != null
+    val latched = latchable && (state == ChatAct.SENT || state == ChatAct.SENDING)
+    // The record lands asynchronously, so a second tap in the same frame is refused here, before the meta comes back.
+    var inFlight by androidx.compose.runtime.remember(actKey) { androidx.compose.runtime.mutableStateOf(false) }
+    // Once the durable state arrives it owns the button again (a failed tap must be retryable).
+    androidx.compose.runtime.LaunchedEffect(state) { if (state != null) inFlight = false }
+    val refusal = rememberTapRefusal(target?.id, actKey)
+    androidx.compose.runtime.LaunchedEffect(refusal) { if (refusal != null) inFlight = false }
+    releaseAfterAWhile(inFlight) { inFlight = false }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     // The shape springs from a pill to a softer rectangle under the thumb and back: the part that makes it feel alive.
@@ -430,11 +461,25 @@ private fun ActionButton(n: Node, modifier: Modifier) {
     // A "Details" / "Open" button only navigates: tonal, so a column of cards doesn't shout the same primary button four times.
     val quiet = n.str("variant") == null && OpenUiIcons.navigates(label)
     val (bg0, fg0) = when (if (quiet) "secondary" else n.str("variant")) { "secondary" -> cs.secondaryContainer to cs.onSecondaryContainer; "tertiary" -> Color.Transparent to cs.primary; else -> cs.primary to cs.onPrimary }
-    val (bg, fg) = if (sent) cs.surfaceContainerHighest to cs.onSurfaceVariant else bg0 to fg0
-    Surface(onClick = { run(); if (tellsAgent) sent = true }, enabled = !sent, shape = RoundedCornerShape(corner), color = bg, contentColor = fg, interactionSource = interaction, modifier = modifier.heightIn(min = 52.dp)) {
+    val (bg, fg) = if (latched) cs.surfaceContainerHighest to cs.onSurfaceVariant else bg0 to fg0
+    // The label stays: only the check and a short trailing state are added, so the record reads days later.
+    val stateText = when (state) {
+        ChatAct.SENDING -> stringResource(R.string.openui_sending)
+        ChatAct.SENT -> stringResource(R.string.openui_sent_at, DateText.time(ctx, recorded?.at ?: 0L))
+        ChatAct.FAILED -> stringResource(R.string.openui_sent_failed)
+        else -> null
+    }
+    Surface(onClick = {
+        when {
+            latched || inFlight -> Unit
+            latchable && target != null -> { inFlight = true; target.onTap(ActSource(target.id, actKey, label, path, instruction)); runLinks() }
+            else -> runAll()
+        }
+    }, enabled = !latched, shape = RoundedCornerShape(corner), color = bg, contentColor = fg, interactionSource = interaction, modifier = modifier.heightIn(min = 52.dp)) {
         Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            (if (sent) androidx.compose.material.icons.Icons.Rounded.Check else OpenUiIcons.forAction(label))?.let { Icon(it, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
-            Text(if (sent) stringResource(R.string.openui_sent) else label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            (if (latched) androidx.compose.material.icons.Icons.Rounded.Check else OpenUiIcons.forAction(label))?.let { Icon(it, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
+            Text(label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            stateText?.let { s -> Spacer(Modifier.width(8.dp)); Text(s, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
@@ -450,37 +495,115 @@ private fun Picture(url: String, alt: String?, modifier: Modifier) {
 }
 
 @Composable
-private fun runner(action: Any?, item: String? = null): () -> Unit {
+private fun runner(action: Any?, item: String? = null, assistant: Boolean = true): () -> Unit {
     val send = LocalOpenUiAct.current ?: LocalOpenUiSend.current; val pick = LocalOpenUiPick.current; val uri = LocalUriHandler.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = LocalOpenUiScope.current.let { if (item != null) it.copy(item = item) else it }
     val list = when (action) { is Action -> listOf(action); is List<*> -> action.filterIsInstance<Action>(); else -> emptyList() }
-    return { list.forEach { a -> when (a) { is Action.ToAssistant -> if (pick != null) pick(a.text) else send(OpenUiLang.messageFor(a, scope)); is Action.OpenUrl -> runCatching { uri.openUri(a.url) } } } }
+    return { list.forEach { a -> when (a) { is Action.ToAssistant -> if (assistant) { if (pick != null) pick(a.text) else send(OpenUiLang.messageFor(a, scope)) }; is Action.OpenUrl -> runCatching { uri.openUri(a.url) }.onFailure { com.past9.phoneaos.ui.AppNotice.say(ctx.getString(com.past9.phoneaos.R.string.open_link_failed)) } } } }
+}
+
+/** A tap whose record never landed (no local row to write to) must not leave the control dead forever. */
+@Composable
+private fun releaseAfterAWhile(inFlight: Boolean, release: () -> Unit) {
+    androidx.compose.runtime.LaunchedEffect(inFlight) {
+        if (!inFlight) return@LaunchedEffect
+        kotlinx.coroutines.delay(6_000)
+        release()
+    }
+}
+
+/** The words one button sends to the agent, built exactly as [runner] builds them (a tap recorded by the runtime needs them too). */
+@Composable
+private fun instructionOf(action: Any?, item: String? = null): String {
+    val scope = LocalOpenUiScope.current.let { if (item != null) it.copy(item = item) else it }
+    val list = when (action) { is Action -> listOf(action); is List<*> -> action.filterIsInstance<Action>(); else -> emptyList() }
+    return list.filterIsInstance<Action.ToAssistant>().joinToString("\n") { OpenUiLang.messageFor(it, scope) }
 }
 
 /** Several cards, one per item: side by side to swipe through ("row"), or one under another. */
 @Composable
-private fun StackComp(n: Node) {
+private fun StackComp(n: Node, path: String) {
     val kids = n.nodes("children")
     if (kids.isEmpty()) return
-    if (n.str("direction") != "row" || kids.size == 1) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { kids.forEach { Comp(it) } }
+    if (n.str("direction") != "row" || kids.size == 1) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { kids.forEachIndexed { i, k -> Comp(k, "$path/$i") } }
     else BoxWithConstraints(Modifier.fillMaxWidth()) {
         val products = kids.all { it.type == "Product" }
         val w = if (products) (maxWidth * 0.6f).coerceIn(168.dp, 250.dp) else (maxWidth * 0.86f).coerceAtMost(380.dp)
         val state = androidx.compose.foundation.lazy.rememberLazyListState()
         androidx.compose.foundation.lazy.LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(10.dp),
             flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state)) {
-            items(kids.size) { i -> Box(Modifier.width(w)) { Comp(kids[i]) } }
+            items(kids.size) { i -> Box(Modifier.width(w)) { Comp(kids[i], "$path/$i") } }
         }
     }
 }
 
 @Composable
-private fun ListRow(i: Int, it: Node, numbered: Boolean, connectBelow: Boolean = false) {
-    val cs = MaterialTheme.colorScheme; val run = runner(it.props["action"], item = it.str("title"))
-    val clickable = it.props["action"] != null
+private fun FollowUpBlock(n: Node, path: String) {
+    val cs = MaterialTheme.colorScheme
+    val send = LocalOpenUiSend.current
+    val target = LocalOpenUiTarget.current
+    // A follow-up always asks the agent, so inside an ask card (a pick) it fills the answer instead of sending.
+    val pick = LocalOpenUiPick.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        n.nodes("items").forEachIndexed { i, f ->
+            val t = f.str("text") ?: ""
+            val actKey = remember("$path/$i", t) { ChatAct.key("$path/$i", t) }
+            val recorded = remember(target?.meta, actKey) { target?.let { ChatAct.state(it.meta, actKey) } }
+            val state = ChatAct.effective(recorded, System.currentTimeMillis())
+            val latched = pick == null && target != null && (state == ChatAct.SENT || state == ChatAct.SENDING)
+            var inFlight by remember(actKey) { androidx.compose.runtime.mutableStateOf(false) }
+            androidx.compose.runtime.LaunchedEffect(state) { if (state != null) inFlight = false }
+            val refusal = rememberTapRefusal(target?.id, actKey)
+            androidx.compose.runtime.LaunchedEffect(refusal) { if (refusal != null) inFlight = false }
+            releaseAfterAWhile(inFlight) { inFlight = false }
+            Surface(onClick = {
+                if (latched || inFlight) Unit
+                else if (pick != null) pick(t)
+                else if (target != null) { inFlight = true; target.onTap(ActSource(target.id, actKey, t, "$path/$i", t)) }
+                else send(t)
+            }, enabled = !latched, shape = RoundedCornerShape(50), color = cs.surfaceContainerHighest, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) {
+                Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(t, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, color = cs.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(16.dp), tint = cs.primary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListRow(i: Int, path: String, it: Node, numbered: Boolean, connectBelow: Boolean = false) {
+    val cs = MaterialTheme.colorScheme
     val title = it.str("title") ?: ""
-    Surface(onClick = run, enabled = clickable, color = Color.Transparent, shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.sm)) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(IntrinsicSize.Min), verticalAlignment = Alignment.Top) {
+    val action = it.props["action"]
+    val runAll = runner(action, item = title)
+    // A row that both opens a link and asks the agent: with a target the ask goes through it, so the link part runs here alone.
+    val runLinks = runner(action, item = title, assistant = false)
+    val instruction = instructionOf(action, item = title)
+    val picking = LocalOpenUiPick.current != null
+    val tellsAgent = !picking && action.let { a -> a is Action.ToAssistant || (a is List<*> && a.any { it is Action.ToAssistant }) }
+    val clickable = action != null
+    val target = LocalOpenUiTarget.current
+    val actKey = remember(path, title) { ChatAct.key(path, title) }
+    val recorded = remember(target?.meta, actKey) { target?.let { ChatAct.state(it.meta, actKey) } }
+    val state = ChatAct.effective(recorded, System.currentTimeMillis())
+    val latchable = clickable && tellsAgent && target != null
+    val latched = latchable && (state == ChatAct.SENT || state == ChatAct.SENDING)
+    var inFlight by remember(actKey) { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(state) { if (state != null) inFlight = false }
+    val refusal = rememberTapRefusal(target?.id, actKey)
+    androidx.compose.runtime.LaunchedEffect(refusal) { if (refusal != null) inFlight = false }
+    releaseAfterAWhile(inFlight) { inFlight = false }
+    Surface(onClick = {
+        when {
+            latched || inFlight -> Unit
+            latchable && target != null -> { inFlight = true; target.onTap(ActSource(target.id, actKey, title, path, instruction)); runLinks() }
+            else -> runAll()
+        }
+    }, enabled = clickable && !latched, color = Color.Transparent, shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.sm)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).heightIn(min = com.past9.phoneaos.ui.MinTarget).height(IntrinsicSize.Min), verticalAlignment = Alignment.Top) {
             val img = (it.props["image"] as? Map<*, *>)?.get("src") as? String
             val chipIcon = OpenUiIcons.forText(title)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -497,7 +620,7 @@ private fun ListRow(i: Int, it: Node, numbered: Boolean, connectBelow: Boolean =
                 Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
                 it.str("subtitle")?.let { s -> Text(s, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant) }
             }
-            it.str("actionLabel")?.let { l -> Text(l, style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.padding(start = 8.dp, top = 2.dp)) }
+            if (clickable) it.str("actionLabel")?.let { l -> Text(l, style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.padding(start = 8.dp, top = 2.dp)) }
         }
     }
 }
@@ -615,9 +738,11 @@ private fun Pie(n: Node) {
 @Composable
 private fun Sources(sources: List<Map<*, *>>) {
     val uri = LocalUriHandler.current; val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // A source that cannot be opened says so: a link that does nothing is worse than one that fails loudly.
         sources.forEachIndexed { i, s -> val url = s["url"] as? String
-            Surface(onClick = { url?.let { runCatching { uri.openUri(it) } } }, shape = RoundedCornerShape(50), color = cs.surfaceContainerHighest) {
+            Surface(onClick = { url?.let { runCatching { uri.openUri(it) }.onFailure { com.past9.phoneaos.ui.AppNotice.say(ctx.getString(R.string.open_link_failed)) } } }, shape = RoundedCornerShape(50), color = cs.surfaceContainerHighest, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) {
                 Text("${i + 1}  ${s["sourceName"] ?: s["title"] ?: ""}", Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant) } }
     }
 }

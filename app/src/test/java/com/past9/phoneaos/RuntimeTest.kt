@@ -145,7 +145,8 @@ class RuntimeTest {
     }
 
     @Test fun theMainAgentGetsFiveActionStepsAThenMustDelegate() = runBlocking {
-        val now = { call("phone_files", JSONObject().put("query", "*.pdf")) }
+        var n = 0
+        val now = { call("phone_files", JSONObject().put("query", "*.pdf${n++}")) }
         val p = ScriptedProvider(now(), now(), now(), now(), now(), now(), say("Handing it over."))
         val rt = runtime(p); rt.send("where am I, over and over"); waitIdle(rt)
         val results = p.seen.main().drop(1).map { (it.second.last().blocks.single() as Block.ToolResult).content }
@@ -400,6 +401,26 @@ class RuntimeTest {
         assertTrue(res.contains("background run"))
         assertEquals("Morning brief", JSONObject(db.chat().all().first().last().meta).getString("routine"))
         assertTrue(phone.notes.any { it.startsWith("Morning brief|Nothing new today.") })
+    }
+
+    @Test fun aQuietBackgroundRunDoesItsWorkWithoutShowingOrTelling() = runBlocking {
+        val rt = runtime(ScriptedProvider(say("[{\"id\":1,\"why\":\"Payment due\"}]")))
+        val out = rt.runBackground("Inbox triage", "Triage", post = Post.NONE)
+        assertEquals("[{\"id\":1,\"why\":\"Payment due\"}]", out)
+        assertTrue(db.chat().all().first().isEmpty())
+        assertTrue(phone.notes.isEmpty())
+    }
+
+    @Test fun aQuietRunCanKeepItsFailureFromBeingAnnouncedTwice() = runBlocking {
+        val failing = object : LlmProvider {
+            override val name = "x"
+            override suspend fun complete(system: String, messages: List<Msg>, tools: List<ToolSpec>, model: String, maxTokens: Int): Completion = throw ProviderException("HTTP 401", 401)
+        }
+        val rt = AgentRuntime(ApplicationProvider.getApplicationContext(), db, settings, CoroutineScope(SupervisorJob() + Dispatchers.IO), phone, { failing })
+        val out = rt.runBackground("Fix watcher: Prices", "Fix it", post = Post.NONE, notifyFailure = false)
+        assertTrue(out.isNotBlank())
+        assertTrue("the caller reports the run itself", db.chat().all().first().isEmpty())
+        assertTrue("and it is the only one who does", phone.notes.isEmpty())
     }
 
     @Test fun badKeyShowsAFriendlyError() = runBlocking {

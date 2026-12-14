@@ -30,9 +30,25 @@ class HabitScheduleTest {
         active: Boolean = true,
         intensity: String = "normal",
         urgent: Boolean = false,
+        perWeek: Int = 0,
     ) = HabitRow(title = "Water", frequency = frequency, daysOfWeek = days, preferredTime = time,
         windowEnd = end, everyMin = every, dailyTarget = target, maxPerDay = max, active = active,
-        reminderIntensity = intensity, urgent = urgent, createdAt = 0)
+        reminderIntensity = intensity, urgent = urgent, perWeek = perWeek, createdAt = 0)
+
+    @Test
+    fun aFinishedWeekWaitsForNextWeek() {
+        val h = habit(frequency = "times_per_week", perWeek = 3)
+        val monday = LocalDate.of(2026, 11, 23)
+        val marks = mapOf(
+            monday to HabitMark("done", 1),
+            monday.plusDays(1) to HabitMark("done", 1),
+            monday.plusDays(2) to HabitMark("done", 1),
+        )
+        val now = day.atTime(7, 0).atZone(ZoneId.systemDefault())
+        val next = HabitSchedule.nextSlot(h, now, day, null, quiet, marks)
+        assertEquals(LocalDate.of(2026, 11, 30), next!!.toLocalDate())
+        assertEquals(LocalTime.of(8, 0), next.toLocalTime())
+    }
 
     @Test
     fun aWindowEveryHourIsInclusive() {

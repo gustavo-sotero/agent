@@ -39,8 +39,7 @@ class NeedSwipeTest {
     private val label = "Renew the car licence"
     private val action = "Done"
 
-    private fun contentDescription(): String =
-        RuntimeEnvironment.getApplication().getString(R.string.home_need_swipe_cd, label) + ". " + action
+    private fun contentDescription(): String = "$label. $action"
 
     private fun show(fired: () -> Unit) {
         rule.setContent {

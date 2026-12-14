@@ -138,4 +138,6 @@
     <string name="rel_dnd_lift_off">Kawai inda tsarin ya yarda</string>
     <string name="rel_test_reminder">Gwada tunatarwa yanzu</string>
     <string name="rel_test_task">Tunatarwar gwaji</string>
+    <string name="date_today">Yau</string>
+    <string name="date_yesterday">Jiya</string>
 </resources>

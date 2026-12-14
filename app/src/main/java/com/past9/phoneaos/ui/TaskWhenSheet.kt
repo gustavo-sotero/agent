@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -45,6 +46,7 @@ fun WhenRow(
     openState: MutableState<Boolean> = remember { mutableStateOf(false) },
 ) {
     val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val now = remember { ZonedDateTime.now() }
     var exact by rememberSaveable { mutableStateOf(false) }
     Surface(
@@ -58,6 +60,7 @@ fun WhenRow(
                 Text(stringResource(R.string.tasks_when).uppercase(), style = Eyebrow, color = cs.onSurfaceVariant)
                 Text(
                     whenLabel(
+                        context = context,
                         dueAt = dueAt,
                         now = now,
                         noDate = stringResource(R.string.tasks_no_date),
@@ -95,6 +98,7 @@ fun TaskWhenSheet(
     onPick: (Long?) -> Unit,
     onExact: () -> Unit,
 ) {
+    val context = LocalContext.current
     val today = chipInstant("today", now)
     val tomorrow = chipInstant("tomorrow", now)
     val weekend = chipInstant("weekend", now)
@@ -104,6 +108,7 @@ fun TaskWhenSheet(
         ?.takeIf { it != today && it != tomorrow && it != weekend && it != nextWeek }
         ?.let {
             whenLabel(
+                context = context,
                 dueAt = it,
                 now = now,
                 noDate = stringResource(R.string.tasks_no_date),

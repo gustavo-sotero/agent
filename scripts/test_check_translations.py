@@ -13,6 +13,7 @@ SOURCE = r"""<resources>
     <string name="hello">Hello %1$s, you have %2$d messages</string>
     <string name="tap">Tap <b>Allow</b> to continue</string>
     <string name="quote">Don\'t stop</string>
+    <string name="retry">Retry</string>
     <plurals name="items"><item quantity="one">%d item</item><item quantity="other">%d items</item></plurals>
     <string-array name="days"><item>Mon</item><item>Tue</item></string-array>
     <string name="skip" translatable="false">Skip me</string>
@@ -22,6 +23,7 @@ GOOD_RU = """<resources>
     <string name="hello">Привет, %1$s, у вас %2$d сообщений</string>
     <string name="tap">Нажмите <b>Разрешить</b>, чтобы продолжить</string>
     <string name="quote">Не останавливайтесь</string>
+    <string name="retry">Повторить</string>
     <plurals name="items"><item quantity="one">%d элемент</item><item quantity="few">%d элемента</item><item quantity="many">%d элементов</item><item quantity="other">%d элемента</item></plurals>
     <string-array name="days"><item>Пн</item><item>Вт</item></string-array>
 </resources>"""
@@ -90,6 +92,32 @@ class Checker(unittest.TestCase):
 
     def test_array_length(self):
         self.red("values-ru", GOOD_RU.replace("<item>Вт</item>", ""), "items")
+
+    # A one-word value identical to English is a value nobody translated. pt-BR/pt-PT are read
+    # here, so they report it at any length; Spanish keeps the three-word floor and stays green.
+    PT = """<resources>
+    <string name="hello">Olá, %1$s, você tem %2$d mensagens</string>
+    <string name="tap">Toque em <b>Permitir</b> para continuar</string>
+    <string name="quote">Não pare</string>
+    <string name="retry">Retry</string>
+    <plurals name="items"><item quantity="one">%d item</item><item quantity="many">%d itens</item><item quantity="other">%d itens</item></plurals>
+    <string-array name="days"><item>Seg</item><item>Ter</item></string-array>
+</resources>"""
+    ES = """<resources>
+    <string name="hello">Hola, %1$s, tienes %2$d mensajes</string>
+    <string name="tap">Toca <b>Permitir</b> para continuar</string>
+    <string name="quote">No te detengas</string>
+    <string name="retry">Retry</string>
+    <plurals name="items"><item quantity="one">%d elemento</item><item quantity="many">%d elementos</item><item quantity="other">%d elementos</item></plurals>
+    <string-array name="days"><item>Lun</item><item>Mar</item></string-array>
+</resources>"""
+
+    def test_strict_locales_report_a_one_word_english_value(self):
+        self.red("values-pt-rBR", self.PT, "identical to English")
+
+    def test_a_one_word_english_value_is_left_alone_outside_the_strict_locales(self):
+        code, out = run({"values-es": self.ES})
+        self.assertEqual(code, 0, out)
 
 
 if __name__ == "__main__":

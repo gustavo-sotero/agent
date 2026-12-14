@@ -249,4 +249,14 @@
     <string name="data_sub_opencode_line">നിങ്ങളുടെ OpenCode കീ ഒട്ടിക്കുക, അപ്പോൾ നിങ്ങളുടെ ഏജന്റ് OpenCode പ്ലാനിൽ പ്രവർത്തിക്കും.</string>
     <string name="data_sub_antigravity_plan">സൗജന്യം അല്ലെങ്കിൽ Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI നിങ്ങളുടെ Google അക്കൗണ്ട് ഉപയോഗിച്ച് ആപ്പിനുള്ളിൽ പ്രവർത്തിക്കുന്നു.</string>
+    <string name="stuck_title">പണി മുടങ്ങി</string>
+    <string name="stuck_count">%1$d ഒരു കൈയ്ക്കായി കാത്തിരിക്കുന്നു</string>
+    <string name="stuck_all_clear">ഒന്നും കുടുങ്ങിയിട്ടില്ല</string>
+    <string name="stuck_fix_all">എല്ലാം ശരിയാക്കുക</string>
+    <string name="stuck_fix_failed">അത് വ്യക്തമായില്ല. വീണ്ടും ശ്രമിക്കുക.</string>
+    <string name="stuck_focus">ആരും നിർത്തിയ ഒരു ഫോക്കസ് സെഷൻ</string>
+    <string name="stuck_snooze">കാരണം വന്ന ഒരു സ്‌നൂസ്</string>
+    <string name="stuck_routine">പാതിവഴിയിൽ നിർത്തിയ ഒരു പതിവ്</string>
+    <string name="stuck_helper">പ്രക്രിയ അവസാനിച്ച ഒരു സഹായി</string>
+    <string name="stuck_loading">ഇപ്പോഴും പ്രവർത്തിക്കുന്നത് എന്താണെന്ന് പരിശോധിക്കുന്നു...</string>
 </resources>

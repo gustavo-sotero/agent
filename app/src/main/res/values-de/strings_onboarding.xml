@@ -249,4 +249,14 @@
     <string name="data_sub_opencode_line">Füge deinen OpenCode-Schlüssel ein, und dein Agent läuft mit deinem OpenCode-Tarif.</string>
     <string name="data_sub_antigravity_plan">Kostenlos oder Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI läuft in der App mit deinem Google-Konto.</string>
+    <string name="stuck_title">Arbeit steckengeblieben</string>
+    <string name="stuck_count">%1$d wartet auf eine Hand</string>
+    <string name="stuck_all_clear">Nichts bleibt hängen</string>
+    <string name="stuck_fix_all">Alles reparieren</string>
+    <string name="stuck_fix_failed">Das hat es nicht geklärt. Versuchen Sie es erneut.</string>
+    <string name="stuck_focus">Eine Fokussitzung, die niemand gestoppt hat</string>
+    <string name="stuck_snooze">Ein Nickerchen, das fällig war</string>
+    <string name="stuck_routine">Eine Routine, die auf halbem Weg aufhörte</string>
+    <string name="stuck_helper">Ein Helfer, dessen Prozess weg ist</string>
+    <string name="stuck_loading">Überprüfen, was noch läuft ...</string>
 </resources>

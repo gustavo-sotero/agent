@@ -138,4 +138,6 @@
     <string name="rel_dnd_lift_off">Bare der systemet tillater det</string>
     <string name="rel_test_reminder">Test en påminnelse nå</string>
     <string name="rel_test_task">Testpåminnelse</string>
+    <string name="date_today">I dag</string>
+    <string name="date_yesterday">I går</string>
 </resources>

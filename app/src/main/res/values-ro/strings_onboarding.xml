@@ -250,4 +250,14 @@
     <string name="data_sub_opencode_line">Lipește cheia ta OpenCode și agentul rulează pe planul tău OpenCode.</string>
     <string name="data_sub_antigravity_plan">Free sau Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI rulează în aplicație cu contul tău Google.</string>
+    <string name="stuck_title">Muncă blocată</string>
+    <string name="stuck_count">%1$d așteaptă o mână</string>
+    <string name="stuck_all_clear">Nimic nu este blocat</string>
+    <string name="stuck_fix_all">Remediați totul</string>
+    <string name="stuck_fix_failed">Asta nu a clarificat. Încearcă din nou.</string>
+    <string name="stuck_focus">O sesiune de focus pe care nimeni nu a oprit-o</string>
+    <string name="stuck_snooze">O amânare care s-a datorat</string>
+    <string name="stuck_routine">O rutină care s-a oprit la jumătate</string>
+    <string name="stuck_helper">Un ajutor al cărui proces a dispărut</string>
+    <string name="stuck_loading">Se verifică ce mai rulează...</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.past9.phoneaos
 
+import androidx.test.core.app.ApplicationProvider
 import com.past9.phoneaos.data.ChatItem
 import com.past9.phoneaos.ui.NewBelow
 import com.past9.phoneaos.ui.screens.firstUnread
@@ -9,13 +10,17 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 /**
  * The "N new messages" pill (9 Nov 2026: "it is always wrong and shows an outrageous number"). The computer sends no
  * count; the phone gets rows, and the same row arrives again on every write. The pill counts distinct MESSAGE rows
  * that were not in the chat when he left the bottom, and nothing else.
  */
+@RunWith(RobolectricTestRunner::class)
 class NewBelowTest {
+    private val res = ApplicationProvider.getApplicationContext<android.content.Context>().resources
     private var next = 100L
     /** The chat as the phone holds it (one row per id, a later write replaces the row), and every write in order. */
     private val chat = LinkedHashMap<Long, ChatItem>()
@@ -78,24 +83,24 @@ class NewBelowTest {
         assertEquals(3, NewBelow.countNewMessages(items(), seen))
         // Counting the writes as they arrive (the same id again and again) gives the same three.
         assertEquals(3, NewBelow.countNewMessages(writes, seen))
-        assertEquals("3 new messages", NewBelow.label(NewBelow.countNewMessages(items(), seen)))
+        assertEquals("3 new messages", NewBelow.label(res, NewBelow.countNewMessages(items(), seen)))
         // The rule it replaces got this wrong.
         assertNotEquals(3, oldRule(items(), 5))
         assertNotEquals(3, oldRule(writes, 5))
         // He reaches the bottom (or taps the pill): everything there is seen.
         val atBottom = items().mapTo(HashSet()) { it.id }
         assertEquals(0, NewBelow.countNewMessages(items(), atBottom))
-        assertEquals("Jump to latest", NewBelow.label(0))
+        assertEquals("Jump to latest", NewBelow.label(res, 0))
         // The same message written again later is still not new.
         write(chat.keys.last(), "voice", "Quick summary", JSONObject().put("audio", "note.m4a").put("played", true))
         assertEquals(0, NewBelow.countNewMessages(items(), atBottom))
     }
 
     @Test fun theWordsAreExact() {
-        assertEquals("Jump to latest", NewBelow.label(0))
-        assertEquals("1 new message", NewBelow.label(1))
-        assertEquals("2 new messages", NewBelow.label(2))
-        assertEquals("40 new messages", NewBelow.label(40))
+        assertEquals("Jump to latest", NewBelow.label(res, 0))
+        assertEquals("1 new message", NewBelow.label(res, 1))
+        assertEquals("2 new messages", NewBelow.label(res, 2))
+        assertEquals("40 new messages", NewBelow.label(res, 40))
     }
 
     @Test fun whatIsAMessage() {

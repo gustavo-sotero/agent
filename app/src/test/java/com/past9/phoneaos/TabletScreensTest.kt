@@ -49,6 +49,9 @@ class TabletScreensTest(private val size: String, private val qualifiers: String
     }
     @get:Rule val rule = createComposeRule()
 
+    /** Robolectric reuses a sandbox classloader, so a notice posted by an earlier class must not leak into a shot. */
+    @org.junit.Before fun quietNotices() { com.past9.phoneaos.ui.AppNotice.clear() }
+
     private fun shot(name: String, content: @Composable () -> Unit) {
         RuntimeEnvironment.setQualifiers(qualifiers.replace("|", if (dark) "-night-" else "-notnight-"))
         rule.mainClock.autoAdvance = false

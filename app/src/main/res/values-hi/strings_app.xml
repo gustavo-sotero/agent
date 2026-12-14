@@ -139,4 +139,6 @@
     <string name="rel_dnd_lift_off">केवल जहाँ सिस्टम अनुमति दे</string>
     <string name="rel_test_reminder">अभी अनुस्मारक जाँचें</string>
     <string name="rel_test_task">परीक्षण अनुस्मारक</string>
+    <string name="date_today">आज</string>
+    <string name="date_yesterday">कल</string>
 </resources>

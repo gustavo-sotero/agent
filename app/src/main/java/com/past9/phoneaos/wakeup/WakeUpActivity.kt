@@ -21,8 +21,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import java.text.DateFormat
-import java.util.Date
 
 /**
  * The ringing screen: shown over the lock screen and turns the screen on. The severity colour edge to edge, the
@@ -112,7 +110,7 @@ object WakeScreen {
         h.sev.text = (WakeRules.label(w.severity) + if (w.cancelled) " · cancelled" else "").uppercase()
         h.title.text = WakeRules.shownTitle(w)
         h.what.text = w.whatToDo
-        val since = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(w.ringAt))
+        val since = com.past9.phoneaos.system.DateText.time(view.context, w.ringAt)
         h.meta.text = "Since $since" + (if (w.firedBy.isNotBlank()) " · from ${w.firedBy}" else "") + (if (w.sourceKind.isNotBlank()) " · ${w.sourceKind}" else "")
         h.ack.setTextColor(colour)
         h.snooze.text = "Snooze ${WakeHub.snapshot.value.snoozeMinutes} min"

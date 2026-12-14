@@ -139,4 +139,6 @@
     <string name="rel_dnd_lift_off">प्रणालीले अनुमति दिएको ठाउँमा मात्र</string>
     <string name="rel_test_reminder">अहिले रिमाइन्डर परीक्षण गर्नुहोस्</string>
     <string name="rel_test_task">परीक्षण रिमाइन्डर</string>
+    <string name="date_today">आज</string>
+    <string name="date_yesterday">हिजो</string>
 </resources>

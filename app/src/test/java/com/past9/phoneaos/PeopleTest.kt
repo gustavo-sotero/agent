@@ -126,6 +126,26 @@ class PeopleTest {
         assertEquals("nothing to arm for a moment already past", 0, second.arm.size)
     }
 
+    @Test fun aRemovedDateOrGiftComesBackFromUndo() = runBlocking {
+        val id = repo.add("Thandi Nkosi")
+        val dateKey = repo.addDate(id, "Birthday", LocalDate.of(1990, 4, 12), yearly = true, daysBefore = 7)!!
+        val giftKey = repo.addGift(id, "A book on growing herbs", "Birthday")!!
+        val beforeDate = repo.person(id)!!.dates.single()
+        val beforeGift = repo.person(id)!!.gifts.single()
+
+        val removedDate = repo.removeDate(id, dateKey)
+        val removedGift = repo.removeGift(id, giftKey)
+        assertEquals(beforeDate, removedDate)
+        assertEquals(beforeGift, removedGift)
+        assertTrue(repo.person(id)!!.dates.isEmpty())
+        assertTrue(repo.person(id)!!.gifts.isEmpty())
+
+        repo.restoreDate(id, removedDate!!)
+        repo.restoreGift(id, removedGift!!)
+        assertEquals(listOf(beforeDate), repo.person(id)!!.dates)
+        assertEquals(listOf(beforeGift), repo.person(id)!!.gifts)
+    }
+
     @Test fun giftIdeasComeBackWithThePersonAndWithTheReminder() = runBlocking {
         val id = repo.add("Thandi Nkosi")
         repo.addGift(id, "A book on growing herbs", "Birthday")

@@ -43,6 +43,8 @@ import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.ChoiceChips
 import com.past9.phoneaos.ui.ChoiceSheet
 import com.past9.phoneaos.ui.ConfirmSheet
+import com.past9.phoneaos.ui.EmptyState
+import com.past9.phoneaos.ui.LoadingState
 import com.past9.phoneaos.ui.MinTarget
 import com.past9.phoneaos.ui.SheetChoice
 import com.past9.phoneaos.ui.SnoozeSheet
@@ -66,6 +68,16 @@ private fun snoozed(item: InboxItemRow): Boolean = item.state == "snoozed"
 private fun done(item: InboxItemRow): Boolean =
     item.state == "seen" || item.state == "actioned" || item.state == "dismissed"
 
+/** The card's own state word, so a card never needs the filter row to be understood. */
+@Composable
+private fun stateLabel(state: String): String = stringResource(
+    when (state) {
+        "new" -> R.string.inbox_filter_new
+        "snoozed" -> R.string.inbox_filter_snoozed
+        else -> R.string.inbox_filter_done
+    },
+)
+
 @Composable
 fun InboxScreen(
     items: List<InboxItemRow>,
@@ -74,6 +86,8 @@ fun InboxScreen(
     startFilter: String = "new",
     hasMore: Boolean = false,
     onMore: () -> Unit = {},
+    /** Still reading the first page: say so instead of "nothing waiting". */
+    loading: Boolean = false,
 ) {
     var filter by rememberSaveable { mutableStateOf(startFilter) }
     // The card's sheets live at screen level, outside the list: a sheet inside a lazy item would be
@@ -82,12 +96,11 @@ fun InboxScreen(
     var snoozing by rememberSaveable { mutableStateOf<Long?>(null) }
     var muteAsk by rememberSaveable { mutableStateOf<Long?>(null) }
     val shown = when (filter) {
-        "all" -> items
         "snoozed" -> items.filter(::snoozed)
         "done" -> items.filter(::done)
         else -> items.filter(::waiting)
     }
-    SubScreen(stringResource(R.string.inbox_title), stringResource(R.string.inbox_sub), actions.onBack) { pad ->
+    SubScreen(stringResource(R.string.inbox_title), stringResource(R.string.inbox_sub), actions.onBack, topLevel = true) { pad ->
         LazyColumn(
             Modifier.padding(pad),
             contentPadding = PaddingValues(
@@ -102,9 +115,6 @@ fun InboxScreen(
                 ChoiceChips(
                     listOf(
                         Triple("new", stringResource(R.string.inbox_filter_new), null),
-                        // Every item, whatever its state: the "Tudo" view, on the same translated word
-                        // the memory screen already uses for "All" (no second copy of the word).
-                        Triple("all", stringResource(R.string.memory_all), null),
                         Triple("snoozed", stringResource(R.string.inbox_filter_snoozed), null),
                         Triple("done", stringResource(R.string.inbox_filter_done), null),
                     ),
@@ -112,23 +122,23 @@ fun InboxScreen(
                     { filter = it },
                 )
             }
-            item {
-                Text(
-                    stringResource(R.string.inbox_count, shown.size),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp),
-                )
-            }
-            if (shown.isEmpty()) {
+            if (!loading) {
+                // A count drawn over a read that has not returned is a guess, and "0 items" over a spinner was the
+                // first frame of this screen (C.11).
                 item {
                     Text(
-                        stringResource(R.string.inbox_empty),
-                        style = MaterialTheme.typography.bodyMedium,
+                        stringResource(R.string.inbox_count, shown.size),
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+                        modifier = Modifier.padding(start = 4.dp),
                     )
                 }
+            }
+            if (loading) {
+                // Nothing has been read yet, so "nothing waiting" would be a guess.
+                item { LoadingState() }
+            } else if (shown.isEmpty()) {
+                item { EmptyState(stringResource(R.string.inbox_empty), stringResource(R.string.inbox_sub)) }
             }
             items(shown, key = { it.id }) { item -> InboxCard(item, actions) { sheetFor = item.id } }
             // Composed only when the reader reaches the end, which is when more rows are due.
@@ -180,6 +190,23 @@ fun InboxScreen(
 private fun InboxCard(item: InboxItemRow, actions: InboxActions, onMore: () -> Unit) {
     AppCard(padding = PaddingValues(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            // The state is on the card, not only behind a filter: "what is still waiting" must be readable at a glance.
+            StatusPill(
+                stateLabel(item.state),
+                when (item.state) {
+                    "new" -> MaterialTheme.colorScheme.primaryContainer
+                    "snoozed" -> MaterialTheme.colorScheme.tertiaryContainer
+                    else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                when (item.state) {
+                    "new" -> MaterialTheme.colorScheme.onPrimaryContainer
+                    "snoozed" -> MaterialTheme.colorScheme.onTertiaryContainer
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                // The visible word is the state; the description says that it is the state, not the item's title.
+                description = stringResource(R.string.inbox_state_is, stateLabel(item.state)),
+            )
+            Spacer(Modifier.width(8.dp))
             Text(
                 item.app.ifBlank { stringResource(R.string.inbox_title) },
                 style = MaterialTheme.typography.labelMedium,

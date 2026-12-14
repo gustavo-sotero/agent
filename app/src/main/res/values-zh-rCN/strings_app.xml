@@ -135,4 +135,6 @@
     <string name="rel_dnd_lift_off">仅在系统允许时</string>
     <string name="rel_test_reminder">立即测试提醒</string>
     <string name="rel_test_task">测试提醒</string>
+    <string name="date_today">今天</string>
+    <string name="date_yesterday">昨天</string>
 </resources>

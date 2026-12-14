@@ -135,4 +135,6 @@
     <string name="rel_dnd_lift_off">시스템이 허용하는 경우에만</string>
     <string name="rel_test_reminder">지금 알림 테스트</string>
     <string name="rel_test_task">테스트 알림</string>
+    <string name="date_today">오늘</string>
+    <string name="date_yesterday">어제</string>
 </resources>

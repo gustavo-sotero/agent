@@ -143,4 +143,6 @@
     <string name="rel_dnd_lift_off">Apenas onde o sistema permite</string>
     <string name="rel_test_reminder">Testar um lembrete agora</string>
     <string name="rel_test_task">Lembrete de teste</string>
+    <string name="date_today">Hoje</string>
+    <string name="date_yesterday">Ontem</string>
 </resources>

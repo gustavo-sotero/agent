@@ -6,6 +6,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -49,6 +50,11 @@ class TasksBehaviourTest {
 
     private fun str(id: Int, vararg args: Any) = RuntimeEnvironment.getApplication().getString(id, *args)
 
+    /** A draft now outlives the sheet on purpose, so each test starts from an empty store rather than the last one. */
+    @org.junit.Before fun freshDrafts() {
+        com.past9.phoneaos.data.DraftStore.openAt(java.io.File(RuntimeEnvironment.getApplication().cacheDir, "tasks-behaviour-${System.nanoTime()}"))
+    }
+
     private val tasks = listOf(
         TaskRow(id = 1, title = "Buy stamps", notes = "At the post office", owner = "user"),
         TaskRow(id = 2, title = "Call the plumber", owner = "user"),
@@ -77,14 +83,12 @@ class TasksBehaviourTest {
     }
 
     @Test
-    fun deletingAsksFirst() {
+    fun deletingTakesOneTapFromTheSheet() {
         var deleted = 0
         show(actions = TaskActions(onDelete = { deleted++ }))
         rule.onNodeWithText("Buy stamps").performClick()
         rule.onNodeWithText(str(R.string.tasks_edit)).assertIsDisplayed()
-        rule.onNodeWithText(str(R.string.routines_delete)).performClick()
-        rule.onNodeWithText(str(R.string.tasks_delete_line)).assertIsDisplayed()
-        assertEquals(0, deleted)
+        // Decision 7: a task can be put back by its Undo, so the sheet's own delete goes straight through.
         rule.onNodeWithText(str(R.string.routines_delete)).performClick()
         assertEquals(1, deleted)
     }
@@ -96,6 +100,39 @@ class TasksBehaviourTest {
         // Only the box ticks a task (the tab buttons are toggleable too, but they are outside the list).
         rule.onAllNodes(isToggleable() and hasAnyAncestor(hasScrollToNodeAction())).onFirst().performClick()
         assertEquals(1, toggled)
+    }
+
+    /** Decision 15: finished work is behind one filter, so the Open list answers "what is still waiting". */
+    @Test
+    fun aCompletedTaskIsOnlyUnderTheDoneFilter() {
+        val finished = TaskRow(id = 9, title = "Send the invoice", status = "done", owner = "user", updatedAt = 1)
+        show(more = listOf(finished))
+        rule.onNodeWithText("Send the invoice").assertDoesNotExist()
+        rule.onAllNodesWithText(str(R.string.tasks_done)).onFirst().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Send the invoice").assertExists()
+    }
+
+    /** The goal card lists the steps still open; the ones it counts as done stay behind the Done filter. */
+    @Test
+    fun aGoalCardShowsOnlyTheStepsStillOpen() {
+        val goal = GoalRow(id = 1, title = "Move house")
+        val open = TaskRow(id = 30, title = "Book the van", owner = "agent", goalId = 1)
+        val done = TaskRow(id = 31, title = "Sign the lease", owner = "agent", goalId = 1, status = "done", updatedAt = 1)
+        rule.setContent {
+            AppTheme(dark = false) {
+                CompositionLocalProvider(LocalSheetPreview provides true) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                        TasksScreen(listOf(goal), tasks + open + done, TaskActions())
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText(str(R.string.tasks_tab_agent)).performClick()
+        rule.onNodeWithText("Book the van").assertIsDisplayed()
+        rule.onNodeWithText("Sign the lease").assertDoesNotExist()
+        // The count on the card still reads the whole goal, so the progress does not shrink with the list.
+        rule.onNodeWithText(str(R.string.tasks_goal_eyebrow, 1, 2)).assertIsDisplayed()
     }
 
     @Test
@@ -244,17 +281,21 @@ class TasksBehaviourTest {
         assertEquals("nothing was written", null, saved)
     }
 
-    /** A6/A7: both sheets gate the same way, and choosing a time makes the controls available. */
+    /** A6/A7: the same sheet gates on the date, and a task that already has one is savable at once. */
     @Test
     fun reminderControlsStayUnavailableUntilATimeIsChosen() {
         sheet(TaskRow(id = 8, title = "Dentist", owner = "user"))
         rule.onNodeWithText(str(R.string.tasks_edit)).performClick()
         rule.onNodeWithText(str(R.string.tasks_reminder_needs_time)).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText(str(R.string.svc_reminder_intensity_insistent)).assertDoesNotExist()
-        rule.onNodeWithTag("task-when").performScrollTo().performClick()
-        rule.onNodeWithText(str(R.string.tasks_tomorrow)).performClick()
-        rule.onNodeWithTag("task-reminder-row").performScrollTo().performClick()
-        rule.onNodeWithText(str(R.string.svc_reminder_intensity_insistent)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.chat_save)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun aTaskWithATimeIsSavableAndSaysNothingAboutNeedingOne() {
+        sheet(TaskRow(id = 9, title = "Dentist", owner = "user", dueAt = System.currentTimeMillis() + 3_600_000))
+        rule.onNodeWithText(str(R.string.tasks_edit)).performClick()
+        rule.onNodeWithText(str(R.string.tasks_reminder_needs_time)).assertDoesNotExist()
+        rule.onNodeWithText(str(R.string.chat_save)).assertIsEnabled()
     }
 
     /** A6: the urgent switch is a field of the row, saved with everything else. */

@@ -18,6 +18,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -46,8 +47,9 @@ class DraftSafeTest {
         val a = DraftFiles(dir)
         a.cell("main").value = "a long dictation about the whole platform"
         Thread.sleep(480)
-        // No flush, no goodbye: the process is gone, a new one reads the folder.
+        // No flush, no goodbye: the process is gone, a new one preloads the folder off the main thread.
         val b = DraftFiles(dir)
+        runBlocking { b.preload() }
         assertEquals("a long dictation about the whole platform", b.cell("main").value)
         assertFalse("no half-written file is left", dir.listFiles()!!.any { it.name.endsWith(".tmp") })
     }
@@ -59,6 +61,7 @@ class DraftSafeTest {
         a.cell("reply:42").value = "for the card"
         a.flush()
         val b = DraftFiles(dir)
+        runBlocking { b.preload() }
         assertEquals("for the main chat", b.cell("main").value)
         assertEquals("for the project", b.cell("chat:p1").value)
         assertEquals("for the card", b.cell("reply:42").value)
@@ -69,7 +72,9 @@ class DraftSafeTest {
         val a = DraftFiles(dir)
         a.cell("main").value = "words"; a.flush()
         a.cell("main").value = ""; a.flush()
-        assertEquals("", DraftFiles(dir).cell("main").value)
+        val b = DraftFiles(dir)
+        runBlocking { b.preload() }
+        assertEquals("", b.cell("main").value)
         assertTrue(dir.listFiles()!!.isEmpty())
     }
 

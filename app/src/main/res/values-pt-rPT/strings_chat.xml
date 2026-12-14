@@ -64,7 +64,6 @@
     <string name="chat_show_steps">Mostrar passos</string>
     <string name="chat_screenshot_gone">Captura de ecrã já não disponível</string>
     <string name="chat_you_answered">RESPONDEU</string>
-    <string name="chat_opened_sign_in">Início de sessão aberto</string>
     <string name="chat_declined">Recusado</string>
     <string name="chat_answered">Respondido</string>
     <string name="chat_connect_an_app">LIGAR UMA APP</string>
@@ -111,6 +110,9 @@
     <string name="ui_open_menu">Abrir menu</string>
     <string name="ui_undo">Desfazer</string>
     <string name="chat_new_conversation">Nova conversa</string>
+<string name="chat_new_project">Conversa de projeto…</string>
+<string name="chat_select_text">Selecionar texto</string>
+<string name="chat_regen_only_last">Só a última resposta pode ser gerada de novo</string>
     <string name="ui_card_updated">Atualizado %1$s</string>
     <string name="ui_card_eyebrow">CARTÃO</string>
     <string name="ui_card_deleted">Este cartão foi eliminado</string>
@@ -157,7 +159,7 @@
     <string name="ui_steps_so_far">%1$d até agora, do mais antigo</string>
     <string name="ui_drawer_sub">Tudo que ele guarda para si</string>
     <string name="ui_drawer_your_agent">O SEU AGENTE</string>
-    <string name="ui_nav_chat">Chat</string>
+    <string name="ui_nav_chat">Conversa</string>
     <string name="ui_nav_tasks">Tarefas</string>
     <string name="ui_nav_tasks_open">%1$d abertas</string>
     <string name="ui_nav_memory">Memória</string>
@@ -212,4 +214,18 @@
     <string name="chat_history_position">%1$d–%2$d de %3$d</string>
     <string name="chat_history_beginning">Início</string>
     <string name="chat_history_later">Mensagens seguintes</string>
+    <string name="ui_nav_activity">Atividade</string>
+    <string name="chat_choice_failed">O toque foi registado, mas a escolha não pôde ser adicionada à conversa.</string>
+    <string name="chat_choice_line">Escolheu: %1$s</string>
+    <string name="new_below_latest">Ir para o mais recente</string>
+    <string name="chat_tap_failed">O toque não pôde ser registado, por isso nada foi enviado. Tenta novamente.</string>
+    <string name="chat_answer_failed">A resposta chegou ao agente, mas o cartão da pergunta não pôde ser atualizado.</string>
+    <string name="new_below_one">1 nova mensagem</string>
+    <string name="new_below_many">%1$d novas mensagens</string>
+    <string name="chat_send_to">Enviar para %1$s</string>
+    <string name="open_link_failed">Não foi possível abrir esse link.</string>
+    <string name="openui_sending">A enviar…</string>
+    <string name="openui_sent_at">Enviado %1$s</string>
+    <string name="openui_sent_failed">Toque para tentar novamente</string>
+    <string name="question_no_longer_waiting">Essa pergunta já não está à espera de resposta.</string>
 </resources>

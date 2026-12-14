@@ -2,6 +2,7 @@ package com.past9.phoneaos
 
 import com.past9.phoneaos.data.TriggerRow
 import com.past9.phoneaos.triggers.Routines
+import androidx.work.ExistingWorkPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -24,6 +25,12 @@ class RoutinesTest {
 
     private fun routine(kind: String, spec: String, lastRunAt: Long? = null) =
         TriggerRow(name = "Routine", kind = kind, spec = spec, prompt = "Do it", lastRunAt = lastRunAt)
+
+    @Test
+    fun aRunningRoutineIsAppendedNotReplaced() {
+        assertEquals(ExistingWorkPolicy.APPEND_OR_REPLACE, Routines.policyFor(running = true))
+        assertEquals(ExistingWorkPolicy.REPLACE, Routines.policyFor(running = false))
+    }
 
     @Test
     fun aDailyRoutineWaitsForItsNextClockTime() {

@@ -248,4 +248,14 @@
     <string name="data_sub_opencode_line">បិទភ្ជាប់សោ OpenCode របស់អ្នក ហើយភ្នាក់ងាររបស់អ្នកដំណើរការលើគម្រោង OpenCode របស់អ្នក។</string>
     <string name="data_sub_antigravity_plan">ឥតគិតថ្លៃ ឬ Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI ដំណើរការក្នុងកម្មវិធីលើគណនី Google របស់អ្នក។</string>
+    <string name="stuck_title">ការងារជាប់គាំង</string>
+    <string name="stuck_count">%1$d កំពុងរង់ចាំដៃមួយ។</string>
+    <string name="stuck_all_clear">គ្មានអ្វីជាប់គាំងទេ។</string>
+    <string name="stuck_fix_all">ជួសជុលទាំងអស់។</string>
+    <string name="stuck_fix_failed">នោះមិនបានជម្រះវាទេ។ ព្យាយាមម្តងទៀត។</string>
+    <string name="stuck_focus">វគ្គផ្តោតអារម្មណ៍គ្មាននរណាម្នាក់ឈប់ទេ។</string>
+    <string name="stuck_snooze">ការ​ផ្អាក​ដែល​បាន​មក​ដល់​ពេល​កំណត់</string>
+    <string name="stuck_routine">ទម្លាប់ដែលឈប់ពាក់កណ្ដាលផ្លូវ</string>
+    <string name="stuck_helper">ជំនួយការដែលដំណើរការបាត់</string>
+    <string name="stuck_loading">កំពុងពិនិត្យមើលអ្វីដែលកំពុងដំណើរការ...</string>
 </resources>

@@ -140,4 +140,6 @@
     <string name="rel_dnd_lift_off">শুধু যেখানে সিস্টেম অনুমতি দেয়</string>
     <string name="rel_test_reminder">এখনই অনুস্মারক পরীক্ষা করুন</string>
     <string name="rel_test_task">পরীক্ষার অনুস্মারক</string>
+    <string name="date_today">আজ</string>
+    <string name="date_yesterday">গতকাল</string>
 </resources>

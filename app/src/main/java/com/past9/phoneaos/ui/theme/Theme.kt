@@ -60,11 +60,11 @@ val AppType = Typography(
     headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.Medium),
     titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Medium), titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold), titleSmall = base.titleSmall.copy(fontWeight = FontWeight.SemiBold),
     bodyLarge = base.bodyLarge.copy(lineHeight = 25.sp), bodyMedium = base.bodyMedium, bodySmall = base.bodySmall,
-    labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold), labelMedium = base.labelMedium.copy(fontWeight = FontWeight.SemiBold), labelSmall = base.labelSmall,
+    labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold), labelMedium = base.labelMedium.copy(fontWeight = FontWeight.SemiBold), labelSmall = base.labelSmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
 )
 
-/** Eyebrow: the small label over each section. 11sp min, uppercase, tracked out. */
-val Eyebrow = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, lineHeight = 16.sp)
+/** Eyebrow: the small label over each section. 12sp min, uppercase, tracked out. */
+val Eyebrow = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, lineHeight = 17.sp)
 
 /**
  * The corner radii, the same steps as the desktop and the mini-apps (tokens.css --r-sm/md/lg/xl), plus the phone's

@@ -261,13 +261,20 @@ private fun Live(
         val live by rememberUpdatedState(camera)
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false)
+                val down = awaitFirstDown(requireUnconsumed = false)
                 do {
                     val e = awaitPointerEvent()
                     if (e.changes.size >= 2 && e.changes.all { it.pressed }) {
                         val z = e.calculateZoom(); val c = live; val s = c?.cameraInfo?.zoomState?.value
                         if (c != null && s != null && z != 1f) c.cameraControl.setZoomRatio((s.zoomRatio * z).coerceIn(s.minZoomRatio, s.maxZoomRatio))
                         e.changes.forEach { it.consume() }
+                    } else if (e.changes.size == 1) {
+                        // One finger dragging sideways belongs to the preview: claimed before the shell's drawer
+                        // gesture sees it, so the frozen frame is not lost by dragging the sidebar open (#50).
+                        val c = e.changes.first()
+                        val dx = c.position.x - down.position.x
+                        val dy = c.position.y - down.position.y
+                        if (kotlin.math.abs(dx) > viewConfiguration.touchSlop && kotlin.math.abs(dx) > kotlin.math.abs(dy)) c.consume()
                     }
                 } while (e.changes.any { it.pressed })
             }

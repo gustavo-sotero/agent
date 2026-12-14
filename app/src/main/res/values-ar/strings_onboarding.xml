@@ -253,4 +253,14 @@
     <string name="data_sub_opencode_line">الصق مفتاح OpenCode فيعمل وكيلك على خطتك في OpenCode.</string>
     <string name="data_sub_antigravity_plan">مجاني أو Google AI</string>
     <string name="data_sub_antigravity_line">يعمل Antigravity CLI داخل التطبيق على حسابك في Google.</string>
+    <string name="stuck_title">عمل عالق</string>
+    <string name="stuck_count">%1$d في انتظار المساعدة</string>
+    <string name="stuck_all_clear">لا شيء عالق</string>
+    <string name="stuck_fix_all">إصلاح الكل</string>
+    <string name="stuck_fix_failed">هذا لم يوضح ذلك. حاول ثانية.</string>
+    <string name="stuck_focus">جلسة التركيز لم يتوقف أحد</string>
+    <string name="stuck_snooze">قيلولة بعد الظهر التي جاءت بسبب</string>
+    <string name="stuck_routine">روتين توقف في منتصف الطريق</string>
+    <string name="stuck_helper">المساعد الذي انتهت عمليته</string>
+    <string name="stuck_loading">التحقق من ما لا يزال قيد التشغيل...</string>
 </resources>

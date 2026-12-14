@@ -249,4 +249,14 @@
     <string name="data_sub_opencode_line">ਆਪਣੀ OpenCode ਕੁੰਜੀ ਪੇਸਟ ਕਰੋ ਅਤੇ ਤੁਹਾਡਾ ਏਜੰਟ ਤੁਹਾਡੇ OpenCode ਪਲਾਨ \'ਤੇ ਚੱਲਦਾ ਹੈ।</string>
     <string name="data_sub_antigravity_plan">Free ਜਾਂ Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI ਐਪ ਦੇ ਅੰਦਰ ਤੁਹਾਡੇ Google ਖਾਤੇ \'ਤੇ ਚੱਲਦਾ ਹੈ।</string>
+    <string name="stuck_title">ਰੁਕਿਆ ਕੰਮ</string>
+    <string name="stuck_count">%1$d ਇੱਕ ਹੱਥ ਦੀ ਉਡੀਕ ਕਰ ਰਿਹਾ ਹੈ</string>
+    <string name="stuck_all_clear">ਕੁਝ ਵੀ ਫਸਿਆ ਨਹੀਂ ਹੈ</string>
+    <string name="stuck_fix_all">ਸਭ ਠੀਕ ਕਰੋ</string>
+    <string name="stuck_fix_failed">ਜਿਸ ਨਾਲ ਇਹ ਸਾਫ਼ ਨਹੀਂ ਹੋਇਆ। ਫਿਰ ਕੋਸ਼ਿਸ਼ ਕਰੋ.</string>
+    <string name="stuck_focus">ਫੋਕਸ ਸੈਸ਼ਨ ਕਿਸੇ ਨੇ ਨਹੀਂ ਰੋਕਿਆ</string>
+    <string name="stuck_snooze">ਇੱਕ ਸਨੂਜ਼ ਜੋ ਕਾਰਨ ਆਇਆ ਸੀ</string>
+    <string name="stuck_routine">ਇੱਕ ਰੁਟੀਨ ਜੋ ਅੱਧਾ ਰੁੱਕ ਗਿਆ</string>
+    <string name="stuck_helper">ਇੱਕ ਸਹਾਇਕ ਜਿਸ ਦੀ ਪ੍ਰਕਿਰਿਆ ਖਤਮ ਹੋ ਗਈ ਹੈ</string>
+    <string name="stuck_loading">ਜਾਂਚ ਕੀਤੀ ਜਾ ਰਹੀ ਹੈ ਕਿ ਕੀ ਅਜੇ ਵੀ ਚੱਲ ਰਿਹਾ ਹੈ...</string>
 </resources>

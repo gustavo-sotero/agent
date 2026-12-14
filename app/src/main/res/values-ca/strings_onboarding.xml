@@ -250,4 +250,14 @@
     <string name="data_sub_opencode_line">Enganxa la teva clau d\'OpenCode i el teu agent funciona amb el teu pla d\'OpenCode.</string>
     <string name="data_sub_antigravity_plan">Gratuït o Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI s\'executa dins l\'app amb el teu compte de Google.</string>
+    <string name="stuck_title">Treball encallat</string>
+    <string name="stuck_count">%1$d esperant una mà</string>
+    <string name="stuck_all_clear">No hi ha res enganxat</string>
+    <string name="stuck_fix_all">Arreglar-ho tot</string>
+    <string name="stuck_fix_failed">Això no ho va aclarir. Torna-ho a provar.</string>
+    <string name="stuck_focus">Una sessió de focus que ningú va aturar</string>
+    <string name="stuck_snooze">Un somni que va arribar</string>
+    <string name="stuck_routine">Una rutina que es va aturar a mig camí</string>
+    <string name="stuck_helper">Un ajudant el procés ha desaparegut</string>
+    <string name="stuck_loading">S\'està comprovant què encara s\'està executant...</string>
 </resources>

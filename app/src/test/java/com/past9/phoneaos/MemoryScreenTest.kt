@@ -7,14 +7,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
@@ -28,6 +31,7 @@ import com.past9.phoneaos.ui.screens.MemoryListState
 import com.past9.phoneaos.ui.screens.MemoryQueryState
 import com.past9.phoneaos.ui.screens.MemoryScreen
 import com.past9.phoneaos.ui.screens.PageEditor
+import com.past9.phoneaos.ui.screens.WikiPageScreen
 import com.past9.phoneaos.ui.theme.AppTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -96,6 +100,23 @@ class MemoryScreenTest {
         rule.onNodeWithText(ctx.getString(R.string.memory_delete_selected, 21)).assertExists()
     }
 
+    @Test fun twentyOneRowsDeleteOnlyAfterThePermanentSheetIsConfirmed() {
+        var deleted: List<MemoryRow>? = null
+        val actions = MemoryActions(onDelete = { rows, done -> deleted = rows; done(MemoryDeleteResult.Permanent(rows.size)) })
+        screen(page(21), actions = actions)
+        rule.onNodeWithContentDescription("Select pages").performClick()
+        (1..21).forEach { i ->
+            rule.onNodeWithTag("memory-list").performScrollToNode(hasContentDescription("Select Page $i"))
+            rule.onNodeWithContentDescription("Select Page $i").performClick()
+        }
+        // Selecting the last row scrolls the bar out of the viewport; a tap on an off-screen node lands nowhere.
+        rule.onNodeWithTag("memory-list").performScrollToIndex(0)
+        rule.onNodeWithText(ctx.getString(R.string.memory_delete_selected, 21)).performClick()
+        assertEquals("nothing is deleted before the permanent sheet is answered", null, deleted)
+        rule.onNodeWithText(ctx.getString(R.string.memory_delete_many_confirm, 21), useUnmergedTree = true).performClick()
+        assertEquals(21, deleted?.size)
+    }
+
     /** More than twenty is permanent, so the exact destructive confirmation is the only way through. */
     @Test fun thePermanentDeleteSheetNamesTheExactCountAndIsDestructive() {
         var confirmed = false
@@ -136,6 +157,123 @@ class MemoryScreenTest {
         rule.onNodeWithText(ctx.getString(R.string.memory_delete_selected, 1)).assertIsNotEnabled()
         rule.onNodeWithText(ctx.getString(R.string.memory_linked_bulk)).assertIsDisplayed()
         rule.onNodeWithText(ctx.getString(R.string.memory_linked_import)).assertIsDisplayed()
+    }
+
+    @Test fun forgettingALinkedPageAsksFirstAndALocalOneJustGoes() {
+        // Step 9's validation: a linked page is someone else's memory, so forgetting it is irreversible and asks;
+        // a page this phone owns is restored from the undo notice instead.
+        var deleted: List<MemoryRow>? = null
+        rule.setContent {
+            AppTheme {
+                CompositionLocalProvider(LocalSheetPreview provides true) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                        WikiPageScreen(
+                            page = MemoryRow(id = 3L, title = "Lerato", body = "Sister.", kind = "person", updatedAt = 1_000L),
+                            backlinks = emptyList(), knownTitles = emptySet(), onBack = {}, onOpenTitle = {},
+                            onSave = { _, _, _ -> }, onDelete = { rows, _ -> deleted = rows }, onAsk = {}, linked = true,
+                        )
+                    }
+                }
+            }
+        }
+        rule.onNodeWithContentDescription(ctx.getString(R.string.memory_edit_page)).performClick()
+        rule.onNodeWithText(ctx.getString(R.string.memory_forget)).performClick()
+        rule.onNodeWithText(ctx.getString(R.string.memory_linked_delete_line)).assertIsDisplayed()
+        assertTrue("nothing is forgotten before the question is answered", deleted == null)
+        rule.onNodeWithText(ctx.getString(R.string.memory_delete_one_confirm)).performClick()
+        assertEquals(listOf(3L), deleted?.map { it.id })
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w1000dp-h900dp-xxhdpi")
+    fun forgettingALinkedPageInTheTwoPaneAsksFirstToo() {
+        // The tablet shell draws the page in a pane, not on its own route: it owes the same confirmation, or a
+        // linked computer's page is forgotten with one tap and nothing to undo (the phone cannot put it back).
+        var deleted: List<MemoryRow>? = null
+        rule.setContent {
+            AppTheme {
+                CompositionLocalProvider(LocalSheetPreview provides true) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                        com.past9.phoneaos.ui.screens.MemoryTwoPane(
+                            state = page(1), query = MemoryQueryState(), onQuery = {}, openId = 1L, onPick = {},
+                            page = MemoryRow(id = 5L, title = "Lerato", body = "Sister.", kind = "person", updatedAt = 1_000L),
+                            backlinks = emptyList(), knownTitles = emptySet(),
+                            actions = MemoryActions(onDelete = { rows, _ -> deleted = rows }),
+                            bottomPadding = 0.dp, onOpenTitle = {}, onAsk = {}, linked = true,
+                        )
+                    }
+                }
+            }
+        }
+        rule.onNodeWithContentDescription(ctx.getString(R.string.memory_edit_page)).performClick()
+        rule.onNodeWithText(ctx.getString(R.string.memory_forget)).performClick()
+        rule.onNodeWithText(ctx.getString(R.string.memory_linked_delete_line)).assertIsDisplayed()
+        assertTrue("nothing is forgotten before the question is answered", deleted == null)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w1000dp-h900dp-xxhdpi")
+    fun theTwoPaneSaysThePageIsLoadingInsteadOfNoPages() {
+        // Step 13: the right pane owes the same LoadingState as the list while its read is still out; an empty
+        // `page` before the read returns must not read as "No pages".
+        rule.setContent {
+            AppTheme {
+                CompositionLocalProvider(LocalSheetPreview provides true) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                        com.past9.phoneaos.ui.screens.MemoryTwoPane(
+                            state = page(1), query = MemoryQueryState(), onQuery = {}, openId = 1L, onPick = {},
+                            page = null, backlinks = emptyList(), knownTitles = emptySet(),
+                            actions = MemoryActions(), bottomPadding = 0.dp, onOpenTitle = {}, onAsk = {},
+                            loading = false, pageLoading = true,
+                        )
+                    }
+                }
+            }
+        }
+        rule.onNodeWithTag("state-loading").assertIsDisplayed()
+        rule.onAllNodesWithText(ctx.getString(R.string.memory_no_pages)).assertCountEquals(0)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w1000dp-h900dp-xxhdpi")
+    fun theTwoPaneOffersRetryWhenThePageReadFailed() {
+        rule.setContent {
+            AppTheme {
+                CompositionLocalProvider(LocalSheetPreview provides true) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                        com.past9.phoneaos.ui.screens.MemoryTwoPane(
+                            state = page(1), query = MemoryQueryState(), onQuery = {}, openId = 1L, onPick = {},
+                            page = null, backlinks = emptyList(), knownTitles = emptySet(),
+                            actions = MemoryActions(), bottomPadding = 0.dp, onOpenTitle = {}, onAsk = {},
+                            loading = false, pageLoading = false, pageFailed = true,
+                        )
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText(ctx.getString(R.string.ui_action_failed)).assertIsDisplayed()
+        rule.onAllNodesWithText(ctx.getString(R.string.memory_no_pages)).assertCountEquals(0)
+    }
+
+    @Test fun forgettingALocalPageDoesNotAsk() {
+        var deleted: List<MemoryRow>? = null
+        rule.setContent {
+            AppTheme {
+                CompositionLocalProvider(LocalSheetPreview provides true) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                        WikiPageScreen(
+                            page = MemoryRow(id = 4L, title = "Tea", body = "Loose leaf, 90 seconds.", updatedAt = 1_000L),
+                            backlinks = emptyList(), knownTitles = emptySet(), onBack = {}, onOpenTitle = {},
+                            onSave = { _, _, _ -> }, onDelete = { rows, _ -> deleted = rows }, onAsk = {}, linked = false,
+                        )
+                    }
+                }
+            }
+        }
+        rule.onNodeWithContentDescription(ctx.getString(R.string.memory_edit_page)).performClick()
+        rule.onNodeWithText(ctx.getString(R.string.memory_forget)).performClick()
+        assertEquals("a local page goes at once and is undone from the notice", listOf(4L), deleted?.map { it.id })
+        rule.onAllNodesWithText(ctx.getString(R.string.memory_linked_delete_line)).assertCountEquals(0)
     }
 
     @Test fun rowsAreAtLeast48dpTargets() {

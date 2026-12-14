@@ -135,4 +135,6 @@
     <string name="rel_dnd_lift_off">Chỉ nơi hệ thống cho phép</string>
     <string name="rel_test_reminder">Thử nhắc nhở ngay</string>
     <string name="rel_test_task">Nhắc nhở thử nghiệm</string>
+    <string name="date_today">hôm nay</string>
+    <string name="date_yesterday">Hôm qua</string>
 </resources>

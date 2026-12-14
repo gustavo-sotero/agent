@@ -147,4 +147,6 @@
     <string name="rel_dnd_lift_off">רק היכן שהמערכת מאפשרת</string>
     <string name="rel_test_reminder">בדוק תזכורת עכשיו</string>
     <string name="rel_test_task">תזכורת בדיקה</string>
+    <string name="date_today">היום</string>
+    <string name="date_yesterday">אתמול</string>
 </resources>

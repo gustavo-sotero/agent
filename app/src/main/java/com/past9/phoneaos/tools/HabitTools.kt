@@ -12,6 +12,7 @@ import com.past9.phoneaos.agent.str
 import com.past9.phoneaos.data.HabitCheckinRow
 import com.past9.phoneaos.data.HabitRow
 import com.past9.phoneaos.habits.HabitSchedule
+import com.past9.phoneaos.system.TimeText
 import com.past9.phoneaos.triggers.HabitReminders
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,7 +50,7 @@ class HabitAddTool(private val context: Context) : Tool {
         val row = HabitSchedule.normalise(HabitRow(title = title, frequency = frequency,
             daysOfWeek = input.optString("days_of_week").trim(),
             perWeek = input.optInt("per_week").coerceAtLeast(0),
-            preferredTime = "%02d:%02d".format(parsed.hour, parsed.minute),
+            preferredTime = TimeText.clock(parsed),
             windowEnd = s.windowEnd, everyMin = s.everyMin, dailyTarget = s.target, unit = s.unit, maxPerDay = s.maxPerDay,
             reminderIntensity = intensity, urgent = input.optBoolean("urgent"), createdAt = System.currentTimeMillis()))
         if (row.windowEnd.isNotEmpty() && row.everyMin == 0) return JSONObject().put("error", "every_min is needed with a window").toString()
@@ -137,7 +138,7 @@ class HabitUpdateTool(private val context: Context) : Tool {
         if (input.has("preferred_time")) {
             val parsed = runCatching { LocalTime.parse(input.optString("preferred_time")) }.getOrNull()
                 ?: return JSONObject().put("error", "preferred_time is HH:mm").toString()
-            row = row.copy(preferredTime = "%02d:%02d".format(parsed.hour, parsed.minute))
+            row = row.copy(preferredTime = TimeText.clock(parsed))
         }
         if (input.has("intensity")) {
             val intensity = input.optString("intensity")
@@ -149,7 +150,7 @@ class HabitUpdateTool(private val context: Context) : Tool {
             if (raw.isNotEmpty()) {
                 val end = runCatching { LocalTime.parse(raw) }.getOrNull()
                     ?: return JSONObject().put("error", "window_end is HH:mm").toString()
-                row = row.copy(windowEnd = "%02d:%02d".format(end.hour, end.minute))
+                row = row.copy(windowEnd = TimeText.clock(end))
             } else row = row.copy(windowEnd = "")
         }
         if (input.has("every_min")) {
@@ -222,5 +223,5 @@ private fun readShape(input: JSONObject, start: LocalTime): Shape {
     if (target !in 1..99) return Shape.Invalid("daily_target is 1..99")
     val max = input.optInt("max_per_day", 0)
     if (max !in 0..96) return Shape.Invalid("max_per_day is 0..96")
-    return Shape.Ok(ShapeValues(end?.let { "%02d:%02d".format(it.hour, it.minute) }.orEmpty(), every, target, input.optString("unit").trim().take(12), max))
+    return Shape.Ok(ShapeValues(end?.let { TimeText.clock(it) }.orEmpty(), every, target, input.optString("unit").trim().take(12), max))
 }

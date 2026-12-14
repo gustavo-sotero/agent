@@ -140,4 +140,6 @@
     <string name="rel_dnd_lift_off">Kuphela apho inkqubo ivumela</string>
     <string name="rel_test_reminder">Vavanya isikhumbuzo ngoku</string>
     <string name="rel_test_task">Isikhumbuzo sovavanyo</string>
+    <string name="date_today">Namhlanje</string>
+    <string name="date_yesterday">Izolo</string>
 </resources>

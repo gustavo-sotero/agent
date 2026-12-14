@@ -249,4 +249,14 @@
     <string name="data_sub_opencode_line">உங்கள் OpenCode விசையை ஒட்டினால், உங்கள் ஏஜென்ட் உங்கள் OpenCode திட்டத்தில் இயங்கும்.</string>
     <string name="data_sub_antigravity_plan">இலவசம் அல்லது Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI உங்கள் Google கணக்கில் ஆப்பிற்குள்ளேயே இயங்கும்.</string>
+    <string name="stuck_title">சிக்கிய வேலை</string>
+    <string name="stuck_count">%1$d ஒரு கைக்காக காத்திருக்கிறது</string>
+    <string name="stuck_all_clear">எதுவும் சிக்கவில்லை</string>
+    <string name="stuck_fix_all">அனைத்தையும் சரிசெய்யவும்</string>
+    <string name="stuck_fix_failed">அது தெளியவில்லை. மீண்டும் முயற்சிக்கவும்.</string>
+    <string name="stuck_focus">யாரும் நிறுத்தாத ஃபோகஸ் அமர்வு</string>
+    <string name="stuck_snooze">காரணமாக வந்த ஒரு உறக்கநிலை</string>
+    <string name="stuck_routine">பாதியில் நின்று போன ஒரு வாடிக்கை</string>
+    <string name="stuck_helper">ஒரு உதவியாளர், அதன் செயல்முறை போய்விட்டது</string>
+    <string name="stuck_loading">இன்னும் இயங்குவதைச் சரிபார்க்கிறது…</string>
 </resources>

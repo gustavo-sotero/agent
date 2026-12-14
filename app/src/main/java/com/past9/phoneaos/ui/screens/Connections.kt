@@ -212,7 +212,7 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
     val subtitle = if (!state.hasKey) stringResource(R.string.conn_connect_your_apps)
         else pluralStringResource(R.plurals.conn_accounts_connected, activeCount, activeCount) +
             (if (state.pendingAuth.isNotEmpty()) " \u00b7 " + pluralStringResource(R.plurals.conn_pending_sign_ins, state.pendingAuth.size, state.pendingAuth.size) else "")
-    SubScreen(stringResource(R.string.conn_title), subtitle, actions.onBack,
+    SubScreen(stringResource(R.string.conn_title), subtitle, actions.onBack, topLevel = true,
         actions = { if (state.hasKey) IconButton(onClick = actions.onRefresh) { Icon(Icons.Rounded.Refresh, stringResource(R.string.conn_refresh)) } }) { pad ->
         LazyColumn(Modifier.padding(pad).testTag("connections-list"), contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(16.dp), end = com.past9.phoneaos.ui.sidePad(16.dp), bottom = bottomPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { SectionHeader(stringResource(R.string.conn_built_in), stringResource(R.string.conn_built_in_sub), Modifier.padding(start = 4.dp, top = 4.dp)) }
@@ -240,8 +240,9 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
             item { SectionHeader(stringResource(R.string.conn_your_apps), if (state.remote) stringResource(R.string.conn_your_apps_remote) else if (state.consumer) stringResource(R.string.conn_your_apps_consumer) else stringResource(R.string.conn_your_apps_key), Modifier.padding(start = 4.dp, top = 16.dp)) }
             if (state.remote) {
                 if (state.error != null) item { Text(state.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(4.dp)) }
-                if (state.loading) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
-                item { AppsSummary(accountList.map { it.first }, logos, appsOpen) { appsOpen = !appsOpen; if (appsOpen) actions.onLoadCatalog() } }
+                if (state.loading) item { com.past9.phoneaos.ui.LoadingState() }
+                // While the first read runs, the summary would say "no apps" about a list nobody has read yet.
+                if (!state.loading || state.connected.isNotEmpty()) item { AppsSummary(accountList.map { it.first }, logos, appsOpen) { appsOpen = !appsOpen; if (appsOpen) actions.onLoadCatalog() } }
                 if (state.pendingAuth.isNotEmpty()) item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         state.pendingAuth.forEach { p -> PendingLine(p, state.toolkits.firstOrNull { it.slug == p.toolkit }?.name ?: prettySlug(p.toolkit), remote = true, onResume = {}, onStartAgain = { actions.onConnect(p.toolkit) }) }
@@ -274,7 +275,8 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
                 AppCard { ComposioKeyForm(actions.onSaveKey, actions.onOpenUrl) {} }
             } else {
                 if (state.error != null) item { Text(state.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(4.dp)) }
-                item { AppsSummary(state.connected, logos, appsOpen) { appsOpen = !appsOpen } }
+                if (state.loading && state.connected.isEmpty()) item { com.past9.phoneaos.ui.LoadingState() }
+                if (!state.loading || state.connected.isNotEmpty()) item { AppsSummary(state.connected, logos, appsOpen) { appsOpen = !appsOpen } }
                 if (state.pendingAuth.isNotEmpty()) item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         state.pendingAuth.forEach { p -> PendingLine(p, state.toolkits.firstOrNull { it.slug == p.toolkit }?.name ?: prettySlug(p.toolkit), remote = false,
@@ -307,7 +309,7 @@ fun ConnectionsScreen(state: ConnectionsState, actions: ConnectionsActions, bott
                     com.past9.phoneaos.ui.AppTextField(query, { query = it }, placeholder = { Text(if (state.consumer || state.toolkits.isEmpty()) stringResource(R.string.conn_search_apps) else stringResource(R.string.conn_search_n_apps, state.toolkits.size)) }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
                         singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), shape = MaterialTheme.shapes.extraLarge)
                 }
-                if (state.loading && appsOpen) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
+                if (state.loading && appsOpen) item { com.past9.phoneaos.ui.LoadingState() }
                 val list = toolkitList
                 if (appsOpen && list.size > LOCAL_CATALOG_CAP) item {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -444,7 +446,7 @@ private fun PendingLine(p: PendingAuth, name: String, remote: Boolean, onResume:
         Column(Modifier.padding(14.dp)) {
             Text(name, style = MaterialTheme.typography.titleSmall, color = cs.onTertiaryContainer)
             Text(if (remote) stringResource(R.string.conn_finish_on_computer_body) else if (expired) stringResource(R.string.conn_sign_in_expired) else stringResource(R.string.conn_pending_expires_at,
-                android.text.format.DateFormat.getTimeFormat(androidx.compose.ui.platform.LocalContext.current).format(java.util.Date(p.expiresAt))),
+                com.past9.phoneaos.system.DateText.time(androidx.compose.ui.platform.LocalContext.current, p.expiresAt)),
                 style = MaterialTheme.typography.bodySmall, color = cs.onTertiaryContainer)
             if (remote) {
                 Text(stringResource(R.string.conn_finish_on_computer), style = MaterialTheme.typography.labelLarge, color = cs.onTertiaryContainer, modifier = Modifier.padding(top = 6.dp))

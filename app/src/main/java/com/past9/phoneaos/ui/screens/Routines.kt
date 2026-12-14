@@ -12,13 +12,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.data.TriggerRow
+import com.past9.phoneaos.system.DateText
+import com.past9.phoneaos.system.TimeText
 import com.past9.phoneaos.tools.parseWhen
 import com.past9.phoneaos.triggers.Routines
 import com.past9.phoneaos.triggers.ReminderConfig
@@ -66,14 +70,19 @@ internal fun kindIcon(kind: String): ImageVector = when (kind) { "at" -> Icons.R
 private val routineShapes = listOf(MaterialShapes.Cookie6Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Pill, MaterialShapes.Cookie9Sided)
 
 @Composable
-fun RoutinesScreen(routines: List<TriggerRow>, actions: RoutineActions, now: Long = System.currentTimeMillis(), bottomPadding: androidx.compose.ui.unit.Dp = 120.dp) {
-    var editing by remember { mutableStateOf<TriggerRow?>(null) }
+fun RoutinesScreen(routines: List<TriggerRow>, actions: RoutineActions, now: Long = System.currentTimeMillis(), bottomPadding: androidx.compose.ui.unit.Dp = 120.dp, loading: Boolean = false) {
+    // C.12: a rotation used to close the editor and take the draft with it. Only the identity of the open routine is
+    // kept here (0 = a new one); the values the user typed are saved by RoutineEditor itself, so the sheet reopens on
+    // them instead of on the row it started from.
+    var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val editing = editingId?.let { id -> if (id == 0L) TriggerRow(name = "", kind = "daily", spec = "07:00", prompt = "") else routines.firstOrNull { it.id == id } }
     val zNow = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault())
     val clock = setOf("daily", "weekly", "at", "interval", "nightly")
     val running = routines.filter { it.enabled }
     val next = running.filter { it.kind in clock }.mapNotNull { r -> Routines.nextRunIn(r, zNow)?.let { r to it } }.minByOrNull { it.second }
-    SubScreen(stringResource(R.string.routines_title), if (running.isEmpty()) stringResource(R.string.routines_sub_empty) else pluralStringResource(R.plurals.routines_running, running.size, running.size), actions.onBack,
-        fab = { ExtendedFloatingActionButton(onClick = { editing = TriggerRow(name = "", kind = "daily", spec = "07:00", prompt = "") }, icon = { Icon(Icons.Rounded.Add, null) }, text = { Text(stringResource(R.string.routines_new)) }, modifier = Modifier.padding(bottom = (bottomPadding - 40.dp).coerceAtLeast(0.dp))) }) { pad ->
+    SubScreen(stringResource(R.string.routines_title), if (running.isEmpty()) stringResource(R.string.routines_sub_empty) else pluralStringResource(R.plurals.routines_running, running.size, running.size), actions.onBack, topLevel = true,
+        fab = { ExtendedFloatingActionButton(onClick = { editingId = 0L }, icon = { Icon(Icons.Rounded.Add, null) }, text = { Text(stringResource(R.string.routines_new)) }, modifier = Modifier.padding(bottom = (bottomPadding - 40.dp).coerceAtLeast(0.dp))) }) { pad ->
+        if (loading) { Box(Modifier.padding(pad)) { com.past9.phoneaos.ui.LoadingState() }; return@SubScreen }
         if (routines.isEmpty()) { Box(Modifier.padding(pad)) { EmptyState(stringResource(R.string.routines_empty), stringResource(R.string.routines_empty_body), shape = MaterialShapes.Sunny) }; return@SubScreen }
         val groups = listOf(
             Triple(stringResource(R.string.routines_group_clock), stringResource(R.string.routines_group_clock_sub), routines.filter { it.enabled && it.kind in clock && it.id != next?.first?.id }),
@@ -81,25 +90,30 @@ fun RoutinesScreen(routines: List<TriggerRow>, actions: RoutineActions, now: Lon
             Triple(stringResource(R.string.routines_group_paused), stringResource(R.string.routines_group_paused_sub), routines.filter { !it.enabled }),
         )
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(16.dp), end = com.past9.phoneaos.ui.sidePad(16.dp), top = 4.dp, bottom = bottomPadding + 72.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            next?.let { (r, ms) -> item(key = "next") { NextUp(r, ms, zNow, { actions.onRunNow(r) }) { editing = r } } }
+            next?.let { (r, ms) -> item(key = "next") { NextUp(r, ms, zNow, { actions.onRunNow(r) }) { editingId = r.id } } }
             groups.forEach { (title, line, list) ->
                 if (list.isNotEmpty()) {
                     item(key = "h-$title") { com.past9.phoneaos.ui.SectionHeader(title, line, Modifier.padding(start = 4.dp, top = 14.dp, bottom = 2.dp)) }
-                    items(list, key = { it.id }) { r -> RoutineRow(r, actions, zNow) { editing = r } }
+                    items(list, key = { it.id }) { r -> RoutineRow(r, actions, zNow) { editingId = r.id } }
                 }
             }
         }
     }
-    editing?.let { r -> RoutineEditor(r, { editing = null }, { actions.onSave(it); editing = null },
-        onRunNow = if (r.id != 0L) ({ actions.onRunNow(r); editing = null }) else null,
-        onDelete = if (r.id != 0L) ({ actions.onDelete(r); editing = null }) else null) }
+    editing?.let { r -> RoutineEditor(r, { editingId = null }, { actions.onSave(it); editingId = null },
+        onRunNow = if (r.id != 0L) ({ actions.onRunNow(r); editingId = null }) else null,
+        onDelete = if (r.id != 0L) ({ actions.onDelete(r); editingId = null }) else null) }
 }
 
 @Composable
 private fun clockLabel(ms: Long, now: java.time.ZonedDateTime): Pair<String, String> {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val at = now.plusNanos(ms * 1_000_000)
-    val time = at.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-    val day = when (at.toLocalDate()) { now.toLocalDate() -> stringResource(R.string.routines_day_today); now.toLocalDate().plusDays(1) -> stringResource(R.string.routines_day_tomorrow); else -> at.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")) }
+    val time = com.past9.phoneaos.system.DateText.time(context, at.toInstant().toEpochMilli(), at.zone)
+    val day = when (at.toLocalDate()) {
+        now.toLocalDate() -> stringResource(R.string.routines_day_today)
+        now.toLocalDate().plusDays(1) -> stringResource(R.string.routines_day_tomorrow)
+        else -> DateText.shortDate(context, at.toInstant().toEpochMilli(), at.zone)
+    }
     return time to stringResource(R.string.routines_day_in, day, inLabel(ms))
 }
 
@@ -176,19 +190,36 @@ private val templates = listOf(
     Template("Price drop", "interval", "180", "Check the price of the thing I'm watching and tell me if it drops below my target.", com.past9.phoneaos.ui.TrendingDownIcon),
 )
 
+/** Rotation keeps a half-filled draft: the fields are primitives, and the reminder is six of them. */
+private val ReminderSaver = androidx.compose.runtime.saveable.listSaver<ReminderConfig, Any?>(
+    save = { listOf(it.reminder, it.reminderSound, it.reminderMaxTries, it.reminderRepeatMin, it.reminderRingMs, it.urgent) },
+    restore = { listOf ->
+        ReminderConfig(
+            reminder = listOf[0] as String,
+            reminderSound = listOf[1] as String?,
+            reminderMaxTries = listOf[2] as Int?,
+            reminderRepeatMin = listOf[3] as Int?,
+            reminderRingMs = listOf[4] as Int,
+            urgent = listOf[5] as Boolean,
+        )
+    },
+)
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun RoutineEditor(r: TriggerRow, onDismiss: () -> Unit, onSave: (TriggerRow) -> Unit, onRunNow: (() -> Unit)?, onDelete: (() -> Unit)?) {
-    var name by remember { mutableStateOf(r.name) }
-    var prompt by remember { mutableStateOf(r.prompt) }
-    var kind by remember { mutableStateOf(r.kind) }
-    var spec by remember { mutableStateOf(r.spec) }
+    // C.12: a rotation used to throw away the whole draft. These are the values the user typed, so they are saved.
+    var name by rememberSaveable(r.id) { mutableStateOf(r.name) }
+    var prompt by rememberSaveable(r.id) { mutableStateOf(r.prompt) }
+    var kind by rememberSaveable(r.id) { mutableStateOf(r.kind) }
+    var spec by rememberSaveable(r.id) { mutableStateOf(r.spec) }
     // The shared pickers, so a time or a date is chosen rather than typed in a shape the runner cannot read.
-    var pickingTime by remember { mutableStateOf(false) }
-    var pickingAt by remember { mutableStateOf(false) }
-    var whenOpen by remember { mutableStateOf(false) }
+    var pickingTime by rememberSaveable(r.id) { mutableStateOf(false) }
+    var pickingAt by rememberSaveable(r.id) { mutableStateOf(false) }
+    var whenOpen by rememberSaveable(r.id) { mutableStateOf(false) }
     // The alert the routine fires when it runs: the same values, row and sheet a task reminder uses.
-    var reminder by remember(r.id) { mutableStateOf(ReminderConfig.of(r)) }
-    var adjustOpen by remember { mutableStateOf(false) }
+    var reminder by rememberSaveable(r.id, stateSaver = ReminderSaver) { mutableStateOf(ReminderConfig.of(r)) }
+    var adjustOpen by rememberSaveable(r.id) { mutableStateOf(false) }
     val valid = name.isNotBlank() && prompt.isNotBlank() && when (kind) {
         "daily", "nightly" -> Routines.parseClock(spec) != null; "weekly" -> Routines.parseWeekly(spec) != null; "interval", "watch" -> (spec.trim().toIntOrNull() ?: 0) >= 15
         // A date and time that cannot run, or is already past, is refused next to its field.
@@ -212,7 +243,7 @@ internal fun RoutineEditor(r: TriggerRow, onDismiss: () -> Unit, onSave: (Trigge
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 templates.forEach { t ->
                     AssistChip(onClick = { name = t.name; prompt = t.prompt; kind = t.kind; spec = t.spec }, label = { Text(t.name) },
-                        leadingIcon = { Icon(t.icon, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(50), modifier = Modifier.height(40.dp))
+                        leadingIcon = { Icon(t.icon, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(50), modifier = Modifier.height(48.dp))
                 }
             }
             Spacer(Modifier.height(20.dp))
@@ -260,15 +291,17 @@ internal fun RoutineEditor(r: TriggerRow, onDismiss: () -> Unit, onSave: (Trigge
             "weekly" -> {
                 val parsed = Routines.parseWeekly(spec)
                 val days = parsed?.first ?: setOf(7)
-                val time = parsed?.let { "%02d:%02d".format(it.second, it.third) } ?: "18:00"
+                val time = parsed?.let { TimeText.clock(it.second, it.third) } ?: "18:00"
                 val codes = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
                 fun put(d: Set<Int>, t: String) { spec = d.sorted().joinToString(",") { codes[it - 1] } + " " + t }
                 Text(stringResource(R.string.routines_days), style = Eyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Seven circles across a 360 dp sheet left each one ~39 dp — under the 48 dp floor every other control
+                // in the app meets (plan step 29). They wrap instead of shrinking.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     java.time.DayOfWeek.values().map { it.getDisplayName(java.time.format.TextStyle.NARROW, androidx.compose.ui.platform.LocalConfiguration.current.locales[0]) }.forEachIndexed { i, l ->
                         val on = (i + 1) in days
                         Surface(onClick = { val n = if (on) days - (i + 1) else days + (i + 1); if (n.isNotEmpty()) put(n, time) }, shape = androidx.compose.foundation.shape.CircleShape,
-                            color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.weight(1f).aspectRatio(1f)) {
+                            color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.size(com.past9.phoneaos.ui.MinTarget).testTag("routine-day")) {
                             Box(contentAlignment = Alignment.Center) { Text(l, style = MaterialTheme.typography.titleSmall, color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) }
                         }
                     }

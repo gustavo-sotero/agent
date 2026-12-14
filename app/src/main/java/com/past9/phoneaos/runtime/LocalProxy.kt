@@ -1,5 +1,7 @@
 package com.past9.phoneaos.runtime
 
+import com.past9.phoneaos.system.Gate
+import com.past9.phoneaos.system.NetLimits
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetAddress
@@ -15,6 +17,7 @@ import kotlin.concurrent.thread
  */
 class LocalProxy {
     private var server: ServerSocket? = null
+    private val gate = Gate(NetLimits.PROXY_CONNECTIONS)
     val port: Int get() = server?.localPort ?: -1
 
     @Synchronized fun start(): LocalProxy {
@@ -23,24 +26,52 @@ class LocalProxy {
         thread(name = "local-proxy", isDaemon = true) {
             while (!ss.isClosed) {
                 val c = try { ss.accept() } catch (e: Exception) { break }
-                thread(isDaemon = true) { runCatching { handle(c) }; runCatching { c.close() } }
+                if (!gate.enter()) {
+                    NetLimits.log("proxy: ${NetLimits.PROXY_CONNECTIONS} connections in use, rejecting one")
+                    // The proxy speaks HTTP, so a rejected client gets an answer it can read instead of a bare reset.
+                    runCatching {
+                        c.getOutputStream().write(
+                            "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nRetry-After: 5\r\nConnection: close\r\n\r\n".toByteArray(),
+                        )
+                    }
+                    runCatching { c.close() }
+                    continue
+                }
+                thread(isDaemon = true) {
+                    try {
+                        c.soTimeout = NetLimits.READ_TIMEOUT_MS
+                        handle(c)
+                    } catch (e: Exception) {
+                        if (e is java.net.SocketTimeoutException) NetLimits.log("proxy: client idle past ${NetLimits.READ_TIMEOUT_MS}ms")
+                    } finally {
+                        gate.leave()
+                        runCatching { c.close() }
+                    }
+                }
             }
         }
         return this
     }
 
-    private fun readHead(inp: InputStream): String {
+    /** The request head, or null when it grows past the cap: a proxy has nowhere sane to route a truncated request. */
+    private fun readHead(inp: InputStream): String? {
         val sb = StringBuilder()
-        while (!sb.endsWith("\r\n\r\n")) { val b = inp.read(); if (b < 0) break; sb.append(b.toChar()); if (sb.length > 16_384) break }
+        while (!sb.endsWith("\r\n\r\n")) {
+            val b = inp.read(); if (b < 0) break
+            sb.append(b.toChar())
+            if (sb.length > NetLimits.HEAD_MAX) return null
+        }
         return sb.toString()
     }
 
     private fun handle(client: Socket) {
         val cin = client.getInputStream(); val cout = client.getOutputStream()
-        val head = readHead(cin)
+        val head = readHead(cin) ?: return
         val first = head.substringBefore("\r\n").split(" ")
         if (first.size < 2) return
         if (first[0].equals("CONNECT", true)) {
+            // A tunnel can sit idle for minutes while Codex thinks, so only the handshake is bounded.
+            client.soTimeout = 0
             val host = first[1].substringBeforeLast(':'); val port = first[1].substringAfterLast(':').toIntOrNull() ?: 443
             val up = try { Socket().apply { connect(InetSocketAddress(host, port), 20_000) } }
                 catch (e: Exception) { cout.write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n".toByteArray()); cout.flush(); return }

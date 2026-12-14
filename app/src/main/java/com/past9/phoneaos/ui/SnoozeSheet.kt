@@ -18,9 +18,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.R
-import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /**
  * Snooze, the one shape every surface offers (H2): ten minutes, one hour, or a value the person
@@ -98,7 +96,11 @@ fun SnoozeSheet(
         minutes?.let {
             Spacer(Modifier.height(14.dp))
             Text(
-                stringResource(R.string.snooze_until, Snooze.label(it), clockAt(Snooze.until(now, it))),
+                stringResource(
+                    R.string.snooze_until,
+                    Snooze.label(it),
+                    clockAt(androidx.compose.ui.platform.LocalContext.current, Snooze.until(now, it)),
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -107,5 +109,5 @@ fun SnoozeSheet(
 }
 
 /** A stored instant as HH:mm, the time the person will see the card again. */
-fun clockAt(at: Long, zone: ZoneId = ZoneId.systemDefault()): String =
-    DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(at).atZone(zone))
+fun clockAt(context: android.content.Context, at: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+    com.past9.phoneaos.system.DateText.time(context, at, zone)

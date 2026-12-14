@@ -251,4 +251,14 @@
     <string name="data_sub_opencode_line">הדבק את מפתח OpenCode שלך והסוכן שלך רץ על תוכנית OpenCode שלך.</string>
     <string name="data_sub_antigravity_plan">חינם או Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI רץ בתוך האפליקציה על חשבון Google שלך.</string>
+    <string name="stuck_title">עבודה תקועה</string>
+    <string name="stuck_count">%1$d מחכה ליד</string>
+    <string name="stuck_all_clear">שום דבר לא תקוע</string>
+    <string name="stuck_fix_all">תקן הכל</string>
+    <string name="stuck_fix_failed">זה לא הבהיר את זה. נסה שוב.</string>
+    <string name="stuck_focus">פגישת מיקוד שאיש לא עצר</string>
+    <string name="stuck_snooze">נודניק שהגיע בשל</string>
+    <string name="stuck_routine">שגרה שנפסקה באמצע הדרך</string>
+    <string name="stuck_helper">עוזר שהתהליך שלו נעלם</string>
+    <string name="stuck_loading">בודק מה עדיין פועל...</string>
 </resources>

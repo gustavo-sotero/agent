@@ -54,7 +54,9 @@ private fun size(bytes: Long): String = when {
     bytes >= 1_000_000 -> stringResource(R.string.ui_size_mb, bytes / 1_000_000.0)
     else -> stringResource(R.string.ui_size_kb, (bytes / 1000).coerceAtLeast(1))
 }
-private fun whenText(at: Long) = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(at))
+@androidx.compose.runtime.Composable
+private fun whenText(at: Long) =
+    com.past9.phoneaos.system.DateText.dateTime(androidx.compose.ui.platform.LocalContext.current, at)
 
 @Composable
 fun ScreenRecordSheet(apps: List<com.past9.phoneaos.screen.AppRef>, loading: Boolean, usage: com.past9.phoneaos.screen.RunUsage?, initialQuality: String, initialMinutes: Int,

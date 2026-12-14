@@ -251,4 +251,14 @@
     <string name="data_sub_opencode_line">Вставьте ключ OpenCode, и агент будет работать на вашем тарифе OpenCode.</string>
     <string name="data_sub_antigravity_plan">Free или Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI работает внутри приложения с вашим аккаунтом Google.</string>
+    <string name="stuck_title">Зависла работа</string>
+    <string name="stuck_count">%1$d ждет раздачи</string>
+    <string name="stuck_all_clear">Ничего не застряло</string>
+    <string name="stuck_fix_all">Исправить все</string>
+    <string name="stuck_fix_failed">Это не прояснило ситуацию. Попробуйте еще раз.</string>
+    <string name="stuck_focus">Фокус-сессия, которую никто не остановил</string>
+    <string name="stuck_snooze">Отсрочка, которая пришла из-за</string>
+    <string name="stuck_routine">Рутина, которая остановилась на полпути</string>
+    <string name="stuck_helper">Помощник, чей процесс пропал</string>
+    <string name="stuck_loading">Проверяем, что еще работает…</string>
 </resources>

@@ -11,6 +11,7 @@ import com.past9.phoneaos.ui.screens.ProjectChatUiState
 import com.past9.phoneaos.ui.screens.ProjectPage
 import com.past9.phoneaos.ui.screens.projectComposerProblem
 import com.past9.phoneaos.ui.screens.projectSearchMatches
+import com.past9.phoneaos.ui.screens.showsListProblem
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -56,6 +57,13 @@ class ProjectChatStateTest {
         assertEquals("offline", problem.detail)
         problem.retry?.invoke()
         assertEquals(1, retries)
+    }
+
+    @Test fun aSendFailureIsSaidOnceBesideTheComposer() {
+        val send = ProjectChatProblem(ProjectChatProblemKind.SEND, "offline")
+        assertTrue(!showsListProblem(send))
+        assertTrue(showsListProblem(ProjectChatProblem(ProjectChatProblemKind.READ)))
+        assertTrue(!showsListProblem(null))
     }
 
     @Test fun aBlankSearchMatchesEverything() {

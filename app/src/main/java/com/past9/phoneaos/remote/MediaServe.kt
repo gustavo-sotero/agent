@@ -1,5 +1,7 @@
 package com.past9.phoneaos.remote
 
+import com.past9.phoneaos.system.Gate
+import com.past9.phoneaos.system.NetLimits
 import kotlinx.coroutines.runBlocking
 import java.io.BufferedInputStream
 import java.io.InputStream
@@ -23,6 +25,7 @@ import kotlin.concurrent.thread
 class MediaServe(private val files: MediaFiles, private val ask: suspend (ShownFile, Long, Int) -> ByteArray?) {
 
     private var server: ServerSocket? = null
+    private val gate = Gate(NetLimits.MEDIA_CONNECTIONS)
     private val secret = java.util.UUID.randomUUID().toString().replace("-", "")
 
     val port: Int get() = server?.localPort ?: -1
@@ -35,7 +38,19 @@ class MediaServe(private val files: MediaFiles, private val ask: suspend (ShownF
         thread(name = "shown-media", isDaemon = true) {
             while (!bound.isClosed) {
                 val socket = try { bound.accept() } catch (e: Exception) { break }
-                thread(isDaemon = true) { runCatching { handle(socket) }; runCatching { socket.close() } }
+                thread(isDaemon = true) {
+                    if (!gate.enter()) {
+                        NetLimits.log("media: ${NetLimits.MEDIA_CONNECTIONS} connections in use, rejecting one")
+                        // Over the cap: say so and close, instead of holding one more thread and socket.
+                        runCatching { plain(socket.getOutputStream(), 503, "Busy. Try again in a moment.") }
+                        runCatching { socket.close() }
+                        return@thread
+                    }
+                    try { runCatching { handle(socket) } } finally {
+                        gate.leave()
+                        runCatching { socket.close() }
+                    }
+                }
             }
         }
         return this
@@ -55,6 +70,8 @@ class MediaServe(private val files: MediaFiles, private val ask: suspend (ShownF
     }
 
     private fun handle(socket: Socket) {
+        // A client that opens the socket and says nothing must not hold a handler thread forever.
+        socket.soTimeout = NetLimits.MEDIA_READ_TIMEOUT_MS
         val input = BufferedInputStream(socket.getInputStream())
         val output = socket.getOutputStream()
         val head = readHead(input) ?: return
@@ -117,15 +134,22 @@ class MediaServe(private val files: MediaFiles, private val ask: suspend (ShownF
             val c = input.read()
             if (c < 0) return if (text.isEmpty()) null else text.toString()
             text.append(c.toChar())
-            if (text.length > 8192) return text.toString()
+            if (text.length > NetLimits.HEAD_MAX) return text.toString()
         }
         return text.toString()
     }
 
     private fun plain(output: OutputStream, code: Int, why: String) {
         val body = why.toByteArray()
-        val head = "HTTP/1.1 " + code + " " + (if (code == 404) "Not Found" else if (code == 416) "Range Not Satisfiable" else "Method Not Allowed") +
-            "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: " + body.size + "\r\nConnection: close\r\n\r\n"
+        val reason = when (code) {
+            404 -> "Not Found"
+            416 -> "Range Not Satisfiable"
+            503 -> "Service Unavailable"
+            else -> "Method Not Allowed"
+        }
+        val retry = if (code == 503) "Retry-After: 5\r\n" else ""
+        val head = "HTTP/1.1 " + code + " " + reason +
+            "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: " + body.size + "\r\n" + retry + "Connection: close\r\n\r\n"
         runCatching {
             output.write(head.toByteArray())
             output.write(body)
@@ -136,5 +160,6 @@ class MediaServe(private val files: MediaFiles, private val ask: suspend (ShownF
     companion object {
         /** How much is written to the player at a time: small enough to show the first frame early. */
         private const val SLICE = 64 * 1024
+
     }
 }

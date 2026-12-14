@@ -248,4 +248,14 @@
     <string name="data_sub_opencode_line">OpenCode のキーを貼り付けると、エージェントは OpenCode のプランで動作します。</string>
     <string name="data_sub_antigravity_plan">無料または Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI は、あなたの Google アカウントでアプリ内で動作します。</string>
+    <string name="stuck_title">行き詰まった仕事</string>
+    <string name="stuck_count">%1$d 人がハンドを待っています</string>
+    <string name="stuck_all_clear">何も詰まっていない</string>
+    <string name="stuck_fix_all">すべて修正する</string>
+    <string name="stuck_fix_failed">それはクリアできませんでした。もう一度やり直してください。</string>
+    <string name="stuck_focus">誰も止めなかった集中セッション</string>
+    <string name="stuck_snooze">予定通りの居眠り</string>
+    <string name="stuck_routine">途中で止まってしまった日常</string>
+    <string name="stuck_helper">プロセスがなくなったヘルパー</string>
+    <string name="stuck_loading">まだ実行中のものを確認しています…</string>
 </resources>

@@ -34,6 +34,19 @@ class FocusPlanTest {
         assertEquals(10, at20.elapsedMin)
     }
 
+    @Test fun aRunningBlockPastItsEndIsStaleButAPausedOneIsNot() {
+        val start = 0L
+        val end = 25 * 60_000L
+        assertFalse(FocusPlan.isStale(session(), end - 1))
+        assertTrue(FocusPlan.isStale(session(), end))
+        assertTrue(FocusPlan.isStale(session(), end + 60_000))
+        // Paused blocks freeze their remaining time, so the wall clock passing the end means nothing.
+        val paused = FocusPlan.pause(session(), at = 10 * 60_000)
+        assertFalse(FocusPlan.isStale(paused, end + 60_000))
+        assertFalse(FocusPlan.isStale(session().copy(state = "done"), end + 60_000))
+        assertEquals(start, session().startedAt)
+    }
+
     @Test fun expireFinishesWithThePlannedMinutes() {
         val expired = FocusPlan.expire(session(), at = 25 * 60_000)
         assertEquals("done", expired.state)

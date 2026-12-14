@@ -260,6 +260,44 @@ class HabitReminderFlowTest {
         assertNull(nm.getNotificationChannel("habits_insistent_default_dnd"))
     }
 
+    /**
+     * D3: a single-slot habit keeps one notification id, so the quiet-update flag must be per day. The first post of
+     * a day alerts, a later post the same day updates quietly, and the next day alerts again.
+     */
+    @Test fun aSingleSlotHabitAlertsAgainTheNextDay() = runBlocking {
+        val id = habit(preferred = "08:00")
+        val nid = HabitReminders.notificationId(id)
+        fun onlyAlertOnce(): Boolean =
+            shadowOf(nm).getNotification(nid)!!.flags and android.app.Notification.FLAG_ONLY_ALERT_ONCE != 0
+
+        HabitReminders.fire(ctx, id, todayAt(8))
+        assertFalse("the day's first post must alert", onlyAlertOnce())
+        HabitReminders.fire(ctx, id, todayAt(8))
+        assertTrue("a later post the same day updates quietly", onlyAlertOnce())
+
+        val tomorrow = LocalDate.now(zone).plusDays(1).atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+        HabitReminders.fire(ctx, id, tomorrow)
+        assertFalse("the next day must alert again", onlyAlertOnce())
+    }
+
+    /**
+     * D7: once a times-per-week habit has met its quota, the rest of the week stays quiet and the next reminder is
+     * the first slot of the following week.
+     */
+    @Test fun aTimesPerWeekHabitStopsAfterItsQuotaAndResumesNextWeek() = runBlocking {
+        val id = habit(frequency = "times_per_week", perWeek = 1, preferred = "08:00")
+        val today = LocalDate.now(zone)
+        HabitReminders.ack(ctx, id, "done", today.toString())
+        nm.cancelAll()
+        HabitReminders.fire(ctx, id, todayAt(10))
+        assertTrue("no reminder once the week's quota is met", shadowOf(nm).allNotifications.isEmpty())
+        val nextMonday = today.with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY))
+        assertTrue(
+            alarms(id).map { it.triggerAtTime }.toString(),
+            alarms(id).any { it.triggerAtTime == nextMonday.atTime(8, 0).atZone(zone).toInstant().toEpochMilli() },
+        )
+    }
+
     /** A reminder inside quiet hours is armed only when the habit promised to break through them. */
     @Test fun anUrgentHabitArmsTheQuietSlotOthersSkip() = runBlocking {
         // Spelled out rather than inherited: the point of the test is this window, not the default one.

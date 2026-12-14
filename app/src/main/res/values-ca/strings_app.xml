@@ -143,4 +143,6 @@
     <string name="rel_dnd_lift_off">Només on el sistema ho permet</string>
     <string name="rel_test_reminder">Prova un recordatori ara</string>
     <string name="rel_test_task">Recordatori de prova</string>
+    <string name="date_today">Avui</string>
+    <string name="date_yesterday">Ahir</string>
 </resources>

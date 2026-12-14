@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.past9.phoneaos.R
 import com.past9.phoneaos.data.ChatItem
 import org.json.JSONObject
 
@@ -67,22 +68,23 @@ object NewBelow {
     fun unreadAfter(items: List<ChatItem>, readMark: Long): List<ChatItem> =
         items.filter { it.id > readMark && it.kind != "user" && isMessageRow(it) }.distinctBy { it.id }
 
-    /** What the pill says. */
-    fun label(count: Int): String = when {
-        count <= 0 -> "Jump to latest"
-        count == 1 -> "1 new message"
-        else -> "$count new messages"
+    /** What the pill says, in the phone's language (the count is the only variable part). */
+    fun label(res: android.content.res.Resources, count: Int): String = when {
+        count <= 0 -> res.getString(R.string.new_below_latest)
+        count == 1 -> res.getString(R.string.new_below_one)
+        else -> res.getString(R.string.new_below_many, count)
     }
 }
 
 /** The pill over a chat while he reads older messages: how many new ones are below, or a quiet way down. */
 @Composable
 fun NewBelowPill(visible: Boolean, count: Int, onClick: () -> Unit) {
+    val res = androidx.compose.ui.platform.LocalContext.current.resources
     AnimatedVisibility(visible, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
         ExtendedFloatingActionButton(
             onClick = onClick,
             icon = { Icon(Icons.Rounded.KeyboardArrowDown, null) },
-            text = { Text(NewBelow.label(count)) },
+            text = { Text(NewBelow.label(res, count)) },
             modifier = Modifier.padding(bottom = 12.dp),
             // New messages speak up; a plain way down stays quiet.
             containerColor = if (count > 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,

@@ -15,7 +15,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 /**
@@ -125,7 +124,12 @@ object PersonReminders {
         val title = when {
             date == null || day == null -> person.name
             days == 0L -> "${person.name}: ${date.label} today"
-            else -> "${person.name}: ${date.label} on ${day.format(DateTimeFormatter.ofPattern("EEE d MMM"))}"
+            else -> {
+                val at = day.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                "${person.name}: ${date.label} on " +
+                    com.past9.phoneaos.system.DateText.weekdayShort(context, at) + " " +
+                    com.past9.phoneaos.system.DateText.shortDate(context, at)
+            }
         }
         val gifts = person.gifts.filterNot { it.given }
         val body = buildString {

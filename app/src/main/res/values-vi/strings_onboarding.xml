@@ -248,4 +248,14 @@
     <string name="data_sub_opencode_line">Dán khóa OpenCode và trợ lý của bạn chạy bằng gói OpenCode của bạn.</string>
     <string name="data_sub_antigravity_plan">Miễn phí hoặc Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI chạy trong ứng dụng bằng tài khoản Google của bạn.</string>
+    <string name="stuck_title">Công việc bị mắc kẹt</string>
+    <string name="stuck_count">%1$d đang chờ giúp đỡ</string>
+    <string name="stuck_all_clear">Không có gì bị mắc kẹt</string>
+    <string name="stuck_fix_all">Sửa tất cả</string>
+    <string name="stuck_fix_failed">Điều đó không rõ ràng. Hãy thử lại.</string>
+    <string name="stuck_focus">Một phiên tập trung không ai dừng lại</string>
+    <string name="stuck_snooze">Một thời gian báo lại đã đến hạn</string>
+    <string name="stuck_routine">Một thói quen bị dừng lại giữa chừng</string>
+    <string name="stuck_helper">Một người trợ giúp có quá trình không còn nữa</string>
+    <string name="stuck_loading">Đang kiểm tra những gì vẫn đang chạy…</string>
 </resources>

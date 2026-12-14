@@ -249,4 +249,14 @@
     <string name="data_sub_opencode_line">अपनी OpenCode की पेस्ट करें और आपका एजेंट आपके OpenCode प्लान पर चलता है।</string>
     <string name="data_sub_antigravity_plan">मुफ़्त या Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI आपके Google खाते पर ऐप के अंदर चलता है।</string>
+    <string name="stuck_title">अटका हुआ काम</string>
+    <string name="stuck_count">%1$d एक हाथ की प्रतीक्षा में</string>
+    <string name="stuck_all_clear">कुछ भी अटका नहीं है</string>
+    <string name="stuck_fix_all">सब ठीक करो</string>
+    <string name="stuck_fix_failed">इससे बात साफ़ नहीं हुई. पुनः प्रयास करें।</string>
+    <string name="stuck_focus">एक फोकस सत्र जिसे किसी ने नहीं रोका</string>
+    <string name="stuck_snooze">एक झपकी जो आने वाली थी</string>
+    <string name="stuck_routine">एक दिनचर्या जो बीच में ही रुक गई</string>
+    <string name="stuck_helper">एक सहायक जिसकी प्रक्रिया समाप्त हो गई है</string>
+    <string name="stuck_loading">जाँच की जा रही है कि अभी भी क्या चल रहा है...</string>
 </resources>

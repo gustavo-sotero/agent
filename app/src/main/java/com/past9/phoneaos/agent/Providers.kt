@@ -2,15 +2,21 @@ package com.past9.phoneaos.agent
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 private val JSON = "application/json".toMediaType()
 
@@ -28,19 +34,46 @@ internal suspend fun postJson(http: OkHttpClient, url: String, headers: Map<Stri
         repeat(attempts) { attempt ->
             try {
                 val req = Request.Builder().url(url).post(body.toString().toRequestBody(JSON)).apply { headers.forEach { (k, v) -> header(k, v) } }.build()
-                http.newCall(req).execute().use { res ->
-                    val text = res.body?.string().orEmpty()
-                    if (res.isSuccessful) return@withContext JSONObject(text)
-                    val msg = runCatching { JSONObject(text).optJSONObject("error")?.optString("message") }.getOrNull()?.takeIf { it.isNotBlank() } ?: text.take(300)
-                    val retry = res.code == 429 || res.code >= 500
-                    val e = ProviderException("HTTP ${res.code}: $msg", res.code, retry)
-                    if (!retry) throw e
-                    last = e
-                }
+                val reply = execute(http, req)
+                val text = reply.text
+                if (reply.successful) return@withContext JSONObject(text)
+                val msg = runCatching { JSONObject(text).optJSONObject("error")?.optString("message") }.getOrNull()?.takeIf { it.isNotBlank() } ?: text.take(300)
+                val retry = reply.code == 429 || reply.code >= 500
+                val e = ProviderException("HTTP ${reply.code}: $msg", reply.code, retry)
+                if (!retry) throw e
+                last = e
             } catch (e: IOException) { last = ProviderException("Network: ${e.message}", 0, true) }
             if (attempt < attempts - 1) delay(1500L * (attempt + 1))
         }
         throw last ?: ProviderException("request failed")
+    }
+
+/** A response already read on OkHttp's thread, so cancelling the coroutine never waits on a blocked body read. */
+private class HttpReply(val code: Int, val successful: Boolean, val text: String)
+
+/** Cancelling the coroutine cancels the call, so a watchdog trip does not leave a dead request reading for 180 s. */
+private suspend fun execute(http: OkHttpClient, request: Request): HttpReply =
+    suspendCancellableCoroutine { cont ->
+        val call = http.newCall(request)
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        cont.invokeOnCancellation { cancelled.set(true); call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (!cancelled.get() && cont.isActive) cont.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                if (cancelled.get() || !cont.isActive) { response.close(); return }
+                try {
+                    val text = response.body?.string().orEmpty()
+                    val reply = HttpReply(response.code, response.isSuccessful, text)
+                    response.close()
+                    if (!cancelled.get() && cont.isActive) cont.resume(reply)
+                } catch (e: IOException) {
+                    if (!cancelled.get() && cont.isActive) cont.resumeWithException(e)
+                }
+            }
+        })
     }
 
 /** Anthropic Messages API. */

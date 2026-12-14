@@ -64,6 +64,8 @@ object DeviceTools {
         "now" to "The computer has its own clock tool.", "web_fetch" to "The computer fetches pages itself.", "report" to "Writes into the phone's own chat.",
         "time_until" to "Counts down to the phone's own calendar and clock.", "commitment_plan" to "Reads the phone's own calendar and saves its prep and travel minutes.",
         "task_breakdown" to "Validates the phone agent's own task steps; a computer holds its own tasks.",
+        "list_add" to "Lists are local to the phone; a computer has no list entity.", "list_check" to "Lists are local to the phone; a computer has no list entity.",
+        "list_items" to "Lists are local to the phone; a computer has no list entity.",
         "focus_start" to "Runs the phone's own focus timer.", "focus_status" to "Reads the phone's own focus session.",
         "focus_stop" to "Ends the phone's own focus session.",
         "focus_extend" to "Adds five minutes to the phone's own focus session.",

@@ -2,6 +2,7 @@ package com.past9.phoneaos
 
 import android.content.Context
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -74,21 +75,8 @@ class HomeBlocksTest {
         composeRule.onNodeWithText(ctx.getString(R.string.home_all)).assertExists()
     }
 
-    /** The chat is the app's main page: Home is a page beside it and carries the way back, like every drawer page. */
-    @Test fun homeCarriesTheWayBackToTheChat() {
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        var backs = 0
-        composeRule.setContent { AppTheme { HomeScreen(HomeState(now = now), HomeActions(onBack = { backs++ })) } }
-        composeRule.onNodeWithContentDescription(ctx.getString(R.string.ui_back)).performClick()
-        assertTrue(backs == 1)
-    }
-
-    /** A host that embeds Home as a page still gets the arrow it asked for. */
-    @Test fun aHostThatWantsBackGetsTheArrow() {
-        val ctx: Context = ApplicationProvider.getApplicationContext()
-        composeRule.setContent { AppTheme { HomeScreen(HomeState(now = now), HomeActions(onBack = {})) } }
-        composeRule.onNodeWithContentDescription(ctx.getString(R.string.ui_back)).assertExists()
-    }
+    // Home is a row of the sidebar now: it opens the drawer and carries no Back arrow. The header rule is covered by
+    // ChatHeaderAndComposerTest (homeNeedsNoArrowOfItsOwn, aTopLevelScreenOpensTheDrawer).
 
     @Test fun focusSwitchShowsOnlyTheFirstEligibleStep() {
         val tasks = listOf(
@@ -140,6 +128,25 @@ class HomeBlocksTest {
         composeRule.onNodeWithText(ctx.getString(R.string.home_digest_overdue)).assertExists()
         composeRule.onNodeWithText(ctx.getString(R.string.home_digest_habits)).assertExists()
         composeRule.onNodeWithText(ctx.getString(R.string.home_digest_next)).assertExists()
+    }
+
+    /** Step 24: the way to add a task is above the page's numbers, not below them. */
+    @Test fun theAddTaskButtonSitsAboveTheDay() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        composeRule.setContent { AppTheme { HomeScreen(sample(), HomeActions()) } }
+        val addTop = composeRule.onNodeWithText(ctx.getString(R.string.home_capture)).fetchSemanticsNode().boundsInRoot.top
+        val digestTop = composeRule.onNodeWithText(ctx.getString(R.string.home_digest).uppercase()).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("the add-task button is below the digest", addTop < digestTop)
+    }
+
+    /** Step 24 at a real phone height: the add control is above the numbers and on screen without scrolling. */
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xxhdpi")
+    fun theAddTaskButtonIsOnScreenAtPhoneHeight() {
+        RuntimeEnvironment.setQualifiers("w390dp-h844dp-xxhdpi")
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        composeRule.setContent { AppTheme { HomeScreen(sample(), HomeActions()) } }
+        composeRule.onNodeWithText(ctx.getString(R.string.home_capture)).assertIsDisplayed()
     }
 
     /** D6: two of N is said out loud, and Show all widens it. */

@@ -54,6 +54,8 @@ class VoiceNoteIntegrationTest {
         rule.waitForIdle()
         rule.runOnIdle { assertTrue(note.playing); visible.value = true }
         rule.waitForIdle()
+        // The file stat runs off the main thread, so the controls settle one frame after the bubble returns.
+        rule.waitUntil(15000) { rule.onAllNodesWithContentDescription("Pause voice note").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription("Pause voice note").assertIsDisplayed()
         rule.runOnIdle { assertSame(note, holder.get(903)); assertTrue(note.playing); holder.stopAll() }
     }

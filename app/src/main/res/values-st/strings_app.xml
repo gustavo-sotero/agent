@@ -140,4 +140,6 @@
     <string name="rel_dnd_lift_off">Feela moo sistimi e lumellang</string>
     <string name="rel_test_reminder">Lekela sehopotso hona joale</string>
     <string name="rel_test_task">Sehopotso sa teko</string>
+    <string name="date_today">Kajeno</string>
+    <string name="date_yesterday">Maobane</string>
 </resources>

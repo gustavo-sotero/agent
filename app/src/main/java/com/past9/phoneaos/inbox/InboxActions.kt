@@ -27,7 +27,10 @@ class InboxActions(private val context: Context, private val db: AppDb) {
         // whose item still says "new" and be created twice.
         return db.withTransaction {
             val taskId = db.tasks().insertTask(
-                TaskRow(title = item.title, notes = item.body, owner = "user", status = "todo", createdAt = now, updatedAt = now)
+                TaskRow(
+                    title = item.title, notes = item.body, owner = "user", status = "todo",
+                    source = "inbox", sourceRef = item.id.toString(), createdAt = now, updatedAt = now,
+                )
             )
             db.inbox().update(item.copy(state = "actioned", taskId = taskId, triagedAt = item.triagedAt.takeIf { it > 0 } ?: now))
             taskId
@@ -70,6 +73,20 @@ class InboxActions(private val context: Context, private val db: AppDb) {
     companion object {
         private const val NOTIFICATION = 420_000
 
+        /**
+         * Alarms do not survive a reboot. A snoozed row is either re-armed at its saved time, or — when that time
+         * passed while the phone was off — put back in the inbox now. Idempotent: a row whose state changed is skipped.
+         */
+        suspend fun rearm(context: Context, database: AppDb = App.graph(context).db, now: Long = System.currentTimeMillis()) {
+            for (item in database.inbox().snoozed()) {
+                val at = item.snoozedUntil ?: continue
+                runCatching {
+                    if (at > now) ExactAlarms.set(context, ExactAlarms.ACTION_INBOX, item.id, at)
+                    else unsnooze(context, item.id, database)
+                }
+            }
+        }
+
         /** The alarm's end: the row is new again, and the phone says so once. */
         suspend fun unsnooze(context: Context, itemId: Long, database: AppDb = App.graph(context).db) {
             val item = database.inbox().byId(itemId) ?: return
@@ -82,6 +99,7 @@ class InboxActions(private val context: Context, private val db: AppDb) {
                 context,
                 NOTIFICATION + itemId.toInt(),
                 android.content.Intent(context, com.past9.phoneaos.MainActivity::class.java)
+                    .putExtra("open", "inbox")
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
             )

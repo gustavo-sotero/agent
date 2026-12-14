@@ -46,8 +46,10 @@ object RunLedger {
     }
 
     /** Is there still something to do for a slot that was due? (Nothing recorded, or an old run that never finished.) */
-    fun owed(store: RunStore, id: Long, due: Long, now: Long = System.currentTimeMillis()): Boolean {
-        val e = store.get(id) ?: return true
-        return due > e.slot || (due == e.slot && e.status == "running" && e.attempts < MAX_ATTEMPTS && now - e.claimedAt > STALE_MS)
-    }
+    fun owed(store: RunStore, id: Long, due: Long, now: Long = System.currentTimeMillis()): Boolean =
+        owed(store.get(id), due, now)
+
+    /** Same rule over an entry the caller already read, so a scan can reuse it without touching the store again. */
+    fun owed(e: RunEntry?, due: Long, now: Long): Boolean =
+        e == null || due > e.slot || (due == e.slot && e.status == "running" && e.attempts < MAX_ATTEMPTS && now - e.claimedAt > STALE_MS)
 }

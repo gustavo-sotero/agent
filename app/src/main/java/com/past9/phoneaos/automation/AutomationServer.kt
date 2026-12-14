@@ -1,5 +1,7 @@
 package com.past9.phoneaos.automation
 
+import com.past9.phoneaos.system.Gate
+import com.past9.phoneaos.system.NetLimits
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -43,6 +45,8 @@ class AutomationServer(
     )
 
     private var server: ServerSocket? = null
+    private val gate = Gate(NetLimits.AUTOMATION_CONNECTIONS)
+    internal var readTimeoutMs: Int = NetLimits.READ_TIMEOUT_MS
 
     @Volatile
     var boundPort: Int = -1
@@ -66,8 +70,24 @@ class AutomationServer(
         scope.launch(Dispatchers.IO) {
             while (!ss.isClosed) {
                 val s = try { ss.accept() } catch (_: Exception) { break }
+                if (!gate.enter()) {
+                    NetLimits.log("automation: ${NetLimits.AUTOMATION_CONNECTIONS} connections in use, rejecting one")
+                    runCatching { reply(s.getOutputStream(), 503, AutomationApi.error(503, "too many connections")) }
+                    runCatching { s.close() }
+                    continue
+                }
                 // Each request is short and answered in place; a stuck client must never hold the accept loop.
-                scope.launch(Dispatchers.IO) { try { handle(s, token, handlers) } catch (_: Exception) { } finally { runCatching { s.close() } } }
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        s.soTimeout = readTimeoutMs
+                        handle(s, token, handlers)
+                    } catch (e: Exception) {
+                        if (e is java.net.SocketTimeoutException) NetLimits.log("automation: client idle past ${readTimeoutMs}ms")
+                    } finally {
+                        gate.leave()
+                        runCatching { s.close() }
+                    }
+                }
             }
         }
         return this
@@ -84,12 +104,15 @@ class AutomationServer(
         val inp = BufferedInputStream(s.getInputStream())
         val out = s.getOutputStream()
         val request = readLine(inp) ?: return
+        var headBytes = request.length + 2
         val method = request.substringBefore(' ').ifBlank { "GET" }.uppercase()
         val path = request.split(' ').getOrElse(1) { "/" }.substringBefore('?')
         val headers = mutableMapOf<String, String>()
         while (true) {
             val h = readLine(inp) ?: break
             if (h.isEmpty()) break
+            headBytes += h.length + 2
+            if (headBytes > NetLimits.HEAD_MAX) return reply(out, 413, AutomationApi.error(413, "the headers are too large"))
             headers[h.substringBefore(':').trim().lowercase()] = h.substringAfter(':').trim()
         }
         val body = readBody(inp, headers["content-length"]?.toIntOrNull() ?: 0) ?: return reply(out, 413, AutomationApi.error(413, "the body is over 64 KB"))

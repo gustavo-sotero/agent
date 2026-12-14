@@ -22,8 +22,10 @@ import com.past9.phoneaos.data.TaskRow
 import com.past9.phoneaos.data.TriggerRow
 import com.past9.phoneaos.system.ChatOnScreen
 import com.past9.phoneaos.system.ExactAlarms
+import com.past9.phoneaos.system.TimeText
 import com.past9.phoneaos.system.ForegroundGuard
 import com.past9.phoneaos.system.Identity
+import com.past9.phoneaos.tasks.planCompletion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -294,6 +296,8 @@ object Reminders {
         }
 
         dao.prune(now - 30L * 24 * 60 * 60 * 1_000)
+        // Chat retention is a delete, not a reminder concern: run it after the lock is released so syncing stays quick.
+        App.graph(context).scope.launch { runCatching { com.past9.phoneaos.data.ChatRetention.pruneIfDue(context, App.graph(context).settings, App.graph(context).db) } }
         val openIds = openTasks.map { it.id.toString() }.toSet()
         save(context, armed, said.filter { it.substringBefore('@') in openIds }.toSet())
     }
@@ -493,16 +497,24 @@ object Reminders {
     }
 
     /** Done: completes the task and clears the whole reminder. Idempotent. */
-    suspend fun finish(context: Context, id: Long) = lock.withLock {
-        val g = App.graph(context) ?: return@withLock
-        val now = System.currentTimeMillis()
-        g.db.reminders().delete(id)
-        val t = g.db.tasks().task(id)
-        if (t != null && t.status != "done") g.db.tasks().updateTask(t.copy(status = "done", updatedAt = now))
-        val armed = armed(context); armed.remove(id)
-        ExactAlarms.cancel(context, ExactAlarms.ACTION_REMINDER, id)
-        NotificationManagerCompat.from(context).cancel(notificationId(id))
-        save(context, armed, said(context))
+    suspend fun finish(context: Context, id: Long) {
+        val inserted = lock.withLock {
+            val g = App.graph(context) ?: return
+            val now = System.currentTimeMillis()
+            g.db.reminders().delete(id)
+            val t = g.db.tasks().task(id)
+            // A repeating task advances the series here too: completing from a notification must not be the one path
+            // that forgets to arm the next occurrence.
+            val plan = if (t != null && t.status != "done") planCompletion(t, now, java.time.ZoneId.systemDefault()) else null
+            if (plan != null) g.db.tasks().applyCompletion(plan.done, plan.next)
+            val armed = armed(context); armed.remove(id)
+            ExactAlarms.cancel(context, ExactAlarms.ACTION_REMINDER, id)
+            NotificationManagerCompat.from(context).cancel(notificationId(id))
+            save(context, armed, said(context))
+            plan?.next != null
+        }
+        // Outside the lock: syncAll takes it too, and a background process may have no collector on the tasks flow.
+        if (inserted) syncAll(context)
     }
 
     /** Snooze 1 h: moves the deadline and gives the new occurrence a fresh budget. */
@@ -688,7 +700,7 @@ object Reminders {
         )
         val open = PendingIntent.getActivity(
             context, nid,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            Intent(context, MainActivity::class.java).putExtra("open", "tasks").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
         val delete = PendingIntent.getBroadcast(
@@ -787,7 +799,7 @@ object WakeClock {
     /** @param context when given, the label is in the app's language (English without it). */
     fun label(ms: Long, context: Context? = null): String {
         val z = java.time.ZoneId.systemDefault(); val t = java.time.Instant.ofEpochMilli(ms).atZone(z); val today = java.time.LocalDate.now(z)
-        val hm = "%02d:%02d".format(t.hour, t.minute)
+        val hm = TimeText.clock(t.hour, t.minute)
         if (context != null) return when (t.toLocalDate()) {
             today -> context.getString(com.past9.phoneaos.R.string.svc_clock_at, hm)
             today.minusDays(1) -> context.getString(com.past9.phoneaos.R.string.svc_clock_yesterday, hm)

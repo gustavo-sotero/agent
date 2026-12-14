@@ -138,4 +138,6 @@
     <string name="rel_dnd_lift_off">Vain missä järjestelmä sallii</string>
     <string name="rel_test_reminder">Testaa muistutus nyt</string>
     <string name="rel_test_task">Testimuistutus</string>
+    <string name="date_today">Tänään</string>
+    <string name="date_yesterday">eilen</string>
 </resources>

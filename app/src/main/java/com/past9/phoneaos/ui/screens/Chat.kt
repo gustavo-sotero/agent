@@ -22,7 +22,9 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -36,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Reply
@@ -66,13 +69,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.R
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.testTag
 import com.past9.phoneaos.ui.ChatWindow
+import com.past9.phoneaos.ui.SEARCH_LIMIT
 import com.past9.phoneaos.ui.chatHistoryPosition
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
+import com.past9.phoneaos.agent.ActSource
 import com.past9.phoneaos.agent.AgentStatus
 import com.past9.phoneaos.data.ChatItem
 import com.past9.phoneaos.ui.AgentAvatar
@@ -95,6 +101,18 @@ data class ChatActions(
     val onSend: (String) -> Unit = {},
     /** A tap on a card's button: to the agent in the background, no message from the user in the chat. Null: sent like a typed message. */
     val onAct: ((String) -> Unit)? = null,
+    /** The same tap, with the item it came from: the tap is recorded in that item's meta and leaves a "You chose" line. */
+    val onActKeyed: ((ActSource) -> Unit)? = null,
+    /** A step proposal's three answers: recorded on the item like a card button, sent as words only (never the composer). */
+    val onStepProposal: ((ActSource) -> Unit)? = null,
+    /** A file card remembers that he saved it: the label is a fact about the message, not about this frame. */
+    val onMarkSaved: ((ChatItem) -> Unit)? = null,
+    /**
+     * Search across every stored message, not just the loaded slice (plan step 25). The pair is the matches and
+     * whether more exist beyond them, so the screen never guesses from a row count. Null: the history search says it
+     * only covers what is loaded, because there is no way to ask for more.
+     */
+    val allSearch: (suspend (String) -> Pair<List<ChatItem>, Boolean>)? = null,
     /** Swipe-up send: the agent answers with a voice note. */
     val onSendVoice: (String) -> Unit = {},
     val onStop: () -> Unit = {},
@@ -102,6 +120,8 @@ data class ChatActions(
     val onMenu: () -> Unit = {},
     /** Start a new conversation (the overflow's only item); null hides the overflow. */
     val onNewConversation: (() -> Unit)? = null,
+    /** The second item of the same menu: a conversation inside a project (plan step 33). */
+    val onNewProjectConversation: (() -> Unit)? = null,
     val onBrowser: () -> Unit = {},
     val onMic: () -> Unit = {},
     val onProfile: () -> Unit = {},
@@ -132,16 +152,28 @@ data class ChatActions(
     val composerFailed: com.past9.phoneaos.ui.ComposerFailure? = null,
     val onComposerRetry: (() -> Unit)? = null,
     val onRecordings: (() -> Unit)? = null,
+    /** A picture on the clipboard, offered as the Attach sheet's own row, after the four ways to pick a file (C.32). */
+    val onPasteImage: ((android.net.Uri) -> Unit)? = null,
+    /** Put a failed turn away for good: the row keeps its meta and stays in history. */
+    val onDismissTurnError: ((Long) -> Unit)? = null,
     /** A suggestion chip: fills the box and focuses it, never sends by itself. */
     val onSuggest: (String) -> Unit = {},
     val onCopyResponse: ((ChatItem) -> Unit)? = null,
     val onShareResponse: ((ChatItem) -> Unit)? = null,
     val onRegenerateResponse: ((ChatItem) -> Unit)? = null,
     val onRetryTurn: ((ChatItem) -> Unit)? = null,
+    /** Actions on the user's own message: copy, edit, send again, quote, delete. Null hides that choice. */
+    val onCopyMessage: ((ChatItem) -> Unit)? = null,
+    /** Replace the message's words and run the turn again; attachments stay on the row. False means busy, so the sheet stays open with the text. */
+    val onEditUser: (suspend (ChatItem, String) -> Boolean)? = null,
+    val onResendUser: ((ChatItem) -> Unit)? = null,
+    val onQuoteUser: ((ChatItem) -> Unit)? = null,
+    val onDeleteTurn: ((ChatItem) -> Unit)? = null,
 ) {
     /** The message box's part: the same [com.past9.phoneaos.ui.ComposerActions] every chat's box takes. */
     fun composer() = com.past9.phoneaos.ui.ComposerActions(onSend = composerSend ?: onSend, onSendVoice = composerVoice ?: onSendVoice, onStop = onStop, onAttach = onAttach, onAttachDoc = onAttachDoc,
-        onCamera = onCamera, onMic = onMic, onRemoveAttachment = onRemoveAttachment, onRemoveDoc = onRemoveDoc, onRecordings = onRecordings)
+        onCamera = onCamera, onMic = onMic, onRemoveAttachment = onRemoveAttachment, onRemoveDoc = onRemoveDoc, onRecordings = onRecordings,
+        onPasteImage = onPasteImage)
 }
 
 /**
@@ -157,6 +189,16 @@ fun quotedFor(item: ChatItem, items: List<ChatItem>, byId: Map<Long, ChatItem>):
     val alreadyQuoted = between.lastOrNull { it.kind == "agent" || it.kind == "report" || it.kind == "user" }
         ?.let { prev -> prev.kind != "user" && JSONObject(prev.meta).optLong("replyTo") == q.id && JSONObject(prev.meta).optBoolean("late") == meta.optBoolean("late") } == true
     return q.takeIf { interrupted && !alreadyQuoted }
+}
+
+/**
+ * The quote each message carries, computed once per row list instead of once per visible bubble (#71). The rules are
+ * exactly [quotedFor]'s, so the map is the same answer for every id.
+ */
+fun quoteMap(items: List<ChatItem>, byId: Map<Long, ChatItem>): Map<Long, ChatItem> {
+    val out = HashMap<Long, ChatItem>()
+    for (item in items) quotedFor(item, items, byId)?.let { out[item.id] = it }
+    return out
 }
 
 /** Chat rows after grouping: consecutive activity lines fold into one "steps" row. */
@@ -256,6 +298,9 @@ fun ChatScreen(
     /** Whether a usable setup exists: null while the off-main readiness read runs, false shows Finish setup. */
     setupReady: Boolean? = null,
     onFinishSetup: () -> Unit = {},
+    /** Older ordinary messages exist beyond the window on screen. */
+    olderHidden: Boolean = false,
+    onShowOlder: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -273,19 +318,40 @@ fun ChatScreen(
     // A window onto the history: a very long chat is not all composed at once. `pinnedStart` is null while the
     // window follows the newest page; Beginning/Earlier/Later pin one, and reaching the tail follows again.
     var pinnedStart by remember { mutableStateOf<Int?>(null) }
+    // A control that grows the slice keeps the reader's place: the row they were looking at is scrolled back to once
+    // the new rows are composed, and a "Show older" brings the freshly loaded ones on screen instead.
+    var anchorKey by remember { mutableStateOf<String?>(null) }
+    var revealOlder by remember { mutableStateOf(false) }
     // The response sheet of one agent message, the history search, and the error rows he hid. Keyed by message id so
     // they follow the message rather than a position, and the hidden errors survive a rotation.
     var responseFor by remember { mutableStateOf<Long?>(null) }
+    var userFor by remember { mutableStateOf<Long?>(null) }
+    // The one message in text-selection mode (decision 11): the long press opens the actions instead, so selection is
+    // a state the sheet switches on for one message, and the long press on it again leaves it.
+    var selectFor by remember { mutableStateOf<Long?>(null) }
+    var editFor by remember { mutableStateOf<Long?>(null) }
+    // The draft lives here, not inside the sheet: a replace question steps in front of the sheet and must bring the
+    // typed words back untouched when it is waved away.
+    var editText by remember { mutableStateOf("") }
+    var replaceTurn by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // How many replies the pending confirmation will delete; the sheet names the number it is about to lose.
+    var replaceCount by remember { mutableStateOf(0) }
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchHits by remember { mutableStateOf<List<ChatItem>>(emptyList()) }
+    // Whether the loaded window holds more matches than the fifty drawn: asked for one extra, so the line is a fact.
+    var searchHitsMore by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
+    // The whole-history result, once the user asks for it: null means the list above is the loaded slice only.
+    var wholeHits by remember { mutableStateOf<List<ChatItem>?>(null) }
+    var wholeMore by remember { mutableStateOf(false) }
+    var searchWholeLoading by remember { mutableStateOf(false) }
     var dismissedErrors by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var focusTick by remember { mutableIntStateOf(0) }
     val shown = remember(items.size, pinnedStart, markerId) {
         val total = items.size
         val pinned = pinnedStart
-        if (pinned != null) ChatWindow(pinned.coerceIn(0, (total - 1).coerceAtLeast(0)), (pinned + CHAT_PAGE).coerceAtMost(total))
+        if (pinned != null) com.past9.phoneaos.ui.ChatWindow.grownToNewest(pinned, total)
         else {
             val anchor = markerId?.let { u -> items.indexOfFirst { it.id == u }.takeIf { i -> i >= 0 } }
             if (anchor != null) ChatWindow.around((anchor - 8).coerceAtLeast(0), total, CHAT_PAGE)
@@ -295,19 +361,38 @@ fun ChatScreen(
     val firstShown = shown.start
     val hideHelpers = live != null
     val hidden = remember(dismissedErrors) { dismissedErrors.split(',').filter { it.isNotBlank() }.toSet() }
+    val quotes = remember(items, byId) { quoteMap(items, byId) }
     val rows = remember(items, shown, markerId, markerCount, hideHelpers, hidden) {
-        val visible = items.drop(firstShown).take(shown.size).filterNot { isTurnError(it) && it.id.toString() in hidden }
+        val visible = items.drop(firstShown).take(shown.size)
+            .filterNot { dismissedError(it) || (isTurnError(it) && it.id.toString() in hidden) }
         val g = withMarker(group(visible, hideHelpers), markerId, markerCount)
         if (shown.start > 0 || shown.endExclusive < items.size) listOf<Row_>(Row_.History) + g else g
     }
-    /** Tap a quote: jump to the message it quotes (loading the page it lives on first if it is not on screen). */
+    /**
+     * Growing the slice keeps the reader's place: the row they were on is scrolled back once the new rows compose.
+     * A "Show older" is the exception — it goes to the top, because the whole point of the tap is to see what just
+     * arrived from the database.
+     */
+    LaunchedEffect(anchorKey, rows.size) {
+        val key = anchorKey ?: return@LaunchedEffect
+        val at = rows.indexOfFirst { it.key == key }
+        if (at >= 0) { list.scrollToItem(at); anchorKey = null }
+    }
+    LaunchedEffect(revealOlder, items.size) {
+        if (revealOlder && items.isNotEmpty()) { list.scrollToItem(0); revealOlder = false }
+    }
+    // The row list is recomputed when the window moves; the coroutine must observe the state, not the list value
+    // captured when the tap happened (that capture never changed, so a jump to another page always timed out).
+    val rowsState = rememberUpdatedState(rows)
     val jumpTo: (Long) -> Unit = { id ->
         val idx = items.indexOfFirst { it.id == id }
         if (idx < 0) com.past9.phoneaos.ui.AppNotice.say(ctx.getString(R.string.chat_message_not_loaded))
         else {
             if (idx < shown.start || idx >= shown.endExclusive) pinnedStart = (idx - CHAT_PAGE / 2).coerceAtLeast(0)
             scope.launch {
-                val at = kotlinx.coroutines.withTimeoutOrNull(1500) { snapshotFlow { rows.indexOfFirst { it.key == "i$id" } }.first { it >= 0 } }
+                val at = kotlinx.coroutines.withTimeoutOrNull(3000) {
+                    snapshotFlow { rowsState.value.indexOfFirst { it.key == "i$id" } }.first { it >= 0 }
+                }
                 if (at != null) list.animateScrollToItem(at) else com.past9.phoneaos.ui.AppNotice.say(ctx.getString(R.string.chat_message_not_loaded))
             }
         }
@@ -333,7 +418,11 @@ fun ChatScreen(
         when (phase) {
             0 -> { val u = firstUnread(items, baseline); markerId = u?.id; markerCount = if (u == null) 0 else com.past9.phoneaos.ui.NewBelow.unreadAfter(items, baseline).size; phase = 1 }
             1 -> { val at = rows.indexOfFirst { it is Row_.NewMarker }
-                if (at >= 0) { list.scrollToItem(at); stick = false } else { list.scrollToItem(rows.size - 1); stick = true }
+                // An empty page has no row to scroll to; the guard above only covers an empty history.
+                if (rows.isEmpty()) return@LaunchedEffect
+                // requestScrollToItem, not scrollToItem: it is applied at the next layout instead of racing the first
+                // measurement (which clamped the request to 0 and left the chat at the top of the history).
+                if (at >= 0) { list.requestScrollToItem(at); stick = false } else { list.requestScrollToItem(rows.size - 1); stick = true }
                 phase = 2 }
         }
     }
@@ -378,10 +467,18 @@ fun ChatScreen(
 
     // History search is bounded and cheap for the main thread: a 150 ms pause, then the match runs off it.
     LaunchedEffect(searchOpen, searchQuery, items.size) {
-        if (!searchOpen || searchQuery.isBlank()) { searchHits = emptyList(); searching = false; return@LaunchedEffect }
+        // A new term invalidates a whole-history result: it described the previous query.
+        wholeHits = null
+        searchWholeLoading = false
+        if (!searchOpen || searchQuery.isBlank()) { searchHits = emptyList(); searchHitsMore = false; searching = false; return@LaunchedEffect }
         searching = true
         delay(150)
-        searchHits = withContext(Dispatchers.Default) { com.past9.phoneaos.ui.chatSearchMatches(items, searchQuery) }
+        searchHits = withContext(Dispatchers.Default) {
+            // One past the limit: the "more" line is drawn from what the search found, never from the page being full.
+            val found = com.past9.phoneaos.ui.chatSearchMatches(items, searchQuery, com.past9.phoneaos.ui.SEARCH_LIMIT + 1)
+            searchHitsMore = found.size > com.past9.phoneaos.ui.SEARCH_LIMIT
+            found.take(com.past9.phoneaos.ui.SEARCH_LIMIT)
+        }
         searching = false
     }
     // A tapped suggestion writes into the box and puts the cursor there: it is never sent for him.
@@ -410,11 +507,34 @@ fun ChatScreen(
                 sending = actions.sending(), waiting = actions.waiting(), failed = actions.composerFailed, onRetry = actions.onComposerRetry,
                 modelLabel = modelLabel, onModel = actions.onModel, focusRequest = composerFocus) } } },
     ) { pad ->
+        // Back from the history search closes the search, not the chat underneath it.
+        androidx.activity.compose.BackHandler(enabled = searchOpen) {
+            searchOpen = false; searchQuery = ""; searchHits = emptyList()
+        }
+        // The way out of selecting one message's text: back leaves selection before it leaves the chat.
+        androidx.activity.compose.BackHandler(enabled = selectFor != null) { selectFor = null }
         if (searchOpen) ChatSearchResults(
             query = searchQuery, onQuery = { searchQuery = it }, hits = searchHits, searching = searching,
+            whole = wholeHits, wholeLoading = searchWholeLoading, wholeMore = wholeMore, hitsMore = searchHitsMore,
+            onSearchWhole = actions.allSearch?.let { search ->
+                {
+                    val asked = searchQuery.trim()
+                    searchWholeLoading = true
+                    scope.launch {
+                        val found = runCatching { withContext(Dispatchers.IO) { search(asked) } }
+                            .getOrElse { emptyList<ChatItem>() to false }
+                        // Step 25: a slow read must not land on a newer term - the results describe the text that asked.
+                        if (searchOpen && searchQuery.trim() == asked) {
+                            wholeHits = found.first; wholeMore = found.second; searchWholeLoading = false
+                        }
+                    }
+                    Unit
+                }
+            },
             modifier = Modifier.fillMaxSize().padding(pad),
             onClose = { searchOpen = false; searchQuery = ""; searchHits = emptyList() },
             onPick = { hit -> searchOpen = false; searchQuery = ""; searchHits = emptyList(); stick = false; jumpTo(hit.id) },
+            partial = olderHidden,
         )
         else if (items.isEmpty() || morning != null) Column(Modifier.padding(pad)) {
             if (setupReady == false) SetupBanner(onFinishSetup)
@@ -422,10 +542,14 @@ fun ChatScreen(
                 onSuggest = { text -> actions.onSuggest(text); focusTick++ })
         }
         else LazyColumn(
-            state = list, modifier = Modifier.fillMaxSize().padding(pad),
+            state = list, modifier = Modifier.fillMaxSize().padding(pad).testTag("chat-list"),
             contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(16.dp, com.past9.phoneaos.ui.Readable.CHAT), end = com.past9.phoneaos.ui.sidePad(16.dp, com.past9.phoneaos.ui.Readable.CHAT), top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (olderHidden) item(key = "older") {
+                // Step 25: loading older rows also widens what is drawn, so the tap always shows something.
+                TextButton(onClick = { pinnedStart = 0; revealOlder = true; onShowOlder() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.chat_show_older)) }
+            }
             if (setupReady == false) item(key = "finish-setup") { SetupBanner(onFinishSetup) }
             item(key = "answered-for-you") { AnsweredForYou(items, agentName) }
             if (earlierMore) item(key = "remote-earlier") {
@@ -442,20 +566,19 @@ fun ChatScreen(
                         modifier = Modifier.testTag("history-position"))
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (shown.start > 0) {
-                            TextButton(onClick = { pinnedStart = 0 }, modifier = Modifier.heightIn(min = 48.dp).testTag("history-beginning")) {
+                            TextButton(onClick = { pinnedStart = 0; anchorKey = null },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("history-beginning")) {
                                 Text(stringResource(R.string.chat_history_beginning), style = MaterialTheme.typography.labelLarge)
                             }
-                            TextButton(onClick = { pinnedStart = (shown.start - CHAT_PAGE).coerceAtLeast(0) },
-                                modifier = Modifier.heightIn(min = 48.dp).testTag("history-earlier")) {
-                                Text(stringResource(R.string.chat_earlier_messages), style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                        if (shown.endExclusive < items.size) {
                             TextButton(onClick = {
-                                // The last step glides back into following the newest page.
-                                pinnedStart = if (shown.endExclusive + CHAT_PAGE >= items.size) null else shown.endExclusive
-                            }, modifier = Modifier.heightIn(min = 48.dp).testTag("history-later")) {
-                                Text(stringResource(R.string.chat_history_later), style = MaterialTheme.typography.labelLarge)
+                                // Decision 25: the slice grows upwards instead of the window jumping a page; the reader
+                                // stays on the message they were reading, with the older ones above it.
+                                // The first drawn row of any kind, not the first plain message: a steps or call group at
+                                // the boundary is as much "where the reader was" as a single bubble.
+                                anchorKey = rows.firstOrNull { it !is Row_.History }?.key
+                                pinnedStart = (shown.start - CHAT_PAGE).coerceAtLeast(0)
+                            }, modifier = Modifier.heightIn(min = 48.dp).testTag("history-earlier")) {
+                                Text(stringResource(R.string.chat_earlier_messages), style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
@@ -466,11 +589,19 @@ fun ChatScreen(
                     is Row_.Steps -> StepsRow(r.items)
                     is Row_.Call -> CallRow(r.items, if (agentName == "Your agent") stringResource(R.string.chat_your_agent) else agentName)
                     is Row_.Single -> when (r.item.kind) {
-                        "user" -> UserBubble(r.item)
-                        "agent" -> AgentMessage(r.item, quotedFor(r.item, items, byId), jumpTo,
-                            onActions = if (actions.onCopyResponse != null || actions.onShareResponse != null || actions.onRegenerateResponse != null) ({ responseFor = r.item.id }) else null)
+                        "user" -> UserBubble(r.item, onActions = if (actions.onCopyMessage != null || actions.onEditUser != null || actions.onResendUser != null || actions.onQuoteUser != null || actions.onDeleteTurn != null) ({ userFor = r.item.id }) else null,
+                            selecting = selectFor == r.item.id, onLongPress = if (actions.onCopyMessage != null || actions.onEditUser != null || actions.onResendUser != null || actions.onQuoteUser != null || actions.onDeleteTurn != null) ({ if (selectFor == r.item.id) selectFor = null else userFor = r.item.id }) else null)
+                        "agent" -> AgentMessage(r.item, quotes[r.item.id], jumpTo,
+                            onActions = if (actions.onCopyResponse != null || actions.onShareResponse != null || actions.onRegenerateResponse != null) ({ responseFor = r.item.id }) else null,
+                            onTap = actions.onActKeyed,
+                            selecting = selectFor == r.item.id,
+                            onLongPress = if (actions.onCopyResponse != null || actions.onShareResponse != null || actions.onRegenerateResponse != null) ({ if (selectFor == r.item.id) selectFor = null else responseFor = r.item.id }) else null)
+                        // What the user tapped on a card: one plain line, at the moment it happened, never model text.
+                        "choice" -> Text(stringResource(R.string.chat_choice_line, r.item.text),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(start = 4.dp).testTag("choice-${r.item.id}"))
                         "report" -> { val path = JSONObject(r.item.meta).optString("path")
-                            Column { quotedFor(r.item, items, byId)?.let { ReplyQuote(it) { jumpTo(it.id) }; Spacer(Modifier.height(8.dp)) }; ReportCard(r.item) { actions.onReport(path) } } }
+                            Column { quotes[r.item.id]?.let { ReplyQuote(it) { jumpTo(it.id) }; Spacer(Modifier.height(8.dp)) }; ReportCard(r.item) { actions.onReport(path) } } }
                         "question" -> when {
                             Approval.isApproval(r.item) -> ApprovalCard(r.item, actions.onAnswer, agentName)
                             r.item.text.startsWith(com.past9.phoneaos.tools.ConnectRequest.PREFIX) -> ConnectCard(r.item, actions.onAnswer)
@@ -490,9 +621,21 @@ fun ChatScreen(
                                     }
                                 }
                             }.orEmpty()
-                            if (steps.isNotEmpty()) com.past9.phoneaos.ui.cards.StepProposalCard(
-                                r.item.text, steps, actions.onSend, goalId = meta.optLong("goal_id", 0L).takeIf { it > 0L },
-                            ) else Notice(r.item)
+                            if (steps.isNotEmpty()) {
+                                // The three answers send to the assistant, so they are recorded on this item like a card
+                                // button: one tap, the label stays, and the composer's photos and documents never travel.
+                                val proposalTap = actions.onStepProposal
+                                val target = remember(r.item.id, r.item.meta, proposalTap) {
+                                    proposalTap?.let { com.past9.phoneaos.ui.openui.OpenUiTarget(r.item.id, r.item.meta, it) }
+                                }
+                                androidx.compose.runtime.CompositionLocalProvider(
+                                    com.past9.phoneaos.ui.openui.LocalOpenUiTarget provides target,
+                                ) {
+                                    com.past9.phoneaos.ui.cards.StepProposalCard(
+                                        r.item.text, steps, actions.onSend, goalId = meta.optLong("goal_id", 0L).takeIf { it > 0L },
+                                    )
+                                }
+                            } else Notice(r.item)
                         }
                         "voice" -> VoiceBubble(r.item)
                         // A call held through the computer: one tidy row (duration, last thing said, tap for the words).
@@ -502,7 +645,7 @@ fun ChatScreen(
                         "media" -> com.past9.phoneaos.ui.MediaChatRow(r.item, rs)
                         "branch" -> BranchRow(r.item, items.filter { a -> JSONObject(a.meta).optLong("branch") == r.item.id && (a.kind == "activity" || a.kind == "agent") })
                         "helper" -> HelperRow(r.item, items.filter { a -> a.kind == "activity" && JSONObject(a.meta).optLong("helper") == r.item.id })
-                        "activity" -> if (JSONObject(r.item.meta).has("file")) FileCard(r.item) else ImageActivity(r.item)
+                        "activity" -> if (JSONObject(r.item.meta).has("file")) FileCard(r.item, actions.onMarkSaved) else ImageActivity(r.item)
                         else -> { val sent = com.past9.phoneaos.remote.Mentions.noticeOf(r.item.meta)
                             val answer = if (sent == null) com.past9.phoneaos.remote.Mentions.replyOf(r.item.meta) else null
                             when {
@@ -511,22 +654,46 @@ fun ChatScreen(
                                 // A turn that failed is recoverable: retry it, read the detail, or put it away without
                                 // losing the history behind it.
                                 isTurnError(r.item) -> TurnError(r.item, actions.onRetryTurn,
-                                    onDismiss = { dismissedErrors = (hidden + r.item.id.toString()).joinToString(",") })
+                                    onDismiss = {
+                                        dismissedErrors = (hidden + r.item.id.toString()).joinToString(",")
+                                        actions.onDismissTurnError?.invoke(r.item.id)
+                                    })
                                 else -> Notice(r.item)
                             } }
                     }
                 }
             }
             if (live != null && live.cards.isNotEmpty() && !agentsFolded) item(key = "live-cards") { com.past9.phoneaos.remote.LiveCardList(live, onCollapse = { fold.set(false) }) }
-            if (status.working && !waitingOnYou) item(key = "working") { WorkingRow(status) }
+            // Working and waiting are not exclusive: a stale question left by process death used to hide the only
+            // Stop in the screen. The working line carries Stop whenever the loop is running.
+            if (status.working) item(key = "working") { WorkingRow(status, actions.onStop) }
         }
         // Reading older messages while new ones arrive: say so, and offer the way down.
         Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.BottomCenter) {
             com.past9.phoneaos.ui.NewBelowPill(!atBottom && items.isNotEmpty() && morning == null, newSince) {
-                scope.launch { stick = true; seenIds = items.mapTo(HashSet()) { it.id }; list.animateScrollToItem(rows.size) }
+                // The newest message, not the last item drawn: the working line and the live cards sit below it, so
+                // the pill used to stop on the spinner and leave the message it announced off screen.
+                val tail = (if (status.working) 1 else 0) +
+                    (if (live != null && live.cards.isNotEmpty() && !agentsFolded) 1 else 0)
+                scope.launch { stick = true; seenIds = items.mapTo(HashSet()) { it.id }; list.animateScrollToItem((list.layoutInfo.totalItemsCount - 1 - tail).coerceAtLeast(0)) }
             }
         }
     }
+    }
+
+    // Editing, sending again or regenerating deletes every reply below the message. Counting them is what makes the
+    // question honest: when nothing follows the message, there is nothing to lose and nothing to ask.
+    fun repliesCount(id: Long): Int {
+        val next = items.firstOrNull { it.id > id && it.kind == "user" }?.id ?: Long.MAX_VALUE
+        return items.count { it.id > id && it.id < next }
+    }
+    fun repliesBelow(id: Long): Boolean = repliesCount(id) > 0
+    // Regenerating rewrites the turn: the runtime deletes everything after the QUESTION row, so the answer being
+    // replaced is itself one of the replies lost. Counting from the answer would miss it and fire unasked.
+    fun questionBefore(id: Long): Long = items.lastOrNull { it.id < id && it.kind == "user" }?.id ?: id
+    fun guardReplace(id: Long, run: () -> Unit) {
+        val n = repliesCount(id)
+        if (n > 0) { replaceCount = n; replaceTurn = run } else run()
     }
 
     // What he can do with an answer he has just read. Only the actions wired for this screen are offered, and the
@@ -535,11 +702,18 @@ fun ChatScreen(
     if (answered != null) {
         val copy = actions.onCopyResponse
         val share = actions.onShareResponse
-        val regen = actions.onRegenerateResponse?.takeIf { com.past9.phoneaos.ui.regenerationPrompt(answered, items) != null }
+        val regen = actions.onRegenerateResponse?.takeIf { answered.id == items.lastOrNull(::isMainAnswer)?.id && com.past9.phoneaos.ui.regenerationPrompt(answered, items) != null }
         val choices = buildList {
             if (copy != null) add(com.past9.phoneaos.ui.SheetChoice("copy", stringResource(R.string.settings_copy), icon = androidx.compose.material.icons.Icons.Rounded.ContentCopy))
             if (share != null) add(com.past9.phoneaos.ui.SheetChoice("share", stringResource(R.string.report_share), icon = androidx.compose.material.icons.Icons.Rounded.Share))
-            if (regen != null) add(com.past9.phoneaos.ui.SheetChoice("regen", stringResource(R.string.chat_regenerate), icon = androidx.compose.material.icons.Icons.Rounded.Refresh))
+            // Decision 11: text selection moved out of the long press, so it needs its own way in. The row is always
+            // there; a row that is not the main line's answer is not offered regenerate at all (replacing a routine
+            // report would re-ask the wrong turn), and an answer that cannot be regenerated says why.
+            add(com.past9.phoneaos.ui.SheetChoice("select", stringResource(R.string.chat_select_text), icon = androidx.compose.material.icons.Icons.Rounded.TextFields))
+            if (actions.onRegenerateResponse != null && isMainAnswer(answered)) add(com.past9.phoneaos.ui.SheetChoice("regen", stringResource(R.string.chat_regenerate),
+                line = if (regen == null) stringResource(R.string.chat_regen_only_last) else "",
+                enabled = regen != null,
+                icon = androidx.compose.material.icons.Icons.Rounded.Refresh))
         }
         if (choices.isNotEmpty()) com.past9.phoneaos.ui.ChoiceSheet(
             icon = androidx.compose.material.icons.Icons.Rounded.MoreHoriz,
@@ -551,17 +725,150 @@ fun ChatScreen(
                 when (c.id) {
                     "copy" -> copy?.invoke(answered)
                     "share" -> share?.invoke(answered)
-                    "regen" -> regen?.invoke(answered)
+                    "select" -> selectFor = answered.id
+                    "regen" -> regen?.let { r -> guardReplace(questionBefore(answered.id)) { r(answered) } }
                 }
             },
             onDismiss = { responseFor = null },
         )
     }
+
+    // The user's own message: copy what is on screen, send it again, quote it into the box, or delete the exchange.
+    val own = userFor?.let { id -> items.firstOrNull { it.id == id } }
+    if (own != null) {
+        val copy = actions.onCopyMessage
+        val edit = actions.onEditUser
+        val resend = actions.onResendUser
+        val quote = actions.onQuoteUser
+        val delete = actions.onDeleteTurn
+        val choices = buildList {
+            if (copy != null && visibleText(own).isNotBlank()) add(com.past9.phoneaos.ui.SheetChoice("copy", stringResource(R.string.settings_copy), icon = androidx.compose.material.icons.Icons.Rounded.ContentCopy))
+            if (edit != null && visibleText(own).isNotBlank()) add(com.past9.phoneaos.ui.SheetChoice("edit", stringResource(R.string.chat_edit), icon = androidx.compose.material.icons.Icons.Rounded.Edit))
+            if (resend != null) add(com.past9.phoneaos.ui.SheetChoice("resend", stringResource(R.string.chat_resend), icon = androidx.compose.material.icons.Icons.Rounded.Refresh))
+            if (quote != null) add(com.past9.phoneaos.ui.SheetChoice("quote", stringResource(R.string.chat_quote), icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Reply))
+            if (delete != null) add(com.past9.phoneaos.ui.SheetChoice("delete", stringResource(R.string.chat_delete), icon = androidx.compose.material.icons.Icons.Rounded.Delete, mark = MaterialTheme.colorScheme.error))
+            // Selecting the words is no longer the long press (decision 11), so it is an explicit row, last because it
+            // is the least used and the only one that changes what the bubble does.
+            add(com.past9.phoneaos.ui.SheetChoice("select", stringResource(R.string.chat_select_text), icon = androidx.compose.material.icons.Icons.Rounded.TextFields))
+        }
+        if (choices.isNotEmpty()) com.past9.phoneaos.ui.ChoiceSheet(
+            icon = androidx.compose.material.icons.Icons.Rounded.MoreHoriz,
+            eyebrow = stringResource(R.string.chat_response_actions),
+            title = stringResource(R.string.chat_response_actions),
+            choices = choices,
+            onPick = { c ->
+                userFor = null
+                when (c.id) {
+                    "copy" -> copy?.invoke(own)
+                    "edit" -> { editFor = own.id; editText = visibleText(own) }
+                    "resend" -> resend?.let { r -> guardReplace(own.id) { r(own) } }
+                    "quote" -> quote?.invoke(own)
+                    "delete" -> delete?.invoke(own)
+                    "select" -> selectFor = own.id
+                }
+            },
+            onDismiss = { userFor = null },
+        )
+    }
+    val editing = editFor?.let { id -> items.firstOrNull { it.id == id } }
+    if (editing != null && replaceTurn == null) {
+        EditMessageSheet(
+            item = editing,
+            text = editText,
+            onText = { editText = it },
+            onEdit = actions.onEditUser,
+            onDismiss = { editFor = null },
+            // Saving deletes every reply below the message, so the question comes first and the sheet steps aside.
+            // It reports whether it deferred, so the sheet is not left spinning while it waits for the answer.
+            guard = { run ->
+                val n = repliesCount(editing.id)
+                if (n > 0) { replaceCount = n; replaceTurn = run; true } else { run(); false }
+            },
+        )
+    }
+    replaceTurn?.let { run ->
+        com.past9.phoneaos.ui.ConfirmSheet(
+            icon = androidx.compose.material.icons.Icons.Rounded.Refresh,
+            eyebrow = stringResource(R.string.chat_replace_turn),
+            title = stringResource(R.string.chat_replace_turn),
+            line = pluralStringResource(R.plurals.chat_replace_turn_count, replaceCount, replaceCount) + " " +
+                stringResource(R.string.chat_replace_turn_line),
+            confirm = stringResource(R.string.chat_replace_confirm),
+            onConfirm = { replaceTurn = null; run() },
+            onDismiss = { replaceTurn = null },
+            destructive = true,
+        )
+    }
 }
 
-/** A stored turn error: `notice` rows the runtime wrote with `error` in their meta. */
+/** Replace the words of one of the user's messages; attachments and share markers stay on the row. */
+@Composable
+private fun EditMessageSheet(
+    item: ChatItem,
+    text: String,
+    onText: (String) -> Unit,
+    onEdit: (suspend (ChatItem, String) -> Boolean)?,
+    onDismiss: () -> Unit,
+    guard: ((() -> Unit) -> Boolean),
+) {
+    var busy by remember(item.id) { mutableStateOf(false) }
+    var failed by remember(item.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    com.past9.phoneaos.ui.AppSheet(
+        icon = androidx.compose.material.icons.Icons.Rounded.Edit,
+        eyebrow = stringResource(R.string.chat_edit_title),
+        title = stringResource(R.string.chat_edit_title),
+        onDismiss = onDismiss,
+        primary = stringResource(R.string.chat_save),
+        primaryEnabled = text.trim().isNotEmpty() && !busy,
+        onPrimary = {
+            val clean = text.trim()
+            if (clean.isEmpty() || busy) return@AppSheet
+            // Nothing changed: saving would delete the replies below for an identical message. Close, delete nothing.
+            if (clean == item.text.trim()) { onDismiss(); return@AppSheet }
+            busy = true
+            failed = false
+            val deferred = guard {
+                scope.launch {
+                    val done = onEdit?.invoke(item, clean) == true
+                    busy = false
+                    if (done) onDismiss() else failed = true
+                }
+            }
+            // Asked first: the sheet is out of sight while the question stands, so it is not busy at all.
+            if (deferred) busy = false
+        },
+    ) {
+        com.past9.phoneaos.ui.AppTextField(
+            text, onText, Modifier.fillMaxWidth(), minLines = 3, maxLines = 10,
+            placeholder = { Text(stringResource(R.string.chat_edit_hint)) },
+        )
+        if (failed) Text(
+            stringResource(R.string.chat_turn_busy),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+}
+
+/** A stored turn error: `notice` rows the runtime wrote with `error` in their meta, unless he put it away. */
 private fun isTurnError(item: ChatItem): Boolean =
-    item.kind == "notice" && runCatching { JSONObject(item.meta).optBoolean("error") }.getOrDefault(false)
+    item.kind == "notice" && runCatching { JSONObject(item.meta).optBoolean("error") }.getOrDefault(false) &&
+        !dismissedError(item)
+
+/** A dismissed error keeps its row (the turn stays in history) but stops being drawn as an error card. */
+internal fun dismissedError(item: ChatItem): Boolean =
+    runCatching { JSONObject(item.meta).optBoolean("dismissed") }.getOrDefault(false)
+
+/** The rows a page draws: a dismissed error leaves the list instead of falling through to a plain notice. */
+internal fun hidesDismissedErrors(items: List<ChatItem>): List<ChatItem> = items.filterNot { dismissedError(it) }
+
+/** An answer the main conversation wrote: routine reports and branch answers are not the main line's last answer. */
+private fun isMainAnswer(item: ChatItem): Boolean {
+    if (item.kind != "agent") return false
+    val meta = runCatching { JSONObject(item.meta) }.getOrDefault(JSONObject())
+    return meta.optString("routine").isEmpty() && meta.optLong("branch") == 0L
+}
 
 /**
  * A turn that failed, drawn as a recoverable state instead of a dead line of text: what happened, the detail on
@@ -585,9 +892,8 @@ internal fun messageTimeText(context: android.content.Context, ms: Long, now: Lo
         val zone = java.time.ZoneId.systemDefault()
         val day = java.time.Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
         val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        val date = java.util.Date(ms)
-        if (day == today) android.text.format.DateFormat.getTimeFormat(context).format(date)
-        else android.text.format.DateFormat.getMediumDateFormat(context).format(date) + ", " + android.text.format.DateFormat.getTimeFormat(context).format(date)
+        if (day == today) com.past9.phoneaos.system.DateText.time(context, ms, zone)
+        else com.past9.phoneaos.system.DateText.dateTime(context, ms, zone)
     }.getOrDefault("")
 
 /** When a message was said: visible text, plus a spoken description that says what the text is. */
@@ -603,16 +909,22 @@ private fun MessageTime(ms: Long) {
 }
 
 /**
- * History search over what is loaded, drawn in place of the conversation while it is open. The match runs off the
- * main thread after a pause, returns at most 50 rows, and says so when it stopped at the cap.
+ * History search, drawn in place of the conversation while it is open. The match runs off the main thread after a
+ * pause and returns at most 50 rows. What it covered is said out loud (plan step 25): the first pass reads only the
+ * messages already loaded, and "search the whole chat" is a second, explicit step against the database — a partial
+ * search that just said "No messages match." was a claim the screen could not make.
  */
 @Composable
 private fun ChatSearchResults(
     query: String, onQuery: (String) -> Unit, hits: List<ChatItem>, searching: Boolean, modifier: Modifier,
     onClose: () -> Unit, onPick: (ChatItem) -> Unit,
+    whole: List<ChatItem>? = null, wholeLoading: Boolean = false, wholeMore: Boolean = false, hitsMore: Boolean = false,
+    onSearchWhole: (() -> Unit)? = null,
+    partial: Boolean = false,
 ) {
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val shownHits = whole ?: hits
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             com.past9.phoneaos.ui.AppTextField(
@@ -625,12 +937,27 @@ private fun ChatSearchResults(
                 Icon(androidx.compose.material.icons.Icons.Rounded.Close, contentDescription = stringResource(R.string.ui_close))
             }
         }
+        // The range is stated before the answer, not after it: this line is what makes "no match" honest. It is drawn
+        // only while older rows exist outside the loaded window (plan step 25: only while the DAO has more).
+        if (partial && query.isNotBlank() && whole == null) {
+            Text(stringResource(R.string.chat_search_partial),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp).testTag("search-partial"))
+            if (onSearchWhole != null && !wholeLoading) TextButton(onClick = onSearchWhole, modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 8.dp).testTag("search-whole")) {
+                Text(stringResource(R.string.chat_search_everything), style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        if (whole != null) {
+            Text(stringResource(R.string.chat_search_whole),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp).testTag("search-whole-line"))
+        }
         when {
             query.isBlank() -> Unit
-            searching && hits.isEmpty() -> Text(stringResource(R.string.chat_loading), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
-            hits.isEmpty() -> Text(stringResource(R.string.chat_search_empty), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            (searching || wholeLoading) && shownHits.isEmpty() -> Text(stringResource(R.string.chat_loading), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+            shownHits.isEmpty() -> Text(stringResource(R.string.chat_search_empty), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> LazyColumn(Modifier.fillMaxSize().testTag("chat-search-results")) {
-                items(hits, key = { "search-${it.id}" }) { hit ->
+                items(shownHits, key = { "search-${it.id}" }) { hit ->
                     Surface(onClick = { onPick(hit) }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("search-result-${hit.id}")) {
                         Column(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -643,8 +970,12 @@ private fun ChatSearchResults(
                         }
                     }
                 }
-                if (hits.size >= 50) item(key = "search-more") {
-                    Text(stringResource(R.string.chat_search_more), Modifier.fillMaxWidth().padding(16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // The window search returns at most SEARCH_LIMIT rows, so a full page of them means the loaded window
+                // held more; the whole-chat search says so from the store, never from a row count.
+                // A full page of window hits only means "more" while older messages are actually hidden: with the
+                // whole chat loaded, exactly 50 matches is the answer, not a truncated one.
+                if (wholeMore || (whole == null && hitsMore)) item(key = "search-more") {
+                    Text(stringResource(R.string.chat_search_more), Modifier.fillMaxWidth().padding(16.dp).testTag("search-more"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -713,9 +1044,15 @@ private fun ChatTopBar(agentName: String, status: AgentStatus, browserLive: Bool
                     var open by remember { mutableStateOf(false) }
                     IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.home_more_label)) }
                     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        // Decision 12: the main chat is what a new conversation almost always means, so it is one tap;
+                        // a project chat is the second, explicit item.
                         actions.onNewConversation?.let { onNew ->
                             DropdownMenuItem(text = { Text(stringResource(R.string.chat_new_conversation)) },
                                 onClick = { open = false; onNew() })
+                        }
+                        actions.onNewProjectConversation?.let { onProject ->
+                            DropdownMenuItem(text = { Text(stringResource(R.string.chat_new_project)) },
+                                onClick = { open = false; onProject() })
                         }
                         onSearchHistory?.let { search ->
                             DropdownMenuItem(text = { Text(stringResource(R.string.chat_search_history)) },
@@ -809,7 +1146,10 @@ internal fun VoiceBubble(item: ChatItem) {
         null -> meta.optString("path")
         else -> ""
     }
-    val hasAudio = remember(path, tick, item.meta) { path.isNotBlank() && java.io.File(path).exists() }
+    // A stat is file I/O, so it runs off the main thread; the card settles into its audio state one frame later.
+    val hasAudio by produceState(initialValue = false, path, tick, item.meta) {
+        value = withContext(Dispatchers.IO) { path.isNotBlank() && java.io.File(path).exists() }
+    }
     val loading = state is com.past9.phoneaos.remote.RemoteRows.NoteState.Fetching
     val onComputer = state is com.past9.phoneaos.remote.RemoteRows.NoteState.OnComputer
     val failedWhy = (state as? com.past9.phoneaos.remote.RemoteRows.NoteState.Failed)?.why
@@ -854,21 +1194,39 @@ internal fun VoiceBubble(item: ChatItem) {
                 else if (onComputer) Text(com.past9.phoneaos.remote.RemoteRows.noteSizeLabel(meta).let { if (it.isBlank()) stringResource(R.string.chat_tap_to_play) else stringResource(R.string.chat_tap_to_play_size, it) }, style = MaterialTheme.typography.labelLarge, color = cs.onPrimaryContainer)
                 else Text(stringResource(R.string.chat_audio_unavailable), style = MaterialTheme.typography.labelLarge, color = cs.error)
                 Spacer(Modifier.width(10.dp))
-                TextButton(onClick = { showText = !showText }) { Text(if (showText) stringResource(R.string.chat_hide) else stringResource(R.string.chat_read_it), color = cs.onPrimaryContainer) }
+                TextButton(onClick = { showText = !showText }, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) { Text(if (showText) stringResource(R.string.chat_hide) else stringResource(R.string.chat_read_it), color = cs.onPrimaryContainer) }
             }
         }
         if (why != null && !spinning) Row(Modifier.padding(top = 6.dp, start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(16.dp), tint = cs.error); Spacer(Modifier.width(6.dp))
             Text(why, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false))
             if (remoteName.isNotBlank() && playError == null && rs != null)
-                TextButton(onClick = { wantPlay = true; rs.retryNote(item.id) }) { Text(stringResource(R.string.sub_try_again)) }
+                TextButton(onClick = { wantPlay = true; rs.retryNote(item.id) }, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) { Text(stringResource(R.string.sub_try_again)) }
         }
         AnimatedVisibility(showText) { Markdown(item.text, Modifier.padding(top = 8.dp, start = 4.dp), style = MaterialTheme.typography.bodyMedium) }
     }
 }
 
+/** What the bubble shows: the message with the document/share/assist blocks trimmed off. */
+internal fun visibleText(item: ChatItem): String =
+    item.text.substringBefore("\n\n[Attached document:").substringBefore("\n\n[Shared with you").substringBefore(com.past9.phoneaos.assist.AssistMessage.MARK)
+
+/**
+ * The long press that opens a message's actions (decision 11 of the 2026-12-07 plan), attached only while the message
+ * is *not* in selection mode: inside a `SelectionContainer` the long press belongs to the text, and a handler above it
+ * would swallow the gesture the user is trying to make. A plain tap is unaffected — nothing else on a bubble is
+ * clickable, and a `combinedClickable` would add a ripple and a click target the bubble never had.
+ */
+private fun Modifier.longPressModifier(id: Long, selecting: Boolean, onLongPress: (() -> Unit)?): Modifier {
+    // Step 33: while one message's text is selectable, the bubble stops being a long-press target (the gesture
+    // belongs to the selection) and says so, so TalkBack reads the message as selected rather than as an action.
+    val marked = this.semantics { selected = selecting }
+    return if (selecting || onLongPress == null) marked
+    else marked.pointerInput(id, onLongPress) { detectTapGestures(onLongPress = { onLongPress() }) }
+}
+
 @Composable
-internal fun UserBubble(item: ChatItem) {
+internal fun UserBubble(item: ChatItem, onActions: (() -> Unit)? = null, selecting: Boolean = false, onLongPress: (() -> Unit)? = null) {
     val text = item.text
     // Not his: a project, the main agent, a call or a helper wrote it (meta.via, as the computer marks it). It says who,
     // in a neutral bubble, never his own colour (22 Oct 2026: other agents' messages showed as if he sent them).
@@ -894,24 +1252,37 @@ internal fun UserBubble(item: ChatItem) {
     }
     if (sender != null) return
     // Photos or files sent with no words are the whole message: no bubble, and no words put in his mouth.
-    if (text.substringBefore("\n\n[Attached document:").substringBefore("\n\n[Shared with you").substringBefore(com.past9.phoneaos.assist.AssistMessage.MARK).isBlank() && (images.isNotEmpty() || files.isNotEmpty())) {
-        Row(Modifier.fillMaxWidth().padding(end = 6.dp), horizontalArrangement = Arrangement.End) { MessageTime(item.createdAt) }
+    if (visibleText(item).isBlank() && (images.isNotEmpty() || files.isNotEmpty())) {
+        Row(Modifier.fillMaxWidth().padding(end = 6.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            MessageTime(item.createdAt)
+            if (onActions != null) IconButton(onClick = onActions, modifier = Modifier.size(com.past9.phoneaos.ui.MinTarget).testTag("own-actions-${item.id}")) {
+                Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.chat_response_actions), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         return
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg, com.past9.phoneaos.ui.theme.Radius.lg, com.past9.phoneaos.ui.theme.Radius.xs, com.past9.phoneaos.ui.theme.Radius.lg), modifier = Modifier.widthIn(max = 320.dp).padding(start = 48.dp).testTag("own-message-bubble")) {
-            Text(text.substringBefore("\n\n[Attached document:").substringBefore("\n\n[Shared with you").substringBefore(com.past9.phoneaos.assist.AssistMessage.MARK).ifBlank { stringResource(R.string.chat_heres_a_document) }, Modifier.padding(horizontal = 16.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyLarge,
+        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg, com.past9.phoneaos.ui.theme.Radius.lg, com.past9.phoneaos.ui.theme.Radius.xs, com.past9.phoneaos.ui.theme.Radius.lg),
+            modifier = Modifier.widthIn(max = 320.dp).padding(start = 48.dp).testTag("own-message-bubble").longPressModifier(item.id, selecting, onLongPress)) {
+            if (selecting) SelectionContainer {
+                Text(visibleText(item).ifBlank { stringResource(R.string.chat_heres_a_document) }, Modifier.padding(horizontal = 16.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer)
+            } else Text(visibleText(item).ifBlank { stringResource(R.string.chat_heres_a_document) }, Modifier.padding(horizontal = 16.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onPrimaryContainer)
         }
     }
     TakeMarkRow(item)
-    Row(Modifier.fillMaxWidth().padding(end = 6.dp), horizontalArrangement = Arrangement.End) { MessageTime(item.createdAt) }
+    Row(Modifier.fillMaxWidth().padding(end = 6.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        MessageTime(item.createdAt)
+        if (onActions != null) IconButton(onClick = onActions, modifier = Modifier.size(com.past9.phoneaos.ui.MinTarget).testTag("own-actions-${item.id}")) {
+            Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.chat_response_actions), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 /** Agent-to-agent messages have their own left-aligned card, distinct from the person's bubble. */
 @Composable
-internal fun AgentSenderCard(sender: com.past9.phoneaos.remote.Sender, text: String) {
-    // Folded by default (27 Nov 2026): the card shows who sent it and the first two lines; a tap opens the whole message.
+internal fun AgentSenderCard(sender: com.past9.phoneaos.remote.Sender, text: String) {    // Folded by default (27 Nov 2026): the card shows who sent it and the first two lines; a tap opens the whole message.
     var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
     Surface(
@@ -922,7 +1293,7 @@ internal fun AgentSenderCard(sender: com.past9.phoneaos.remote.Sender, text: Str
     ) {
         Column(
             Modifier
-                .clickable(onClickLabel = if (open) "Collapse" else "Expand") { open = !open }
+                .clickable(onClickLabel = stringResource(if (open) R.string.chat_collapse else R.string.chat_expand)) { open = !open }
                 .animateContentSize()
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -972,12 +1343,12 @@ internal fun TakeMarkLine(kind: com.past9.phoneaos.voice.TakeMark.Kind, onRetry:
         com.past9.phoneaos.voice.TakeMark.Kind.REFINING -> Row(Modifier.fillMaxWidth().padding(top = 4.dp, end = 6.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(6.dp))
-            Text("Refining", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.chat_refining), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         com.past9.phoneaos.voice.TakeMark.Kind.FAILED -> Row(Modifier.fillMaxWidth().padding(top = 2.dp, end = 2.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            Text("Sent as heard", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-            TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.heightIn(min = 32.dp)) {
-                Text("Retry", style = MaterialTheme.typography.labelMedium)
+            Text(stringResource(R.string.chat_sent_as_heard), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) {
+                Text(stringResource(R.string.chat_retry_short), style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -992,9 +1363,12 @@ private fun senderIcon(s: com.past9.phoneaos.remote.Sender): ImageVector = when 
 }
 
 @Composable
-private fun AgentMessage(item: ChatItem, quoted: ChatItem? = null, onQuote: (Long) -> Unit = {}, onActions: (() -> Unit)? = null) {
+private fun AgentMessage(item: ChatItem, quoted: ChatItem? = null, onQuote: (Long) -> Unit = {}, onActions: (() -> Unit)? = null,
+                         onTap: ((ActSource) -> Unit)? = null, selecting: Boolean = false, onLongPress: (() -> Unit)? = null) {
     val routine = JSONObject(item.meta).optString("routine")
-    Column(Modifier.fillMaxWidth().padding(end = 12.dp, top = 2.dp)) {
+    // The block drawn for this message knows which item it belongs to, so a tapped button can be recorded on it.
+    val target = remember(item.id, item.meta, onTap) { onTap?.let { com.past9.phoneaos.ui.openui.OpenUiTarget(item.id, item.meta, it) } }
+    Column(Modifier.fillMaxWidth().padding(end = 12.dp, top = 2.dp).testTag("agent-message-${item.id}").longPressModifier(item.id, selecting, onLongPress)) {
         if (quoted != null) { ReplyQuote(quoted) { onQuote(quoted.id) }; Spacer(Modifier.height(8.dp)) }
         if (routine.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
@@ -1003,7 +1377,18 @@ private fun AgentMessage(item: ChatItem, quoted: ChatItem? = null, onQuote: (Lon
                 Text(stringResource(R.string.chat_routine_eyebrow, routine.uppercase(java.util.Locale.getDefault())), style = Eyebrow, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Markdown(com.past9.phoneaos.voice.Tts.stripEmoji(item.text))
+        if (selecting) SelectionContainer {
+            if (target != null) {
+                androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.openui.LocalOpenUiTarget provides target) {
+                    Markdown(com.past9.phoneaos.voice.Tts.stripEmoji(item.text))
+                }
+            } else Markdown(com.past9.phoneaos.voice.Tts.stripEmoji(item.text))
+        }
+        else if (target != null) {
+            androidx.compose.runtime.CompositionLocalProvider(com.past9.phoneaos.ui.openui.LocalOpenUiTarget provides target) {
+                Markdown(com.past9.phoneaos.voice.Tts.stripEmoji(item.text))
+            }
+        } else Markdown(com.past9.phoneaos.voice.Tts.stripEmoji(item.text))
         // A reply that links a mini-app (agent://miniapp/<id>, from miniapp_open): a card that opens it on this phone.
         com.past9.phoneaos.miniapps.MiniAppRules.linksIn(item.text).forEach { id -> Spacer(Modifier.height(8.dp)); com.past9.phoneaos.miniapps.MiniAppCard(id) }
         // What can be done with the answer once it is read: when it was said, and copy/share/ask-again behind one 48dp
@@ -1173,11 +1558,13 @@ private fun ImageActivity(item: ChatItem) {
     val path = JSONObject(item.meta).optString("image")
     val ctx = LocalContext.current
     // Decoding a tall screenshot takes real time: it happens off the main thread, and while it runs the card says so
-    // instead of claiming the picture is gone.
+    // instead of claiming the picture is gone. The existence check is file I/O too, so it happens in the same IO block.
     val load by produceState<ScreenshotLoad>(ScreenshotLoad.Loading, path) {
-        value = if (path.isBlank() || !java.io.File(path).exists()) ScreenshotLoad.Failed
+        value = if (path.isBlank()) ScreenshotLoad.Failed
         else withContext(Dispatchers.IO) {
-            runCatching { android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()?.let { ScreenshotLoad.Ready(it) } ?: ScreenshotLoad.Failed
+            val file = java.io.File(path)
+            if (!file.exists()) ScreenshotLoad.Failed
+            else runCatching { previewOf(file)?.asImageBitmap() }.getOrNull()?.let { ScreenshotLoad.Ready(it) } ?: ScreenshotLoad.Failed
         }
     }
     var full by remember { mutableStateOf(false) }
@@ -1216,6 +1603,35 @@ private sealed interface ScreenshotLoad {
     data object Loading : ScreenshotLoad
     data class Ready(val bitmap: androidx.compose.ui.graphics.ImageBitmap) : ScreenshotLoad
     data object Failed : ScreenshotLoad
+}
+
+/** The widest a card preview is decoded at; the full view is Coil and keeps the original. */
+private const val PREVIEW_TARGET_PX = 1080
+private const val PREVIEW_CACHE_MAX = 3
+
+/** Three decoded previews, keyed by path + size + mtime, so a recomposition does not decode the same file again. */
+internal val previewCache = object : LinkedHashMap<String, android.graphics.Bitmap>(4, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, android.graphics.Bitmap>?): Boolean = size > PREVIEW_CACHE_MAX
+}
+
+/** The largest power of two that keeps the width at or above [target] (2 for 4000 px, 1 for 800 px). */
+internal fun sampleSize(width: Int, height: Int, target: Int = PREVIEW_TARGET_PX): Int {
+    if (width <= 0 || height <= 0 || target <= 0) return 1
+    var sample = 1
+    while (width / (sample * 2) >= target) sample *= 2
+    return sample
+}
+
+/** Decodes a preview sampled down to [PREVIEW_TARGET_PX] wide, reusing a recent decode when the file has not changed. */
+internal fun previewOf(file: java.io.File): android.graphics.Bitmap? {
+    val key = file.path + ":" + file.length() + ":" + file.lastModified()
+    synchronized(previewCache) { previewCache[key]?.let { return it } }
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+    val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight) }
+    val bitmap = android.graphics.BitmapFactory.decodeFile(file.path, options) ?: return null
+    synchronized(previewCache) { previewCache[key] = bitmap }
+    return bitmap
 }
 
 /** A helper agent: one calm row in the chat; tap it for the full sheet (brief, live step, steps, result). */
@@ -1348,7 +1764,8 @@ fun ConnectCard(item: ChatItem, onAnswer: (Long, String) -> Unit) {
             Spacer(Modifier.width(12.dp))
             Text(req.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             val ok = answer == "Connect"
-            StatusPill(if (ok) stringResource(R.string.chat_opened_sign_in) else if (answer == "Decline") stringResource(R.string.chat_declined) else stringResource(R.string.chat_answered), if (ok) cs.secondaryContainer else cs.surfaceContainerHigh, if (ok) cs.onSecondaryContainer else cs.onSurfaceVariant)
+            // "Connect" is what he chose, not proof the sign-in opened: the pill says answered unless the browser says otherwise.
+            StatusPill(if (answer == "Decline") stringResource(R.string.chat_declined) else stringResource(R.string.chat_answered), if (ok) cs.secondaryContainer else cs.surfaceContainerHigh, if (ok) cs.onSecondaryContainer else cs.onSurfaceVariant)
         }
         return
     }
@@ -1415,13 +1832,17 @@ fun readableFields(o: JSONObject): List<Pair<String, String>> {
 
 /** A file the agent handed over (e.g. from one of your machines): what it is, and Open or Save it to Downloads. */
 @Composable
-private fun FileCard(item: ChatItem) {
+private fun FileCard(item: ChatItem, onSaved: ((ChatItem) -> Unit)? = null) {
     val meta = JSONObject(item.meta)
     val file = java.io.File(meta.optString("file"))
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val cs = MaterialTheme.colorScheme
-    var saved by remember { mutableStateOf<String?>(null) }
-    val savedMsg = stringResource(R.string.chat_saved_to_downloads)
+    // A stat is file I/O: read it off the main thread instead of the first composition of every file card.
+    val facts by produceState<Pair<Boolean, Long>?>(null, file.path) {
+        value = withContext(Dispatchers.IO) { file.exists() to file.length() }
+    }
+    // A save is a fact about the message, not about this composition: an old chat still says Saved after a restart.
+    var saved by remember(item.id, item.meta) { mutableStateOf(if (meta.optBoolean("saved")) "done" else null) }
     val ext = file.extension.lowercase()
     val icon = when (ext) {
         "pdf" -> Icons.Rounded.PictureAsPdf; "png", "jpg", "jpeg", "webp", "gif" -> Icons.Rounded.Image; "mp4", "mov", "mkv" -> Icons.Rounded.Movie
@@ -1429,6 +1850,7 @@ private fun FileCard(item: ChatItem) {
         else -> Icons.Rounded.Description
     }
     val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+    var savedNote by remember(item.id) { mutableStateOf<String?>(null) }
     Surface(shape = RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.lg), color = cs.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1436,24 +1858,28 @@ private fun FileCard(item: ChatItem) {
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(file.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(listOfNotNull(humanSize(file.length()), meta.optString("from").takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_file_from, it) }).joinToString(" · "),
+                    Text(listOfNotNull(facts?.second?.let { humanSize(it) }, meta.optString("from").takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_file_from, it) }).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
             }
-            if (!file.exists()) { Text(stringResource(R.string.chat_file_gone), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp)); return@Column }
+            if (facts?.first == false) { Text(stringResource(R.string.chat_file_gone), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp)); return@Column }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(onClick = {
-                    saved = runCatching { saveToDownloads(ctx, file, mime) }.fold({ savedMsg }, { ctx.getString(R.string.chat_couldnt_save, it.message) })
+                    // A failed save is said in the card, and the button stays Save: a label that claimed "Saved"
+                    // after a failure would be the lie this card exists to avoid.
+                    val result = runCatching { saveToDownloads(ctx, file, mime) }
+                    if (result.isSuccess) { onSaved?.invoke(item); saved = "done"; savedNote = null }
+                    else savedNote = ctx.getString(R.string.chat_couldnt_save, result.exceptionOrNull()?.message)
                 }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
-                    Icon(if (saved == savedMsg) Icons.Rounded.Check else Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (saved == savedMsg) stringResource(R.string.chat_saved) else stringResource(R.string.chat_save))
+                    Icon(if (saved == "done") Icons.Rounded.Check else Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (saved == "done") stringResource(R.string.chat_saved) else stringResource(R.string.chat_save))
                 }
                 Button(onClick = {
                     runCatching {
                         val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
                         ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, mime)
                             .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION), file.name).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }.onFailure { saved = ctx.getString(R.string.chat_no_app_opens, ext) }
+                    }.onFailure { savedNote = ctx.getString(R.string.chat_no_app_opens, ext) }
                 }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shapes = ButtonDefaults.shapes()) {
                     Icon(com.past9.phoneaos.ui.OpenInNewIcon, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.chat_open))
                 }
@@ -1463,12 +1889,12 @@ private fun FileCard(item: ChatItem) {
                         val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
                         ctx.startActivity(shareFileChooser(uri, mime, file.name)
                             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }.onFailure { saved = ctx.getString(R.string.report_share_failed, it.message ?: file.name) }
+                    }.onFailure { savedNote = ctx.getString(R.string.report_share_failed, it.message ?: file.name) }
                 }, modifier = Modifier.size(48.dp).testTag("file-share")) {
                     Icon(Icons.Rounded.Share, stringResource(R.string.report_share), Modifier.size(20.dp))
                 }
             }
-            saved?.takeIf { it != savedMsg }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.error, modifier = Modifier.padding(top = 8.dp)) }
+            savedNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.error, modifier = Modifier.padding(top = 8.dp)) }
         }
     }
 }
@@ -1561,8 +1987,8 @@ fun MentionReplyCard(item: ChatItem, reply: com.past9.phoneaos.remote.MentionRep
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = onOpen, modifier = Modifier.heightIn(min = 44.dp)) { Text(stringResource(R.string.chat_open_named_chat, reply.name), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                OutlinedButton(onClick = { drafts.setOpen(draftKey, !replying) }, modifier = Modifier.heightIn(min = 44.dp)) { Text(stringResource(R.string.chat_reply)) }
+                FilledTonalButton(onClick = onOpen, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) { Text(stringResource(R.string.chat_open_named_chat, reply.name), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                OutlinedButton(onClick = { drafts.setOpen(draftKey, !replying) }, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) { Text(stringResource(R.string.chat_reply)) }
             }
             if (replying) {
                 Spacer(Modifier.height(6.dp))
@@ -1616,6 +2042,7 @@ fun MentionChip(p: com.past9.phoneaos.remote.MentionProject, onRemove: () -> Uni
 /** The '@' list above the message box: the computer's projects that fit what he typed. */
 @Composable
 private fun MentionList(items: List<com.past9.phoneaos.remote.MentionProject>, onPick: (com.past9.phoneaos.remote.MentionProject) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp)) {
         Column(Modifier.padding(vertical = 8.dp).heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
@@ -1624,7 +2051,7 @@ private fun MentionList(items: List<com.past9.phoneaos.remote.MentionProject>, o
                 // Picked the moment the finger goes down: a pick on release was lost on his phone (29 Oct 2026), and
                 // the message box keeps its focus and keyboard.
                 Surface(color = androidx.compose.ui.graphics.Color.Transparent, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
-                    .semantics { role = androidx.compose.ui.semantics.Role.Button; onClick(label = "Send to ${p.name}") { onPick(p); true } }
+                    .semantics { role = androidx.compose.ui.semantics.Role.Button; onClick(label = context.getString(R.string.chat_send_to, p.name)) { onPick(p); true } }
                     .pointerInput(p.id) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume(); onPick(p) } }) {
                     Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         com.past9.phoneaos.ui.ProjectIconTile(p.name, p.glyph, p.color, p.image, 36.dp)
@@ -1640,12 +2067,19 @@ private fun MentionList(items: List<com.past9.phoneaos.remote.MentionProject>, o
     }
 }
 
+/**
+ * The line that exists only while a turn runs: the label, and the one way out of it. Stop lives here rather than on
+ * Send because the working line is transient (audit C.2): typing while the agent works used to cover the only exit.
+ */
 @Composable
-private fun WorkingRow(status: AgentStatus) {
-    Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun WorkingRow(status: AgentStatus, onStop: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         LoadingIndicator(Modifier.size(32.dp))
         Spacer(Modifier.width(8.dp))
-        Text(status.label.ifBlank { stringResource(R.string.chat_working) } + "…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(status.label.ifBlank { stringResource(R.string.chat_working) } + "…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        IconButton(onClick = onStop, modifier = Modifier.size(48.dp).testTag("working-stop")) {
+            Icon(Icons.Rounded.Stop, stringResource(R.string.chat_stop), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -1665,14 +2099,37 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
     var attachMenu by remember { mutableStateOf(false) }
     // Where the camera card grows from: the attach button it was picked under (the camera used to have its own button here).
     var attachBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    // The clipboard is read when Attach is tapped, never while composing (Android 10+ warns on every read).
+    var attachPicture by remember { mutableStateOf<com.past9.phoneaos.ui.ClipboardPicture?>(null) }
+    val attachContext = androidx.compose.ui.platform.LocalContext.current
     // The model chip follows the caret: it appears when he starts a message, not on an idle box.
     var focused by remember { mutableStateOf(false) }
+    // A focused field behind a hidden keyboard keeps the caret and the model chip alive: after the system Back hides
+    // the IME, both go together. The rule is a pure function so the JVM test can pin it (Robolectric never reports
+    // an IME inset).
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val ime = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+    var wasIme by remember { mutableStateOf(false) }
+    LaunchedEffect(ime) {
+        if (com.past9.phoneaos.ui.shouldClearFocus(wasIme, ime, focused)) focusManager.clearFocus(true)
+        wasIme = ime
+    }
+    // A sheet born from the composer covers the box it was opened from: dismiss the IME instead of leaving it under.
+    LaunchedEffect(attachMenu) {
+        if (attachMenu) {
+            keyboard?.hide()
+            focusManager.clearFocus(true)
+        }
+    }
     if (attachMenu) com.past9.phoneaos.ui.ChoiceSheet(Icons.Rounded.AttachFile, stringResource(R.string.chat_attach_title), stringResource(R.string.chat_attach_sub), listOfNotNull(
         com.past9.phoneaos.ui.SheetChoice("photo", stringResource(R.string.chat_attach_photo), stringResource(R.string.chat_attach_photo_sub), Icons.Rounded.Image),
         com.past9.phoneaos.ui.SheetChoice("cam", stringResource(R.string.chat_take_photo), "", Icons.Rounded.PhotoCamera),
         com.past9.phoneaos.ui.SheetChoice("doc", stringResource(R.string.chat_attach_document), stringResource(R.string.chat_attach_document_sub) + " " + stringResource(R.string.chat_doc_cap), Icons.Rounded.Description),
-        actions.onRecordings?.let { com.past9.phoneaos.ui.SheetChoice("rec", stringResource(R.string.chat_recordings), stringResource(R.string.chat_recordings_sub), Icons.Rounded.Mic) }),
-        onPick = { c -> attachMenu = false; when (c.id) { "photo" -> actions.onAttach(); "cam" -> actions.onCamera(attachBounds); "doc" -> actions.onAttachDoc(); else -> actions.onRecordings?.invoke() } }, onDismiss = { attachMenu = false })
+        actions.onRecordings?.let { com.past9.phoneaos.ui.SheetChoice("rec", stringResource(R.string.chat_recordings), stringResource(R.string.chat_recordings_sub), Icons.Rounded.Mic) },
+        // Photo is the likely choice, so it leads; the clipboard row is the conditional exception and comes last.
+        actions.onPasteImage?.let { attachPicture }?.let { com.past9.phoneaos.ui.SheetChoice("paste", stringResource(R.string.composer_paste_image), stringResource(R.string.composer_paste_image_sub), Icons.Rounded.ContentPaste) }),
+        onPick = { c -> attachMenu = false; when (c.id) { "paste" -> attachPicture?.let { actions.onPasteImage?.invoke(it.uri) }; "photo" -> actions.onAttach(); "cam" -> actions.onCamera(attachBounds); "doc" -> actions.onAttachDoc(); else -> actions.onRecordings?.invoke() } }, onDismiss = { attachMenu = false })
     // The box keeps its caret here, so the '@' word at the caret can be found and replaced (an outside change to the
     // draft, a dictation or a send, puts the caret at the end).
     // '@' offers the computer's projects (remote/Mentions.kt); only while linked to a computer, which routes the message.
@@ -1731,7 +2188,7 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp)) {
             Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(failed.text(androidx.compose.ui.platform.LocalContext.current), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.weight(1f))
-                if (onRetry != null) TextButton(onClick = onRetry) { Text(stringResource(R.string.ui_retry), style = MaterialTheme.typography.labelLarge) }
+                if (onRetry != null) TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) { Text(stringResource(R.string.ui_retry), style = MaterialTheme.typography.labelLarge) }
             }
         }
         // While a send is in flight the composer says when it gives up, so a long wait is never a silent one.
@@ -1753,7 +2210,37 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp).heightIn(min = 56.dp)) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, end = 6.dp)) {
-                    IconButton(onClick = { attachMenu = true }, modifier = Modifier.onGloballyPositioned { attachBounds = it.boundsInRoot() }) { Icon(Icons.Rounded.AttachFile, stringResource(R.string.chat_attach), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    // One clip for two gestures (audit D.2/D.6): a tap opens the attach sheet, a long press takes a
+                    // photo directly. The camera had a button of its own and lost it to keep the box clean; a gesture
+                    // gives the shortcut back without spending a pixel.
+                    Box(
+                        modifier = Modifier.size(com.past9.phoneaos.ui.MinTarget).clip(CircleShape).combinedClickable(
+                            onClickLabel = stringResource(R.string.chat_attach),
+                            onLongClickLabel = stringResource(R.string.chat_take_photo),
+                            onClick = {
+                                attachPicture = runCatching {
+                                    val board = attachContext.getSystemService(android.content.ClipboardManager::class.java)
+                                    com.past9.phoneaos.ui.clipboardPicture(board) { uri -> attachContext.contentResolver.getType(uri) }
+                                }.getOrNull()
+                                attachMenu = true
+                            },
+                            onLongClick = { actions.onCamera(attachBounds) },
+                        ).onGloballyPositioned { attachBounds = it.boundsInRoot() },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Rounded.AttachFile, stringResource(R.string.chat_attach), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    // Send and Stop are one state machine, hoisted so the keyboard's Send action takes the same path.
+                    val canSend = draft.isNotBlank() || attachments.isNotEmpty() || docs.isNotEmpty()
+                    val stopNow = working && !canSend && !sending && !waiting
+                    val normalTap: () -> Unit = {
+                        when {
+                            waiting || sending -> Unit
+                            canSend -> actions.onSend(draft)
+                            stopNow -> actions.onStop()
+                            else -> Unit
+                        }
+                    }
+                    // #72, decided: a send keeps the keyboard and the caret. Consecutive messages are the chat's
+                    // main use; the keyboard leaves with the drawer and the sheets (#42, #43), which own the exits.
                     // The chip sits on its own line above the words, so the words keep the full width of the box.
                     Column(Modifier.weight(1f).padding(vertical = if (chip != null) 8.dp else 16.dp)) {
                         if (chip != null) {
@@ -1765,13 +2252,16 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
                             // While the mic is on, what is in the box is only the live caption: faint and slanted until the whole take replaces it.
                             BasicTextField(shown, onField, textStyle = MaterialTheme.typography.bodyLarge.copy(color = if (listening) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, fontStyle = if (listening) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 6,
+                                // The keyboard's Send key sends exactly what the button would; nothing is sent while a
+                                // send is still in flight, and an empty box still offers Stop through the button.
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Send),
+                                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { if (canSend) normalTap() }),
                                 modifier = Modifier.fillMaxWidth().then(if (focusRequest != null) Modifier.focusRequester(focusRequest) else Modifier).onFocusChanged { focused = it.isFocused })
                         }
                     }
                     IconButton(onClick = actions.onMic) { Icon(if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic, if (listening) stringResource(R.string.chat_stop_listening) else stringResource(R.string.chat_speak), tint = if (listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
                     // The words stay in the box until the send is accepted; the caller empties it then (ui/Composer.kt).
                     // His message going out is never a reason he cannot send the next one: only the Send button's own progress moves.
-                    val canSend = draft.isNotBlank() || attachments.isNotEmpty() || docs.isNotEmpty()
                     // Swipe up on Send = "answer me with a voice note" (for walking). A tap sends as usual.
                     var lift by remember { mutableFloatStateOf(0f) }
                     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -1782,7 +2272,6 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
                     LaunchedEffect(voiceMode) { if (voiceMode) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
                     // One control, one state, one normal tap. TalkBack reads this same state, and an accessibility click
                     // takes this same path: it can never turn into a hidden voice reply.
-                    val stopNow = working && !canSend && !sending && !waiting
                     // A dictation still being written down, and a message already on its way, are not pressable at all:
                     // the box shows what it is waiting for, and no tap can send the wrong thing.
                     val sendEnabled = !waiting && !sending && (canSend || stopNow)
@@ -1794,14 +2283,6 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
                         canSend -> if (actions.onSendVoice != null) stringResource(R.string.chat_send) else stringResource(R.string.share_send)
                         stopNow -> stringResource(R.string.chat_stop)
                         else -> if (actions.onSendVoice != null) stringResource(R.string.chat_send) else stringResource(R.string.share_send)
-                    }
-                    val normalTap: () -> Unit = {
-                        when {
-                            waiting || sending -> Unit
-                            canSend -> actions.onSend(draft)
-                            stopNow -> actions.onStop()
-                            else -> Unit
-                        }
                     }
                     // While the finger lifts the Send control: what letting go now would do.
                     if (liftHint) Text(stringResource(R.string.chat_send_voice), style = MaterialTheme.typography.labelSmall,
@@ -1825,7 +2306,10 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
                                         val c = e.changes.firstOrNull { it.id == down.id } ?: break
                                         if (!c.pressed) break
                                         dy = down.position.y - c.position.y; lift = dy.coerceAtLeast(0f)
-                                        if (dy > 8f) c.consume()
+                                        // A sideways flick belongs to the button too: it must never reach the drawer
+                                        // gesture and drag the sidebar open under a finger that is on Send (#66).
+                                        val dx = c.position.x - down.position.x
+                                        if (dy > 8f || kotlin.math.abs(dx) > viewConfiguration.touchSlop) c.consume()
                                     }
                                 } finally { lift = 0f }
                                 val voice = actions.onSendVoice
@@ -1835,7 +2319,7 @@ fun MessageComposer(draft: String, onDraft: (String) -> Unit, working: Boolean, 
                         contentAlignment = Alignment.Center) {
                         val bg = if (voiceMode) MaterialTheme.colorScheme.tertiary else if (canSend || working || sending) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest
                         val tint = if (voiceMode) MaterialTheme.colorScheme.onTertiary else if (canSend || working || sending) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                        Box(Modifier.size(44.dp).clip(if (working && !canSend && sending.not()) RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.sm) else CircleShape).background(bg), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(com.past9.phoneaos.ui.MinTarget).clip(if (working && !canSend && sending.not()) RoundedCornerShape(com.past9.phoneaos.ui.theme.Radius.sm) else CircleShape).background(bg), contentAlignment = Alignment.Center) {
                             when {
                                 voiceMode -> Icon(Icons.Rounded.Headphones, null, tint = tint, modifier = Modifier.size(20.dp))
                                 // Words in the box: Send, always, even while the agent is busy or another message is on its way.

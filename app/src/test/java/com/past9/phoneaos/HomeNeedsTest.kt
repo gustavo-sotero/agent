@@ -43,8 +43,8 @@ class HomeNeedsTest {
         val all = Needs.needs(items, tasks)
         assertEquals(listOf("approval", "question", "question", "question", "blocked"), all.map { it.kind })
         assertEquals("Send the quote to the client", need("q1").title)
-        // An approval and a question open the chat at that very card.
-        assertEquals(NeedTarget.ChatAt(1), Needs.target(need("q1"), items, tasks))
+        // An approval opens the approvals queue (the same rows the drawer counts); a question opens the chat at that card.
+        assertEquals(NeedTarget.Approvals, Needs.target(need("q1"), items, tasks))
         assertEquals(NeedTarget.ChatAt(2), Needs.target(need("q2"), items, tasks))
         // A helper's card lives in the chat too; the card knows which helper asks.
         assertEquals("h1", need("q3").helper)

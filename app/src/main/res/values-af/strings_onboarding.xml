@@ -248,4 +248,14 @@
     <string name="data_sub_opencode_line">Plak jou OpenCode-sleutel en jou agent loop op jou OpenCode-plan.</string>
     <string name="data_sub_antigravity_plan">Gratis of Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI loop in die program op jou Google-rekening.</string>
+    <string name="stuck_title">Vas werk</string>
+    <string name="stuck_count">%1$d wag vir \'n hand</string>
+    <string name="stuck_all_clear">Niks is vas nie</string>
+    <string name="stuck_fix_all">Maak alles reg</string>
+    <string name="stuck_fix_failed">Dit het dit nie uitgeklaar nie. Probeer weer.</string>
+    <string name="stuck_focus">’n Fokussessie wat niemand gestop het nie</string>
+    <string name="stuck_snooze">\'n Sluimer wat gekom het</string>
+    <string name="stuck_routine">’n Roetine wat halfpad opgehou het</string>
+    <string name="stuck_helper">\'n Helper wie se proses weg is</string>
+    <string name="stuck_loading">Kontroleer tans wat nog loop …</string>
 </resources>

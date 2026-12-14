@@ -26,7 +26,7 @@ class FocusStartTool(private val context: Context) : Tool {
 
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val db = App.graph(context).db
-        db.focus().running()?.let {
+        FocusAlarms.current(context)?.let {
             return JSONObject().put("error", "A session is already running.").toString()
         }
         val label = input.optString("label").trim()
@@ -54,7 +54,7 @@ class FocusExtendTool(private val context: Context) : Tool {
         val db = App.graph(context).db
         return when (FocusActions(context).extend()) {
             ExtendOutcome.Extended -> {
-                val row = db.focus().running()
+                val row = FocusAlarms.current(context)
                 JSONObject().put("ok", true)
                     .put("planned_min", row?.plannedMin ?: 0)
                     .put("ends_at", row?.let { FocusPlan.endAt(it) } ?: JSONObject.NULL)
@@ -77,7 +77,7 @@ class FocusStatusTool(private val context: Context) : Tool {
 
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val db = App.graph(context).db
-        val row = db.focus().running() ?: return JSONObject().put("state", "idle").toString()
+        val row = FocusAlarms.current(context) ?: return JSONObject().put("state", "idle").toString()
         val now = System.currentTimeMillis()
         val state = FocusPlan.state(row, now)
         return JSONObject()

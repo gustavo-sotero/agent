@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- MainActivity, services, notifications, triggers, runtime (UI-only lines) -->
+    <string name="date_today">Today</string>
+    <string name="date_yesterday">Yesterday</string>
     <string name="main_account_already_connected">That %1$s account was already connected, so nothing changed.</string>
     <string name="main_composio_unreachable">Couldn\'t reach Composio: %1$s</string>
     <string name="main_helper_model">Helper model</string>

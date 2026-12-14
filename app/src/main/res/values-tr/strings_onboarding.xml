@@ -249,4 +249,14 @@
     <string name="data_sub_opencode_line">OpenCode anahtarını yapıştır; ajanın OpenCode planında çalışsın.</string>
     <string name="data_sub_antigravity_plan">Ücretsiz veya Google AI</string>
     <string name="data_sub_antigravity_line">Antigravity CLI, Google hesabınla uygulamanın içinde çalışır.</string>
+    <string name="stuck_title">Sıkışmış iş</string>
+    <string name="stuck_count">%1$d yardım bekliyorum</string>
+    <string name="stuck_all_clear">Hiçbir şey sıkışmış değil</string>
+    <string name="stuck_fix_all">Tümünü düzelt</string>
+    <string name="stuck_fix_failed">Bu durumu netleştirmedi. Tekrar deneyin.</string>
+    <string name="stuck_focus">Kimsenin durdurmadığı bir odaklanma seansı</string>
+    <string name="stuck_snooze">Zamanı gelen bir erteleme</string>
+    <string name="stuck_routine">Yarı yolda bırakılan bir rutin</string>
+    <string name="stuck_helper">Süreci biten bir yardımcı</string>
+    <string name="stuck_loading">Hâlâ neyin çalıştığı kontrol ediliyor…</string>
 </resources>

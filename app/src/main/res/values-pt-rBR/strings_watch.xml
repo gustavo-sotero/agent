@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_pair_allow_camera">Permitir que a câmera leia</string>
+    <string name="watch_pair_code">Código no relógio</string>
+    <string name="watch_pair_intro">Abra o app Agent no relógio. Ele mostra um código: escaneie, ou digite abaixo.</string>
+    <string name="watch_pair_not_found">Nenhum relógio respondeu. Veja se ele está por perto e mostrando a tela de pareamento.</string>
+    <string name="watch_pair_pair">Parear</string>
+    <string name="watch_pair_paired_with">Pareado com %1$s</string>
+    <string name="watch_pair_row">Pareie um relógio Wear OS com este telefone</string>
+    <string name="watch_pair_synced">O relógio segue o nome do agente, o mascote, a cor, o idioma e a voz que você define neste telefone.</string>
+    <string name="watch_pair_title">Relógio</string>
+    <string name="watch_pair_unpair">Desparear</string>
+    <string name="watch_problem_link">Ligue o Bluetooth e veja se o relógio aparece como conectado no app Galaxy Wearable ou Wear OS. Se acabou de configurar, dê um minuto. Estar no mesmo Wi-Fi também funciona.</string>
+    <string name="watch_problem_link_title">Nenhum relógio conectado a este telefone</string>
+    <string name="watch_problem_play">Os relógios se pareiam pelos serviços do Google Play, que este telefone não tem ou tem desligados. Atualize ou ative e tente de novo.</string>
+    <string name="watch_problem_play_title">Faltam os serviços do Google Play</string>
+    <string name="watch_problem_profile">Você está usando o app Agent dentro de um perfil de trabalho ou Pasta Segura. Relógios só falam com o perfil principal. Feche este, abra o app Agent na tela inicial normal e pareie por lá.</string>
+    <string name="watch_problem_profile_title">Esta cópia do app não alcança um relógio</string>
+    <string name="watch_problem_said">O relógio recusou. Confira o código na tela dele.</string>
+    <string name="watch_problem_said_title">Isso não funcionou</string>
+    <string name="watch_problem_silent">O relógio está conectado mas não respondeu. Deixe a tela de pareamento aberta com a tela ligada, garanta que telefone e relógio estão no mesmo Wi-Fi e tente de novo.</string>
+    <string name="watch_problem_silent_title">O relógio não respondeu</string>
+    <string name="watch_problem_wifi">Ele não respondeu por Bluetooth e este telefone não está no Wi-Fi. Conecte-se ao mesmo Wi-Fi do relógio, deixe a tela de pareamento aberta no relógio e tente de novo.</string>
+    <string name="watch_problem_wifi_title">O relógio não respondeu</string>
+    <string name="watch_sheet_camera_why">A câmera lê o código no relógio. Você também pode digitá-lo abaixo.</string>
+    <string name="watch_sheet_failed">Não foi possível parear</string>
+    <string name="watch_sheet_hint">Mantenha de 10 a 20 cm. Toque para focar.</string>
+    <string name="watch_sheet_or_type">Ou digite o código do relógio</string>
+    <string name="watch_sheet_paired_body">Seu relógio está pareado e pronto.</string>
+    <string name="watch_sheet_pairing">Pareando</string>
+    <string name="watch_sheet_pairing_body">Falando com o relógio. Mantenha a tela de pareamento aberta.</string>
+    <string name="watch_sheet_paste">Colar</string>
+    <string name="watch_sheet_retry">Tentar de novo</string>
+    <string name="watch_sheet_step_bluetooth">Alcançando o relógio por Bluetooth</string>
+    <string name="watch_sheet_step_wifi">Tentando Wi-Fi</string>
+    <string name="watch_sheet_title">Pareie seu relógio</string>
+    <string name="watch_sheet_torch">Lanterna</string>
+</resources>

@@ -157,6 +157,12 @@
         <item quantity="other">Ativar para %1$s? Confirme que são números de teste, não o seu número principal.</item>
     </plurals>
     <string name="ui_helper_lost">Perdido</string>
+    <string name="helpers_lost_queued">Perdeu o lugar na fila há %1$s</string>
+    <string name="helpers_lost_not_listed">Perdido: não está na lista do que está em andamento lá, %1$s depois da última atualização</string>
+    <string name="helpers_lost_no_word_from">Perdido: sem notícias de %1$s por %2$s</string>
+    <string name="helpers_lost_nothing">Perdido: nada dele por %1$s</string>
+    <string name="helpers_lost_owner_gone">Perdido: o computador que o executava não o tem mais</string>
+    <string name="helpers_dismissed_here">Dispensado neste telefone</string>
     <string name="ui_helper_not_working">Não está trabalhando</string>
     <string name="ui_project_eyebrow">PROJETO</string>
     <string name="ui_go_to_chat">Ir para o chat</string>
@@ -320,7 +326,7 @@
     <string name="voice_status_muted">%1$s, você está sem som</string>
     <string name="voice_route_earpiece">Fone de ouvido do aparelho</string>
     <string name="voice_route_earphones">Fones de ouvido</string>
-    <string name="voice_route_headset">Headset</string>
+    <string name="voice_route_headset">Fone</string>
     <string name="voice_route_hearing_aid">Aparelho auditivo</string>
     <string name="voice_route_speaker">Alto-falante</string>
     <string name="voice_or_say_it">Ou é só falar</string>
@@ -493,7 +499,7 @@
     <string name="screen_idle_line">Quando %1$s usar um app em segundo plano, você pode assistir aqui.</string>
     <string name="screen_picture_cd">A tela em segundo plano</string>
     <string name="screen_waiting_picture">Aguardando a imagem</string>
-    <string name="screen_enter">Enter</string>
+    <string name="screen_enter">Abrir</string>
     <string name="screen_type">Digitar</string>
     <string name="screen_save_learned">Salvar como app aprendido</string>
     <string name="screen_on_my_screen">Na minha tela</string>
@@ -766,8 +772,8 @@
     <string name="routing_sheet_line">Escolha a conta e o modelo para este trabalho. Os ajudantes continuam escolhendo o próprio.</string>
     <string name="routing_reset">Usar o padrão</string>
     <string name="routing_no_accounts">Salve primeiro uma chave de API de um provedor, e ela aparecerá aqui.</string>
-    <string name="settings_spoken_alerts">Spoken alerts</string>
-    <string name="settings_morning_summary">Morning summary</string>
+    <string name="settings_spoken_alerts">Alertas falados</string>
+    <string name="settings_morning_summary">Resumo da manhã</string>
     <string name="ui_action_failed">Essa ação não funcionou. Tente de novo.</string>
     <string name="ui_undo_conflict">Tarde demais para desfazer: isso mudou de novo.</string>
     <string name="undo_removed">%1$s removido.</string>
@@ -799,6 +805,9 @@
     <string name="chat_search_history">Pesquisar nesta conversa</string>
     <string name="chat_search_empty">Nenhuma mensagem corresponde.</string>
     <string name="chat_search_more">Mostrando os primeiros 50 resultados.</string>
+<string name="chat_search_partial">Só as mensagens já carregadas são pesquisadas aqui.</string>
+<string name="chat_search_everything">Pesquisar na conversa inteira</string>
+<string name="chat_search_whole">Resultados de todas as mensagens, não só das carregadas.</string>
     <string name="chat_response_actions">Ações da mensagem</string>
     <string name="chat_regenerate">Gerar novamente</string>
     <string name="chat_message_not_loaded">Essa mensagem não está neste telefone.</string>
@@ -864,7 +873,7 @@
     <string name="chat_you_said">Você disse: “%1$s”</string>
     <string name="chat_call_secs">%1$d s</string>
     <string name="chat_call_mins">%1$d min</string>
-    <string name="chat_live_handoffs">%1$d hand-offs</string>
+    <string name="chat_live_handoffs">%1$d passagens de turno</string>
     <string name="chat_call_messages">%1$d mensagens</string>
     <string name="people_no_entry">Nenhum registro ainda</string>
     <string name="people_spoke_today">Conversaram hoje</string>
@@ -1532,4 +1541,43 @@
         <item quantity="one">%1$d lembretes aqui</item>
         <item quantity="other">%1$d lembretes aqui</item>
     </plurals>
+    <string name="rt_turn_stalled">A IA parou de responder, então interrompi esta rodada. Tente novamente.</string>
+    <string name="rt_turn_stalled_repeated">A IA repetiu o mesmo passo (%1$s), então interrompi esta rodada. Tente novamente.</string>
+    <string name="rt_turn_too_long">Esta rodada demorou demais, então eu a interrompi. Tente novamente.</string>
+    <string name="chat_resend">Enviar de novo</string>
+    <string name="chat_quote">Citar</string>
+    <string name="chat_turn_deleted">Mensagem apagada</string>
+    <string name="chat_turn_busy">Espere a rodada atual terminar.</string>
+    <string name="chat_delete">Apagar</string>
+    <!-- English fallback: the shell, person states and an unknown deep link (allowlisted in scripts/translation-allowlist.txt). -->
+    <string name="shell_empty_title">Nada est? aberto</string>
+    <string name="shell_empty_line">A pilha de telas ficou vazia. Recarregar leva voc? de volta ? conversa.</string>
+    <string name="person_missing_title">Esta pessoa n?o est? aqui</string>
+    <string name="person_missing_line">A linha foi removida, aqui ou pelo agente. Nada foi aberto.</string>
+    <string name="person_corrupt_title">N?o foi poss?vel abrir esta pessoa</string>
+    <string name="person_corrupt_line">A linha ainda est? no telefone, mas a c?pia selada n?o pode ser lida. Nada foi apagado.</string>
+    <string name="open_unknown">Este link pede uma tela que este app n?o tem: %1$s</string>
+    <string name="chat_edit">Editar</string>
+    <string name="chat_edit_title">Editar mensagem</string>
+    <string name="chat_edit_hint">O que você quis dizer</string>
+    <string name="chat_reply_hint">Digite uma resposta</string>
+    <string name="chat_collapse">Recolher</string>
+    <string name="chat_expand">Expandir</string>
+    <string name="chat_refining">Refinando</string>
+    <string name="chat_replace_confirm">Substituir</string>
+    <string name="chat_replace_turn">Substituir este turno?</string>
+    <string name="chat_replace_turn_line">Tudo o que o seu agente respondeu depois desta mensagem vai junto, e não dá para trazer de volta. Apagar pelo menu ainda pode ser desfeito; isto não.</string>
+    <plurals name="chat_replace_turn_count">
+        <item quantity="one">%1$d resposta abaixo desta mensagem vai ser apagada.</item>
+        <item quantity="other">%1$d respostas abaixo desta mensagem v?o ser apagadas.</item>
+    </plurals>
+    <string name="chat_retry_short">Tentar de novo</string>
+    <string name="chat_send_failed_body">Abra a conversa para tentar de novo. Suas palavras continuam lá.</string>
+    <string name="chat_send_failed_title">Sua mensagem não foi enviada</string>
+    <string name="chat_sent_as_heard">Enviado como ouvi</string>
+    <string name="focus_minutes_range">Um bloco dura de 5 a 120 minutos</string>
+    <string name="lists_deleted">Lista apagada.</string>
+    <string name="lists_item_deleted">Item apagado.</string>
+    <string name="tasks_deleted">Tarefa apagada.</string>
+    <string name="chat_send_failed_named">Sua mensagem para %1$s não foi enviada. Abra a conversa para tentar de novo.</string>
 </resources>

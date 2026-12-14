@@ -1,5 +1,7 @@
 package com.past9.phoneaos.ui
 
+import android.content.res.Resources
+import com.past9.phoneaos.R
 import com.past9.phoneaos.data.ChatItem
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -153,17 +155,23 @@ object HelperLive {
         else -> "lost"
     }
 
-    /** Why a row that says working is not at work, in words he can act on. */
-    fun lostBecause(h: HelperView, at: Long = now()): String {
+    /**
+     * Why a row that says working is not at work, in words he can act on.
+     *
+     * [res] is the reason a helper's sentence can be in Portuguese: the phone writes the sentence into the row's
+     * `endReason`, so it has to be built while the row is written, not only while it is drawn (audit pass 4,
+     * step 29). The sentence already stored is returned as it is: it is what the row said when it ended.
+     */
+    fun lostBecause(h: HelperView, res: Resources, at: Long = now()): String {
         val said = runCatching { JSONObject(h.item.meta).optString("endReason") }.getOrDefault("")
         if (said.isNotBlank()) return said
         val beat = lastMove(h)
         val device = h.runsOn.ifBlank { h.runOn }
         return when {
-            h.queued && at - queuedSince(h) > QUEUED_MS -> "Lost its place in the line ${spanLabel(at - queuedSince(h))} ago"
-            listed(h, at) == false -> "Lost: not on the list of what is working there, ${spanLabel(at - beat)} after it last moved"
-            deviceLive(h.runOn, at) == false && device.isNotBlank() -> "Lost: no word from $device for ${spanLabel(at - beat)}"
-            else -> "Lost: nothing from it for ${spanLabel(at - beat)}"
+            h.queued && at - queuedSince(h) > QUEUED_MS -> res.getString(R.string.helpers_lost_queued, spanLabel(res, at - queuedSince(h)))
+            listed(h, at) == false -> res.getString(R.string.helpers_lost_not_listed, spanLabel(res, at - beat))
+            deviceLive(h.runOn, at) == false && device.isNotBlank() -> res.getString(R.string.helpers_lost_no_word_from, device, spanLabel(res, at - beat))
+            else -> res.getString(R.string.helpers_lost_nothing, spanLabel(res, at - beat))
         }
     }
 
@@ -176,12 +184,12 @@ object HelperLive {
      * recent rows, the helpers working now and the open cards, so an old helper that ended is never in a list again).
      * A computer that no longer has the row at all ([deviceMeta] null) means the run is lost here.
      */
-    fun reconciled(h: HelperView, deviceMeta: JSONObject?, at: Long = now()): ChatItem? {
+    fun reconciled(h: HelperView, deviceMeta: JSONObject?, res: Resources, at: Long = now()): ChatItem? {
         val mine = runCatching { JSONObject(h.item.meta) }.getOrDefault(JSONObject())
         if (deviceMeta == null) {
             if (h.state != "working") return null
             val m = JSONObject(mine.toString())
-            m.put("state", "lost").put("endReason", "Lost: the computer that ran it no longer has it")
+            m.put("state", "lost").put("endReason", res.getString(R.string.helpers_lost_owner_gone))
                 .put("endedAt", lastMove(h).coerceAtLeast(1L).coerceAtMost(at)).put("reaped", at)
             m.remove("now")
             return h.item.copy(meta = m.toString())
@@ -206,12 +214,12 @@ object HelperLive {
      * list shows it again. Null when the row is not a helper or has already ended. A live owner that later sends a
      * fresher row replaces this, like any other write-back.
      */
-    fun dismissed(row: ChatItem, at: Long = now()): ChatItem? {
+    fun dismissed(row: ChatItem, res: Resources, at: Long = now()): ChatItem? {
         if (row.kind != "helper") return null
         val m = runCatching { JSONObject(row.meta) }.getOrDefault(JSONObject())
         val state = m.optString("state")
         if (state != "working" && state != "interrupted" && state.isNotBlank()) return null
-        m.put("state", "stopped").put("endReason", "Dismissed on this phone").put("endedAt", at).put("dismissed", at)
+        m.put("state", "stopped").put("endReason", res.getString(R.string.helpers_dismissed_here)).put("endedAt", at).put("dismissed", at)
         m.remove("now")
         return row.copy(meta = m.toString())
     }
@@ -224,11 +232,11 @@ object HelperLive {
      * own copy only; a live owner that later sends a fresher row replaces this (RemoteSession.putChat), so
      * replication is never fought. [at] is the moment of the check.
      */
-    fun reapPlan(rows: List<HelperView>, at: Long = now()): List<Reap> = rows
+    fun reapPlan(rows: List<HelperView>, res: Resources, at: Long = now()): List<Reap> = rows
         .filter { it.state == "working" && it.endedAt <= 0 && !isLive(it, at) }
         .map { h ->
             val m = runCatching { JSONObject(h.item.meta) }.getOrDefault(JSONObject())
-            val why = lostBecause(h, at)
+            val why = lostBecause(h, res, at)
             m.put("state", if (h.queued) "stopped" else "lost")
                 .put("endReason", why)
                 .put("endedAt", lastMove(h).coerceAtLeast(1L).coerceAtMost(at))

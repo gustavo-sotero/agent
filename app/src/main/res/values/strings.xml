@@ -8,4 +8,11 @@
     <string name="answer_order_unavailable">%1$s has not answered the latest check from this phone; using the next device</string>
     <string name="answer_order_answering">%1$s is answering: %2$s.</string>
     <string name="answer_order_tied">Order has tied positions; using pairing order, then device id.</string>
+    <string name="shell_empty_title">Nothing is open</string>
+    <string name="shell_empty_line">The screen stack came up empty. Reloading takes you back to the chat.</string>
+    <string name="person_missing_title">This person is not here</string>
+    <string name="person_missing_line">The row was removed, here or by the agent. Nothing was opened.</string>
+    <string name="person_corrupt_title">This person could not be opened</string>
+    <string name="person_corrupt_line">The row is still on the phone, but its sealed copy cannot be read. Nothing was deleted.</string>
+    <string name="open_unknown">This link asks for a screen this app does not have: %1$s</string>
 </resources>
