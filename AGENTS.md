@@ -1,19 +1,21 @@
 # AGENTS.md — Agent
 
-> Scope: root only (`app`, `wear`, `wearproto`, `watchface/*`, `host`, `scripts`, `tools`). Generated from repo evidence on 2026-11-28; refresh when manifests, configs or structure change.
+> Scope: root only (`app`, `wear`, `wearproto`, `watchface/*`, `host`, `scripts`, `tools`). Generated from repo evidence on 2026-12-07; refresh when manifests, configs or structure change.
 > Core + skill routing: `CORE.md` — read it first if your harness does not load it automatically. This file is the detail; it is not repeated there.
 > Budget: ≤24 KB / ≤200 lines. One fact per bullet (≤2 lines). Detail lives in `docs/` and is linked, not copied.
 
 ## 1. Project overview
 
-Agent is an Android app (`com.past9.phoneaos`) that runs an autonomous agent on the phone: a WebView browser, a wiki-style memory, routines, cards/answers, voice, a day surface (tasks, reminders, habits, focus, day plan, inbox, geofenced places), and tools for apps, machines and files. Sideloaded (not Play), MIT, no account or project server — the user brings an API key or a ChatGPT/Claude subscription. The phone can also pair with a computer that runs the brain, with the phone as its window. Real entry points: `App.kt` (process-wide `Graph`), `MainActivity.kt` (Compose NavHost), `agent/AgentRuntime.kt` (turn orchestration) and `agent/AgentLoop.kt` (provider-neutral model/tool loop).
+Agent is an Android app (`com.past9.phoneaos`) that runs an autonomous agent on the phone: a WebView browser, a wiki-style memory, routines, cards/answers, voice, a day surface (tasks, reminders, habits, focus, day plan, lists, calendar, approvals, capture, inbox, geofenced places), an Activity log, and tools for apps, machines and files. Sideloaded (not Play), MIT, no account or project server — the user brings an API key or a ChatGPT/Claude subscription. The phone can also pair with a computer that runs the brain, with the phone as its window. Real entry points: `App.kt` (process-wide `Graph`), `MainActivity.kt` (Compose NavHost), `agent/AgentRuntime.kt` (turn orchestration) and `agent/AgentLoop.kt` (provider-neutral model/tool loop).
+
+- **State on 2026-12-07:** `main` is at 0.15.83 (versionCode 186); 394 modified files and 119 new ones sit uncommitted — the 2026-12-04/05 batches are delivered but the PR and manual checks are pending (`TODO.md`). The family/household, capability and personal-VPS specs under `docs/specs/` are proposals, not implemented.
 
 ## 2. Stack & languages
 
 - Kotlin 2.2.10 (`gradle/libs.versions.toml`), JDK 17 source/target, Android Gradle Plugin 9.1.1, Gradle wrapper 9.3.1 (`gradle/wrapper/gradle-wrapper.properties`).
 - Android: compileSdk 37, minSdk 28, targetSdk 28 for the phone and abiFilters `arm64-v8a` (`app/build.gradle.kts`); the watch module is minSdk 30 / targetSdk 36 (`wear/build.gradle.kts`).
 - UI: Jetpack Compose BOM 2026.09.00, Material 3 1.5.0-alpha29, Navigation Compose 2.8.9, Coil 2.7.0, Compose Material icons extended.
-- Persistence: Room 2.7.0 with KSP (`data/Db.kt`, schema versions 1–7 in `app/schemas/com.past9.phoneaos.data.AppDb/`), DataStore Preferences 1.1.7, `EncryptedSharedPreferences` via security-crypto 1.1.0 for keys.
+- Persistence: Room 2.7.0 with KSP (`data/Db.kt`, schema versions 1–12 in `app/schemas/com.past9.phoneaos.data.AppDb/`), DataStore Preferences 1.1.7, `EncryptedSharedPreferences` via security-crypto 1.1.0 for keys.
 - Platform: WorkManager 2.10.0 (background work), OkHttp 4.10.0 (model providers + tests' MockWebServer), androidx.webkit 1.18.0, ML Kit text-recognition 16.0.1 (OCR), CameraX 1.4.2 + zxing core 3.5.3 (camera and QR pairing), Shizuku 13.1.5 (hidden-display screen control).
 - Remote/machines: sshj 0.39.0 + BouncyCastle 1.80 (SSH machines), sherpa-onnx AAR 2.0.1 from GitHub (wake word), Play Services Wearable 19.0.0 + local `:wearproto`.
 - Platform clients: Play Services location 21.3.0 + `kotlinx-coroutines-play-services` (geofences), androidX credentials 1.5.0 + googleid 1.1.1 (`libs.versions.toml`).
@@ -22,17 +24,18 @@ Agent is an Android app (`com.past9.phoneaos`) that runs an autonomous agent on 
 
 ## 3. Repository structure
 
-- `app/` — the phone app: `src/main/java/com/past9/phoneaos/` (Kotlin), `src/main/res/` (strings, ~55 locales), `src/main/assets/` (runtime assets, wake-word model), `src/test/` (JVM tests), `src/androidTest/` (one device test), `schemas/` (Room JSON).
+- `app/` — the phone app: `src/main/java/com/past9/phoneaos/` (Kotlin), `src/main/res/` (strings, ~55 locales), `src/main/assets/` (cards, runtime, wake-word model, `openui-prompt.txt`, `screen-blocklist.txt`), `src/test/` (JVM tests), `src/androidTest/` (one device test), `schemas/` (Room JSON).
 - `wear/` — Wear OS app: Compose screens (`ui/`), `AgentTile.kt`, `AgentComplication.kt`, pairing/relay to the phone.
 - `wearproto/` — protocol shared by phone and watch (`Wire.kt`, `Call.kt`, `Pairing.kt`, `gesture/`), used by both apps.
 - `watchface/still|orb|data` — three Watch Face Format faces, resources only; Gradle projects `:facestill`, `:faceorb`, `:facedata`.
 - `host/` — `agent-host.mjs`, a dependency-free Node background service that runs helper jobs on a PC/server; tests in `host/test/`.
-- `docs/` — day-feature docs (`features.md`, `reminders.md`, `places.md`), `docs/upstream.md` (fork point and the four-command sync), UI-audit reports, `docs/plans/` with finished plans under `docs/plans/history/`, plus the GitHub Pages site (`index.html`, images, demos); `docs/wear/v2/` is a design/asset folder.
+- `docs/` — day-feature docs (`features.md`, `reminders.md`, `places.md`), `docs/upstream.md`, `docs/specs/` (family/household, capability and personal-VPS proposals), dated analyses (`openbot-analysis-2026-12-06.md`, `personal-agents-gap-2026-12-07.md`, `vps-*-2026-12-07.md`), UI-audit reports, `docs/plans/` with finished plans under `docs/plans/history/`, plus the GitHub Pages site; `docs/wear/v2/` is a design/asset folder.
 - `scripts/` — translation checker and its test, live voice proof script, allowlist.
 - `tools/` — runtime pack builder, APK signature check, call/WhatsApp script checks, prompt generators, watch-face renderer, `upstream-sync.sh` with its test script and baseline file, fake Node/LLM test doubles (`tools/fake-node/`).
 - `.github/` — upstream's `workflows/secret-scan.yml` (gitleaks) and `tools/hooks/pre-commit`, kept as files, not installed; no build, test or release workflow.
 - `gradle/` — version catalog (`libs.versions.toml`) and wrapper.
 - `app/src/main/java/.../` packages: `agent` (loop/providers/models), `tools` (one file per domain), `data` (Room, settings, profiles, transfers), `ui` (screens, cards, composer, theme), `browser` (WebView + foreground service), `remote` (pairing, RPC, media), `voice` (dictation, calls), `triggers` (routines, reminders, watchers), `system` (services, permissions, locale, identity), `machines` (SSH), `connections` (Composio), plus `cards`, `media`, `assist`, `wakeword`, `wear` (relay), `automation`, `camera`, `screen`, `miniapps`, `people`, `share` (share sheet), `handoff`, `runtime`, `wakeup`, `docs` (PDF layout), and the day features `focus`, `habits`, `inbox`, `places`, `plan`.
+- Newer packages since 0.15.8x: `tasks` (complete/explain/repeat), `calendar` (`CalendarPlan.kt`), `capture` (widget, shortcut, voice), `paypal`, `vaultgate` (upstream vault gate), plus `tools/ListTools.kt` for lists.
 
 ## 4. Architecture & key flows
 
@@ -43,6 +46,8 @@ Agent is an Android app (`com.past9.phoneaos`) that runs an autonomous agent on 
 - Day features share one shape: a pure engine with no Android (`plan/DayPlan.kt`, `habits/HabitPlan.kt` + `habits/HabitSchedule.kt`, `places/Plan.kt` `GeofencePlan`, `inbox/InboxRules.kt`, `focus/FocusPlan.kt`), a thin shell (`ui/screens/`, `triggers/` alarms, `places/GeofenceReceiver.kt`, `share/ShareActivity.kt`) and tools in `tools/`.
 - Remote mode: `remote/` pairs with a computer over pinned TLS, mirrors chats/tasks/memory through `/v1/rpc` into `linked.db`, and serves card media by opaque token (`remote/MediaServe.kt`); the contract work is logged in `PROGRESS-D.md` (points at the desktop repo's `docs/devices-protocol.md`).
 - Watch: `wear/` relays every request to the phone over the Wearable Data Layer using the paths in `wearproto/`; it holds no account, key, model or memory (`docs/wear.md`).
+- App self-knowledge: `agent/AgentRuntime.kt` writes the capability prompt by hand (`systemPrompt`, line 513) from the tool registry (`tools()`, line 380); the same self-description is repeated in `assist/LiveAssistCore.kt` (live voice), `voice/CallController.kt` (phone calls) and `assist/ScreenContext.kt:232` (assistant sheet), so nothing fails when the text goes stale.
+- Activity, repair and reply: `ui/screens/ActivityScreen.kt` lists routines, watchers, inbox triage and overnight runs; Settings → Background offers a "Stuck work" repair (`system/Stuck.kt`) for zombie focus, overdue snooze, parked routine and orphaned helper; `system/ReplyReceiver.kt` replies from a completion notification.
 
 ## 5. Conventions & patterns
 
@@ -56,6 +61,7 @@ Agent is an Android app (`com.past9.phoneaos`) that runs an autonomous agent on 
 - Nothing blocking runs in a composable body or `remember {}`: routes load off-main through `ui/Loads.kt`, screens draw what they were handed (`docs/screen-performance.md`).
 - Work plans live in `docs/plans/<slug>-<date>.md`; finished ones move to `docs/plans/history/` as a git rename (e.g. `docs/plans/history/backlog-2026-11-24.md`).
 - Secrets never live in code: API keys sit in `EncryptedSharedPreferences`, machine credentials encrypted on the phone (`README.md`).
+- The app must know itself: adding, renaming or removing a tool or capability updates, in the same change, the prompt in `agent/AgentRuntime.kt:524`, the voice variants (`assist/LiveAssistCore.kt`, `voice/CallController.kt`, `assist/ScreenContext.kt:232`) and `docs/features.md` — including what is UI-only and what the app cannot do; `PromptCoverageTest` is the pending gate (`TODO.md`).
 
 ## 6. Commands & workflows
 
@@ -124,12 +130,13 @@ No install/lint/format/typecheck/deploy command is defined: there is no `package
 
 ## 8. Testing & quality gates
 
-- Layout: 300 JVM test files in `app/src/test/java/com/past9/phoneaos/`, written as JUnit4 + Robolectric; 44 of them capture Roborazzi screenshots, recorded in light and dark. One instrumented test: `app/src/androidTest/.../CrossOriginIsolationDeviceTest.kt` (needs a real WebView on a device/emulator).
+- Layout: 400 JVM test files in `app/src/test/java/com/past9/phoneaos/`, written as JUnit4 + Robolectric; 53 of them capture Roborazzi screenshots, recorded in light and dark. One instrumented test: `app/src/androidTest/.../CrossOriginIsolationDeviceTest.kt` (needs a real WebView on a device/emulator).
 - Run: `./gradlew testDebugUnitTest` for everything host-side; `./gradlew :app:connectedDebugAndroidTest` for the device test. Roborazzi recording is enabled by `roborazzi.test.record=true` in the build file.
 - Robolectric setup: `isIncludeAndroidResources = true`, `robolectric.graphicsMode=NATIVE`, `pixelCopyRenderMode=hardware`, 3 GB heap (`app/build.gradle.kts`).
 - Translation gate: `python3 scripts/check-translations.py` plus `scripts/test_check_translations.py`; unit tests run the same check (`README.md`).
 - Host tests: `host/test/host.test.mjs` uses `node:test` and a fake Claude binary; no documented run command and no npm script.
 - CI is upstream's `.github/workflows/secret-scan.yml` (gitleaks on push) and nothing else: no build, test or release workflow, and no coverage gate, ktlint/detekt/spotless configuration — a change is "done" when `testDebugUnitTest` is green and the diff was reviewed.
+- Windows baseline: this checkout carries a known set of environment-dependent failures (handoff, machines, swipe, runtime packs; the count moves, see `TODO.md`); treat any new failing class as a regression rather than counting the baseline.
 
 ## 9. Git & contribution rules
 
@@ -147,6 +154,7 @@ No install/lint/format/typecheck/deploy command is defined: there is no `package
 - Commands that change a machine ask first unless the user opts out (`README.md`, `machines/`).
 - Geofenced places depend on Play Services with no fallback: a phone without it shows "Unavailable" (`docs/places.md`, decision 15).
 - Dictation sends the whole take's refined text rather than the live caption — `docs/dictation-whole-audio.md`.
+- The brain stays on the phone (spec decision D2): the family/house household server (`server/`) and the personal VPS (`server-personal/`) are proposals in `docs/specs/` — Bun + TypeScript + SQLite — and neither directory exists yet.
 
 ## 11. Traps & do-nots
 
@@ -159,7 +167,9 @@ No install/lint/format/typecheck/deploy command is defined: there is no `package
 - Do not add a non-Play-Services fallback for Places: the feature is designed to show "Unavailable" (`docs/places.md`).
 - Do not assume a green test run recorded screenshots: Roborazzi needs `roborazzi.test.record=true` and writes nothing silently otherwise.
 - Robolectric reuses one sandbox classloader per config, so process-wide statics in `system/ForegroundGuard.kt` leak across test classes: calling `stop()` on a service that is not up parks a stop in `stopAsked` and cancels the next real start (`triggers/Reminders.preview` guards with `ForegroundGuard.isUp`).
-- Keep `versionCode`/`versionName` in sync by intent: `app/build.gradle.kts` (currently 185 / 0.15.82) and `wear/build.gradle.kts` (900165 / 0.15.62) are separate.
+- Keep `versionCode`/`versionName` in sync by intent: `app/build.gradle.kts` (currently 186 / 0.15.83) and `wear/build.gradle.kts` (900165 / 0.15.62) are separate.
+- Never add, rename or remove a tool or capability without updating the app's self-description in the same change: the prompt is hand-written in `agent/AgentRuntime.kt:524` and duplicated for live voice, calls and the assistant sheet, and `docs/features.md` is not bundled in the APK.
+- Do not treat `docs/specs/` as implemented: the family/household, capability and personal-VPS designs are proposals (their own header says "Nada implementado").
 - The phone and watch must keep the same `applicationId` and signing key or the Wearable Data Layer stops pairing.
 - Translation edits must preserve `%1$s`/`%d`, HTML tags and escaped apostrophes, then pass `scripts/check-translations.py`.
 - `PROGRESS-D.md` is a workstream log, not a contract: the remote contract lives in the desktop repo.
@@ -178,3 +188,5 @@ No install/lint/format/typecheck/deploy command is defined: there is no `package
 - No instrumented coverage beyond the single `CrossOriginIsolationDeviceTest`.
 - `docs/index.html` is a static GitHub Pages site; no site build pipeline is committed.
 - No skill was found for the Node host service, the translation checker, or the day features (habits, places, plan); those workflows are plain actions.
+- No `server/` or `server-personal/` directory exists: the family/household and personal-VPS specs are unbuilt (searched the tree for `server*/`).
+- No `PromptCoverageTest` exists: nothing checks that the hand-written self-description covers the tool registry (searched `*Prompt*` under `app/src/test/`).

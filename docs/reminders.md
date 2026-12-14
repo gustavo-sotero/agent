@@ -99,7 +99,7 @@ For every row also record whether `ReminderRingService` started (`adb logcat -s 
 
 ## Limits
 
-- One reminder per task and one per routine. A task's reminder is tied to its due time; a routine's is the alert its run posts, and both use the same engine (intensity, sound, tries, gap, ring, Do Not Disturb). Recurrence belongs to routines, not to reminders.
+- One reminder per task and one per routine. A task's reminder is tied to its due time; a routine's is the alert its run posts, and both use the same engine (intensity, sound, tries, gap, ring, Do Not Disturb). A task can now also repeat on its own (`repeatRule`, see `features.md`); the reminder belongs to the occurrence, so completing one occurrence arms the next one with the same settings. While a computer is linked, a task's repeat is hidden and rejected until the desktop protocol carries the field.
 - No calendar-driven reminders.
 - No per-reminder ringtone URI or custom vibration pattern.
 - No actions on the full-screen surface; the full-screen intent opens the app.

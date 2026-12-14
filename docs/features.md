@@ -53,7 +53,7 @@ From an item you can create a task, snooze for 30 minutes (or an hour in the not
 
 ## Habits
 
-A habit has a frequency (daily, chosen weekdays, or a weekly rate), a preferred time, and an intensity. The today list shows a seven-dot week and the current streak; a **partial** day is skipped rather than breaking the streak, and paused or not-applicable days are neutral. The notification offers **Feito**, **Pausar hoje**, **Não se aplica** and **Adiar 30 min**; a snooze keeps the reminder's own day, so a tap after midnight answers yesterday.
+A habit has a frequency (daily, chosen weekdays, or a weekly rate), a preferred time, and an intensity. The today list shows a seven-dot week and the current streak; a **partial** day is skipped rather than breaking the streak, and paused or not-applicable days are neutral. The notification offers **Feito**, **Pausar hoje**, **Não se aplica** and **Adiar 30 min**; a snooze keeps the reminder's own day, so a tap after midnight answers yesterday. The week tab draws the same seven days; each habit card there answers like the today card, with one tap (a counted habit counts up) and a long press that opens the habit. A habit that is not due today stays on the **Hoje** tab, dimmed, under **Not today**, and can still be marked, so a habit done early is never invisible.
 
 An off habit never reaches the alarm rule. A time that already passed arms the next applicable day instead of ringing at once. The insistent channel has its own sound and vibration; the copy never blames you for a missed day.
 
@@ -62,3 +62,48 @@ An insistent habit can be marked **urgent**: its reminder then breaks through Do
 ## Places
 
 Places and geofenced reminders are documented in [`places.md`](places.md). The tools enforce the 50 place and 100 trigger caps; removing a place or a trigger removes its Play services fence on the next sync, and the app removes every fence it owns before adding the current set so a deleted place cannot keep ringing. The place's name is not put into the model prompt.
+
+## Tasks that repeat
+
+A task can repeat on its own: **none**, **daily**, **every N days** (1 to 365), **monthly on day D** (1 to 31) and **weekdays**. A repeat needs a due date; without one the sheet keeps Save off. The next occurrence keeps the local time of day (a daily task at 09:00 stays at 09:00 across a daylight-saving change), `monthly:31` fires on 28 or 29 February and returns to 31 March, and completing early keeps the schedule while completing late skips the occurrences already missed instead of creating past dates.
+
+Completing an occurrence marks that row `done` and inserts the next one as a new task, so the history stays whole; the undo notice deletes that insert and reopens the original row in one transaction. Occurrences share a `seriesId`. Recurrence never touches a routine: a routine still owns its own schedule. While a computer is linked the repeat controls are hidden and the tools reject them, because the desktop protocol cannot carry the field yet; the phone still serializes it, so the round-trip is ready when the desktop is.
+
+## Lists
+
+**Listas** keeps simple checklists apart from tasks: no due date, no reminder, no owner. Create a list, add items, tick them (the row strikes through in place and keeps its position), reorder with move up/down, delete an item or the list. Positions stay sparse, so deleting never renumbers the rest. The agent reaches the same rows with `list_add`, `list_check` and `list_items`; those three tools are phone-only, and lists live on the phone even when a computer is linked.
+
+## Capture
+
+One capture destination, reachable three ways: a **home-screen widget** (one button), the launcher's static **Capture** shortcut, and the capture button on Hoje, which can dictate its title on the device with no model. All three open the same add-task sheet with what they carried, and saving creates a task with `owner=user`, `reminder=none` and `source=capture`. The intent carries its text and an optional due time, is consumed once, and is stripped and reset to `MAIN` before it is stored, so a rotation or a task recreation cannot reopen the sheet or duplicate the task. A capture whose title and due date already match an open task of yours is refused with **Already captured**.
+
+A picture on the clipboard can be attached from the composer's paperclip: the **Paste image** row appears only when the clipboard actually holds an image, and the file is copied into the app's uploads folder at once, because the clipboard's read grant ends with the clipboard itself. The paperclip takes a tap (the menu, photo first) and a long press (the camera). The system's own paste-the-image gesture in the text field is **not** wired: the field is Compose's, which advertises no `image/*` to the keyboard, so pasting from the keyboard's clipboard strip answers "not supported" while the paperclip works. That is accepted friction, recorded with its cause, not a defect waiting for a report.
+
+## Calendar
+
+**Calendário** draws a compact month (starting on the week start chosen for habits) or a week, from the data that already exists: a task appears on its due date, and a habit on each day it expects a check-in. Each day of the grid carries a count, so a day with five things says five without a tap; below it, a continuous agenda groups the days that have content (the selected day first, then the next ones, capped at 30 entries over 14 days) under a date header. Tapping a day moves the agenda to it; the month can be swiped, and **Jump to a date** reaches a month that the arrows would take a year of taps to find. Rou­tines are not on the calendar: a routine is a job the agent runs, not a commitment you plan around. It is a view, not a store: nothing is materialised, and no event can be edited there. A habit row opens the Habits screen (the calendar has no editor of its own for it); a task row opens its task, and an empty day offers a new task or a plan for that day.
+
+## Buttons on a card
+
+A button the agent draws is tapped **once**. The tap is written into the message before the turn is queued, so scrolling away, rotating, or killing the app does not make it tappable again; the button keeps the label the user read, adds a short sent note with the time, and the conversation gains one dim **You chose: …** line where the tap happened. A failed turn puts the button back with "tap to retry" and leaves no line claiming it worked, and a tap left `sending` past fifty minutes reads as failed, so a crash mid-turn cannot park a dead button. A link button (`@OpenUrl`) never latches: opening a link is navigation the user may repeat. A button on a question card is never latched either, and an answer that arrives after its question stopped waiting writes nothing, says so once, and leaves the card unanswered. A card opened on its own (not in a chat) keeps its tap state for the life of the sheet only: it has no message to record against.
+
+## Approvals
+
+**Aprovações** collects every approval and question that is still waiting, with a count in the drawer. A decision made while the turn is still alive goes through the same answer path the chat uses, and the notification for that question disappears with it. A row whose turn died with the process is shown as **Expired** and can only be cleared; approving it would execute nothing. A row that came from a linked computer stays decidable. The risk badge (**Likely runs a command**, **spends money**, **sends something**, **deletes something**) is derived from the details or an explicit `risk` key and is a label, not a permission check.
+
+## Copy, share and notifications
+
+Text leaving the app — the copy button, the share sheet and the reply notification — goes through one Markdown-to-plain function: bold/italic/code markers, heading hashes, link targets and table pipes are removed, list markers and code content are kept, and only the app's own synthetic blocks (attached document, shared-with-you, assistant sheet, image markers) are trimmed. The machine terminal's own copy stays raw on purpose. A failed turn's error card can be dismissed for good: the row keeps its meta and stays in history, and a cold open no longer redraws it.
+
+
+## Editar, responder e ver o que ele fez sozinho
+
+Tocar em **...** numa mensagem sua agora oferece **Editar**: o texto volta no campo, a mensagem mantém o mesmo lugar e a mesma hora, as respostas antigas saem e uma nova é escrita no mesmo espaço. Anexos e imagens ficam como estavam; texto vazio ou sem mudança não dispara nada.
+
+Um **toque longo** em qualquer mensagem abre o que se pode fazer com ela (copiar primeiro), e **Selecionar texto** passou a ser um item dessa folha: a seleção de texto deixou de ser o gesto do toque longo e virou um modo de uma mensagem só, do qual o botão voltar sai. **Nova conversa**, no menu do topo, começa a conversa principal direto; **Conversa de projeto…** é o segundo item, e a folha de projeto não fica mais na frente de toda conversa nova. Regenerar, quando não pode, diz por quê em vez de sumir.
+
+A busca do histórico diz o que cobriu: a primeira passada lê só as mensagens já carregadas, e **Pesquisar na conversa inteira** consulta o banco, pega as correspondências **mais novas** e avisa quando o banco tem mais do que mostrou; a lista aparece com a origem dita. **Mais antigas** e **Anteriores** crescem a fatia desenhada em vez de só mexer num contador, e a mensagem que estava no topo continua na tela.
+
+Quando o agente termina uma resposta com o app fechado, a notificação ganha **Responder**. O texto digitado ali vira uma mensagem sua e o turno roda sem abrir o app; perguntas com opções continuam respondidas pelos botões, sem campo de texto.
+
+**Atividade**, no menu, reúne uma linha por execução de rotina, watcher, triagem da caixa e resumo da noite, agrupada por dia e filtrável. Ela sobrevive à limpeza do chat. Em **Ajustes → Segundo plano**, **Trabalho preso** mostra foco esquecido, snooze vencido, rotina parada e helper órfão, cada um com **Consertar**.
