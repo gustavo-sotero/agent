@@ -757,7 +757,9 @@ class MainActivity : ComponentActivity() {
         // An apply that happens outside this composition (the replan notice, the watcher) still has to move the card.
         val planChange by com.past9.phoneaos.plan.PlanSignals.changes.collectAsStateWithLifecycle()
         // One state machine, never a boolean: loading, a day to apply, a failure with Retry, or why not here (D2).
-        var planState by remember { mutableStateOf<com.past9.phoneaos.ui.cards.PlanSheetState>(com.past9.phoneaos.ui.cards.PlanSheetState.Closed) }
+        var planState by androidx.compose.runtime.saveable.rememberSaveable(
+            stateSaver = com.past9.phoneaos.ui.cards.PlanSheetStateSaver,
+        ) { mutableStateOf<com.past9.phoneaos.ui.cards.PlanSheetState>(com.past9.phoneaos.ui.cards.PlanSheetState.Closed) }
         // Which day the plan sheet is planning: the calendar opens it on the day he tapped, everything else on today.
         // Saved as an epoch day: a rotation between "Plan this day" and Retry must not fall back to today.
         var planEpochDay by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(java.time.LocalDate.now().toEpochDay()) }
@@ -779,12 +781,14 @@ class MainActivity : ComponentActivity() {
         fun loadPlan(useCalendar: Boolean) {
             planState = com.past9.phoneaos.ui.cards.PlanSheetState.Loading
             scope.launch {
-                planState = runCatching {
+                val outcome = runCatching {
                     com.past9.phoneaos.tools.PlanTools(applicationContext, dataDb).preview(date = planDay(), useCalendar = useCalendar)
                 }.fold(
                     { preview -> com.past9.phoneaos.ui.cards.PlanSheetState.Ready(preview) },
                     { e -> com.past9.phoneaos.ui.cards.PlanSheetState.Failed(e.message ?: getString(R.string.plan_failed_line)) },
                 )
+                // A sheet dismissed while the preview was loading must not pop back open when it lands.
+                if (planState is com.past9.phoneaos.ui.cards.PlanSheetState.Loading) planState = outcome
             }
         }
         fun openPlan(date: java.time.LocalDate = java.time.LocalDate.now()) {
@@ -824,6 +828,10 @@ class MainActivity : ComponentActivity() {
                     }
                 }.onFailure { planState = com.past9.phoneaos.ui.cards.PlanSheetState.Failed(it.message ?: getString(R.string.plan_failed_line)) }
             }
+        }
+        // A sheet restored mid-load (rotation during the preview) restarts that load exactly once.
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            if (planState is com.past9.phoneaos.ui.cards.PlanSheetState.Loading) loadPlan(useCalendar = true)
         }
         // Nothing floats over the content: the sidebar is the way around, so a list only needs a breath below its last
         // row. Pages built on SubScreen already get the system inset from their scaffold; Home draws to the screen

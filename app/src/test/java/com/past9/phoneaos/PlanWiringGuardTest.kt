@@ -51,6 +51,10 @@ class PlanWiringGuardTest {
         val newTask = main.substringAfter("onNewTask =").take(400)
         assertTrue("a new task must keep the tapped day: $newTask", newTask.contains("CaptureNav.ask(dueAt ="))
         assertTrue("the plan day must survive rotation", line("var planEpochDay by").contains("rememberSaveable"))
+        assertTrue(
+            "the plan sheet state must survive rotation: ${line("var planState by")}",
+            main.substringAfter("var planState by").take(160).contains("rememberSaveable"),
+        )
         val apply = main.substringAfter("fun applyPlan(").take(600)
         assertTrue("the sheet must apply the day it showed, not today: $apply", apply.contains("preview.date"))
     }
