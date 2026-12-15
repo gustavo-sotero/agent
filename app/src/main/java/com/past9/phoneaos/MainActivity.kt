@@ -1026,10 +1026,12 @@ class MainActivity : ComponentActivity() {
                     val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
                     // Calendar day boundaries, not +24h: a DST day is 23 or 25 hours long.
                     val until = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-                    val focusUi = com.past9.phoneaos.ui.rememberLoaded(focusReload) {
+                    val focusLoad = com.past9.phoneaos.ui.rememberLoad(focusReload) {
                         val db = g.db
                         com.past9.phoneaos.ui.screens.FocusUi(com.past9.phoneaos.triggers.FocusAlarms.current(this@MainActivity), db.focus().day(from, until))
                     }
+                    val focusUi = (focusLoad as? com.past9.phoneaos.ui.Loaded.Ready)?.value
+                    val focusError = (focusLoad as? com.past9.phoneaos.ui.Loaded.Failed)?.let { it.message ?: "" }
                     androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surface) {
                         com.past9.phoneaos.ui.screens.FocusScreen(
                             focusUi ?: com.past9.phoneaos.ui.screens.FocusUi(null, emptyList()),
@@ -1050,7 +1052,9 @@ class MainActivity : ComponentActivity() {
                                 onStop = { outcome, note -> scope.launch { com.past9.phoneaos.triggers.FocusActions(this@MainActivity).stop(outcome, note); focusReload++ } },
                             ),
                             bottomPadding = listPad + navInset,
-                            loading = focusUi == null,
+                            loading = focusLoad is com.past9.phoneaos.ui.Loaded.Loading,
+                            error = focusError,
+                            onRetry = { focusReload++ },
                         )
                     }
                 }
@@ -1089,13 +1093,17 @@ class MainActivity : ComponentActivity() {
                     // asks for 50 more when the reader reaches the end, so hundreds of items cost
                     // hundreds only if the user actually scrolls that far.
                     var inboxLimit by rememberSaveable { mutableIntStateOf(50) }
+                    var inboxRetry by rememberSaveable { mutableIntStateOf(0) }
                     val inboxFlow = remember(g.db, inboxLimit) { g.db.inbox().flow(inboxLimit) }
-                    val inboxRows by inboxFlow.collectAsStateWithLifecycle(emptyList())
+                    val inboxLoad = com.past9.phoneaos.ui.rememberFlowLoad(inboxFlow, inboxRetry)
+                    val inboxRows = (inboxLoad as? com.past9.phoneaos.ui.FlowLoad.Ready)?.value.orEmpty()
                     com.past9.phoneaos.ui.screens.InboxScreen(
                         items = inboxRows,
                         hasMore = inboxRows.size >= inboxLimit,
                         onMore = { inboxLimit += 50 },
-                        loading = !com.past9.phoneaos.ui.flowArrived(inboxFlow),
+                        loading = inboxLoad is com.past9.phoneaos.ui.FlowLoad.Loading,
+                        error = (inboxLoad as? com.past9.phoneaos.ui.FlowLoad.Failed)?.let { it.message ?: "" },
+                        onRetry = { inboxRetry++ },
                         actions = com.past9.phoneaos.ui.screens.InboxActions(
                             onBack = { nav.popBackStack() },
                             onToTask = { item -> scope.launch { com.past9.phoneaos.inbox.InboxActions(applicationContext, g.db).toTask(item.id) } },
@@ -1117,15 +1125,24 @@ class MainActivity : ComponentActivity() {
                 composable(Routes.Places) {
                     var placeBump by remember { mutableIntStateOf(0) }
                     val placesFlow = remember(g.db) { g.db.places().placesFlow() }
-                    val places by placesFlow.collectAsStateWithLifecycle(emptyList())
+                    val placesLoad = com.past9.phoneaos.ui.rememberFlowLoad(placesFlow, placeBump)
+                    val places = (placesLoad as? com.past9.phoneaos.ui.FlowLoad.Ready)?.value.orEmpty()
                     // C.11: the collected list starts empty; only a first emission means "no places".
-                    val placesArrived = com.past9.phoneaos.ui.flowArrived(placesFlow)
-                    val triggers = com.past9.phoneaos.ui.rememberLoaded(placeBump) { g.db.places().triggers() }
+                    val triggersLoad = com.past9.phoneaos.ui.rememberLoad(placeBump) { g.db.places().triggers() }
+                    val triggers = (triggersLoad as? com.past9.phoneaos.ui.Loaded.Ready)?.value
                     // Re-read on every return: the user may have just allowed location all the time.
                     val placeLife = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle().value
-                    val environment = com.past9.phoneaos.ui.rememberLoaded(placeBump, placeLife) {
+                    val envLoad = com.past9.phoneaos.ui.rememberLoad(placeBump, placeLife) {
                         com.past9.phoneaos.places.PlaceLocation.environment(applicationContext)
-                    } ?: com.past9.phoneaos.places.PlaceEnvironment(loading = true)
+                    }
+                    val environment = (envLoad as? com.past9.phoneaos.ui.Loaded.Ready)?.value
+                        ?: com.past9.phoneaos.places.PlaceEnvironment(loading = true)
+                    val placeError: String? = when {
+                        placesLoad is com.past9.phoneaos.ui.FlowLoad.Failed -> placesLoad.message ?: ""
+                        triggersLoad is com.past9.phoneaos.ui.Loaded.Failed -> triggersLoad.message ?: ""
+                        envLoad is com.past9.phoneaos.ui.Loaded.Failed -> envLoad.message ?: ""
+                        else -> null
+                    }
                     val placeStore = remember(g.db) { com.past9.phoneaos.places.PlaceStore(applicationContext, g.db) }
                     var syncMessage by remember { mutableStateOf<String?>(null) }
                     fun reportFence(r: com.past9.phoneaos.places.Geofences.SyncResult) {
@@ -1139,8 +1156,10 @@ class MainActivity : ComponentActivity() {
                         places = places,
                         triggers = triggers ?: emptyList(),
                         environment = environment,
-                        placesLoading = !placesArrived,
-                        triggersLoading = triggers == null,
+                        placesLoading = placesLoad is com.past9.phoneaos.ui.FlowLoad.Loading,
+                        triggersLoading = triggersLoad is com.past9.phoneaos.ui.Loaded.Loading,
+                        error = placeError,
+                        onRetry = { placeBump++ },
                         actions = com.past9.phoneaos.ui.screens.PlaceActions(
                             onBack = { nav.popBackStack() },
                             onAdd = { draft, done -> scope.launch {
@@ -1537,13 +1556,17 @@ class MainActivity : ComponentActivity() {
                 // a target habit counts on its card, so the screen and the notification never drift.
                 composable(Routes.Habits) {
                     val habitsFlow = remember(dataDb) { dataDb.habits().flow() }
+                    var habitsRetry by rememberSaveable { mutableIntStateOf(0) }
+                    val habitsLoad = com.past9.phoneaos.ui.rememberFlowLoad(habitsFlow, habitsRetry)
                     HabitsScreen(
                         habits = habits,
                         marks = habitMarks,
                         weekStart = g.settings.habitWeekStart(),
                         quiet = com.past9.phoneaos.triggers.Wakes.state(this@MainActivity),
                         bottomPadding = listPad + navInset,
-                        loading = !com.past9.phoneaos.ui.flowArrived(habitsFlow),
+                        loading = habitsLoad is com.past9.phoneaos.ui.FlowLoad.Loading,
+                        error = (habitsLoad as? com.past9.phoneaos.ui.FlowLoad.Failed)?.let { it.message ?: "" },
+                        onRetry = { habitsRetry++ },
                         actions = HabitActions(
                             onBack = { nav.popBackStack() },
                             onCheck = { habit, date, state ->
@@ -1842,7 +1865,12 @@ class MainActivity : ComponentActivity() {
                 composable("routines") {
                     LaunchedEffect(Unit) { com.past9.phoneaos.remote.RemoteHub.session.value?.need("trigger") }
                     val routinesFlow = remember(dataDb) { dataDb.triggers().all() }
-                    RoutinesScreen(routines, bottomPadding = listPad + navInset, loading = !com.past9.phoneaos.ui.flowArrived(routinesFlow), actions = RoutineActions(
+                    var routinesRetry by rememberSaveable { mutableIntStateOf(0) }
+                    val routinesLoad = com.past9.phoneaos.ui.rememberFlowLoad(routinesFlow, routinesRetry)
+                    RoutinesScreen(routines, bottomPadding = listPad + navInset,
+                        loading = routinesLoad is com.past9.phoneaos.ui.FlowLoad.Loading,
+                        error = (routinesLoad as? com.past9.phoneaos.ui.FlowLoad.Failed)?.let { it.message ?: "" },
+                        onRetry = { routinesRetry++ }, actions = RoutineActions(
                         onBack = { nav.popBackStack() },
                         onToggle = { r -> ops.saveRoutine(r.copy(enabled = !r.enabled)) },
                         onRunNow = { r -> ops.runRoutine(r.id) },

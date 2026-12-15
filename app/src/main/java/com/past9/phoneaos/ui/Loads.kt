@@ -2,9 +2,13 @@ package com.past9.phoneaos.ui
 
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -77,4 +81,30 @@ fun <T> flowArrived(flow: kotlinx.coroutines.flow.Flow<T>): Boolean {
         arrived.value = true
     }
     return arrived.value
+}
+
+/**
+ * One flow read with a real failure branch. Unlike [flowArrived], a throwing query becomes [FlowLoad.Failed]
+ * instead of leaving the screen on a spinner forever; changing [retryKey] restarts collection.
+ */
+sealed interface FlowLoad<out T> {
+    data object Loading : FlowLoad<Nothing>
+    data class Ready<T>(val value: T) : FlowLoad<T>
+    data class Failed(val message: String? = null) : FlowLoad<Nothing>
+}
+
+@Composable
+fun <T> rememberFlowLoad(flow: Flow<T>, retryKey: Any? = null): FlowLoad<T> {
+    val state = remember(flow, retryKey) { androidx.compose.runtime.mutableStateOf<FlowLoad<T>>(FlowLoad.Loading) }
+    LaunchedEffect(flow, retryKey) {
+        state.value = FlowLoad.Loading
+        try {
+            flow.collect { state.value = FlowLoad.Ready(it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            state.value = FlowLoad.Failed(e.message)
+        }
+    }
+    return state.value
 }

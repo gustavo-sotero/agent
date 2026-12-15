@@ -82,7 +82,7 @@ data class FocusActionsUi(
  * room, and two separate ways out: End keeps an outcome, Abandon leaves the block unfinished.
  */
 @Composable
-fun FocusScreen(s: FocusUi, actions: FocusActionsUi, bottomPadding: Dp = 120.dp, loading: Boolean = false) {
+fun FocusScreen(s: FocusUi, actions: FocusActionsUi, bottomPadding: Dp = 120.dp, loading: Boolean = false, error: String? = null, onRetry: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     var now by remember(s.current?.id) { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(s.current?.id) {
@@ -111,7 +111,7 @@ fun FocusScreen(s: FocusUi, actions: FocusActionsUi, bottomPadding: Dp = 120.dp,
             val current = s.current
             // While the first read is still out, the start card would invite him to start a block he may already have
             // running: the loading line below is the truth until it lands (audit C.11).
-            if (current == null && !loading) {
+            if (current == null && !loading && error == null) {
                 item {
                     AppCard {
                         Text(stringResource(R.string.focus_label), style = MaterialTheme.typography.titleSmall)
@@ -241,7 +241,16 @@ fun FocusScreen(s: FocusUi, actions: FocusActionsUi, bottomPadding: Dp = 120.dp,
             item {
                 SectionHeader(stringResource(R.string.tasks_today), null, Modifier.padding(start = 4.dp, top = 6.dp))
             }
-            if (loading) {
+            if (error != null) {
+                item {
+                    com.past9.phoneaos.ui.ErrorState(
+                        title = stringResource(R.string.focus_title),
+                        line = stringResource(R.string.ui_action_failed),
+                        detail = error.ifBlank { null },
+                        onRetry = onRetry,
+                    )
+                }
+            } else if (loading) {
                 // The read has not come back yet: the history is unknown, not empty.
                 item { LoadingState() }
             } else if (s.today.isEmpty() && s.current == null) {

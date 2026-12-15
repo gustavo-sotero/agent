@@ -102,6 +102,8 @@ fun HabitsScreen(
     quiet: QuietState = QuietState(),
     /** Still reading the first page: say so instead of "no habits" or "nothing today". */
     loading: Boolean = false,
+    error: String? = null,
+    onRetry: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
     // C.12: a rotation used to close every sheet and take the draft with it. Only who was open is kept here — the new
@@ -167,7 +169,16 @@ fun HabitsScreen(
                     { tab = it.toIntOrNull() ?: 0 },
                 )
             }
-            if (loading) {
+            if (error != null) {
+                item {
+                    com.past9.phoneaos.ui.ErrorState(
+                        title = stringResource(R.string.habits_title),
+                        line = stringResource(R.string.ui_action_failed),
+                        detail = error.ifBlank { null },
+                        onRetry = onRetry,
+                    )
+                }
+            } else if (loading) {
                 // Nothing has been read yet: an empty list here would be a guess, not a fact.
                 item { com.past9.phoneaos.ui.LoadingState() }
             } else if (active.isEmpty()) {
