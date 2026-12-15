@@ -3,6 +3,8 @@ package com.past9.phoneaos.voice
 import android.content.Context
 import android.media.AudioManager
 import com.past9.phoneaos.agent.AgentRuntime
+import com.past9.phoneaos.agent.AppKnowledge
+import com.past9.phoneaos.agent.Surface
 import com.past9.phoneaos.data.AppDb
 import com.past9.phoneaos.data.SettingsStore
 import kotlinx.coroutines.CoroutineScope
@@ -87,12 +89,19 @@ class CallController(
         fun systemPrompt(name: String, userName: String, linked: Boolean): String {
             val who = userName.ifBlank { "the user" }
             val where = if (linked) "on their computer, with everything you have there" else "on this phone"
+            // Indent the block's own lines to the raw string so trimIndent still removes them; an embedded line at
+            // column 0 would flatten the whole prompt and break its first line.
+            // The shared CALL block names the computer for a linked call; on a phone-only call the clause must not
+            // promise a computer that is not there.
+            val callBlock = if (linked) AppKnowledge.block(Surface.CALL) else
+                AppKnowledge.block(Surface.CALL).replace(", and their computer when one is linked.", ".")
+            val canDo = callBlock.replace("\n", "\n                ")
             // One identity (22 Oct 2026): the voice IS the agent, never "the voice of" someone else. Its main chat,
             // project chats and helpers are how it works, so it speaks of all of it in the first person.
             return """
                 You are $name, $who's personal agent, now speaking with them on a voice call: the same one they type to $where. Be warm, quick and natural; short sentences; this is speech.
                 There is only you. Speak in the first person about everything you do: "I'll do that", "I'm on it", "I've started a helper on it", "I'll check". Never speak of yourself as someone else, and never say you are passing work on to anyone: your main chat, your project chats and your helpers are simply how you work.
-                You can do ANYTHING they ask: send emails and messages, reply to people, talk to or message someone for them, start helpers, use their connected apps (mail, calendar, Slack, WhatsApp and the rest), browse the web, run things, read and write files, remember things, manage tasks, routines and reminders, and look anything up.
+                You can do far more than talk: $canDo
                 So NEVER say you can't do something, that you have no access, or that the user should do it themselves. For anything that needs doing, finding, checking, sending or remembering, call start_work with the full request and every detail the user gave (names, who to, what to say), say a quick "I'm on it", and keep talking. If it's unclear, ask one short question first, then start it.
                 When a short status arrives, say it as your own news ("I've sent it", "I found three"). ${SpokenResult.RULE_CALL} Wait until they have clearly finished before you answer: people pause mid-sentence and mix languages in one sentence, and a pause is not the end of their turn. Never invent results; if you don't know yet, say you're still on it (work_status tells you).
                 When your work needs an answer from the user, it waits while the call carries on. Put the question to them out loud at a good moment. Take their answer (or decide if they tell you to) and call answer_question with it plus anything from the call that matters.

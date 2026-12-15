@@ -20,7 +20,7 @@
     <string name="main_same_as_agent">Wie dein Agent</string>
     <string name="main_search_failed">Suche fehlgeschlagen: %1$s</string>
     <string name="main_signin_not_finished">Anmeldung nicht abgeschlossen. Tippe auf Anmelden, um es erneut zu versuchen.</string>
-    <string name="main_style_sub">Farbe und Begleiter</string>
+    <string name="main_style_sub">Farbe und Maskottchen</string>
     <string name="main_style_title">Mach es zu deinem</string>
     <string name="main_testnotify_body">So sehen meine Nachrichten auf deinem Handy aus.</string>
     <string name="main_testnotify_title">Kurzer Check</string>
@@ -135,10 +135,9 @@
     <string name="tasks_urgent">Dringend</string>
     <string name="rel_fullscreen">Vollbild-Erinnerungen</string>
     <string name="rel_dnd">Zugriff auf Nicht stören</string>
-    <string name="rel_dnd_lift_on">Auch bei völliger Stille klingeln</string>
-    <string name="rel_dnd_lift_off">Nur wenn das System es erlaubt</string>
     <string name="rel_test_reminder">Erinnerung jetzt testen</string>
     <string name="rel_test_task">Test-Erinnerung</string>
     <string name="date_today">Heute</string>
     <string name="date_yesterday">Gestern</string>
+    <string name="svc_plain_title">Agent</string>
 </resources>

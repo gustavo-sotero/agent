@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Приємно познайомитися, %1$s. Я %2$s.</string>
     <string name="onb_nice_to_meet">Приємно познайомитися, %1$s.</string>
     <string name="onb_style_eyebrow">Налаштуйте під себе</string>
-    <string name="onb_style_title">Виберіть колір і помічника</string>
+    <string name="onb_style_title">Виберіть свій колір і свій талісман</string>
     <string name="onb_looks_good">Чудово</string>
     <string name="onb_preview_status">Перегляд сайтів · 2 помічники</string>
     <string name="onb_preview_user_msg">Знайди тиху кав’ярню поруч із роботою</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Утримуйте для підтвердження</string>
     <string name="onb_your_colour">ВАШ КОЛІР</string>
     <string name="onb_selected">%1$s, вибрано</string>
-    <string name="onb_your_sidekick">ВАШ ПОМІЧНИК</string>
+    <string name="onb_your_sidekick">ВАШ ТАЛІСМАН</string>
     <string name="onb_power_eyebrow">Джерело потужності</string>
     <string name="onb_power_title">Як ви хочете живити свого агента?</string>
     <string name="onb_power_line">Ваш агент думає за допомогою ШІ, за який ви вже платите. Це можна змінити будь-коли.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Не задано</string>
     <string name="settings_pin_home">Додати %1$s на головний екран</string>
     <string name="settings_pin_home_sub">Значок з іменем і обличчям %1$s</string>
-    <string name="settings_style">Колір і помічник</string>
+    <string name="settings_style">Колір і талісман</string>
     <string name="settings_language">Мова</string>
     <string name="settings_language_phone">Мова телефона</string>
     <string name="settings_language_machine">Машинний переклад, допоможіть покращити його на GitHub</string>
@@ -234,7 +234,7 @@
     <string name="rel_calendar_on">Попередження перед зустрічами, завдання після них</string>
     <string name="rel_calendar_off">Необов’язково: натисніть, щоб отримувати попередження про зустрічі й завдання</string>
     <string name="rel_quiet_hours">Тихі години</string>
-    <string name="rel_quiet_body">У ці години агент сам нічого не нагадає. Нагадування, задані на час, усе одно пролунають.</string>
+    <string name="rel_quiet_body">Протягом цих годин програма затримує нагадування, пробудження, звички, сортування вхідних повідомлень, звичайні результати та сповіщення спостерігача. У «Пропустити термінові» термінові предмети все одно вимикаються; в Тишині все, в тому числі термінове, чекають закінчення вікна. Режими Android «Не турбувати» та «Повна тиша» — це окремі налаштування.</string>
     <string name="rel_off">Вимк.</string>
     <string name="rel_quiet_range">з %1$s до %2$s</string>
     <string name="rel_samsung_title">На Samsung ще потрібно:</string>

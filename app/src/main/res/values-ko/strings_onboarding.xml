@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">만나서 반갑습니다, %1$s님. 저는 %2$s입니다.</string>
     <string name="onb_nice_to_meet">만나서 반갑습니다, %1$s님.</string>
     <string name="onb_style_eyebrow">나만의 스타일로</string>
-    <string name="onb_style_title">색상과 짝꿍을 고르세요</string>
+    <string name="onb_style_title">색상과 마스코트를 선택하세요</string>
     <string name="onb_looks_good">좋아 보여요</string>
     <string name="onb_preview_status">탐색 중 · 도우미 2개</string>
     <string name="onb_preview_user_msg">회사 근처의 조용한 카페 찾아 줘</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">길게 눌러 승인</string>
     <string name="onb_your_colour">내 색상</string>
     <string name="onb_selected">%1$s, 선택됨</string>
-    <string name="onb_your_sidekick">내 짝꿍</string>
+    <string name="onb_your_sidekick">당신의 마스코트</string>
     <string name="onb_power_eyebrow">동력</string>
     <string name="onb_power_title">에이전트를 무엇으로 구동할까요?</string>
     <string name="onb_power_line">에이전트는 이미 이용 중인 AI로 생각합니다. 언제든 바꿀 수 있습니다.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">설정 안 됨</string>
     <string name="settings_pin_home">%1$s을(를) 홈 화면에 두기</string>
     <string name="settings_pin_home_sub">%1$s의 이름과 얼굴이 있는 아이콘</string>
-    <string name="settings_style">색상과 짝꿍</string>
+    <string name="settings_style">색상 및 마스코트</string>
     <string name="settings_language">언어</string>
     <string name="settings_language_phone">휴대폰 언어</string>
     <string name="settings_language_machine">기계 번역입니다. GitHub에서 개선을 도와주세요</string>
@@ -231,7 +231,7 @@
     <string name="rel_calendar_on">회의 전 알림과 회의 후 실행 항목</string>
     <string name="rel_calendar_off">선택 사항: 눌러서 회의 알림과 실행 항목 받기</string>
     <string name="rel_quiet_hours">방해 금지 시간</string>
-    <string name="rel_quiet_body">이 시간에는 에이전트가 먼저 아무것도 꺼내지 않습니다. 시간을 지정한 알림은 그대로 울립니다.</string>
+    <string name="rel_quiet_body">이 시간 동안 앱은 미리 알림, 기상, 습관, 받은 편지함 분류, 일상 결과 및 감시자 알림을 보류합니다. Let 긴급 통과 시에도 긴급 항목은 여전히 ​​꺼집니다. 긴급을 포함한 모든 것이 침묵 속에서 그들은 창이 끝날 때까지 기다립니다. Android 방해금지 모드와 전체 무음은 별도의 설정입니다.</string>
     <string name="rel_off">꺼짐</string>
     <string name="rel_quiet_range">%1$s ~ %2$s</string>
     <string name="rel_samsung_title">삼성 기기에서는 추가로:</string>

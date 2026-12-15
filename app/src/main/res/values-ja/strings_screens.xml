@@ -628,4 +628,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">背景画面</string>
+    <string name="screen_setup_title">背景画面は設定が必要です</string>
+    <string name="screen_setup_notice_body">%1$s はバックグラウンドでアプリを使用したいと考えていました。タップすると手順が表示されます。</string>
+    <string name="screen_default_agent">あなたのエージェント</string>
+    <string name="screen_unknown_app">アプリ</string>
+    <string name="screen_working">働く</string>
+    <string name="screen_using_title">%1$s はバックグラウンドで %2$s を使用しています</string>
+    <string name="screen_stopped_title">バックグラウンド画面が停止しました</string>
+    <string name="screen_taken_over_title">あなたはそれを持っています</string>
+    <string name="screen_stopped_text">あなたが許可するまで、%1$s はそれ以上何もできません</string>
+    <string name="screen_tap_watch">タップして視聴または引き継ぎます</string>
+    <string name="screen_action_allow">再度許可する</string>
+    <string name="screen_action_stop">停止</string>
+    <string name="screen_action_give">エージェントにお返しします</string>
+    <string name="screen_action_take">引き継ぐ</string>
+    <string name="screen_action_watch">見る</string>
+    <string name="screen_reason_shizuku_not_allowed">雫はまだこのアプリに許可されていません</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku はインストールされていますが、起動していません (電話機を再起動すると停止します)。</string>
+    <string name="screen_reason_not_set_up">この電話ではまだセットアップされていません</string>
+    <string name="android_intent_open_title">タップして%1$sを開きます</string>
+    <string name="android_intent_open_fallback">それ</string>
+    <string name="places_action_help_remind">到着時または出発時にのみ通知を送信します。タスクやウェイクアップは作成されません。</string>
+    <string name="places_action_help_task">最大 1 日に 1 回、その日の期限のタスクを作成します。</string>
+    <string name="places_action_help_wake">その瞬間に起床するようにスケジュールを設定します。</string>
 </resources>

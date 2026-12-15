@@ -316,6 +316,11 @@
     <string name="share_play">ಪ್ಲೇ</string>
     <string name="svc_reminder_rings">%1$s ಸೆಕೆಂಡು ಮೊಗೆದುಕೊಳ್ಳುತ್ತದೆ</string>
     <string name="svc_reminder_every">ಪ್ರತಿ %1$d ನಿಮಿಷಕ್ಕೆ</string>
-    <string name="svc_reminder_dnd">ತೊಂದರೆ ಕೊಡಬೇಡ ಮತ್ತು ಶಾಂತ ಸಮಯವನ್ನು ದಾಟುತ್ತದೆ</string>
+    <string name="svc_reminder_dnd">ನಿಶ್ಯಬ್ದ ಗಂಟೆಗಳು ಮತ್ತು ಸಂಪೂರ್ಣ ನಿಶ್ಯಬ್ದವನ್ನು ಭೇದಿಸುತ್ತದೆ (ಪ್ರವೇಶಕ್ಕೆ ಅಡ್ಡಿ ಮಾಡಬೇಡಿ)</string>
     <string name="svc_reminder_stream_full">ಫೋನ್‌ನ ಗರಿಷ್ಠ ಧ್ವನಿಯಲ್ಲಿ ಅಲಾರ್ಮ್ ಸ್ಟ್ರೀಮ್‌ನಲ್ಲಿ ಪ್ಲೇ ಆಗುತ್ತದೆ.</string>
+    <string name="svc_reminder_quiet_only">ಅರ್ಜೆಂಟ್ ಅನ್ನು ಅನುಮತಿಸಿದಾಗ ಮಾತ್ರ ಅಪ್ಲಿಕೇಶನ್‌ನ ನಿಶ್ಯಬ್ದ ಸಮಯವನ್ನು ಹಾದುಹೋಗಲು ಅನುಮತಿಸುತ್ತದೆ.</string>
+    <string name="svc_reminder_non_insistent">ಸೌಮ್ಯ ಮತ್ತು ಸಾಮಾನ್ಯ ಜ್ಞಾಪನೆಗಳು ಎಂದಿಗೂ ಅಡಚಣೆ ಮಾಡಬೇಡಿ ಅಥವಾ ಸಂಪೂರ್ಣ ಮೌನವನ್ನು ಮುರಿಯುವುದಿಲ್ಲ.</string>
+    <string name="svc_reminder_dnd_label_quiet">ಸ್ತಬ್ಧ ಗಂಟೆಗಳು ಮತ್ತು ಸಂಪೂರ್ಣ ಮೌನವನ್ನು ಭೇದಿಸಿ</string>
+    <string name="svc_reminder_dnd_label_total">ಸಂಪೂರ್ಣ ಮೌನವನ್ನು ಭೇದಿಸಿ</string>
+    <string name="svc_reminder_dnd_help">ನೀಡ್ಸ್ ಡೋಂಟ್ ಡಿಸ್ಟರ್ಬ್ ಪ್ರವೇಶ ಮತ್ತು ಸಂಪೂರ್ಣ ಮೌನ ಉತ್ತರವನ್ನು ಹೌದು ಎಂದು ಹೊಂದಿಸಲಾಗಿದೆ. ರಿಂಗ್ ಕೊನೆಗೊಂಡಾಗ ಸಾಮಾನ್ಯ ಫಿಲ್ಟರ್ ಅನ್ನು ಪುನಃಸ್ಥಾಪಿಸಲಾಗುತ್ತದೆ.</string>
 </resources>

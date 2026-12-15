@@ -95,8 +95,8 @@ data class HomeState(
     val habits: List<com.past9.phoneaos.data.HabitRow> = emptyList(),
     /** The habit answers for the same window the habits screen reads. */
     val habitMarks: HabitMarks = emptyMap(),
-    /** The person's quiet hours, so the digest names the same next reminder the scheduler would arm. */
-    val quiet: com.past9.phoneaos.triggers.QuietHours = com.past9.phoneaos.triggers.QuietHours(),
+    /** The person's quiet state, so the digest names the same next reminder the scheduler would arm. */
+    val quiet: com.past9.phoneaos.triggers.QuietState = com.past9.phoneaos.triggers.QuietState(),
 )
 
 /**

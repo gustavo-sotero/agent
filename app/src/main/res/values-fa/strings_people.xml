@@ -70,4 +70,14 @@
     <string name="person_gift_hint">کتابی در مورد رشد گیاهان، یا یک کوپن برای مرکز باغ</string>
     <string name="person_gift_occasion">برای چه</string>
     <string name="person_gift_occasion_hint">تولد، کریسمس، فقط به این دلیل</string>
+    <string name="people_channel_name">مردم</string>
+    <string name="people_reminder_today">%1$s: %2$s امروز</string>
+    <string name="people_reminder_on">%1$s: %2$s در %3$s %4$s</string>
+    <string name="people_reminder_missed">در حالی که گوشی خاموش بود.</string>
+    <string name="people_reminder_upcoming">تاریخ مهمی در راه است.</string>
+    <string name="people_reminder_today_line">امروز است.</string>
+    <string name="people_reminder_tomorrow">فردا است.</string>
+    <string name="people_reminder_in_days">در روز %1$d.</string>
+    <string name="people_reminder_gifts">ایده های هدیه: %1$s</string>
+    <string name="people_reminder_no_gifts">هنوز ایده ای برای هدیه وجود ندارد. برای افزودن یکی ضربه بزنید.</string>
 </resources>

@@ -21,7 +21,7 @@
     <string name="main_same_as_agent">ਏਜੰਟ ਵਾਲਾ ਹੀ</string>
     <string name="main_search_failed">ਖੋਜ ਅਸਫ਼ਲ ਰਹੀ: %1$s</string>
     <string name="main_signin_not_finished">ਸਾਈਨ-ਇਨ ਪੂਰਾ ਨਹੀਂ ਹੋਇਆ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰਨ ਲਈ ਸਾਈਨ ਇਨ \'ਤੇ ਟੈਪ ਕਰੋ।</string>
-    <string name="main_style_sub">ਰੰਗ ਅਤੇ ਸਾਥੀ</string>
+    <string name="main_style_sub">ਰੰਗ ਅਤੇ ਮਾਸਕੌਟ</string>
     <string name="main_style_title">ਇਸਨੂੰ ਆਪਣਾ ਬਣਾਓ</string>
     <string name="main_testnotify_body">ਇਸ ਤਰ੍ਹਾਂ ਮੇਰੇ ਸੁਨੇਹੇ ਤੁਹਾਡੇ ਫ਼ੋਨ \'ਤੇ ਦਿਖਦੇ ਹਨ।</string>
     <string name="main_testnotify_title">ਹਾਲ-ਚਾਲ ਪੁੱਛਣਾ</string>
@@ -136,10 +136,9 @@
     <string name="tasks_urgent">ਜ਼ਰੂਰੀ</string>
     <string name="rel_fullscreen">ਫੁੱਲ-ਸਕ੍ਰੀਨ ਰਿਮਾਈਂਡਰ</string>
     <string name="rel_dnd">ਡੂ ਨਾਟ ਡਿਸਟਰਬ ਪਹੁੰਚ</string>
-    <string name="rel_dnd_lift_on">ਪੂਰੀ ਚੁੱਪ ਵਿੱਚ ਵੀ ਵੱਜੇ</string>
-    <string name="rel_dnd_lift_off">ਸਿਰਫ਼ ਜਿੱਥੇ ਸਿਸਟਮ ਆਗਿਆ ਦੇਵੇ</string>
     <string name="rel_test_reminder">ਹੁਣ ਰਿਮਾਈਂਡਰ ਟੈਸਟ ਕਰੋ</string>
     <string name="rel_test_task">ਟੈਸਟ ਰਿਮਾਈਂਡਰ</string>
     <string name="date_today">ਅੱਜ</string>
     <string name="date_yesterday">ਕੱਲ੍ਹ</string>
+    <string name="svc_plain_title">ਏਜੰਟ</string>
 </resources>

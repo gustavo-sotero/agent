@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Ke thabela ho u tseba, %1$s. Ke %2$s.</string>
     <string name="onb_nice_to_meet">Ke thabela ho u tseba, %1$s.</string>
     <string name="onb_style_eyebrow">Etsa hore e be ea hao</string>
-    <string name="onb_style_title">Khetha \'mala oa hao le motsoalle oa hao</string>
+    <string name="onb_style_title">Khetha \'mala oa hau le mascot a hau</string>
     <string name="onb_looks_good">E shebahala hantle</string>
     <string name="onb_preview_status">E ea batla · bathusi ba 2</string>
     <string name="onb_preview_user_msg">Mpatele kafi e khutsitseng haufi le mosebetsi</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Tšoara ho lumela</string>
     <string name="onb_your_colour">\'MALA OA HAO</string>
     <string name="onb_selected">%1$s, e khethiloe</string>
-    <string name="onb_your_sidekick">MOTSOALLE OA HAO</string>
+    <string name="onb_your_sidekick">MASCOTS\'OA</string>
     <string name="onb_power_eyebrow">Matla</string>
     <string name="onb_power_title">U batla ho matlafatsa moemeli oa hao joang?</string>
     <string name="onb_power_line">Moemeli oa hao o nahana ka Ai eo u seng u e lefa. U ka fetola nako leha e le efe.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Ha le behoe</string>
     <string name="settings_pin_home">Kenya %1$s skrineng sa hao sa lehae</string>
     <string name="settings_pin_home_sub">Letšoao le nang le lebitso le sefahleho sa %1$s</string>
-    <string name="settings_style">\'Mala le motsoalle</string>
+    <string name="settings_style">Mmala le mascot</string>
     <string name="settings_language">Puo</string>
     <string name="settings_language_phone">Puo ea mohala</string>
     <string name="settings_language_machine">E fetoletswe ke mochini, thusa ho e ntlafatsa ho GitHub</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">Temoso pele ho likopano, lintho tse lokelang ho etsoa kamora</string>
     <string name="rel_calendar_off">Ha e ame: tobetsa ho fumana litemoso tsa likopano le lintho tse lokelang ho etsoa</string>
     <string name="rel_quiet_hours">Lihora tsa khutso</string>
-    <string name="rel_quiet_body">Moemeli oa hao a ke ke a tlisa letho a le mong lihoreng tsena. Likhopotso tseo u li behetseng nako li ntse li lla.</string>
+    <string name="rel_quiet_body">Lihoreng tsena sesebelisoa se boloka likhopotso, ho tsoha, mekhoa, tlhahlobo ea li-inbox, liphetho le litsebiso tsa bashebelli. In Let urgent through, lintho tse potlakileng li ntse li tsamaea; ka Ho khutsa ntho e \'ngoe le e\' ngoe, ho akarelletsa le e potlakileng, ba emela hore fensetere e fele. Android Se Seke Ua Khathatsa le Ho khutsa Kahohle ke litlhophiso tse arohaneng.</string>
     <string name="rel_off">E tima</string>
     <string name="rel_quiet_range">%1$s ho isa ho %2$s</string>
     <string name="rel_samsung_title">Ho Samsung, hape:</string>

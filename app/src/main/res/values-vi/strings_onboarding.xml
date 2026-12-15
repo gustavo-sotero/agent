@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Rất vui được gặp bạn, %1$s. Tôi là %2$s.</string>
     <string name="onb_nice_to_meet">Rất vui được gặp bạn, %1$s.</string>
     <string name="onb_style_eyebrow">Làm cho nó là của bạn</string>
-    <string name="onb_style_title">Chọn màu và bạn đồng hành của bạn</string>
+    <string name="onb_style_title">Chọn màu sắc và linh vật của bạn</string>
     <string name="onb_looks_good">Trông ổn rồi</string>
     <string name="onb_preview_status">Đang duyệt web · 2 trợ thủ</string>
     <string name="onb_preview_user_msg">Tìm giúp tôi một quán cà phê yên tĩnh gần chỗ làm</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Nhấn giữ để đồng ý</string>
     <string name="onb_your_colour">MÀU CỦA BẠN</string>
     <string name="onb_selected">%1$s, đã chọn</string>
-    <string name="onb_your_sidekick">BẠN ĐỒNG HÀNH CỦA BẠN</string>
+    <string name="onb_your_sidekick">Linh vật của bạn</string>
     <string name="onb_power_eyebrow">Nguồn vận hành</string>
     <string name="onb_power_title">Bạn muốn vận hành trợ lý bằng gì?</string>
     <string name="onb_power_line">Trợ lý của bạn suy nghĩ bằng một AI mà bạn đã trả tiền. Bạn có thể đổi bất cứ lúc nào.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Chưa đặt</string>
     <string name="settings_pin_home">Đặt %1$s lên màn hình chính</string>
     <string name="settings_pin_home_sub">Biểu tượng với tên và khuôn mặt của %1$s</string>
-    <string name="settings_style">Màu sắc và bạn đồng hành</string>
+    <string name="settings_style">Màu sắc và linh vật</string>
     <string name="settings_language">Ngôn ngữ</string>
     <string name="settings_language_phone">Ngôn ngữ của điện thoại</string>
     <string name="settings_language_machine">Dịch tự động, hãy giúp cải thiện trên GitHub</string>
@@ -231,7 +231,7 @@
     <string name="rel_calendar_on">Báo trước cuộc họp, việc cần làm sau cuộc họp</string>
     <string name="rel_calendar_off">Không bắt buộc: nhấn để nhận báo trước cuộc họp và việc cần làm</string>
     <string name="rel_quiet_hours">Giờ yên tĩnh</string>
-    <string name="rel_quiet_body">Trợ lý sẽ không tự nêu gì trong những giờ này. Lời nhắc bạn đặt giờ vẫn đổ chuông.</string>
+    <string name="rel_quiet_body">Trong những giờ này, ứng dụng sẽ giữ lại lời nhắc, đánh thức, thói quen, phân loại hộp thư đến, kết quả thường lệ và thông báo của người theo dõi. Trong lúc khẩn cấp, việc khẩn cấp vẫn vang lên; trong Im lặng mọi thứ, kể cả khẩn cấp, họ đợi cửa sổ kết thúc. Android Không làm phiền và Im lặng hoàn toàn là các cài đặt riêng biệt.</string>
     <string name="rel_off">Tắt</string>
     <string name="rel_quiet_range">%1$s đến %2$s</string>
     <string name="rel_samsung_title">Trên Samsung, cần thêm:</string>

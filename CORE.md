@@ -22,7 +22,7 @@ python3 scripts/check-translations.py
 ```
 
 ## Rules that bite
-- **O app tem de se conhecer.** Tool ou capacidade nova, renomeada ou removida atualiza no mesmo commit a autodescrição — `agent/AgentRuntime.kt:524`, `assist/LiveAssistCore.kt`, `voice/CallController.kt`, `assist/ScreenContext.kt:232` — e `docs/features.md`, incluindo o que é só UI e o que o app não faz; o portão é `PromptCoverageTest` (pendente, `TODO.md`).
+- **O app se conhece e sabe instruir.** `agent/AppKnowledge.kt` e `agent/SettingsGuide.kt` são a fonte; tool/capacidade/tela/seção/linha nova, renomeada ou removida atualiza também `AgentRuntime.systemPrompt`, `LiveAssistCore`, `CallController`, `docs/features.md` e, quando a nota do assistente ou `screen_*` mudar, `assist/ScreenContext.kt`, no mesmo commit. `open_settings` abre e rola até a seção; `settings_status` lê o estado; só `work_hours` e `commitment_defaults` mudam padrões (chave/modelo/assinatura/roteamento/voz/wake word/retenção/perfis/allowlists/pareamento/permissões/reset são UI-only) — nunca diga que mudou o que não tem tool. `PromptCoverageTest` e `SettingsGuideTest` são os portões.
 - `targetSdk = 28` is deliberate (Termux route for downloaded runtimes); lint disables `ExpiredTargetSdkVersion` — don't "fix" it.
 - Release needs `-PsigningProps=<file>` and the published key, or updates fail (`tools/check-apk-signature.sh`, `docs/signing-and-key-rotation.md`).
 - Roborazzi writes nothing unless `roborazzi.test.record=true` (already set in `app/build.gradle.kts`); a green run can still record nothing.

@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">तपाईंलाई भेटेर खुसी लाग्यो, %1$s। म %2$s हुँ।</string>
     <string name="onb_nice_to_meet">तपाईंलाई भेटेर खुसी लाग्यो, %1$s।</string>
     <string name="onb_style_eyebrow">आफ्नै बनाउनुहोस्</string>
-    <string name="onb_style_title">आफ्नो रङ र साथी छान्नुहोस्</string>
+    <string name="onb_style_title">आफ्नो रंग र मस्कट छान्नुहोस्</string>
     <string name="onb_looks_good">राम्रो देखियो</string>
     <string name="onb_preview_status">ब्राउज गर्दै · २ सहायक</string>
     <string name="onb_preview_user_msg">मेरो कामको नजिक शान्त क्याफे खोजिदेऊ</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">स्वीकृत गर्न थिचिराख्नुहोस्</string>
     <string name="onb_your_colour">तपाईंको रङ</string>
     <string name="onb_selected">%1$s, छानियो</string>
-    <string name="onb_your_sidekick">तपाईंको साथी</string>
+    <string name="onb_your_sidekick">तपाईंको मस्कट</string>
     <string name="onb_power_eyebrow">शक्ति</string>
     <string name="onb_power_title">आफ्नो एजेन्टलाई कसरी चलाउन चाहनुहुन्छ?</string>
     <string name="onb_power_line">तपाईंको एजेन्टले तपाईंले पहिल्यै तिरिरहेको AI बाट सोच्छ। जुनसुकै बेला बदल्न सक्नुहुन्छ।</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">सेट गरिएको छैन</string>
     <string name="settings_pin_home">%1$s लाई होम स्क्रिनमा राख्नुहोस्</string>
     <string name="settings_pin_home_sub">%1$s को नाम र अनुहार भएको आइकन</string>
-    <string name="settings_style">रङ र साथी</string>
+    <string name="settings_style">रंग र शुभंकर</string>
     <string name="settings_language">भाषा</string>
     <string name="settings_language_phone">फोनको भाषा</string>
     <string name="settings_language_machine">मेसिनले अनुवाद गरेको, GitHub मा सुधार गर्न मद्दत गर्नुहोस्</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">बैठकअघि जानकारी, पछि गर्नुपर्ने कामहरू</string>
     <string name="rel_calendar_off">ऐच्छिक: बैठकको जानकारी र गर्नुपर्ने कामका लागि ट्याप गर्नुहोस्</string>
     <string name="rel_quiet_hours">शान्त घण्टा</string>
-    <string name="rel_quiet_body">यी समयमा तपाईंको एजेन्टले आफैँ केही उठाउँदैन। तपाईंले समय तोकेका सम्झनाहरू भने बजिरहन्छन्।</string>
+    <string name="rel_quiet_body">यी घण्टाहरूमा एपले रिमाइन्डरहरू, जगेडाहरू, बानीहरू, इनबक्स ट्राइज, दिनचर्या परिणामहरू र वाचक सूचनाहरू राख्छ। Let urgent through मा, अत्यावश्यक वस्तुहरू अझै बन्द छन्; अत्यावश्यक सहित सबै मौनमा, तिनीहरू विन्डो समाप्त हुने प्रतीक्षा गर्छन्। एन्ड्रोइड डु न डिस्टर्ब र टोटल साइलेन्स छुट्टाछुट्टै सेटिङहरू हुन्।</string>
     <string name="rel_off">बन्द</string>
     <string name="rel_quiet_range">%1$s देखि %2$s सम्म</string>
     <string name="rel_samsung_title">Samsung मा यो पनि:</string>

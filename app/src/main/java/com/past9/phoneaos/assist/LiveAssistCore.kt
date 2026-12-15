@@ -1,5 +1,7 @@
 package com.past9.phoneaos.assist
 
+import com.past9.phoneaos.agent.AppKnowledge
+import com.past9.phoneaos.agent.Surface
 import com.past9.phoneaos.data.ChatItem
 import org.json.JSONArray
 import org.json.JSONObject
@@ -363,7 +365,7 @@ class LiveAssistCore(private val clock: () -> Long = { System.currentTimeMillis(
                 When the agent needs something from them, ask it out loud in one short line. If it needs their OK, say what it wants to do and tell them the approve button is on the screen and they hold it to approve. Never approve for them and never say it is approved. If they answer a question, hand their answer to the agent with hand_to_agent.
                 Wait until they have clearly finished before you answer. People pause mid-sentence, think aloud and mix languages in one sentence: a pause is not the end of their turn. Never fill a silence with a guess; if they trail off, wait, or ask them to go on.
                 When they say thanks, that's all, or goodbye, say one short friendly goodbye and stop.
-            """.trimIndent() + contextBlock(context, linked) + previousCall
+            """.trimIndent() + "\n\n" + AppKnowledge.block(Surface.VOICE) + contextBlock(context, linked) + previousCall
         }
 
         /**

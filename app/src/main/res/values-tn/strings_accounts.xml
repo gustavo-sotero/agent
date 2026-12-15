@@ -316,6 +316,11 @@
     <string name="share_play">Tshameka</string>
     <string name="svc_reminder_rings">E lla %1$s s</string>
     <string name="svc_reminder_every">morago ga %1$d min</string>
-    <string name="svc_reminder_dnd">E feta ho se tshwenyese le dinako tse didu</string>
+    <string name="svc_reminder_dnd">E thuba diura tse di didimetseng le tidimalo e e feletseng (ditlhokego tsa phitlhelelo ya O Se Ka wa Kgoreletsa)</string>
     <string name="svc_reminder_stream_full">E tshameka mo mokgweng wa alamo ka modumo o mogolo wa fono.</string>
+    <string name="svc_reminder_quiet_only">Urgent e e letla fela go feta diura tse di didimetseng tsa tiriswa, fa urgent e letleletswe go feta.</string>
+    <string name="svc_reminder_non_insistent">Dikgopotso tse di bonolo le tse di tlwaelegileng ga di ke di thubega O se ka wa Tshwenya kgotsa Tidimalo e e feletseng.</string>
+    <string name="svc_reminder_dnd_label_quiet">Kgaoganya diura tse di didimetseng le tidimalo e e feletseng</string>
+    <string name="svc_reminder_dnd_label_total">Thuba tidimalo e e feletseng</string>
+    <string name="svc_reminder_dnd_help">Ditlhokego Se Tshwenye phitlhelelo le karabo ya Tidimalo yotlhe e setilwe go Ee. Setlhotlhi se se tlwaelegileng se busediwa fa lesale le fela.</string>
 </resources>

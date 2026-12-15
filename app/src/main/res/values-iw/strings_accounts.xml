@@ -330,6 +330,11 @@
     <string name="share_play">נגן</string>
     <string name="svc_reminder_rings">מצלצל %1$s שניות</string>
     <string name="svc_reminder_every">כל %1$d דקות</string>
-    <string name="svc_reminder_dnd">עובר מצב נא לא להפריע ושעות שקט</string>
+    <string name="svc_reminder_dnd">פורץ שעות שקט ושקט מוחלט (צריך גישה לא להפריע)</string>
     <string name="svc_reminder_stream_full">מושמע בערוץ השעון המעורר בעוצמה המרבית של הטלפון.</string>
+    <string name="svc_reminder_quiet_only">דחוף מאפשר לו להעביר את השעות השקטות של האפליקציה רק כאשר דחוף מותר לעבור.</string>
+    <string name="svc_reminder_non_insistent">תזכורות עדינות ונורמליות לעולם אינן נשברות \'נא לא להפריע\' או שקט מוחלט.</string>
+    <string name="svc_reminder_dnd_label_quiet">לפרוץ שעות שקט ושקט מוחלט</string>
+    <string name="svc_reminder_dnd_label_total">לפרוץ דרך שקט מוחלט</string>
+    <string name="svc_reminder_dnd_help">צריך גישה אל \'נא לא להפריע\' והתשובה לשתיקה מוחלטת מוגדרת ככן. המסנן הרגיל משוחזר כאשר הטבעת מסתיימת.</string>
 </resources>

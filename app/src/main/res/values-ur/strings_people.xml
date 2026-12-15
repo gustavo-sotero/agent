@@ -70,4 +70,14 @@
     <string name="person_gift_hint">بڑھتی ہوئی جڑی بوٹیوں پر ایک کتاب، یا باغ کے مرکز کے لیے واؤچر</string>
     <string name="person_gift_occasion">کس لیے؟</string>
     <string name="person_gift_occasion_hint">سالگرہ، کرسمس، صرف اس لیے</string>
+    <string name="people_channel_name">لوگ</string>
+    <string name="people_reminder_today">%1$s: %2$s آج</string>
+    <string name="people_reminder_on">%1$s: %3$s %4$s پر %2$s</string>
+    <string name="people_reminder_missed">جبکہ فون بند تھا۔</string>
+    <string name="people_reminder_upcoming">ایک اہم تاریخ آنے والی ہے۔</string>
+    <string name="people_reminder_today_line">یہ آج کی بات ہے۔</string>
+    <string name="people_reminder_tomorrow">یہ کل ہے.</string>
+    <string name="people_reminder_in_days">%1$d دنوں میں۔</string>
+    <string name="people_reminder_gifts">گفٹ آئیڈیاز: %1$s</string>
+    <string name="people_reminder_no_gifts">ابھی تک کوئی تحفہ خیال نہیں ہے۔ ایک شامل کرنے کے لیے تھپتھپائیں۔</string>
 </resources>

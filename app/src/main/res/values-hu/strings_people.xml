@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Könyv a gyógynövények termesztéséről, vagy utalvány a kertészeti központhoz</string>
     <string name="person_gift_occasion">Minek</string>
     <string name="person_gift_occasion_hint">Születésnap, karácsony, csak azért</string>
+    <string name="people_channel_name">Emberek</string>
+    <string name="people_reminder_today">%1$s: %2$s ma</string>
+    <string name="people_reminder_on">%1$s: %2$s a %3$s %4$s modellen</string>
+    <string name="people_reminder_missed">Amíg a telefon ki volt kapcsolva.</string>
+    <string name="people_reminder_upcoming">Fontos dátum következik.</string>
+    <string name="people_reminder_today_line">Ma van.</string>
+    <string name="people_reminder_tomorrow">Holnap van.</string>
+    <string name="people_reminder_in_days">%1$d napon belül.</string>
+    <string name="people_reminder_gifts">Ajándékötletek: %1$s</string>
+    <string name="people_reminder_no_gifts">Még nincs ajándékötlet. Koppintson egy hozzáadásához.</string>
 </resources>

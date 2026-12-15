@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Littafin kan tsiro ganye, ko bauco don cibiyar lambu</string>
     <string name="person_gift_occasion">Don me</string>
     <string name="person_gift_occasion_hint">Ranar haihuwa, Kirsimeti, saboda kawai</string>
+    <string name="people_channel_name">Mutane</string>
+    <string name="people_reminder_today">%1$s: %2$s yau</string>
+    <string name="people_reminder_on">%1$s: %2$s akan %3$s %4$s</string>
+    <string name="people_reminder_missed">Yayin da wayar ke kashe. </string>
+    <string name="people_reminder_upcoming">Wani muhimmin kwanan wata yana zuwa.</string>
+    <string name="people_reminder_today_line">Yau ne.</string>
+    <string name="people_reminder_tomorrow">Gobe ne.</string>
+    <string name="people_reminder_in_days">A cikin kwanaki %1$d.</string>
+    <string name="people_reminder_gifts">Ra\'ayoyin kyauta: %1$s</string>
+    <string name="people_reminder_no_gifts">Babu ra\'ayoyin kyauta tukuna. Matsa don ƙara ɗaya.</string>
 </resources>

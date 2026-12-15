@@ -628,4 +628,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">배경 화면</string>
+    <string name="screen_setup_title">배경 화면을 설정해야 합니다.</string>
+    <string name="screen_setup_notice_body">%1$s는 백그라운드에서 앱을 사용하고 싶었습니다. 단계를 보려면 탭하세요.</string>
+    <string name="screen_default_agent">귀하의 대리인</string>
+    <string name="screen_unknown_app">앱</string>
+    <string name="screen_working">일 중</string>
+    <string name="screen_using_title">%1$s는 백그라운드에서 %2$s를 사용하고 있습니다.</string>
+    <string name="screen_stopped_title">배경 화면이 중지되었습니다.</string>
+    <string name="screen_taken_over_title">당신은 그것을 가지고</string>
+    <string name="screen_stopped_text">%1$s는 허용할 때까지 더 이상 아무것도 할 수 없습니다.</string>
+    <string name="screen_tap_watch">시청하거나 이어받으려면 탭하세요.</string>
+    <string name="screen_action_allow">다시 허용</string>
+    <string name="screen_action_stop">중지</string>
+    <string name="screen_action_give">상담원에게 돌려주세요</string>
+    <string name="screen_action_take">인수하다</string>
+    <string name="screen_action_watch">시계</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku는 아직 이 앱에 허용되지 않았습니다.</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku가 설치되었지만 시작되지 않았습니다(전화가 다시 시작되면 중지됩니다).</string>
+    <string name="screen_reason_not_set_up">이 휴대전화에는 아직 설정되지 않았습니다.</string>
+    <string name="android_intent_open_title">%1$s를 열려면 탭하세요.</string>
+    <string name="android_intent_open_fallback">그것</string>
+    <string name="places_action_help_remind">도착하거나 떠날 때만 알림을 보냅니다. 작업이나 깨우기를 생성하지 않습니다.</string>
+    <string name="places_action_help_task">최대 하루에 한 번, 바로 마감인 작업을 생성합니다.</string>
+    <string name="places_action_help_wake">그 순간에 일어나도록 예약합니다.</string>
 </resources>

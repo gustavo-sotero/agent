@@ -17,7 +17,7 @@
     <string name="onb_nice_to_meet_named">Nimefurahi kukutana nawe, %1$s. Mimi ni %2$s.</string>
     <string name="onb_nice_to_meet">Nimefurahi kukutana nawe, %1$s.</string>
     <string name="onb_style_eyebrow">Ifanye iwe yako</string>
-    <string name="onb_style_title">Chagua rangi yako na msaidizi wako</string>
+    <string name="onb_style_title">Chagua rangi yako na mascot yako</string>
     <string name="onb_looks_good">Inaonekana vizuri</string>
     <string name="onb_preview_status">Inavinjari · wasaidizi 2</string>
     <string name="onb_preview_user_msg">Nitafutie mkahawa tulivu karibu na kazini</string>
@@ -26,7 +26,7 @@
     <string name="onb_hold_to_approve">Shikilia kuidhinisha</string>
     <string name="onb_your_colour">RANGI YAKO</string>
     <string name="onb_selected">%1$s, imechaguliwa</string>
-    <string name="onb_your_sidekick">MSAIDIZI WAKO</string>
+    <string name="onb_your_sidekick">MASCOT YAKO</string>
     <string name="onb_power_eyebrow">Nguvu</string>
     <string name="onb_power_title">Unataka kumwendesha wakala wako kwa nini?</string>
     <string name="onb_power_line">Wakala wako hufikiri kwa AI ambayo tayari unailipia. Unaweza kubadilisha wakati wowote.</string>
@@ -155,7 +155,7 @@
     <string name="settings_not_set">Halijawekwa</string>
     <string name="settings_pin_home">Weka %1$s kwenye skrini yako ya mwanzo</string>
     <string name="settings_pin_home_sub">Aikoni yenye jina na uso wa %1$s</string>
-    <string name="settings_style">Rangi na msaidizi</string>
+    <string name="settings_style">Rangi na mascot</string>
     <string name="settings_language">Lugha</string>
     <string name="settings_language_phone">Lugha ya simu</string>
     <string name="settings_language_machine">Imetafsiriwa na mashine, saidia kuiboresha kwenye GitHub</string>
@@ -231,7 +231,7 @@
     <string name="rel_calendar_on">Tahadhari kabla ya mikutano, hatua za kufuata baadaye</string>
     <string name="rel_calendar_off">Hiari: gusa kwa tahadhari za mikutano na hatua za kufuata</string>
     <string name="rel_quiet_hours">Saa za utulivu</string>
-    <string name="rel_quiet_body">Wakala wako hataleta chochote mwenyewe katika saa hizi. Vikumbusho ulivyoweka kwa wakati bado hulia.</string>
+    <string name="rel_quiet_body">Katika saa hizi programu huzuia vikumbusho, matukio ya kuamka, mazoea, majaribio ya kikasha pokezi, matokeo ya kawaida na arifa za mtazamaji. Katika Hebu haraka kupitia, vitu vya dharura bado kwenda mbali; katika Kimya kila kitu, ikiwa ni pamoja na haraka, wao kusubiri kwa dirisha mwisho. Android Usinisumbue na Kimya Jumla ni mipangilio tofauti.</string>
     <string name="rel_off">Imezimwa</string>
     <string name="rel_quiet_range">%1$s hadi %2$s</string>
     <string name="rel_samsung_title">Kwenye Samsung, pia:</string>

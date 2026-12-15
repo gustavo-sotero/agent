@@ -1,0 +1,150 @@
+package com.past9.phoneaos.agent
+
+/**
+ * The Settings screen as the agent knows it: one guide line per section and one note per row. The prompt carries
+ * [SettingsGuide.block]; [SettingsGuide.details] is what open_settings returns. No Android imports, no resources:
+ * English canonical labels, with the localized header resolved by the UI helper.
+ */
+enum class SettingsSectionId {
+    YOU, POWER, ROUTING, RUNTIME, VOICE, BACKGROUND, INBOX, PLACES, AUTOMATION, SCREEN, BROWSER, LINKED, DATA;
+
+    /** The value the tool, the launch extra and the prompt use. */
+    val wire: String get() = name.lowercase()
+
+    companion object {
+        fun fromWire(raw: String?): SettingsSectionId? =
+            raw?.let { value -> entries.firstOrNull { it.wire == value.trim().lowercase() } }
+    }
+}
+
+data class SettingNote(
+    /** Stable key matching SettingsEntry.key in ui/screens/Settings.kt. */
+    val key: String,
+    /** English canonical label for the prompt. */
+    val label: String,
+    /** One English line: where it lives and what changes. */
+    val effect: String,
+)
+
+data class SettingsSectionGuide(
+    val id: SettingsSectionId,
+    val title: String,
+    val summary: String,
+    val settings: List<SettingNote>,
+)
+
+object SettingsGuide {
+    val sections: List<SettingsSectionGuide> = listOf(
+        SettingsSectionGuide(SettingsSectionId.YOU, "You",
+            "Your name, the agent's name, home-screen shortcut, style (accent and mascot), app language.",
+            listOf(
+                SettingNote("you-name", "Your name", "Tap Your name to change how the agent addresses you."),
+                SettingNote("you-agent-name", "Your agent's name", "Tap to rename the agent everywhere."),
+                SettingNote("you-pin-home", "Home screen shortcut", "Adds the agent to the home screen; UI-only."),
+                SettingNote("you-style", "Colour and mascot", "Tap to pick the accent and the mascot; UI-only."),
+                SettingNote("you-language", "Language", "Tap to change the app language independently of the phone; UI-only."),
+            )),
+        SettingsSectionGuide(SettingsSectionId.POWER, "Power",
+            "What the agent thinks with: API key, subscription, provider, model, helper model, change key; UI-only.",
+            listOf(
+                SettingNote("power-api-key", "API key", "Switch the agent to an API key; UI-only."),
+                SettingNote("power-subscription", "Subscription", "Switch the agent to a ChatGPT or Claude subscription; UI-only."),
+                SettingNote("power-provider", "Provider", "Tap to pick the provider behind the key; UI-only."),
+                SettingNote("power-model", "Model", "Tap the Model row to pick a different model; this is UI-only."),
+                SettingNote("power-helpers", "Helpers", "Tap to pick the models helpers and routines run on; UI-only."),
+                SettingNote("power-change-key", "Change key", "Tap to replace the saved API key; UI-only."),
+            )),
+        SettingsSectionGuide(SettingsSectionId.ROUTING, "Model routing",
+            "Separate provider/model for Chat, Routine and Watcher turns; used when the agent runs on an API key; only shown with an API key; UI-only.",
+            listOf(
+                SettingNote("routing-chat", "Chat", "Tap to route the conversation to its own provider and model; UI-only."),
+                SettingNote("routing-routine", "Routines", "Tap to route routine turns to their own provider and model; UI-only."),
+                SettingNote("routing-watcher", "Watchers", "Tap to route watcher turns to their own provider and model; UI-only."),
+            )),
+        SettingsSectionGuide(SettingsSectionId.RUNTIME, "Runtime",
+            "The subscription runtime: install/sign in, subscription model, helper model, delete runtime; shown with a subscription or an installed runtime; UI-only.",
+            listOf(
+                SettingNote("runtime-open", "Runtime", "Tap to install, sign in to or open the subscription runtime; UI-only."),
+                SettingNote("runtime-model", "Model", "Tap to pick the subscription model; UI-only."),
+                SettingNote("runtime-helpers", "Helpers", "Tap to pick the subscription models for helpers; UI-only."),
+                SettingNote("runtime-delete", "Delete runtime data", "Removes the downloaded runtime after a confirmation; UI-only."),
+            )),
+        SettingsSectionGuide(SettingsSectionId.VOICE, "Voice",
+            "TTS provider and voice, default assistant, watch pairing.",
+            listOf(
+                SettingNote("voice-open", "Voice", "Tap to choose the text-to-speech provider and voice; UI-only."),
+                SettingNote("voice-assistant", "Default assistant", "Tap to make the agent the phone's default assistant; UI-only."),
+                SettingNote("voice-watch", "Watch", "Tap to pair a Wear OS watch; UI-only."),
+            )),
+        SettingsSectionGuide(SettingsSectionId.BACKGROUND, "Background",
+            "Reminders on time, stuck work, handoffs, wake-ups, next-step-only focus, wake word, habit week start, spoken alerts, morning summary, battery, quiet hours and after-meeting transcripts.",
+            listOf(
+                SettingNote("background-reliability", "Reminders on time", "Opens the checks that keep the phone from holding reminders back, the quiet-hours window and urgent mode, the Do Not Disturb answer and a test."),
+                SettingNote("background-stuck", "Stuck work", "Opens the repair for a stuck focus, snooze, routine or helper."),
+                SettingNote("background-handoffs", "Hand-offs", "Opens computer sign-in hand-offs; UI-only."),
+                SettingNote("background-wakeups", "Wake-ups", "Lists the agent's scheduled wakes, permission checks and a test; a wake shows a full-screen notification until answered, and sound depends on the phone's mode (Total silence can mute it); UI-only."),
+                SettingNote("background-next-only", "One step at a time", "Switch to show only the next step in lists."),
+                SettingNote("background-wake-word", "Wake word", "Tap Wake word to open the wake-word sheet; this is UI-only."),
+                SettingNote("background-week-start", "Week starts on", "Picks the first day of the week for habits; UI-only."),
+                SettingNote("background-spoken", "Spoken alerts", "Switch to speak commitment marks and focus alerts aloud; both stay silent in quiet hours; UI-only."),
+                SettingNote("background-morning", "Morning summary", "Switch the overnight brief on or off and tap its time to change when it posts (default 07:30); it only posts when a day plan exists; UI-only."),
+                SettingNote("background-battery", "Battery: unrestricted", "Opens the battery setting; UI-only."),
+            )),
+        SettingsSectionGuide(SettingsSectionId.INBOX, "Inbox",
+            "Notification inbox settings: auto-task, inbox retention days, muted apps, allowed apps; opens the Inbox section sheet.",
+            listOf(
+                SettingNote("inbox-open", "Inbox", "Opens the inbox sheet: auto-task, retention, muted and allowed apps; UI-only."),
+            )),
+        SettingsSectionGuide(SettingsSectionId.PLACES, "Places",
+            "Saved places and geofenced reminders; opens the Places screen.",
+            listOf(
+                SettingNote("places-open", "Places", "Opens the Places screen; the tools save places and fences."),
+            )),
+        SettingsSectionGuide(SettingsSectionId.AUTOMATION, "Automation",
+            "Automation listener for other apps, allowed macros, media apps.",
+            listOf(
+                SettingNote("automation-open", "Automation from other apps", "Opens the listener and its token; UI-only."),
+                SettingNote("macro-open", "Agent talks to your apps", "Opens the allowed macros and intents; UI-only."),
+                SettingNote("media-open", "Media apps", "Picks the music and video apps playback uses; UI-only."),
+            )),
+        SettingsSectionGuide(SettingsSectionId.SCREEN, "Background screen",
+            "Experimental background screen: off/on, setup/rules/blocked apps, recordings and learned apps.",
+            listOf(
+                SettingNote("screen-open", "Background screen", "Switch the background screen on or off and open its setup; UI-only."),
+                SettingNote("screen-runs", "Recordings and learned apps", "Opens the recordings and learned apps of the background screen."),
+            )),
+        SettingsSectionGuide(SettingsSectionId.BROWSER, "Browser",
+            "Isolated browser origins/sites the agent's browser uses.",
+            listOf(
+                SettingNote("browser-open", "Sites that need advanced browser features", "Lists and edits the isolated origins; UI-only."),
+            )),
+        SettingsSectionGuide(SettingsSectionId.LINKED, "Linked devices",
+            "Linked computers and servers; pairing and Agent Host.",
+            listOf(
+                SettingNote("linked-open", "Linked devices", "Opens pairing and the linked computers and servers; UI-only."),
+            )),
+        SettingsSectionGuide(SettingsSectionId.DATA, "Your data",
+            "Recordings, clear chat, reset the app; destructive, UI-only.",
+            listOf(
+                SettingNote("data-recordings", "Recordings", "Opens the saved recordings; UI-only."),
+                SettingNote("data-clear-chat", "Clear the conversation", "Clears the chat after a confirmation; UI-only."),
+                SettingNote("data-reset", "Reset everything", "Reset erases local data after a confirmation; UI-only."),
+            )),
+    )
+
+    fun section(id: SettingsSectionId): SettingsSectionGuide = sections.first { it.id == id }
+
+    /** One compact bullet per section: wire name, title, summary and the row labels. */
+    fun block(): String = sections.joinToString("\n") { s ->
+        "- ${s.id.wire} (${s.title}): ${s.summary} Rows: ${s.settings.joinToString { it.label }}."
+    }
+
+    /** The opened section in full: its summary and one line per row. */
+    fun details(id: SettingsSectionId): String {
+        val s = section(id)
+        return buildString {
+            append(s.summary)
+            s.settings.forEach { append("\n- ${it.label} (${it.key}): ${it.effect}") }
+        }
+    }
+}

@@ -646,4 +646,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Taustanäyttö</string>
+    <string name="screen_setup_title">Taustanäyttö on määritettävä</string>
+    <string name="screen_setup_notice_body">%1$s halusi käyttää sovellusta taustalla. Napauta nähdäksesi vaiheet.</string>
+    <string name="screen_default_agent">Sinun agenttisi</string>
+    <string name="screen_unknown_app">sovellus</string>
+    <string name="screen_working">Työskentely</string>
+    <string name="screen_using_title">%1$s käyttää %2$s:ää taustalla</string>
+    <string name="screen_stopped_title">Taustanäyttö pysähtyi</string>
+    <string name="screen_taken_over_title">Sinulla on se</string>
+    <string name="screen_stopped_text">%1$s ei voi tehdä siellä mitään muuta ennen kuin sallit sen</string>
+    <string name="screen_tap_watch">Katso tai ota hallinta napauttamalla</string>
+    <string name="screen_action_allow">Salli uudelleen</string>
+    <string name="screen_action_stop">Pysähdy</string>
+    <string name="screen_action_give">Anna takaisin agentille</string>
+    <string name="screen_action_take">Ota haltuunsa</string>
+    <string name="screen_action_watch">Katso</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizukua ei ole vielä sallittu tälle sovellukselle</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku on asennettu, mutta ei käynnisty (se pysähtyy, kun puhelin käynnistyy uudelleen)</string>
+    <string name="screen_reason_not_set_up">sitä ei ole vielä asennettu tähän puhelimeen</string>
+    <string name="android_intent_open_title">Avaa %1$s napauttamalla</string>
+    <string name="android_intent_open_fallback">se</string>
+    <string name="places_action_help_remind">Lähettää vain ilmoituksen saapuessasi tai poistuessasi. Se ei luo tehtävää tai herätystä.</string>
+    <string name="places_action_help_task">Luo juuri silloin erääntyvän tehtävän, enintään kerran päivässä.</string>
+    <string name="places_action_help_wake">Suunnittelee herätyksen sillä hetkellä.</string>
 </resources>

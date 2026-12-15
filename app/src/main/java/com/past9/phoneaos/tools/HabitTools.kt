@@ -22,11 +22,11 @@ import java.time.LocalTime
 /** The phone keeps the habits; a computer has its own list, so these are lent as `phone`. */
 class HabitAddTool(private val context: Context) : Tool {
     override val spec = ToolSpec("habit_add",
-        "Adds a habit to the phone's own list. Frequency is daily, weekly (with days_of_week like \"1,3,5\") or times_per_week (with per_week). A window (window_end plus every_min) sets a cadence of reminders; daily_target and unit say how many times the day asks for (8 glasses). 'urgent' (insistent only) makes the reminder break through Do Not Disturb and quiet hours; use it only when the user would want the phone to interrupt them.",
+        "Adds a habit to the phone's own list. Frequency is daily, weekly (with days_of_week like \"1,3,5\") or times_per_week (with per_week). A window (window_end plus every_min) sets a cadence of reminders; daily_target and unit say how many times the day asks for (8 glasses). 'urgent' (insistent only) lets the reminder pass the app's quiet hours in Let urgent through mode and break Do Not Disturb only with access and the Total silence answer on; in Silence everything mode it waits for the window to end. Use it only when the user would want the phone to interrupt them.",
         schema(listOf("title"), "title" to str("What the habit is"), "frequency" to str("daily, weekly or times_per_week"),
             "days_of_week" to str("ISO days, Monday is 1"), "per_week" to int("How many times a week"),
             "preferred_time" to str("HH:mm"), "intensity" to str("gentle, normal, insistent or none"),
-            "urgent" to bool("Ring through quiet hours and Do Not Disturb (insistent only)"),
+            "urgent" to bool("Pass the app's quiet hours only in Let urgent through mode; an insistent urgent habit can break Do Not Disturb with access and the Total silence answer on"),
             "window_end" to str("HH:mm, the end of a window that starts at preferred_time"),
             "every_min" to int("0 for one reminder, or 15..720 minutes between reminders"),
             "daily_target" to int("1..99, how many times the day asks for"),
@@ -53,6 +53,7 @@ class HabitAddTool(private val context: Context) : Tool {
             preferredTime = TimeText.clock(parsed),
             windowEnd = s.windowEnd, everyMin = s.everyMin, dailyTarget = s.target, unit = s.unit, maxPerDay = s.maxPerDay,
             reminderIntensity = intensity, urgent = input.optBoolean("urgent"), createdAt = System.currentTimeMillis()))
+        if (!row.isWeeklyRinging()) return JSONObject().put("error", WEEKLY_NEEDS_DAY).toString()
         if (row.windowEnd.isNotEmpty() && row.everyMin == 0) return JSONObject().put("error", "every_min is needed with a window").toString()
         val id = db.habits().insert(row)
         HabitReminders.syncAll(context, force = true)
@@ -106,7 +107,7 @@ class HabitCheckinTool(private val context: Context) : Tool {
 
 class HabitUpdateTool(private val context: Context) : Tool {
     override val spec = ToolSpec("habit_update",
-        "Changes a habit on the phone: title, frequency, window, cadence, target, unit, cap or reminder intensity. 'urgent' (insistent only) makes the reminder break through Do Not Disturb and quiet hours.",
+        "Changes a habit on the phone: title, frequency, window, cadence, target, unit, cap or reminder intensity. 'urgent' (insistent only) lets the reminder pass the app's quiet hours in Let urgent through mode and break Do Not Disturb only with access and the Total silence answer on; in Silence everything mode it waits for the window to end.",
         schema(listOf("habit_id"), "habit_id" to int("Habit id"), "title" to str("New title"),
             "frequency" to str("daily, weekly or times_per_week"), "days_of_week" to str("ISO days, Monday is 1"),
             "per_week" to int("How many times a week"), "preferred_time" to str("HH:mm"),
@@ -116,7 +117,7 @@ class HabitUpdateTool(private val context: Context) : Tool {
             "unit" to str("what is counted, e.g. glasses or pages"),
             "max_per_day" to int("0 or 1..96, the most reminders in a day"),
             "intensity" to str("gentle, normal, insistent or none"),
-            "urgent" to bool("Ring through quiet hours and Do Not Disturb (insistent only)")))
+            "urgent" to bool("Pass the app's quiet hours only in Let urgent through mode; an insistent urgent habit can break Do Not Disturb with access and the Total silence answer on")))
 
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val db = App.graph(context).db
@@ -170,6 +171,7 @@ class HabitUpdateTool(private val context: Context) : Tool {
             if (max !in 0..96) return JSONObject().put("error", "max_per_day is 0..96").toString()
             row = row.copy(maxPerDay = max)
         }
+        if (!row.isWeeklyRinging()) return JSONObject().put("error", WEEKLY_NEEDS_DAY).toString()
         val start = runCatching { LocalTime.parse(row.preferredTime) }.getOrDefault(LocalTime.of(8, 0))
         val end = runCatching { LocalTime.parse(row.windowEnd) }.getOrNull()
         if (row.everyMin > 0 && (end == null || !end.isAfter(start))) return JSONObject().put("error", "window_end must be after preferred_time").toString()
@@ -199,6 +201,11 @@ class HabitArchiveTool(private val context: Context) : Tool {
 }
 
 /** A habit's window, cadence and target, already validated for the tool boundary. */
+private const val WEEKLY_NEEDS_DAY = "A weekly habit needs days_of_week, e.g. \"1,3,5\": without one it never rings."
+
+/** A weekly habit with no day never applies, so the phone would save a habit that cannot ring. */
+private fun HabitRow.isWeeklyRinging(): Boolean = frequency != "weekly" || HabitSchedule.daysOfWeek(daysOfWeek).isNotEmpty()
+
 private data class ShapeValues(val windowEnd: String, val everyMin: Int, val target: Int, val unit: String, val maxPerDay: Int)
 
 private sealed interface Shape {

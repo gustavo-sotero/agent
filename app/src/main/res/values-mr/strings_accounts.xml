@@ -308,6 +308,11 @@
     <string name="share_play">प्ले करा</string>
     <string name="svc_reminder_rings">%1$s सेकंद वाजते</string>
     <string name="svc_reminder_every">दर %1$d मिनिटांनी</string>
-    <string name="svc_reminder_dnd">त्रास देऊ नका आणि शांत तासांमधून जाते</string>
+    <string name="svc_reminder_dnd">शांत तास आणि संपूर्ण शांतता (व्यत्यय आणू नका प्रवेश आवश्यक आहे)</string>
     <string name="svc_reminder_stream_full">फोनच्या कमाल व्हॉल्यूमवर अलार्म स्ट्रीमवर वाजते.</string>
+    <string name="svc_reminder_quiet_only">अर्जंट फक्त त्याला ॲपचे शांत तास पार करू देते, जेव्हा तातडीची परवानगी असते.</string>
+    <string name="svc_reminder_non_insistent">सौम्य आणि सामान्य स्मरणपत्रे कधीही व्यत्यय आणू नका किंवा संपूर्ण शांतता खंडित करत नाहीत.</string>
+    <string name="svc_reminder_dnd_label_quiet">शांत तास आणि एकूण शांतता तोडून टाका</string>
+    <string name="svc_reminder_dnd_label_total">संपूर्ण शांतता भंग करा</string>
+    <string name="svc_reminder_dnd_help">व्यत्यय आणू नका प्रवेश आवश्यक आहे आणि एकूण शांततेचे उत्तर होय वर सेट केले आहे. रिंग संपल्यावर सामान्य फिल्टर पुनर्संचयित केला जातो.</string>
 </resources>

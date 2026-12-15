@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Örülök, hogy megismertelek, %1$s. Én %2$s vagyok.</string>
     <string name="onb_nice_to_meet">Örülök, hogy megismertelek, %1$s.</string>
     <string name="onb_style_eyebrow">Tedd magadévá</string>
-    <string name="onb_style_title">Válaszd ki a színedet és a társadat</string>
+    <string name="onb_style_title">Válassza ki a színét és a kabaláját</string>
     <string name="onb_looks_good">Jól néz ki</string>
     <string name="onb_preview_status">Böngészés · 2 segéd</string>
     <string name="onb_preview_user_msg">Keress egy csendes kávézót a munkahelyem közelében</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Tartsd lenyomva a jóváhagyáshoz</string>
     <string name="onb_your_colour">A SZÍNED</string>
     <string name="onb_selected">%1$s, kiválasztva</string>
-    <string name="onb_your_sidekick">A TÁRSAD</string>
+    <string name="onb_your_sidekick">AZ ÖN KALÁBA</string>
     <string name="onb_power_eyebrow">Hajtás</string>
     <string name="onb_power_title">Mivel hajtsd az ügynöködet?</string>
     <string name="onb_power_line">Az ügynököd olyan MI-vel gondolkodik, amelyért már fizetsz. Bármikor válthatsz.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Nincs beállítva</string>
     <string name="settings_pin_home">%1$s kitűzése a kezdőképernyőre</string>
     <string name="settings_pin_home_sub">Ikon %1$s nevével és arcával</string>
-    <string name="settings_style">Szín és társ</string>
+    <string name="settings_style">Szín és kabalája</string>
     <string name="settings_language">Nyelv</string>
     <string name="settings_language_phone">A telefon nyelve</string>
     <string name="settings_language_machine">Gépi fordítás, segíts a javításában a GitHubon</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">Figyelmeztetés megbeszélések előtt, teendők utána</string>
     <string name="rel_calendar_off">Nem kötelező: koppints a megbeszélés-figyelmeztetésekhez és teendőkhöz</string>
     <string name="rel_quiet_hours">Csendes órák</string>
-    <string name="rel_quiet_body">Az ügynököd ezekben az órákban magától nem hozakodik elő semmivel. A megadott időpontra állított emlékeztetők továbbra is csörögnek.</string>
+    <string name="rel_quiet_body">Ezekben az órákban az alkalmazás visszatartja az emlékeztetőket, az ébresztéseket, a szokásokat, a beérkező levelek osztályozását, a rutineredményeket és a megfigyelői értesítéseket. A Sürgős átengedésben a sürgős tételek továbbra is kialszanak; a Csendben mindent, beleértve a sürgőseket is, megvárják az ablak végét. Az Android Ne zavarjanak és a Teljes csend külön beállítások.</string>
     <string name="rel_off">Ki</string>
     <string name="rel_quiet_range">%1$s – %2$s</string>
     <string name="rel_samsung_title">Samsungon ezenfelül:</string>

@@ -628,4 +628,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Iboju abẹlẹ</string>
+    <string name="screen_setup_title">Iboju abẹlẹ nilo eto soke</string>
+    <string name="screen_setup_notice_body">%1$s fẹ lati lo ohun elo kan ni abẹlẹ. Fọwọ ba fun awọn igbesẹ naa.</string>
+    <string name="screen_default_agent">Aṣoju rẹ</string>
+    <string name="screen_unknown_app">ohun elo</string>
+    <string name="screen_working">Ṣiṣẹ</string>
+    <string name="screen_using_title">%1$s nlo %2$s ni abẹlẹ</string>
+    <string name="screen_stopped_title">Iboju abẹlẹ duro</string>
+    <string name="screen_taken_over_title">O ni</string>
+    <string name="screen_stopped_text">%1$s ko le ṣe ohunkohun diẹ sii nibẹ titi ti o fi gba laaye</string>
+    <string name="screen_tap_watch">Fọwọ ba lati wo tabi gba agbara</string>
+    <string name="screen_action_allow">Gba laaye lẹẹkansi</string>
+    <string name="screen_action_stop">Duro</string>
+    <string name="screen_action_give">Fun pada si oluranlowo</string>
+    <string name="screen_action_take">Gba lori</string>
+    <string name="screen_action_watch">Ṣọra</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku ko ti gba laaye fun app yii sibẹsibẹ</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku ti fi sori ẹrọ ṣugbọn ko bẹrẹ (o duro nigbati foonu ba tun bẹrẹ)</string>
+    <string name="screen_reason_not_set_up">ko tii ṣeto lori foonu yii sibẹsibẹ</string>
+    <string name="android_intent_open_title">Fọwọ ba lati ṣii %1$s</string>
+    <string name="android_intent_open_fallback">o</string>
+    <string name="places_action_help_remind">Nikan fi iwifunni ranṣẹ nigbati o ba de tabi lọ kuro. Ko ṣẹda iṣẹ-ṣiṣe tabi ji dide.</string>
+    <string name="places_action_help_task">Ṣẹda iṣẹ-ṣiṣe ti o yẹ lẹhinna, ni pupọ julọ lẹẹkan ni ọjọ kan.</string>
+    <string name="places_action_help_wake">Ṣeto ji dide ni akoko yẹn.</string>
 </resources>

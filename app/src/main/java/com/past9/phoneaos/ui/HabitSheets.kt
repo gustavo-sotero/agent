@@ -29,7 +29,7 @@ import com.past9.phoneaos.R
 import com.past9.phoneaos.data.HabitRow
 import com.past9.phoneaos.habits.HabitSchedule
 import com.past9.phoneaos.system.TimeText
-import com.past9.phoneaos.triggers.QuietHours
+import com.past9.phoneaos.triggers.QuietState
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -47,7 +47,7 @@ fun HabitWhenSheet(
     onSave: (start: String, end: String, everyMin: Int) -> Unit,
     urgent: Boolean = false,
     intensity: String = "normal",
-    quiet: QuietHours = QuietHours(),
+    quiet: QuietState = QuietState(),
 ) {
     val cs = MaterialTheme.colorScheme
     var fromText by rememberSaveable { mutableStateOf(start.ifBlank { "08:00" }) }

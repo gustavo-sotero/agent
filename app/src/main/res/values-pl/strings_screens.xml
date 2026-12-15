@@ -685,4 +685,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Ekran tła</string>
+    <string name="screen_setup_title">Ekran tła wymaga skonfigurowania</string>
+    <string name="screen_setup_notice_body">%1$s chciał używać aplikacji w tle. Kliknij, aby wyświetlić kroki.</string>
+    <string name="screen_default_agent">Twój agent</string>
+    <string name="screen_unknown_app">aplikacja</string>
+    <string name="screen_working">Pracujący</string>
+    <string name="screen_using_title">%1$s używa %2$s w tle</string>
+    <string name="screen_stopped_title">Ekran w tle został zatrzymany</string>
+    <string name="screen_taken_over_title">Masz to</string>
+    <string name="screen_stopped_text">%1$s nie może tam nic więcej zrobić, dopóki na to nie pozwolisz</string>
+    <string name="screen_tap_watch">Kliknij, aby obejrzeć lub przejąć kontrolę</string>
+    <string name="screen_action_allow">Zezwól ponownie</string>
+    <string name="screen_action_stop">Zatrzymaj się</string>
+    <string name="screen_action_give">Oddaj agentowi</string>
+    <string name="screen_action_take">Przejmij kontrolę</string>
+    <string name="screen_action_watch">Oglądaj</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku nie ma jeszcze pozwolenia na korzystanie z tej aplikacji</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku jest zainstalowany, ale nie jest uruchomiony (zatrzymuje się po ponownym uruchomieniu telefonu)</string>
+    <string name="screen_reason_not_set_up">nie zostało to jeszcze skonfigurowane w tym telefonie</string>
+    <string name="android_intent_open_title">Stuknij, aby otworzyć %1$s</string>
+    <string name="android_intent_open_fallback">to</string>
+    <string name="places_action_help_remind">Wysyła powiadomienie tylko wtedy, gdy przyjedziesz lub wyjdziesz. Nie tworzy zadania ani nie budzi.</string>
+    <string name="places_action_help_task">Tworzy zadanie z terminem wykonania w danym momencie, najwyżej raz dziennie.</string>
+    <string name="places_action_help_wake">Planuje pobudkę na ten moment.</string>
 </resources>

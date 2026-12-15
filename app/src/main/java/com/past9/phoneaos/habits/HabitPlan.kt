@@ -139,8 +139,7 @@ object HabitPlan {
 
     private fun weekStart(today: LocalDate, first: DayOfWeek): LocalDate = weekStartDate(today, first)
 
-    private fun chosenDays(h: HabitRow): Set<Int> =
-        h.daysOfWeek.split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..7 }.toSet()
+    private fun chosenDays(h: HabitRow): Set<Int> = HabitSchedule.daysOfWeek(h.daysOfWeek)
 
     // Bounds keep a corrupt check-in history from looping forever.
     private const val MAX_LOOKBACK = 3650L

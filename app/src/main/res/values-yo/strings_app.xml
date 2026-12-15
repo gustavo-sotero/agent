@@ -20,7 +20,7 @@
     <string name="main_same_as_agent">Bí agent rẹ</string>
     <string name="main_search_failed">Wíwá kùnà: %1$s</string>
     <string name="main_signin_not_finished">Ìwọlé kò parí. Tẹ Wọlé láti gbìyànjú lẹ́ẹ̀kan sí i.</string>
-    <string name="main_style_sub">Àwọ̀ àti alábàárù</string>
+    <string name="main_style_sub">Awọ ati mascot</string>
     <string name="main_style_title">Jẹ́ kí ó jẹ́ tìrẹ</string>
     <string name="main_testnotify_body">Báyìí ni àwọn ìfiránṣẹ́ mi ṣe máa ń rí lórí fóònù rẹ.</string>
     <string name="main_testnotify_title">Mò ń ṣàyẹ̀wò</string>
@@ -132,10 +132,9 @@
     <string name="tasks_urgent">Pajawiri</string>
     <string name="rel_fullscreen">Awọn iranti iboju kikun</string>
     <string name="rel_dnd">Wiwọle Má yọ mi lẹnu</string>
-    <string name="rel_dnd_lift_on">Dun paapaa ninu ipalọlọ patapata</string>
-    <string name="rel_dnd_lift_off">Nikan nibiti eto gba laaye</string>
     <string name="rel_test_reminder">Dan iranti ni bayi</string>
     <string name="rel_test_task">Iranti idanwo</string>
     <string name="date_today">Loni</string>
     <string name="date_yesterday">Lana</string>
+    <string name="svc_plain_title">Aṣoju</string>
 </resources>

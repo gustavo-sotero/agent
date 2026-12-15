@@ -316,6 +316,11 @@
     <string name="share_play">ચલાવો</string>
     <string name="svc_reminder_rings">%1$s સેકન્ડ વાગે છે</string>
     <string name="svc_reminder_every">દર %1$d મિનિટે</string>
-    <string name="svc_reminder_dnd">પરેશાન ન કરો અને શાંત સમયમાંથી પસાર થાય છે</string>
+    <string name="svc_reminder_dnd">શાંત કલાકો અને સંપૂર્ણ મૌનમાંથી વિરામ લે છે (ખલેલ પાડશો નહીં ઍક્સેસની જરૂર છે)</string>
     <string name="svc_reminder_stream_full">ફોનના મહત્તમ વોલ્યુમ પર એલાર્મ સ્ટ્રીમ પર વાગે છે.</string>
+    <string name="svc_reminder_quiet_only">જ્યારે તાકીદની મંજૂરી આપવામાં આવે ત્યારે જ અર્જન્ટ તેને એપ્લિકેશનના શાંત કલાકો પસાર કરવા દે છે.</string>
+    <string name="svc_reminder_non_insistent">સૌમ્ય અને સામાન્ય રીમાઇન્ડર્સ ક્યારેય ખલેલ પાડશો નહીં અથવા સંપૂર્ણ મૌન તોડશે.</string>
+    <string name="svc_reminder_dnd_label_quiet">શાંત કલાકો અને સંપૂર્ણ મૌનમાંથી પસાર થાઓ</string>
+    <string name="svc_reminder_dnd_label_total">સંપૂર્ણ મૌન તોડી નાખો</string>
+    <string name="svc_reminder_dnd_help">ખલેલ પહોંચાડશો નહીં ઍક્સેસ અને ટોટલ મૌન જવાબ હા પર સેટ કરવાની જરૂર છે. જ્યારે રિંગ સમાપ્ત થાય છે ત્યારે સામાન્ય ફિલ્ટર પુનઃસ્થાપિત થાય છે.</string>
 </resources>

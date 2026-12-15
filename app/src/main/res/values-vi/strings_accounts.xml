@@ -297,6 +297,11 @@
     <string name="share_play">Phát</string>
     <string name="svc_reminder_rings">Đổ chuông %1$s giây</string>
     <string name="svc_reminder_every">mỗi %1$d phút</string>
-    <string name="svc_reminder_dnd">Xuyên qua Không làm phiền và giờ yên tĩnh</string>
+    <string name="svc_reminder_dnd">Vượt qua những giờ yên tĩnh và Im lặng hoàn toàn (cần quyền truy cập Không làm phiền)</string>
     <string name="svc_reminder_stream_full">Phát trên luồng báo thức ở mức âm lượng tối đa của điện thoại.</string>
+    <string name="svc_reminder_quiet_only">Khẩn cấp chỉ cho phép nó vượt qua những giờ yên tĩnh của ứng dụng khi khẩn cấp được cho phép.</string>
+    <string name="svc_reminder_non_insistent">Những lời nhắc nhẹ nhàng và bình thường không bao giờ phá vỡ chế độ Không làm phiền hoặc Im lặng hoàn toàn.</string>
+    <string name="svc_reminder_dnd_label_quiet">Vượt qua những giờ yên tĩnh và sự im lặng hoàn toàn</string>
+    <string name="svc_reminder_dnd_label_total">Vượt qua sự im lặng hoàn toàn</string>
+    <string name="svc_reminder_dnd_help">Cần quyền truy cập Không làm phiền và câu trả lời Hoàn toàn im lặng được đặt thành Có. Bộ lọc bình thường được khôi phục khi vòng kết thúc.</string>
 </resources>

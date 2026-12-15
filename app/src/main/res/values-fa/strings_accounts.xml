@@ -308,6 +308,11 @@
     <string name="share_play">پخش</string>
     <string name="svc_reminder_rings">%1$s ثانیه زنگ می‌زند</string>
     <string name="svc_reminder_every">هر %1$d دقیقه</string>
-    <string name="svc_reminder_dnd">از مزاحم نشوید و ساعات سکوت عبور می‌کند</string>
+    <string name="svc_reminder_dnd">ساعات خلوت و سکوت کامل را پشت سر می گذارد (به دسترسی مزاحم نشوید نیاز دارد)</string>
     <string name="svc_reminder_stream_full">با بیشترین صدای گوشی روی جریان زنگ پخش می‌شود.</string>
+    <string name="svc_reminder_quiet_only">فوری فقط به آن اجازه می‌دهد ساعات آرام برنامه را بگذراند، زمانی که فوریت مجاز است.</string>
+    <string name="svc_reminder_non_insistent">یادآوری‌های ملایم و معمولی هرگز «مزاحم نشوید» یا «سکوت کامل» را نمی‌شکنند.</string>
+    <string name="svc_reminder_dnd_label_quiet">شکستن ساعات خلوت و سکوت کامل</string>
+    <string name="svc_reminder_dnd_label_total">شکستن سکوت کامل</string>
+    <string name="svc_reminder_dnd_help">به دسترسی مزاحم نشوید نیاز دارد و پاسخ سکوت کامل روی بله تنظیم شده است. هنگامی که حلقه به پایان می رسد، فیلتر عادی بازیابی می شود.</string>
 </resources>

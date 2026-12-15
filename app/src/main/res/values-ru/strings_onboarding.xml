@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Приятно познакомиться, %1$s. Я %2$s.</string>
     <string name="onb_nice_to_meet">Приятно познакомиться, %1$s.</string>
     <string name="onb_style_eyebrow">Настройте под себя</string>
-    <string name="onb_style_title">Выберите цвет и помощника</string>
+    <string name="onb_style_title">Выберите свой цвет и свой талисман</string>
     <string name="onb_looks_good">Отлично</string>
     <string name="onb_preview_status">Просмотр сайтов · 2 помощника</string>
     <string name="onb_preview_user_msg">Найди тихое кафе рядом с работой</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Удерживайте для подтверждения</string>
     <string name="onb_your_colour">ВАШ ЦВЕТ</string>
     <string name="onb_selected">%1$s, выбрано</string>
-    <string name="onb_your_sidekick">ВАШ ПОМОЩНИК</string>
+    <string name="onb_your_sidekick">ВАШ ТАЛИСМАН</string>
     <string name="onb_power_eyebrow">Источник мощности</string>
     <string name="onb_power_title">Как вы хотите запитать своего агента?</string>
     <string name="onb_power_line">Ваш агент думает с помощью ИИ, за который вы уже платите. Это можно сменить в любой момент.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Не задано</string>
     <string name="settings_pin_home">Добавить %1$s на главный экран</string>
     <string name="settings_pin_home_sub">Значок с именем и лицом %1$s</string>
-    <string name="settings_style">Цвет и помощник</string>
+    <string name="settings_style">Цвет и талисман</string>
     <string name="settings_language">Язык</string>
     <string name="settings_language_phone">Язык телефона</string>
     <string name="settings_language_machine">Машинный перевод, помогите улучшить его на GitHub</string>
@@ -234,7 +234,7 @@
     <string name="rel_calendar_on">Предупреждение перед встречами, задачи после них</string>
     <string name="rel_calendar_off">Необязательно: нажмите, чтобы получать предупреждения о встречах и задачи</string>
     <string name="rel_quiet_hours">Тихие часы</string>
-    <string name="rel_quiet_body">В эти часы агент сам ничего не напомнит. Напоминания, заданные на время, всё равно прозвучат.</string>
+    <string name="rel_quiet_body">В эти часы приложение сохраняет напоминания, пробуждения, привычки, сортировку входящих сообщений, рутинные результаты и уведомления наблюдателей. В режиме «Неотложное завершено» срочные предметы по-прежнему срабатывают; в тишине все, в том числе и срочное, ждут окончания окна. Android «Не беспокоить» и «Полная тишина» — это отдельные настройки.</string>
     <string name="rel_off">Выкл.</string>
     <string name="rel_quiet_range">с %1$s до %2$s</string>
     <string name="rel_samsung_title">На Samsung ещё нужно:</string>

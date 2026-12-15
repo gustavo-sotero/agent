@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">నేపథ్య స్క్రీన్</string>
+    <string name="screen_setup_title">బ్యాక్‌గ్రౌండ్ స్క్రీన్‌ని సెటప్ చేయాలి</string>
+    <string name="screen_setup_notice_body">%1$s నేపథ్యంలో యాప్‌ను ఉపయోగించాలనుకుంది. దశల కోసం నొక్కండి.</string>
+    <string name="screen_default_agent">మీ ఏజెంట్</string>
+    <string name="screen_unknown_app">ఒక యాప్</string>
+    <string name="screen_working">పని చేస్తోంది</string>
+    <string name="screen_using_title">%1$s నేపథ్యంలో %2$sని ఉపయోగిస్తోంది</string>
+    <string name="screen_stopped_title">బ్యాక్‌గ్రౌండ్ స్క్రీన్ ఆగిపోయింది</string>
+    <string name="screen_taken_over_title">మీ దగ్గర ఉంది</string>
+    <string name="screen_stopped_text">మీరు అనుమతించే వరకు %1$s అక్కడ ఏమీ చేయలేము</string>
+    <string name="screen_tap_watch">చూడటానికి లేదా స్వాధీనం చేసుకోవడానికి నొక్కండి</string>
+    <string name="screen_action_allow">మళ్లీ అనుమతించండి</string>
+    <string name="screen_action_stop">ఆపు</string>
+    <string name="screen_action_give">ఏజెంట్‌కి తిరిగి ఇవ్వండి</string>
+    <string name="screen_action_take">స్వాధీనం చేసుకోండి</string>
+    <string name="screen_action_watch">చూడండి</string>
+    <string name="screen_reason_shizuku_not_allowed">ఈ యాప్ కోసం షిజుకు ఇంకా అనుమతించబడలేదు</string>
+    <string name="screen_reason_shizuku_not_started">షిజుకు ఇన్‌స్టాల్ చేయబడింది కానీ ప్రారంభించబడలేదు (ఫోన్ రీస్టార్ట్ అయినప్పుడు అది ఆగిపోతుంది)</string>
+    <string name="screen_reason_not_set_up">ఇది ఇంకా ఈ ఫోన్‌లో సెటప్ చేయబడలేదు</string>
+    <string name="android_intent_open_title">%1$sని తెరవడానికి నొక్కండి</string>
+    <string name="android_intent_open_fallback">అది</string>
+    <string name="places_action_help_remind">మీరు వచ్చినప్పుడు లేదా బయలుదేరినప్పుడు మాత్రమే నోటిఫికేషన్‌ను పంపుతుంది. ఇది టాస్క్ లేదా మేల్కొలుపును సృష్టించదు.</string>
+    <string name="places_action_help_task">ఒక రోజులో గరిష్టంగా ఒక పనిని అప్పుడే సృష్టిస్తుంది.</string>
+    <string name="places_action_help_wake">ఆ సమయంలో మేల్కొలుపును షెడ్యూల్ చేస్తుంది.</string>
 </resources>

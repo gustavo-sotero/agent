@@ -305,6 +305,11 @@
     <string name="share_play">Ṣeré</string>
     <string name="svc_reminder_rings">Ó ń dún %1$s s</string>
     <string name="svc_reminder_every">ní %1$d min</string>
-    <string name="svc_reminder_dnd">Ó ń kọjá Má ṣe yọ́ni lẹ́nu àti àwọn wákàtí ìdákẹ́jẹ́</string>
+    <string name="svc_reminder_dnd">Fi opin si nipasẹ awọn wakati idakẹjẹ ati ipalọlọ Lapapọ (awọn iwulo Maṣe dawọ wiwọle)</string>
     <string name="svc_reminder_stream_full">Ó ń dun lórí ojú-ọ̀nà ìkìlọ̀ ní ìwọ̀n ohùn tó ga jùlọ ti fọ́nù.</string>
+    <string name="svc_reminder_quiet_only">Amojuto nikan jẹ ki o kọja awọn wakati idakẹjẹ app, nigbati a gba ọ laaye ni iyara.</string>
+    <string name="svc_reminder_non_insistent">Awọn olurannileti onirẹlẹ ati deede ko baje Maṣe daamu tabi ipalọlọ Lapapọ.</string>
+    <string name="svc_reminder_dnd_label_quiet">Adehun nipasẹ awọn wakati idakẹjẹ ati ipalọlọ lapapọ</string>
+    <string name="svc_reminder_dnd_label_total">Fi opin si ipalọlọ lapapọ</string>
+    <string name="svc_reminder_dnd_help">Nilo Maṣe da iwọle si ati Idahun ipalọlọ lapapọ ti ṣeto si Bẹẹni. Awọn deede àlẹmọ ti wa ni pada nigbati awọn iwọn dopin.</string>
 </resources>

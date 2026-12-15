@@ -35,9 +35,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.R
+import com.past9.phoneaos.triggers.QuietMode
+import com.past9.phoneaos.triggers.QuietState
 import com.past9.phoneaos.triggers.ReminderConfig
 import com.past9.phoneaos.triggers.ReminderEscalation
 import com.past9.phoneaos.triggers.Reminders
+import com.past9.phoneaos.triggers.Wakes
 import com.past9.phoneaos.ui.theme.Eyebrow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -117,6 +120,14 @@ fun ReminderSheet(
 @Composable
 private fun ColumnScope.ReminderBody(config: ReminderConfig, onChange: (ReminderConfig) -> Unit, onOpenAdjust: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val quietState = rememberLoaded(Unit) { runCatching { Wakes.state(context) }.getOrDefault(QuietState()) } ?: QuietState()
+    val windowOn = quietState.hours.start != quietState.hours.end
+    val dndLabel = stringResource(
+        if (quietState.mode == QuietMode.URGENT && windowOn) R.string.svc_reminder_dnd_label_quiet
+        else R.string.svc_reminder_dnd_label_total,
+    )
+    val dndHelp = stringResource(R.string.svc_reminder_dnd_help)
     listOf(
         Triple(ReminderEscalation.GENTLE, stringResource(R.string.svc_reminder_intensity_gentle), Icons.Rounded.NotificationsNone),
         Triple(ReminderEscalation.NORMAL, stringResource(R.string.svc_reminder_intensity_normal), Icons.Rounded.Notifications),
@@ -127,7 +138,10 @@ private fun ColumnScope.ReminderBody(config: ReminderConfig, onChange: (Reminder
             // The line is the real behaviour of this choice, built by the same rule the engine runs.
             line = ReminderContract.summary(id, null, null, null, false, config.reminderRingMs),
             selected = config.reminder == id,
-            onClick = { onChange(config.copy(reminder = id)) },
+            onClick = {
+                // Urgency belongs to insistent alone; leaving it clears the flag so a gentle/normal row cannot claim it.
+                onChange(config.copy(reminder = id, urgent = if (id == ReminderEscalation.INSISTENT) config.urgent else false))
+            },
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
         )
     }
@@ -146,10 +160,19 @@ private fun ColumnScope.ReminderBody(config: ReminderConfig, onChange: (Reminder
             RingChips(config.reminderRingMs) { onChange(config.copy(reminderRingMs = it)) }
             // T2: insistent keeps the alarm stream and the maximum stream volume, and says so.
             Text(stringResource(R.string.svc_reminder_stream_full), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+            Spacer(Modifier.height(4.dp))
+            BreakThroughSwitch(config.urgent, dndLabel, dndHelp) { onChange(config.copy(urgent = it)) }
+        } else {
+            Text(
+                stringResource(R.string.svc_reminder_non_insistent),
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
+            )
+            if (config.urgent) Text(
+                stringResource(R.string.svc_reminder_quiet_only),
+                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+            )
         }
-        BreakThroughSwitch(config.urgent) { onChange(config.copy(urgent = it)) }
         // Sound, tries and the gap behind one word, in a sheet of its own instead of inline.
-        val context = LocalContext.current
         val scope = rememberCoroutineScope()
         Row(Modifier.fillMaxWidth()) {
             TextButton(onClick = onOpenAdjust, modifier = Modifier.weight(1f).heightIn(min = MinTarget)) {

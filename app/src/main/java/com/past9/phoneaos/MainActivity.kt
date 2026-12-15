@@ -232,6 +232,8 @@ class MainActivity : ComponentActivity() {
             App.graph(this).phone.notify(getString(R.string.main_testnotify_title), getString(R.string.main_testnotify_body))
             moveTaskToBack(true); return
         }
+        // A Settings section to open (open_settings): one shot, cleared by the Settings screen once it has scrolled.
+        i.getStringExtra("settings_section")?.let { com.past9.phoneaos.agent.SettingsSectionId.fromWire(it) }?.let { com.past9.phoneaos.ui.screens.SettingsNav.pending.value = it }
         // A notification's tap asks for the screen it is about (open=tasks, open=inbox): consumed like the rest.
         // A value that only brings the app up (the wake-word nudge) names no screen: onStart starts the listener.
         val open = i.getStringExtra("open")?.takeIf { it.trim() !in com.past9.phoneaos.ui.BringUpOnlyOpenValues }
@@ -772,7 +774,7 @@ class MainActivity : ComponentActivity() {
             people = everyPerson, inbox = inboxNeeds, nextCommitment = nextCommitment.card, commitmentFailed = nextCommitment.failed,
             commitmentLoading = !nextCommitment.loaded, timeline = planBlocks,
             habits = habits, habitMarks = habitMarks,
-            quiet = com.past9.phoneaos.triggers.Wakes.quiet(applicationContext),
+            quiet = com.past9.phoneaos.triggers.Wakes.state(applicationContext),
             focusNextOnly = g.settings.focusNextOnly())
         fun loadPlan(useCalendar: Boolean) {
             planState = com.past9.phoneaos.ui.cards.PlanSheetState.Loading
@@ -1539,7 +1541,7 @@ class MainActivity : ComponentActivity() {
                         habits = habits,
                         marks = habitMarks,
                         weekStart = g.settings.habitWeekStart(),
-                        quiet = com.past9.phoneaos.triggers.Wakes.quiet(this@MainActivity),
+                        quiet = com.past9.phoneaos.triggers.Wakes.state(this@MainActivity),
                         bottomPadding = listPad + navInset,
                         loading = !com.past9.phoneaos.ui.flowArrived(habitsFlow),
                         actions = HabitActions(
@@ -2067,6 +2069,7 @@ class MainActivity : ComponentActivity() {
                     val nextOnlyOn = com.past9.phoneaos.ui.rememberLoaded(Unit) { g.settings.focusNextOnly() }
                     val spokenOn = com.past9.phoneaos.ui.rememberLoaded(Unit) { g.settings.speakAlerts() }
                     val morningOn = com.past9.phoneaos.ui.rememberLoaded(Unit) { g.settings.morningSummary() }
+                    val morningAt = com.past9.phoneaos.ui.rememberLoaded(Unit) { g.settings.morningSummaryAt() }
                     val assistantHeld = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.assist.AssistRole.held(this@MainActivity) }
                     val weekStartDay = com.past9.phoneaos.ui.rememberLoaded(Unit) { g.settings.habitWeekStart() }
                     val languageLines = com.past9.phoneaos.ui.rememberLoaded(Unit) {
@@ -2171,6 +2174,7 @@ class MainActivity : ComponentActivity() {
                             browser = { g.settings.isolatedOrigins() },
                         )
                     }
+                    val pendingSection by com.past9.phoneaos.ui.screens.SettingsNav.pending.collectAsStateWithLifecycle()
                     SettingsScreen(
                         settings, info, BuildConfig.VERSION_NAME, acts,
                         automation = automation ?: com.past9.phoneaos.ui.screens.AutomationInfo(),
@@ -2180,10 +2184,13 @@ class MainActivity : ComponentActivity() {
                             nextOnly = nextOnlyOn,
                             spoken = spokenOn,
                             morning = morningOn,
+                            morningAt = morningAt,
                             weekStartDay = weekStartDay,
                         ),
                         loaders = loaders,
                         onReload = { problemsBump++; tokenBump++ },
+                        focusSection = pendingSection,
+                        onFocusHandled = { com.past9.phoneaos.ui.screens.SettingsNav.pending.value = null },
                     )
                 }
                 composable("linked") { com.past9.phoneaos.remote.LinkedDevicesScreen(onBack = { nav.popBackStack() }) }

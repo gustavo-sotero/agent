@@ -646,4 +646,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Skrini ya usuli</string>
+    <string name="screen_setup_title">Skrini ya usuli inahitaji kusanidiwa</string>
+    <string name="screen_setup_notice_body">%1$s ilitaka kutumia programu chinichini. Gonga kwa hatua.</string>
+    <string name="screen_default_agent">Wakala wako</string>
+    <string name="screen_unknown_app">programu</string>
+    <string name="screen_working">Kufanya kazi</string>
+    <string name="screen_using_title">%1$s inatumia %2$s chinichini</string>
+    <string name="screen_stopped_title">Skrini ya usuli imesimamishwa</string>
+    <string name="screen_taken_over_title">Unayo</string>
+    <string name="screen_stopped_text">%1$s haiwezi kufanya chochote zaidi hapo hadi uiruhusu</string>
+    <string name="screen_tap_watch">Gusa ili kutazama au kuchukua nafasi</string>
+    <string name="screen_action_allow">Ruhusu tena</string>
+    <string name="screen_action_stop">Acha</string>
+    <string name="screen_action_give">Rudisha kwa wakala</string>
+    <string name="screen_action_take">Chukua nafasi</string>
+    <string name="screen_action_watch">Tazama</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku bado haijaruhusiwa kwa programu hii</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku imesakinishwa lakini haijaanzishwa (inasimama simu inapowashwa tena)</string>
+    <string name="screen_reason_not_set_up">haijawekwa kwenye simu hii bado</string>
+    <string name="android_intent_open_title">Gusa ili kufungua %1$s</string>
+    <string name="android_intent_open_fallback">ni</string>
+    <string name="places_action_help_remind">Inatuma arifa tu unapofika au kuondoka. Haifanyi kazi au kuamka.</string>
+    <string name="places_action_help_task">Huunda jukumu wakati huo huo, mara moja kwa siku.</string>
+    <string name="places_action_help_wake">Inapanga kuamka wakati huo.</string>
 </resources>

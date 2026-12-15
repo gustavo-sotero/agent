@@ -87,21 +87,21 @@ object ReminderEscalation {
         return "reminders_${i}_$s$r2$suffix"
     }
 
-    /** The first attempt: the due moment, moved out of quiet hours unless the reminder is urgent. */
-    fun firstAt(rule: Rule, dueAt: Long, quiet: QuietHours, zone: ZoneId): Long =
-        if (rule.urgent) dueAt else quiet.nextLoud(Instant.ofEpochMilli(dueAt).atZone(zone)).toInstant().toEpochMilli()
+    /** The first attempt: the due moment, moved out of quiet hours unless the state allows urgent through. */
+    fun firstAt(rule: Rule, dueAt: Long, state: QuietState, zone: ZoneId): Long =
+        state.deferredAt(rule.urgent, Instant.ofEpochMilli(dueAt).atZone(zone)).toInstant().toEpochMilli()
 
     /**
      * The next attempt after one was shown, or null when the budget or the six-hour cap ends it. A time
      * moved out of quiet hours is just a later attempt; the caller counts a try only when it shows one.
      */
-    fun afterFire(rule: Rule, state: ReminderStateRow, now: Long, quiet: QuietHours, zone: ZoneId): Long? {
-        if (!rule.repeats || state.tries >= rule.maxTries) return null
-        val next = state.lastFiredAt + rule.repeatMin * MIN
+    fun afterFire(rule: Rule, stateRow: ReminderStateRow, now: Long, state: QuietState, zone: ZoneId): Long? {
+        if (!rule.repeats || stateRow.tries >= rule.maxTries) return null
+        val next = stateRow.lastFiredAt + rule.repeatMin * MIN
         // The cap is about when the phone actually rings, so a deferral out of quiet hours is counted in:
         // checking the raw time first let a quiet-hours reminder ring past the six-hour mark.
-        val at = if (rule.urgent) next else quiet.nextLoud(Instant.ofEpochMilli(next).atZone(zone)).toInstant().toEpochMilli()
-        if (at > state.dueAt + HARD_CAP) return null
+        val at = state.deferredAt(rule.urgent, Instant.ofEpochMilli(next).atZone(zone)).toInstant().toEpochMilli()
+        if (at > stateRow.dueAt + HARD_CAP) return null
         return at
     }
 

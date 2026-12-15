@@ -19,7 +19,7 @@
     <string name="main_same_as_agent">에이전트와 동일</string>
     <string name="main_search_failed">검색 실패: %1$s</string>
     <string name="main_signin_not_finished">로그인이 끝나지 않았습니다. 로그인을 눌러 다시 시도하세요.</string>
-    <string name="main_style_sub">색상과 짝꿍</string>
+    <string name="main_style_sub">색상 및 마스코트</string>
     <string name="main_style_title">나만의 스타일로</string>
     <string name="main_testnotify_body">제 메시지는 휴대폰에서 이렇게 보입니다.</string>
     <string name="main_testnotify_title">안부 확인</string>
@@ -131,10 +131,9 @@
     <string name="tasks_urgent">긴급</string>
     <string name="rel_fullscreen">전체 화면 알림</string>
     <string name="rel_dnd">방해 금지 접근</string>
-    <string name="rel_dnd_lift_on">완전 무음에서도 울리기</string>
-    <string name="rel_dnd_lift_off">시스템이 허용하는 경우에만</string>
     <string name="rel_test_reminder">지금 알림 테스트</string>
     <string name="rel_test_task">테스트 알림</string>
     <string name="date_today">오늘</string>
     <string name="date_yesterday">어제</string>
+    <string name="svc_plain_title">대리인</string>
 </resources>

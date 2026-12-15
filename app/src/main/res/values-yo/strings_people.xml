@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Iwe kan lori awọn ewe ti n dagba, tabi iwe-ẹri fun ile-iṣẹ ọgba</string>
     <string name="person_gift_occasion">Fun kini</string>
     <string name="person_gift_occasion_hint">Ọjọ ibi, Keresimesi, nitori</string>
+    <string name="people_channel_name">Eniyan</string>
+    <string name="people_reminder_today">%1$s: %2$s loni</string>
+    <string name="people_reminder_on">%1$s: %2$s lori %3$s %4$s</string>
+    <string name="people_reminder_missed">Nigba ti foonu wa ni pipa.</string>
+    <string name="people_reminder_upcoming">Ọjọ pataki kan n bọ.</string>
+    <string name="people_reminder_today_line">O jẹ loni.</string>
+    <string name="people_reminder_tomorrow">Ola ni.</string>
+    <string name="people_reminder_in_days">Ni awọn ọjọ %1$d.</string>
+    <string name="people_reminder_gifts">Awọn ero ẹbun: %1$s</string>
+    <string name="people_reminder_no_gifts">Ko si awọn imọran ẹbun sibẹsibẹ. Fọwọ ba lati fi ọkan kun.</string>
 </resources>

@@ -92,7 +92,9 @@ object InboxTriage {
             }
             done++
         }
-        notice(items, advice)?.let { (title, body) -> g.phone.notify(title, body) }
+        if (com.past9.phoneaos.triggers.Wakes.quietNotice(context)) {
+            notice(items, advice)?.let { (title, body) -> g.phone.notify(title, body) }
+        }
         AgentLog.record(db, "triage", 0, "Inbox triage", "$done triaged, $tasks tasks", if (done > 0) "ok" else "info", g.app)
         return done
     }

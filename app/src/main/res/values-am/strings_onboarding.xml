@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">ደስ ብሎኛል %1$s። እኔ %2$s ነኝ።</string>
     <string name="onb_nice_to_meet">ደስ ብሎኛል %1$s።</string>
     <string name="onb_style_eyebrow">የእርስዎ ያድርጉት</string>
-    <string name="onb_style_title">ቀለምዎንና ጓደኛዎን ይምረጡ</string>
+    <string name="onb_style_title">ቀለምዎን እና ጭምብልዎን ይምረጡ</string>
     <string name="onb_looks_good">ጥሩ ይመስላል</string>
     <string name="onb_preview_status">በመቃኘት ላይ · 2 ረዳቶች</string>
     <string name="onb_preview_user_msg">ከሥራ አጠገብ ጸጥ ያለ ካፌ ፈልግልኝ</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">ለማጽደቅ ይያዙ</string>
     <string name="onb_your_colour">ቀለምዎ</string>
     <string name="onb_selected">%1$s፣ ተመርጧል</string>
-    <string name="onb_your_sidekick">ጓደኛዎ</string>
+    <string name="onb_your_sidekick">የእርስዎ ማስኮት</string>
     <string name="onb_power_eyebrow">ኃይል</string>
     <string name="onb_power_title">ወኪልዎን እንዴት ማንቀሳቀስ ይፈልጋሉ?</string>
     <string name="onb_power_line">ወኪልዎ አስቀድመው በሚከፍሉለት Ai ያስባል። በማንኛውም ጊዜ መቀየር ይችላሉ።</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">አልተቀናበረም</string>
     <string name="settings_pin_home">%1$sን በመነሻ ማያ ገጽዎ ላይ ያስቀምጡ</string>
     <string name="settings_pin_home_sub">የ%1$s ስምና ፊት ያለው አዶ</string>
-    <string name="settings_style">ቀለምና ጓደኛ</string>
+    <string name="settings_style">ቀለም እና ጭምብል</string>
     <string name="settings_language">ቋንቋ</string>
     <string name="settings_language_phone">የስልኩ ቋንቋ</string>
     <string name="settings_language_machine">በማሽን የተተረጎመ፣ በGitHub ላይ እንዲሻሻል ያግዙ</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">ከስብሰባ በፊት ማሳሰቢያ፣ ከስብሰባ በኋላ የተግባር ንጥሎች</string>
     <string name="rel_calendar_off">አማራጭ፦ ለስብሰባ ማሳሰቢያዎችና ለተግባር ንጥሎች ይንኩ</string>
     <string name="rel_quiet_hours">የጸጥታ ሰዓታት</string>
-    <string name="rel_quiet_body">ወኪልዎ በእነዚህ ሰዓታት ምንም ነገር በራሱ አያነሳም። ለአንድ ጊዜ ያዋቀሩት አስታዋሾች አሁንም ይደውላሉ።</string>
+    <string name="rel_quiet_body">በእነዚህ ሰዓቶች ውስጥ መተግበሪያው አስታዋሾችን፣ መቀስቀሻዎችን፣ ልማዶችን፣ የገቢ መልእክት ሳጥንን መለየት፣ መደበኛ ውጤቶችን እና የተመልካቾችን ማሳወቂያዎችን ይይዛል። በ ውስጥ አስቸኳይ ፣ አስቸኳይ እቃዎች አሁንም ጠፍተዋል ። በጸጥታ ሁሉንም ነገር, አስቸኳይ ሁኔታን ጨምሮ, መስኮቱ እስኪያልቅ ድረስ ይጠብቃሉ. አንድሮይድ አትረብሽ እና ጠቅላላ ጸጥታ የተለያዩ ቅንብሮች ናቸው።</string>
     <string name="rel_off">ጠፍቷል</string>
     <string name="rel_quiet_range">ከ%1$s እስከ %2$s</string>
     <string name="rel_samsung_title">በSamsung ላይ፣ እንዲሁም፦</string>

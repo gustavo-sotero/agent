@@ -24,7 +24,19 @@ object Wakes {
     const val KIND = "wake"
     private val lock = Mutex()
 
-    fun quiet(context: Context): QuietHours = QuietHours.parse(App.graph(context).settings.extra("quiet_hours")) ?: QuietHours()
+    fun state(context: Context): QuietState {
+        val settings = App.graph(context).settings
+        val hours = QuietHours.parse(settings.extra("quiet_hours")) ?: QuietHours()
+        return QuietState(hours, QuietMode.parse(settings.extra("quiet_mode")))
+    }
+
+    fun quiet(context: Context): QuietHours = state(context).hours
+
+    fun mode(context: Context): QuietMode = state(context).mode
+
+    /** True when the app's quiet window is not in effect now: close-scope notices may be posted. */
+    fun quietNotice(context: Context, now: ZonedDateTime = ZonedDateTime.now()): Boolean =
+        !state(context).hours.isQuiet(now)
 
     fun toRow(w: Wake): TriggerRow = TriggerRow(id = w.id, name = w.reason, kind = KIND, spec = w.at.toString(), prompt = w.job,
         cursor = JSONObject().put("check", w.check.toJson()).put("urgent", w.urgent).put("retry", w.retryMinutes).put("max", w.maxTries)
@@ -143,7 +155,7 @@ object Wakes {
     }
 
     fun engine(context: Context) = WakeEngine(Store(context), Probes(context), Agent(context), Notifier(context), Alarm(context),
-        prep = { App.graph(context).settings.prepMinutes() }, travel = { App.graph(context).settings.travelMinutes() }) { quiet(context) }
+        prep = { App.graph(context).settings.prepMinutes() }, travel = { App.graph(context).settings.travelMinutes() }) { state(context) }
 
     /**
      * One calendar sync for the alarm and the re-arm path: the marks use prep/travel from settings, with a

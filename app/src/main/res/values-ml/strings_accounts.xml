@@ -316,6 +316,11 @@
     <string name="share_play">പ്ലേ ചെയ്യുക</string>
     <string name="svc_reminder_rings">%1$s സെക്കൻഡ് മുഴങ്ങുന്നു</string>
     <string name="svc_reminder_every">ഓരോ %1$d മിനിറ്റിലും</string>
-    <string name="svc_reminder_dnd">ശല്യപ്പെടുത്തരുത്, നിശ്ശബ്ദ സമയങ്ങൾ കടക്കുന്നു</string>
+    <string name="svc_reminder_dnd">നിശ്ശബ്ദമായ സമയങ്ങളിലൂടെയും പൂർണ്ണ നിശബ്ദതയിലൂടെയും കടന്നുപോകുന്നു (ആക്സസ് തടസ്സപ്പെടുത്തരുത്)</string>
     <string name="svc_reminder_stream_full">ഫോണിന്റെ പരമാവധി വോളിയത്തിൽ അലാറം സ്ട്രീമിൽ കേൾക്കും.</string>
+    <string name="svc_reminder_quiet_only">അടിയന്തരം അനുവദിക്കുമ്പോൾ, ആപ്പിൻ്റെ നിശ്ശബ്ദമായ സമയം കടന്നുപോകാൻ മാത്രമേ അത് അനുവദിക്കൂ.</string>
+    <string name="svc_reminder_non_insistent">സൗമ്യവും സാധാരണവുമായ ഓർമ്മപ്പെടുത്തലുകൾ ഒരിക്കലും ശല്യപ്പെടുത്തരുത് അല്ലെങ്കിൽ പൂർണ്ണ നിശബ്ദത ലംഘിക്കില്ല.</string>
+    <string name="svc_reminder_dnd_label_quiet">നിശ്ശബ്ദമായ മണിക്കൂറുകളും പൂർണ്ണ നിശബ്ദതയും ഭേദിക്കുക</string>
+    <string name="svc_reminder_dnd_label_total">പൂർണ്ണ നിശബ്ദതയെ ഭേദിക്കുക</string>
+    <string name="svc_reminder_dnd_help">നീഡ്‌സ് ഡോണ്ട് ഡിസ്റ്റർബ് ആക്‌സസ്, പൂർണ്ണ നിശബ്ദത ഉത്തരം അതെ എന്ന് സജ്ജമാക്കി. റിംഗ് അവസാനിക്കുമ്പോൾ സാധാരണ ഫിൽട്ടർ പുനഃസ്ഥാപിക്കുന്നു.</string>
 </resources>

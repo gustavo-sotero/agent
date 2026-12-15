@@ -19,7 +19,7 @@
     <string name="main_same_as_agent">Sawa na wakala wako</string>
     <string name="main_search_failed">Utafutaji umeshindwa: %1$s</string>
     <string name="main_signin_not_finished">Kuingia hakukukamilika. Gusa Ingia ujaribu tena.</string>
-    <string name="main_style_sub">Rangi na msaidizi</string>
+    <string name="main_style_sub">Rangi na mascot</string>
     <string name="main_style_title">Ifanye iwe yako</string>
     <string name="main_testnotify_body">Hivi ndivyo ujumbe wangu unavyoonekana kwenye simu yako.</string>
     <string name="main_testnotify_title">Hujambo tu</string>
@@ -134,10 +134,9 @@
     <string name="tasks_urgent">Haraka</string>
     <string name="rel_fullscreen">Vikumbusho vya skrini nzima</string>
     <string name="rel_dnd">Ufikiaji wa Usinisumbue</string>
-    <string name="rel_dnd_lift_on">Lia pia katika ukimya kamili</string>
-    <string name="rel_dnd_lift_off">Mahali tu ambapo mfumo unaruhusu</string>
     <string name="rel_test_reminder">Jaribu kikumbusho sasa</string>
     <string name="rel_test_task">Kikumbusho cha jaribio</string>
     <string name="date_today">Leo</string>
     <string name="date_yesterday">Jana</string>
+    <string name="svc_plain_title">Wakala</string>
 </resources>

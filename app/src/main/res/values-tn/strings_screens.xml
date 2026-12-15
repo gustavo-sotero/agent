@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Sekerini sa lemorago</string>
+    <string name="screen_setup_title">Sekerini sa lemorago se tlhoka go rulaganngwa</string>
+    <string name="screen_setup_notice_body">%1$s e ne e batla go dirisa app e e kwa morago. Konya go bona dikgato.</string>
+    <string name="screen_default_agent">Moemedi wa gago</string>
+    <string name="screen_unknown_app">tiriswa</string>
+    <string name="screen_working">Go dira</string>
+    <string name="screen_using_title">%1$s e dirisa %2$s kwa morago</string>
+    <string name="screen_stopped_title">Sekerini sa lemorago se eme</string>
+    <string name="screen_taken_over_title">O na le yone</string>
+    <string name="screen_stopped_text">%1$s ga e kake ya dira sepe se se fetang foo go fitlha o e letla</string>
+    <string name="screen_tap_watch">Konya go lebelela kgotsa go tsaya</string>
+    <string name="screen_action_allow">Letla gape</string>
+    <string name="screen_action_stop">Emisa</string>
+    <string name="screen_action_give">Busetsa moemedi</string>
+    <string name="screen_action_take">Tsaya</string>
+    <string name="screen_action_watch">Lebelela</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku ga a ise a letlelelwe tiriso eno</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku e tsentswe mme ga e ise e simolole (e ema fa founo e simolola gape)</string>
+    <string name="screen_reason_not_set_up">Ga e ise e setiwe mo founong eno</string>
+    <string name="android_intent_open_title">Konya go bula %1$s</string>
+    <string name="android_intent_open_fallback">e</string>
+    <string name="places_action_help_remind">E romela kitsiso fela fa o goroga kgotsa o tsamaya. Ga e tlhole tiro kgotsa go tsoga.</string>
+    <string name="places_action_help_task">E tlhama tiro e e tshwanetseng go dirwa ka yone nako eo, bontsi gangwe ka letsatsi.</string>
+    <string name="places_action_help_wake">O rulaganyetsa go tsoga ka nako eo.</string>
 </resources>

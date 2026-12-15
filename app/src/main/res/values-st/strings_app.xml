@@ -21,7 +21,7 @@
     <string name="main_same_as_agent">E tšoana le moemeli oa hao</string>
     <string name="main_search_failed">Ho batla ha ho a atleha: %1$s</string>
     <string name="main_signin_not_finished">Ho kena ha ho a phethoa. Tobetsa Kena ho leka hape.</string>
-    <string name="main_style_sub">\'Mala le motsoalle</string>
+    <string name="main_style_sub">Mmala le mascot</string>
     <string name="main_style_title">Etsa hore e be ea hao</string>
     <string name="main_testnotify_body">Ke tsela eo melaetsa ea ka e bonahalang ka eona mohaleng oa hao.</string>
     <string name="main_testnotify_title">Ke a hlahloba</string>
@@ -136,10 +136,9 @@
     <string name="tasks_urgent">Potlako</string>
     <string name="rel_fullscreen">Dihopotso tsa skrine e felletseng</string>
     <string name="rel_dnd">Phihlello ea U se ke oa ntšitisa</string>
-    <string name="rel_dnd_lift_on">Lena le ha ho khutsitse ka ho feletseng</string>
-    <string name="rel_dnd_lift_off">Feela moo sistimi e lumellang</string>
     <string name="rel_test_reminder">Lekela sehopotso hona joale</string>
     <string name="rel_test_task">Sehopotso sa teko</string>
     <string name="date_today">Kajeno</string>
     <string name="date_yesterday">Maobane</string>
+    <string name="svc_plain_title">Moemeli</string>
 </resources>

@@ -19,7 +19,7 @@
     <string name="main_same_as_agent">与你的智能体相同</string>
     <string name="main_search_failed">搜索失败：%1$s</string>
     <string name="main_signin_not_finished">登录未完成。点按“登录”重试。</string>
-    <string name="main_style_sub">颜色和伙伴</string>
+    <string name="main_style_sub">颜色和吉祥物</string>
     <string name="main_style_title">打造专属于你的样子</string>
     <string name="main_testnotify_body">这是我的消息在你手机上的样子。</string>
     <string name="main_testnotify_title">报到</string>
@@ -131,10 +131,9 @@
     <string name="tasks_urgent">紧急</string>
     <string name="rel_fullscreen">全屏提醒</string>
     <string name="rel_dnd">勿扰模式访问权限</string>
-    <string name="rel_dnd_lift_on">完全静音时也响铃</string>
-    <string name="rel_dnd_lift_off">仅在系统允许时</string>
     <string name="rel_test_reminder">立即测试提醒</string>
     <string name="rel_test_task">测试提醒</string>
     <string name="date_today">今天</string>
     <string name="date_yesterday">昨天</string>
+    <string name="svc_plain_title">代理人</string>
 </resources>

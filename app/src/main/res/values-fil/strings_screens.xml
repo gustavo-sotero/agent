@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Screen sa background</string>
+    <string name="screen_setup_title">Kailangang i-set up ang background screen</string>
+    <string name="screen_setup_notice_body">Gusto ni %1$s na gumamit ng app sa background. I-tap para sa mga hakbang.</string>
+    <string name="screen_default_agent">Ang iyong ahente</string>
+    <string name="screen_unknown_app">isang app</string>
+    <string name="screen_working">Nagtatrabaho</string>
+    <string name="screen_using_title">Ginagamit ng %1$s ang %2$s sa background</string>
+    <string name="screen_stopped_title">Tumigil ang screen sa background</string>
+    <string name="screen_taken_over_title">Mayroon ka nito</string>
+    <string name="screen_stopped_text">Wala nang magagawa ang %1$s doon hangga\'t hindi mo ito pinapayagan</string>
+    <string name="screen_tap_watch">I-tap para manood o pumalit</string>
+    <string name="screen_action_allow">Payagan muli</string>
+    <string name="screen_action_stop">Tumigil ka</string>
+    <string name="screen_action_give">Ibalik mo sa ahente</string>
+    <string name="screen_action_take">Take over</string>
+    <string name="screen_action_watch">Panoorin</string>
+    <string name="screen_reason_shizuku_not_allowed">Hindi pa pinapayagan ang Shizuku para sa app na ito</string>
+    <string name="screen_reason_shizuku_not_started">Naka-install ang Shizuku ngunit hindi nagsimula (hihinto ito kapag nag-restart ang telepono)</string>
+    <string name="screen_reason_not_set_up">hindi pa ito na-set up sa teleponong ito</string>
+    <string name="android_intent_open_title">I-tap para buksan ang %1$s</string>
+    <string name="android_intent_open_fallback">ito</string>
+    <string name="places_action_help_remind">Nagpapadala lang ng notification kapag dumating ka o umalis ka. Hindi ito lumilikha ng gawain o paggising.</string>
+    <string name="places_action_help_task">Gumagawa ng gawaing dapat bayaran sa oras na iyon, hindi hihigit sa isang beses sa isang araw.</string>
+    <string name="places_action_help_wake">Nag-iskedyul ng wake-up sa sandaling iyon.</string>
 </resources>

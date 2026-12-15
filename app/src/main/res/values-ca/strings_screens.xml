@@ -665,4 +665,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Pantalla de fons</string>
+    <string name="screen_setup_title">Cal configurar la pantalla de fons</string>
+    <string name="screen_setup_notice_body">%1$s volia utilitzar una aplicació en segon pla. Toqueu per veure els passos.</string>
+    <string name="screen_default_agent">El teu agent</string>
+    <string name="screen_unknown_app">una aplicació</string>
+    <string name="screen_working">Treballant</string>
+    <string name="screen_using_title">%1$s està utilitzant %2$s en segon pla</string>
+    <string name="screen_stopped_title">La pantalla de fons s\'ha aturat</string>
+    <string name="screen_taken_over_title">Ho tens</string>
+    <string name="screen_stopped_text">%1$s no hi pot fer res més fins que ho permeteu</string>
+    <string name="screen_tap_watch">Toca per veure\'l o agafar el relleu</string>
+    <string name="screen_action_allow">Tornar a permetre</string>
+    <string name="screen_action_stop">Atureu-vos</string>
+    <string name="screen_action_give">Tornar a l\'agent</string>
+    <string name="screen_action_take">Pren el relleu</string>
+    <string name="screen_action_watch">Mira</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku encara no s\'ha permès per a aquesta aplicació</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku està instal·lat però no s\'inicia (s\'atura quan es reinicia el telèfon)</string>
+    <string name="screen_reason_not_set_up">encara no s\'ha configurat en aquest telèfon</string>
+    <string name="android_intent_open_title">Toqueu per obrir %1$s</string>
+    <string name="android_intent_open_fallback">això</string>
+    <string name="places_action_help_remind">Només envia una notificació quan arribeu o marxeu. No crea una tasca ni desperta.</string>
+    <string name="places_action_help_task">Crea una tasca prevista en aquest moment, com a màxim una vegada al dia.</string>
+    <string name="places_action_help_wake">Programa un despertar en aquest moment.</string>
 </resources>

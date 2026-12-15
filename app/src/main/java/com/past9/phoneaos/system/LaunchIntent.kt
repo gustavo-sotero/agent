@@ -11,7 +11,7 @@ import com.past9.phoneaos.capture.CaptureIntent
 object LaunchIntent {
     /** Every extra `MainActivity.handle` reads as a launch command. */
     internal val KEYS = listOf(
-        "person", "miniapp", "open", "url", "reminder_fsi",
+        "person", "miniapp", "open", "url", "reminder_fsi", "settings_section",
         Intent.EXTRA_TEXT, Intent.EXTRA_SUBJECT,
     )
 

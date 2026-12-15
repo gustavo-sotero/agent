@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">የጀርባ ማያ ገጽ</string>
+    <string name="screen_setup_title">የጀርባ ማያ ገጽ ማዋቀር ያስፈልገዋል</string>
+    <string name="screen_setup_notice_body">%1$s ከበስተጀርባ ያለውን መተግበሪያ ለመጠቀም ፈልጎ ነበር። ለእርምጃዎቹ መታ ያድርጉ።</string>
+    <string name="screen_default_agent">የእርስዎ ወኪል</string>
+    <string name="screen_unknown_app">መተግበሪያ</string>
+    <string name="screen_working">በመስራት ላይ</string>
+    <string name="screen_using_title">%1$s ከበስተጀርባ %2$s እየተጠቀመ ነው።</string>
+    <string name="screen_stopped_title">የበስተጀርባ ማያ ገጽ ቆሟል</string>
+    <string name="screen_taken_over_title">አለህ</string>
+    <string name="screen_stopped_text">እርስዎ እስካልፈቀዱ ድረስ %1$s ምንም ተጨማሪ ነገር ማድረግ አይችልም።</string>
+    <string name="screen_tap_watch">ለመመልከት ወይም ለመቆጣጠር ነካ ያድርጉ</string>
+    <string name="screen_action_allow">እንደገና ፍቀድ</string>
+    <string name="screen_action_stop">አቁም</string>
+    <string name="screen_action_give">ለወኪሉ መልሱ</string>
+    <string name="screen_action_take">ተረክቡ</string>
+    <string name="screen_action_watch">ይመልከቱ</string>
+    <string name="screen_reason_shizuku_not_allowed">ሺዙኩ እስካሁን ለዚህ መተግበሪያ አልተፈቀደለትም።</string>
+    <string name="screen_reason_shizuku_not_started">ሺዙኩ ተጭኗል ግን አልተጀመረም (ስልኩ እንደገና ሲጀመር ይቆማል)</string>
+    <string name="screen_reason_not_set_up">በዚህ ስልክ ላይ እስካሁን አልተዘጋጀም</string>
+    <string name="android_intent_open_title">%1$s ለመክፈት መታ ያድርጉ</string>
+    <string name="android_intent_open_fallback">ነው።</string>
+    <string name="places_action_help_remind">እርስዎ ሲደርሱ ወይም ሲወጡ ብቻ ማሳወቂያ ይልካል። ሥራ ወይም መነቃቃትን አይፈጥርም.</string>
+    <string name="places_action_help_task">በዛን ጊዜ አንድ ተግባር ይፈጥራል፣ ቢበዛ በቀን አንድ ጊዜ።</string>
+    <string name="places_action_help_wake">በዚያ ቅጽበት የመንቃት መርሃ ግብር ያዘጋጃል።</string>
 </resources>

@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Rád vás poznávám, %1$s. Jsem %2$s.</string>
     <string name="onb_nice_to_meet">Rád vás poznávám, %1$s.</string>
     <string name="onb_style_eyebrow">Přizpůsobte si to</string>
-    <string name="onb_style_title">Vyberte barvu a parťáka</string>
+    <string name="onb_style_title">Vyberte si barvu a maskota</string>
     <string name="onb_looks_good">Vypadá dobře</string>
     <string name="onb_preview_status">Procházím · 2 pomocníci</string>
     <string name="onb_preview_user_msg">Najdi mi tichou kavárnu poblíž práce</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Podržením schválíte</string>
     <string name="onb_your_colour">VAŠE BARVA</string>
     <string name="onb_selected">%1$s, vybráno</string>
-    <string name="onb_your_sidekick">VÁŠ PARŤÁK</string>
+    <string name="onb_your_sidekick">VÁŠ MASKOT</string>
     <string name="onb_power_eyebrow">Pohon</string>
     <string name="onb_power_title">Čím chcete svého agenta pohánět?</string>
     <string name="onb_power_line">Váš agent přemýšlí pomocí AI, kterou už platíte. Kdykoli to můžete změnit.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Nenastaveno</string>
     <string name="settings_pin_home">Dát %1$s na domovskou obrazovku</string>
     <string name="settings_pin_home_sub">Ikona se jménem a tváří agenta %1$s</string>
-    <string name="settings_style">Barva a parťák</string>
+    <string name="settings_style">Barva a maskot</string>
     <string name="settings_language">Jazyk</string>
     <string name="settings_language_phone">Jazyk telefonu</string>
     <string name="settings_language_machine">Strojový překlad, pomozte ho vylepšit na GitHubu</string>
@@ -234,7 +234,7 @@
     <string name="rel_calendar_on">Upozornění před schůzkami, úkoly po nich</string>
     <string name="rel_calendar_off">Volitelné: klepněte pro upozornění na schůzky a úkoly</string>
     <string name="rel_quiet_hours">Tiché hodiny</string>
-    <string name="rel_quiet_body">V těchto hodinách váš agent sám nic nezačne. Připomenutí nastavená na čas ale stále zazvoní.</string>
+    <string name="rel_quiet_body">Během těchto hodin aplikace zadržuje připomenutí, probuzení, zvyky, třídění doručené pošty, běžné výsledky a upozornění pozorovatelů. V Nechte naléhavě projít naléhavé položky stále zhasnou; v Umlčení všeho, včetně naléhavého, čekají, až okno skončí. Android Nerušit a Úplné ticho jsou samostatná nastavení.</string>
     <string name="rel_off">Vyp.</string>
     <string name="rel_quiet_range">od %1$s do %2$s</string>
     <string name="rel_samsung_title">U Samsungu navíc:</string>

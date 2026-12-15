@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Leuk je te ontmoeten, %1$s. Ik ben %2$s.</string>
     <string name="onb_nice_to_meet">Leuk je te ontmoeten, %1$s.</string>
     <string name="onb_style_eyebrow">Maak het jouw eigen</string>
-    <string name="onb_style_title">Kies je kleur en je maatje</string>
+    <string name="onb_style_title">Kies je kleur en je mascotte</string>
     <string name="onb_looks_good">Ziet er goed uit</string>
     <string name="onb_preview_status">Aan het browsen · 2 helpers</string>
     <string name="onb_preview_user_msg">Zoek een rustig café bij mijn werk</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Vasthouden om goed te keuren</string>
     <string name="onb_your_colour">JE KLEUR</string>
     <string name="onb_selected">%1$s, geselecteerd</string>
-    <string name="onb_your_sidekick">JE MAATJE</string>
+    <string name="onb_your_sidekick">UW MASCOTTE</string>
     <string name="onb_power_eyebrow">Aandrijving</string>
     <string name="onb_power_title">Waarmee wil je je agent laten draaien?</string>
     <string name="onb_power_line">Je agent denkt met een AI waar je al voor betaalt. Je kunt altijd wisselen.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Niet ingesteld</string>
     <string name="settings_pin_home">%1$s op je startscherm zetten</string>
     <string name="settings_pin_home_sub">Een pictogram met de naam en het gezicht van %1$s</string>
-    <string name="settings_style">Kleur en maatje</string>
+    <string name="settings_style">Kleur en mascotte</string>
     <string name="settings_language">Taal</string>
     <string name="settings_language_phone">Taal van de telefoon</string>
     <string name="settings_language_machine">Machinevertaling, help mee om het te verbeteren op GitHub</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">Een seintje voor vergaderingen, actiepunten erna</string>
     <string name="rel_calendar_off">Optioneel: tik voor seintjes over vergaderingen en actiepunten</string>
     <string name="rel_quiet_hours">Stille uren</string>
-    <string name="rel_quiet_body">Je agent begint in deze uren nergens zelf over. Herinneringen die je op een tijdstip hebt gezet rinkelen wel.</string>
+    <string name="rel_quiet_body">Tijdens deze uren houdt de app herinneringen, wake-ups, gewoonten, inbox-triage, routineresultaten en notificaties van kijkers tegen. In Let urgent through gaan dringende items nog steeds af; in Stilte alles, inclusief dringend, wachten ze tot het venster eindigt. Android Niet storen en Totale stilte zijn afzonderlijke instellingen.</string>
     <string name="rel_off">Uit</string>
     <string name="rel_quiet_range">%1$s tot %2$s</string>
     <string name="rel_samsung_title">Op een Samsung ook:</string>

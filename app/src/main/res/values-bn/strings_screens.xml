@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">পটভূমি পর্দা</string>
+    <string name="screen_setup_title">ব্যাকগ্রাউন্ড স্ক্রীন সেট আপ করতে হবে</string>
+    <string name="screen_setup_notice_body">%1$s ব্যাকগ্রাউন্ডে একটি অ্যাপ ব্যবহার করতে চেয়েছিল। পদক্ষেপের জন্য আলতো চাপুন।</string>
+    <string name="screen_default_agent">আপনার এজেন্ট</string>
+    <string name="screen_unknown_app">একটি অ্যাপ</string>
+    <string name="screen_working">কাজ করছে</string>
+    <string name="screen_using_title">%1$s ব্যাকগ্রাউন্ডে %2$s ব্যবহার করছে</string>
+    <string name="screen_stopped_title">ব্যাকগ্রাউন্ড স্ক্রিন থেমে গেছে</string>
+    <string name="screen_taken_over_title">আপনি এটা আছে</string>
+    <string name="screen_stopped_text">আপনি অনুমতি না দেওয়া পর্যন্ত %1$s সেখানে আর কিছুই করতে পারবেন না</string>
+    <string name="screen_tap_watch">দেখতে বা দখল নিতে ট্যাপ করুন</string>
+    <string name="screen_action_allow">আবার অনুমতি দিন</string>
+    <string name="screen_action_stop">থামো</string>
+    <string name="screen_action_give">এজেন্টকে ফেরত দিন</string>
+    <string name="screen_action_take">দখল করে নিন</string>
+    <string name="screen_action_watch">ঘড়ি</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku এই অ্যাপের জন্য এখনও অনুমতি দেওয়া হয়নি</string>
+    <string name="screen_reason_shizuku_not_started">শিজুকু ইন্সটল করা হয়েছে কিন্তু শুরু হয়নি (ফোন রিস্টার্ট হলে এটি বন্ধ হয়ে যায়)</string>
+    <string name="screen_reason_not_set_up">এটি এখনও এই ফোনে সেট আপ করা হয়নি৷</string>
+    <string name="android_intent_open_title">%1$s খুলতে আলতো চাপুন</string>
+    <string name="android_intent_open_fallback">এটা</string>
+    <string name="places_action_help_remind">আপনি পৌঁছান বা চলে গেলে শুধুমাত্র একটি বিজ্ঞপ্তি পাঠায়। এটি একটি টাস্ক বা জেগে আপ তৈরি করে না।</string>
+    <string name="places_action_help_task">ঠিক তখনই, দিনে অন্তত একবার একটি টাস্ক তৈরি করে।</string>
+    <string name="places_action_help_wake">সেই মুহূর্তে একটি জেগে ওঠার সময়সূচী।</string>
 </resources>

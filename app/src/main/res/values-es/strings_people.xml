@@ -71,4 +71,14 @@
     <string name="person_gift_hint">Un libro sobre cultivar hierbas, o un vale para el vivero</string>
     <string name="person_gift_occasion">Para qué</string>
     <string name="person_gift_occasion_hint">Cumpleaños, Navidad, porque sí</string>
+    <string name="people_channel_name">Gente</string>
+    <string name="people_reminder_today">%1$s: %2$s hoy</string>
+    <string name="people_reminder_on">%1$s: %2$s en %3$s %4$s</string>
+    <string name="people_reminder_missed">Mientras el teléfono estaba apagado.</string>
+    <string name="people_reminder_upcoming">Se acerca una fecha importante.</string>
+    <string name="people_reminder_today_line">Es hoy.</string>
+    <string name="people_reminder_tomorrow">Es mañana.</string>
+    <string name="people_reminder_in_days">En días %1$d.</string>
+    <string name="people_reminder_gifts">Ideas de regalo: %1$s</string>
+    <string name="people_reminder_no_gifts">Aún no hay ideas para regalos. Toque para agregar uno.</string>
 </resources>

@@ -20,7 +20,7 @@
     <string name="main_same_as_agent">तुमच्या एजंटसारखेच</string>
     <string name="main_search_failed">शोध अयशस्वी: %1$s</string>
     <string name="main_signin_not_finished">साइन इन पूर्ण झाले नाही. पुन्हा प्रयत्न करण्यासाठी साइन इन करा वर टॅप करा.</string>
-    <string name="main_style_sub">रंग आणि सोबती</string>
+    <string name="main_style_sub">रंग आणि शुभंकर</string>
     <string name="main_style_title">तुमचे स्वतःचे बनवा</string>
     <string name="main_testnotify_body">माझे संदेश तुमच्या फोनवर असे दिसतात.</string>
     <string name="main_testnotify_title">विचारपूस करत आहे</string>
@@ -135,10 +135,9 @@
     <string name="tasks_urgent">तातडीचे</string>
     <string name="rel_fullscreen">पूर्ण-स्क्रीन स्मरणपत्रे</string>
     <string name="rel_dnd">डू नॉट डिस्टर्ब प्रवेश</string>
-    <string name="rel_dnd_lift_on">पूर्ण शांततेतही वाजवा</string>
-    <string name="rel_dnd_lift_off">फक्त जिथे सिस्टम परवानगी देते</string>
     <string name="rel_test_reminder">आता स्मरणपत्र तपासा</string>
     <string name="rel_test_task">चाचणी स्मरणपत्र</string>
     <string name="date_today">आज</string>
     <string name="date_yesterday">काल</string>
+    <string name="svc_plain_title">एजंट</string>
 </resources>

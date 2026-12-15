@@ -70,4 +70,14 @@
     <string name="person_gift_hint">ಬೆಳೆಯುತ್ತಿರುವ ಗಿಡಮೂಲಿಕೆಗಳ ಪುಸ್ತಕ, ಅಥವಾ ಉದ್ಯಾನ ಕೇಂದ್ರಕ್ಕಾಗಿ ಚೀಟಿ</string>
     <string name="person_gift_occasion">ಯಾವುದಕ್ಕಾಗಿ</string>
     <string name="person_gift_occasion_hint">ಜನ್ಮದಿನ, ಕ್ರಿಸ್ಮಸ್, ಕೇವಲ ಕಾರಣ</string>
+    <string name="people_channel_name">ಜನರು</string>
+    <string name="people_reminder_today">%1$s: %2$s ಇಂದು</string>
+    <string name="people_reminder_on">%1$s: %2$s %3$s %4$s ನಲ್ಲಿ</string>
+    <string name="people_reminder_missed">ಫೋನ್ ಆಫ್ ಆಗಿರುವಾಗ.</string>
+    <string name="people_reminder_upcoming">ಮಹತ್ವದ ದಿನಾಂಕ ಬರಲಿದೆ.</string>
+    <string name="people_reminder_today_line">ಇದು ಇಂದು.</string>
+    <string name="people_reminder_tomorrow">ಇದು ನಾಳೆ.</string>
+    <string name="people_reminder_in_days">%1$d ದಿನಗಳಲ್ಲಿ.</string>
+    <string name="people_reminder_gifts">ಉಡುಗೊರೆ ಕಲ್ಪನೆಗಳು: %1$s</string>
+    <string name="people_reminder_no_gifts">ಇನ್ನೂ ಯಾವುದೇ ಉಡುಗೊರೆ ಕಲ್ಪನೆಗಳಿಲ್ಲ. ಒಂದನ್ನು ಸೇರಿಸಲು ಟ್ಯಾಪ್ ಮಾಡಿ.</string>
 </resources>

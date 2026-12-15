@@ -22,7 +22,7 @@
     <string name="main_same_as_agent">כמו הסוכן שלך</string>
     <string name="main_search_failed">החיפוש נכשל: %1$s</string>
     <string name="main_signin_not_finished">הכניסה לא הושלמה. הקש התחבר כדי לנסות שוב.</string>
-    <string name="main_style_sub">צבע וחבר</string>
+    <string name="main_style_sub">צבע וקמע</string>
     <string name="main_style_title">התאם אישית</string>
     <string name="main_testnotify_body">ככה ההודעות שלי נראות בטלפון שלך.</string>
     <string name="main_testnotify_title">בודק מה שלומך</string>
@@ -143,10 +143,9 @@
     <string name="tasks_urgent">דחוף</string>
     <string name="rel_fullscreen">תזכורות במסך מלא</string>
     <string name="rel_dnd">גישה ל«נא לא להפריע»</string>
-    <string name="rel_dnd_lift_on">צלצל גם בשקט מוחלט</string>
-    <string name="rel_dnd_lift_off">רק היכן שהמערכת מאפשרת</string>
     <string name="rel_test_reminder">בדוק תזכורת עכשיו</string>
     <string name="rel_test_task">תזכורת בדיקה</string>
     <string name="date_today">היום</string>
     <string name="date_yesterday">אתמול</string>
+    <string name="svc_plain_title">סוכן</string>
 </resources>

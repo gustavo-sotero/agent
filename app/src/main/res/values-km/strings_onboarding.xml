@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">រីករាយដែលបានស្គាល់ %1$s។ ខ្ញុំជា %2$s។</string>
     <string name="onb_nice_to_meet">រីករាយដែលបានស្គាល់ %1$s។</string>
     <string name="onb_style_eyebrow">ធ្វើឱ្យវាជារបស់អ្នក</string>
-    <string name="onb_style_title">ជ្រើសរើសពណ៌ និងមិត្តរួមដំណើររបស់អ្នក</string>
+    <string name="onb_style_title">ជ្រើសរើសពណ៌ និងម៉ាស្កូតរបស់អ្នក។</string>
     <string name="onb_looks_good">មើលទៅល្អ</string>
     <string name="onb_preview_status">កំពុងរុករក · ជំនួយការ 2</string>
     <string name="onb_preview_user_msg">រកហាងកាហ្វេស្ងាត់ៗជិតកន្លែងធ្វើការឱ្យខ្ញុំ</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">សង្កត់ដើម្បីយល់ព្រម</string>
     <string name="onb_your_colour">ពណ៌របស់អ្នក</string>
     <string name="onb_selected">%1$s បានជ្រើសរើស</string>
-    <string name="onb_your_sidekick">មិត្តរួមដំណើររបស់អ្នក</string>
+    <string name="onb_your_sidekick">MASCOT របស់អ្នក។</string>
     <string name="onb_power_eyebrow">ថាមពល</string>
     <string name="onb_power_title">តើអ្នកចង់ឱ្យភ្នាក់ងាររបស់អ្នកដំណើរការដោយអ្វី?</string>
     <string name="onb_power_line">ភ្នាក់ងាររបស់អ្នកគិតដោយ AI ដែលអ្នកបានបង់ប្រាក់រួចហើយ។ អ្នកអាចប្តូរបានគ្រប់ពេល។</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">មិនទាន់កំណត់</string>
     <string name="settings_pin_home">ដាក់ %1$s លើអេក្រង់ដើមរបស់អ្នក</string>
     <string name="settings_pin_home_sub">រូបតំណាងដែលមានឈ្មោះ និងមុខរបស់ %1$s</string>
-    <string name="settings_style">ពណ៌ និងមិត្តរួមដំណើរ</string>
+    <string name="settings_style">ពណ៌និង mascot</string>
     <string name="settings_language">ភាសា</string>
     <string name="settings_language_phone">ភាសារបស់ទូរសព្ទ</string>
     <string name="settings_language_machine">បកប្រែដោយម៉ាស៊ីន សូមជួយកែលម្អនៅលើ GitHub</string>
@@ -231,7 +231,7 @@
     <string name="rel_calendar_on">ការជូនដំណឹងមុនកិច្ចប្រជុំ ធាតុសកម្មភាពក្រោយកិច្ចប្រជុំ</string>
     <string name="rel_calendar_off">ស្រេចចិត្ត៖ ចុចដើម្បីទទួលការជូនដំណឹងកិច្ចប្រជុំ និងធាតុសកម្មភាព</string>
     <string name="rel_quiet_hours">ម៉ោងស្ងាត់</string>
-    <string name="rel_quiet_body">ភ្នាក់ងាររបស់អ្នកនឹងមិនលើកឡើងអ្វីដោយខ្លួនឯងក្នុងម៉ោងទាំងនេះទេ។ ការរំលឹកដែលអ្នកកំណត់ម៉ោងនៅតែរោទ៍។</string>
+    <string name="rel_quiet_body">ក្នុងអំឡុងពេលម៉ោងទាំងនេះ កម្មវិធីនេះនឹងផ្អាកការរំលឹក ការដាស់ ការបង្កើតទម្លាប់ ការតម្រៀបប្រអប់សារចូល លទ្ធផលទម្លាប់ និងការជូនដំណឹងអំពីអ្នកតាមដាន។ នៅក្នុងមុខងារអនុញ្ញាតឱ្យសារបន្ទាន់ចូល សារបន្ទាន់នៅតែបន្លឺសំឡេង។ នៅក្នុងមុខងារបិទសំឡេងទាំងអស់ រួមទាំងសារបន្ទាន់ផងដែរ សារទាំងនោះរង់ចាំរហូតដល់ចន្លោះពេលនោះបញ្ចប់។ មុខងារកុំរំខាន និងមុខងារស្ងាត់ទាំងស្រុងរបស់ប្រព័ន្ធប្រតិបត្តិការ Android គឺជាការកំណត់ដាច់ដោយឡែកពីគ្នា។</string>
     <string name="rel_off">បិទ</string>
     <string name="rel_quiet_range">%1$s ដល់ %2$s</string>
     <string name="rel_samsung_title">នៅលើ Samsung ក៏ត្រូវ៖</string>

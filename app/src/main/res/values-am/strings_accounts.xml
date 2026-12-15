@@ -308,6 +308,11 @@
     <string name="share_play">አጫውት</string>
     <string name="svc_reminder_rings">ለ%1$s ሰከንድ ይጮኻል</string>
     <string name="svc_reminder_every">በየ%1$d ደቂቃው</string>
-    <string name="svc_reminder_dnd">አታዘናጋ እና የጸጥታ ሰዓቶችን ይሻገራል</string>
+    <string name="svc_reminder_dnd">ጸጥ ያለ ሰዓቶችን እና አጠቃላይ ጸጥታን ይሰብራል (የአትረብሽ መዳረሻ ያስፈልገዋል)</string>
     <string name="svc_reminder_stream_full">በስልኩ ከፍተኛ ድምጽ በማንቂያ ዥረት ላይ ይጫወታል።</string>
+    <string name="svc_reminder_quiet_only">አስቸኳይ የመተግበሪያውን ጸጥታ ሰአታት እንዲያልፍ ያስችለዋል፣ አስቸኳይ ጊዜ ሲፈቀድ።</string>
+    <string name="svc_reminder_non_insistent">የዋህ እና የተለመዱ አስታዋሾች አትረብሽ ወይም አጠቃላይ ጸጥታ በጭራሽ አይሰበሩም።</string>
+    <string name="svc_reminder_dnd_label_quiet">ጸጥ ያለ ሰዓቶችን እና አጠቃላይ ጸጥታን ያቋርጡ</string>
+    <string name="svc_reminder_dnd_label_total">በጠቅላላ ጸጥታ ይለፉ</string>
+    <string name="svc_reminder_dnd_help">አትረብሽ መዳረሻ ያስፈልገዋል እና አጠቃላይ የዝምታ መልስ ወደ አዎ ተቀናብሯል። ቀለበቱ ሲያልቅ የተለመደው ማጣሪያው ይመለሳል.</string>
 </resources>

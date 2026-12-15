@@ -665,4 +665,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Écran de fond</string>
+    <string name="screen_setup_title">L\'écran d\'arrière-plan doit être configuré</string>
+    <string name="screen_setup_notice_body">%1$s souhaitait utiliser une application en arrière-plan. Appuyez sur pour les étapes.</string>
+    <string name="screen_default_agent">Votre mandataire</string>
+    <string name="screen_unknown_app">une application</string>
+    <string name="screen_working">Travailler</string>
+    <string name="screen_using_title">%1$s utilise %2$s en arrière-plan</string>
+    <string name="screen_stopped_title">L\'écran d\'arrière-plan s\'est arrêté</string>
+    <string name="screen_taken_over_title">Tu l\'as</string>
+    <string name="screen_stopped_text">%1$s ne peut plus rien y faire jusqu\'à ce que vous l\'autorisiez</string>
+    <string name="screen_tap_watch">Appuyez pour regarder ou prendre le relais</string>
+    <string name="screen_action_allow">Autoriser à nouveau</string>
+    <string name="screen_action_stop">Arrêter</string>
+    <string name="screen_action_give">Rendre à l\'agent</string>
+    <string name="screen_action_take">Prendre le relais</string>
+    <string name="screen_action_watch">Regarder</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku n\'a pas encore été autorisé à utiliser cette application</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku est installé mais pas démarré (il s\'arrête au redémarrage du téléphone)</string>
+    <string name="screen_reason_not_set_up">il n\'a pas encore été configuré sur ce téléphone</string>
+    <string name="android_intent_open_title">Appuyez pour ouvrir %1$s</string>
+    <string name="android_intent_open_fallback">il</string>
+    <string name="places_action_help_remind">Envoie uniquement une notification lorsque vous arrivez ou partez. Cela ne crée pas de tâche ni de réveil.</string>
+    <string name="places_action_help_task">Crée une tâche à accomplir immédiatement, au maximum une fois par jour.</string>
+    <string name="places_action_help_wake">Programme un réveil à ce moment-là.</string>
 </resources>

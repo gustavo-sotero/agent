@@ -27,6 +27,7 @@ import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
+import com.past9.phoneaos.R
 import com.past9.phoneaos.system.ForegroundGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,11 +37,13 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * The phone ring: a foreground service that loops the alarm sound on the ALARM stream (it passes Do Not Disturb's
- * default "alarms" rule) with the alarm volume raised for the ring and put back after, vibrates without stopping,
- * holds a wake lock, and shows the wake: a CATEGORY_ALARM notification with a full-screen intent (covers the lock
- * screen) and, while he is using the phone, a full-screen overlay over every app. It never stops by itself: only
- * I'm on it or Snooze (here, on the computer, or in Settings) ends it.
+ * The phone ring: a foreground service that loops the alarm sound on the ALARM stream with the alarm volume raised
+ * for the ring and put back after, vibrates without stopping, holds a wake lock, and shows the wake: a
+ * CATEGORY_ALARM notification (which bypasses Do Not Disturb when the channel is allowed to) with a full-screen
+ * intent (covers the lock screen) and, while he is using the phone, a full-screen overlay over every app. The
+ * notification appears even in Total silence, but Total silence can keep the alarm stream muted; the service does
+ * not lift the interruption filter. It never stops by itself: only I'm on it or Snooze (here, on the computer, or in
+ * Settings) ends it.
  */
 class WakeUpService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -199,8 +202,8 @@ class WakeUpService : Service() {
             if (Build.VERSION.SDK_INT < 26) return
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
             if (nm.getNotificationChannel(CHANNEL) != null) return
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Wake-ups", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Rings until you answer when something needs you now"
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.wake_channel_name), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = context.getString(R.string.wake_channel_desc)
                 setSound(null, null) // the service plays the alarm itself, on the alarm stream
                 enableVibration(false)
                 setBypassDnd(true)
@@ -214,15 +217,15 @@ class WakeUpService : Service() {
             val full = PendingIntent.getActivity(context, 7304, Intent(context, WakeUpActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val b = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                .setContentTitle(if (w == null) "Wake-up" else "${WakeRules.label(w.severity)}: ${WakeRules.shownTitle(w)}")
+                .setContentTitle(if (w == null) context.getString(R.string.wake_notification_title) else context.getString(R.string.wake_notification_titled, wakeSeverityLabel(context, w.severity), wakeShownTitle(context, w)))
                 .setContentText(w?.whatToDo ?: "").setStyle(NotificationCompat.BigTextStyle().bigText(w?.whatToDo ?: ""))
                 .setCategory(NotificationCompat.CATEGORY_ALARM).setPriority(NotificationCompat.PRIORITY_MAX)
                 .setOngoing(true).setAutoCancel(false).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setFullScreenIntent(full, true).setContentIntent(full)
             if (w != null) {
                 b.setColor(WakeRules.colour(w.severity).toInt()).setColorized(true)
-                b.addAction(0, "I'm on it", action(context, "ack", w.id, 1))
-                b.addAction(0, "Snooze", action(context, "snooze", w.id, 2))
+                b.addAction(0, context.getString(R.string.wake_action_on_it), action(context, "ack", w.id, 1))
+                b.addAction(0, context.getString(R.string.wake_action_snooze), action(context, "snooze", w.id, 2))
             }
             return b.build()
         }

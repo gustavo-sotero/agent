@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">પૃષ્ઠભૂમિ સ્ક્રીન</string>
+    <string name="screen_setup_title">પૃષ્ઠભૂમિ સ્ક્રીનને સેટ કરવાની જરૂર છે</string>
+    <string name="screen_setup_notice_body">%1$s પૃષ્ઠભૂમિમાં એપ્લિકેશનનો ઉપયોગ કરવા માંગે છે. પગલાંઓ માટે ટૅપ કરો.</string>
+    <string name="screen_default_agent">તમારા એજન્ટ</string>
+    <string name="screen_unknown_app">એક એપ્લિકેશન</string>
+    <string name="screen_working">કામ કરે છે</string>
+    <string name="screen_using_title">%1$s પૃષ્ઠભૂમિમાં %2$s નો ઉપયોગ કરી રહ્યું છે</string>
+    <string name="screen_stopped_title">પૃષ્ઠભૂમિ સ્ક્રીન બંધ થઈ ગઈ</string>
+    <string name="screen_taken_over_title">તમારી પાસે છે</string>
+    <string name="screen_stopped_text">જ્યાં સુધી તમે તેને મંજૂરી ન આપો ત્યાં સુધી %1$s ત્યાં વધુ કંઈ કરી શકશે નહીં</string>
+    <string name="screen_tap_watch">જોવા અથવા સંભાળવા માટે ટૅપ કરો</string>
+    <string name="screen_action_allow">ફરીથી મંજૂરી આપો</string>
+    <string name="screen_action_stop">રોકો</string>
+    <string name="screen_action_give">એજન્ટને પાછા આપો</string>
+    <string name="screen_action_take">ટેક</string>
+    <string name="screen_action_watch">વોચ</string>
+    <string name="screen_reason_shizuku_not_allowed">શિઝુકુને હજુ સુધી આ એપ માટે મંજૂરી આપવામાં આવી નથી</string>
+    <string name="screen_reason_shizuku_not_started">શિઝુકુ ઇન્સ્ટોલ કરેલું છે પરંતુ શરૂ થયું નથી (ફોન પુનઃપ્રારંભ થાય ત્યારે તે અટકે છે)</string>
+    <string name="screen_reason_not_set_up">તે હજુ સુધી આ ફોન પર સેટ કરવામાં આવ્યું નથી</string>
+    <string name="android_intent_open_title">%1$s ખોલવા માટે ટૅપ કરો</string>
+    <string name="android_intent_open_fallback">તે</string>
+    <string name="places_action_help_remind">જ્યારે તમે આવો અથવા બહાર નીકળો ત્યારે જ સૂચના મોકલે છે. તે કોઈ કાર્ય અથવા જાગૃત બનાવતું નથી.</string>
+    <string name="places_action_help_task">તે સમયે, દિવસમાં વધુમાં વધુ એક વખત નિયત કાર્ય બનાવે છે.</string>
+    <string name="places_action_help_wake">તે ક્ષણે જાગવાનું શેડ્યૂલ કરે છે.</string>
 </resources>

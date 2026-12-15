@@ -685,4 +685,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Фоновий екран</string>
+    <string name="screen_setup_title">Треба налаштувати фоновий екран</string>
+    <string name="screen_setup_notice_body">%1$s хотів використовувати програму у фоновому режимі. Натисніть, щоб переглянути кроки.</string>
+    <string name="screen_default_agent">Ваш агент</string>
+    <string name="screen_unknown_app">додаток</string>
+    <string name="screen_working">Працює</string>
+    <string name="screen_using_title">%1$s використовує %2$s у фоновому режимі</string>
+    <string name="screen_stopped_title">Фоновий екран зупинено</string>
+    <string name="screen_taken_over_title">Ви маєте це</string>
+    <string name="screen_stopped_text">%1$s більше нічого не може зробити, доки ви не дозволите</string>
+    <string name="screen_tap_watch">Торкніться, щоб переглянути або прийняти</string>
+    <string name="screen_action_allow">Дозволити знову</string>
+    <string name="screen_action_stop">Стоп</string>
+    <string name="screen_action_give">Віддати агенту</string>
+    <string name="screen_action_take">Взяти на себе</string>
+    <string name="screen_action_watch">Дивитися</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku ще не дозволено для цього додатка</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku встановлено, але не запускається (зупиняється при перезавантаженні телефону)</string>
+    <string name="screen_reason_not_set_up">він ще не налаштований на цьому телефоні</string>
+    <string name="android_intent_open_title">Торкніться, щоб відкрити %1$s</string>
+    <string name="android_intent_open_fallback">це</string>
+    <string name="places_action_help_remind">Надсилає сповіщення, лише коли ви прибуваєте чи від’їжджаєте. Це не створює завдання чи пробудження.</string>
+    <string name="places_action_help_task">Створює завдання, яке потрібно виконати саме тоді, щонайбільше раз на день.</string>
+    <string name="places_action_help_wake">Призначає пробудження на цей момент.</string>
 </resources>

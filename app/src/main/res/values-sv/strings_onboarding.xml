@@ -17,7 +17,7 @@
     <string name="onb_nice_to_meet_named">Trevligt att träffas, %1$s. Jag är %2$s.</string>
     <string name="onb_nice_to_meet">Trevligt att träffas, %1$s.</string>
     <string name="onb_style_eyebrow">Gör den till din</string>
-    <string name="onb_style_title">Välj din färg och din sidekick</string>
+    <string name="onb_style_title">Välj din färg och din maskot</string>
     <string name="onb_looks_good">Ser bra ut</string>
     <string name="onb_preview_status">Surfar · 2 hjälpare</string>
     <string name="onb_preview_user_msg">Hitta ett lugnt café nära jobbet</string>
@@ -26,7 +26,7 @@
     <string name="onb_hold_to_approve">Håll för att godkänna</string>
     <string name="onb_your_colour">DIN FÄRG</string>
     <string name="onb_selected">%1$s, vald</string>
-    <string name="onb_your_sidekick">DIN SIDEKICK</string>
+    <string name="onb_your_sidekick">DIN MASKOT</string>
     <string name="onb_power_eyebrow">Drivkraft</string>
     <string name="onb_power_title">Hur vill du driva din agent?</string>
     <string name="onb_power_line">Din agent tänker med en AI som du redan betalar för. Du kan byta när som helst.</string>
@@ -155,7 +155,7 @@
     <string name="settings_not_set">Inte angivet</string>
     <string name="settings_pin_home">Lägg %1$s på din startskärm</string>
     <string name="settings_pin_home_sub">En ikon med %1$ss namn och ansikte</string>
-    <string name="settings_style">Färg och sidekick</string>
+    <string name="settings_style">Färg och maskot</string>
     <string name="settings_language">Språk</string>
     <string name="settings_language_phone">Telefonens språk</string>
     <string name="settings_language_machine">Maskinöversatt, hjälp till att förbättra det på GitHub</string>
@@ -231,7 +231,7 @@
     <string name="rel_calendar_on">En påminnelse före möten, åtgärdspunkter efteråt</string>
     <string name="rel_calendar_off">Valfritt: tryck för mötespåminnelser och åtgärdspunkter</string>
     <string name="rel_quiet_hours">Tysta timmar</string>
-    <string name="rel_quiet_body">Din agent tar inte upp något av sig själv under de här timmarna. Påminnelser du satt för en viss tid ringer fortfarande.</string>
+    <string name="rel_quiet_body">Under dessa timmar håller appen tillbaka påminnelser, väckningar, vanor, triage i inkorgen, rutinresultat och observatörsmeddelanden. I Låt brådskande igenom slockna fortfarande brådskande föremål; i tystnad allt, inklusive brådskande, väntar de på att fönstret ska ta slut. Android Stör ej och Total tystnad är separata inställningar.</string>
     <string name="rel_off">Av</string>
     <string name="rel_quiet_range">%1$s till %2$s</string>
     <string name="rel_samsung_title">På en Samsung, också:</string>

@@ -86,6 +86,10 @@ de chat_attach_document_sub
 * ui_size_kb
 * ui_size_mb
 * ui_size_gb
+* chat_size_gb
+* chat_size_mb
+* chat_size_kb
+* chat_size_b
 * rec_len_min_sec
 * rec_len_sec
 

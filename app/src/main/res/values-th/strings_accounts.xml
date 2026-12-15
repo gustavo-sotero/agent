@@ -297,6 +297,11 @@
     <string name="share_play">เล่น</string>
     <string name="svc_reminder_rings">ดัง %1$s วินาที</string>
     <string name="svc_reminder_every">ทุก %1$d นาที</string>
-    <string name="svc_reminder_dnd">ทะลุห้ามรบกวนและช่วงเวลาเงียบ</string>
+    <string name="svc_reminder_dnd">แบ่งเวลาอันเงียบสงบและความเงียบทั้งหมด (ต้องการเข้าถึงห้ามรบกวน)</string>
     <string name="svc_reminder_stream_full">เล่นบนสตรีมปลุกด้วยระดับเสียงสูงสุดของโทรศัพท์</string>
+    <string name="svc_reminder_quiet_only">ด่วน ปล่อยให้ผ่านช่วงเวลาที่เงียบสงบของแอปเท่านั้น เมื่ออนุญาตให้เร่งด่วนได้</string>
+    <string name="svc_reminder_non_insistent">การเตือนที่อ่อนโยนและปกติจะไม่ทำลายห้ามรบกวนหรือความเงียบทั้งหมด</string>
+    <string name="svc_reminder_dnd_label_quiet">ทำลายช่วงเวลาอันเงียบสงบและความเงียบทั้งหมด</string>
+    <string name="svc_reminder_dnd_label_total">ทำลายความเงียบทั้งหมด</string>
+    <string name="svc_reminder_dnd_help">จำเป็นต้องเข้าถึงห้ามรบกวนและตั้งค่าคำตอบความเงียบทั้งหมดเป็นใช่ ตัวกรองปกติจะกลับคืนมาเมื่อวงแหวนสิ้นสุด</string>
 </resources>

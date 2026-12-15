@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Buku tentang penanaman herba, atau baucar untuk pusat taman</string>
     <string name="person_gift_occasion">Untuk apa</string>
     <string name="person_gift_occasion_hint">Hari lahir, Krismas, hanya kerana</string>
+    <string name="people_channel_name">Orang ramai</string>
+    <string name="people_reminder_today">%1$s: %2$s hari ini</string>
+    <string name="people_reminder_on">%1$s: %2$s pada %3$s %4$s</string>
+    <string name="people_reminder_missed">Semasa telefon dimatikan.</string>
+    <string name="people_reminder_upcoming">Tarikh penting akan datang.</string>
+    <string name="people_reminder_today_line">Hari ni.</string>
+    <string name="people_reminder_tomorrow">Esok dah.</string>
+    <string name="people_reminder_in_days">Dalam %1$d hari.</string>
+    <string name="people_reminder_gifts">Idea hadiah: %1$s</string>
+    <string name="people_reminder_no_gifts">Tiada idea hadiah lagi. Ketik untuk menambah satu.</string>
 </resources>

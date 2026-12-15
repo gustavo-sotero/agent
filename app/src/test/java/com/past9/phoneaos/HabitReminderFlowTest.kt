@@ -43,10 +43,18 @@ class HabitReminderFlowTest {
         am = ctx.getSystemService(AlarmManager::class.java)
         nm = ctx.getSystemService(NotificationManager::class.java)
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        // Most tests fire at the wall clock; keep the default quiet window out of their way and spell it
+        // out only in the tests about quiet hours.
+        App.graph(ctx).settings.setExtraNow("quiet_hours", "off")
+        App.graph(ctx).settings.setExtraNow("quiet_mode", null)
         runBlocking { clear() }
     }
 
-    @After fun tearDown() = runBlocking { clear() }
+    @After fun tearDown() = runBlocking {
+        clear()
+        App.graph(ctx).settings.setExtraNow("quiet_hours", null)
+        App.graph(ctx).settings.setExtraNow("quiet_mode", null)
+    }
 
     private suspend fun clear() {
         db.habits().all().forEach { h ->
@@ -206,7 +214,7 @@ class HabitReminderFlowTest {
         val row = db.habits().habit(id)!!
         val expected = com.past9.phoneaos.habits.HabitSchedule.nextSlot(
             row, java.time.ZonedDateTime.now(zone), LocalDate.now(zone),
-            com.past9.phoneaos.habits.HabitMark("partial", 1), com.past9.phoneaos.triggers.QuietHours(),
+            com.past9.phoneaos.habits.HabitMark("partial", 1), com.past9.phoneaos.triggers.QuietState(),
         )!!.toInstant().toEpochMilli()
         assertTrue(alarms(id).any { it.triggerAtTime == expected })
     }
@@ -308,5 +316,38 @@ class HabitReminderFlowTest {
         val at = alarms(urgent).single().triggerAtTime
         assertEquals(6, Instant.ofEpochMilli(at).atZone(zone).hour)
         assertEquals(0, alarms(plain).size)
+    }
+
+    /** "Silence everything" also holds back the urgent habit whose 06:00 slot would otherwise be armed. */
+    @Test fun inSilenceEverythingModeAnUrgentHabitDoesNotArmTheQuietSlot() = runBlocking {
+        App.graph(ctx).settings.setExtraNow("quiet_hours", "23:00-07:00")
+        App.graph(ctx).settings.setExtraNow("quiet_mode", "all")
+        val id = habit(intensity = "insistent", preferred = "06:00", urgent = true)
+        HabitReminders.syncAll(ctx, force = true)
+        assertEquals(0, alarms(id).size)
+    }
+
+    /** A stale alarm armed before the mode changed must not post inside the window in ALL mode; it points at the next loud slot. */
+    @Test fun inSilenceEverythingModeAStaleUrgentFireInsideQuietIsDroppedAndArmsTheNextLoudSlot() = runBlocking {
+        App.graph(ctx).settings.setExtraNow("quiet_hours", "23:00-07:00")
+        App.graph(ctx).settings.setExtraNow("quiet_mode", "all")
+        val id = db.habits().insert(HabitRow(title = "Stretch", frequency = "daily", preferredTime = "06:00",
+            windowEnd = "08:00", everyMin = 60, reminderIntensity = "insistent", urgent = true, createdAt = 1))
+        HabitReminders.fire(ctx, id, todayAt(6))
+        assertTrue(shadowOf(nm).allNotifications.isEmpty())
+        assertTrue(alarms(id).map { Instant.ofEpochMilli(it.triggerAtTime).atZone(zone).toString() }.toString(),
+            alarms(id).any { it.triggerAtTime == todayAt(7) })
+    }
+
+    /** Outside the window an urgent insistent habit still posts an alarm in ALL mode. */
+    @Test fun inSilenceEverythingModeAnUrgentHabitPostsAsAnAlarmOutsideTheWindow() = runBlocking {
+        App.graph(ctx).settings.setExtraNow("quiet_hours", "23:00-07:00")
+        App.graph(ctx).settings.setExtraNow("quiet_mode", "all")
+        val id = habit(intensity = "insistent", preferred = "08:00", urgent = true)
+        HabitReminders.fire(ctx, id, todayAt(8))
+        val posted = shadowOf(nm).getNotification(HabitReminders.notificationId(id))
+        assertNotNull(posted)
+        assertEquals(androidx.core.app.NotificationCompat.CATEGORY_ALARM, posted.category)
+        assertEquals(androidx.core.app.NotificationCompat.PRIORITY_HIGH, posted.priority)
     }
 }

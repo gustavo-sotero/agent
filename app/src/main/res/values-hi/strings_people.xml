@@ -70,4 +70,14 @@
     <string name="person_gift_hint">जड़ी-बूटियाँ उगाने पर एक किताब, या उद्यान केंद्र के लिए एक वाउचर</string>
     <string name="person_gift_occasion">किस लिए</string>
     <string name="person_gift_occasion_hint">जन्मदिन, क्रिसमस, सिर्फ इसलिए</string>
+    <string name="people_channel_name">लोग</string>
+    <string name="people_reminder_today">%1$s: %2$s आज</string>
+    <string name="people_reminder_on">%1$s: %3$s %4$s पर %2$s</string>
+    <string name="people_reminder_missed">जबकि फोन बंद था.</string>
+    <string name="people_reminder_upcoming">एक महत्वपूर्ण तारीख आ रही है.</string>
+    <string name="people_reminder_today_line">यह आज है.</string>
+    <string name="people_reminder_tomorrow">यह कल है.</string>
+    <string name="people_reminder_in_days">%1$d दिनों में.</string>
+    <string name="people_reminder_gifts">उपहार विचार: %1$s</string>
+    <string name="people_reminder_no_gifts">अभी तक कोई उपहार विचार नहीं. एक जोड़ने के लिए टैप करें.</string>
 </resources>

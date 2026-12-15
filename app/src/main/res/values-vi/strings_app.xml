@@ -19,7 +19,7 @@
     <string name="main_same_as_agent">Giống trợ lý của bạn</string>
     <string name="main_search_failed">Tìm kiếm thất bại: %1$s</string>
     <string name="main_signin_not_finished">Đăng nhập chưa xong. Nhấn Đăng nhập để thử lại.</string>
-    <string name="main_style_sub">Màu sắc và bạn đồng hành</string>
+    <string name="main_style_sub">Màu sắc và linh vật</string>
     <string name="main_style_title">Làm cho nó là của bạn</string>
     <string name="main_testnotify_body">Đây là cách tin nhắn của tôi hiện trên điện thoại của bạn.</string>
     <string name="main_testnotify_title">Hỏi thăm</string>
@@ -131,10 +131,9 @@
     <string name="tasks_urgent">Khẩn cấp</string>
     <string name="rel_fullscreen">Nhắc nhở toàn màn hình</string>
     <string name="rel_dnd">Quyền truy cập Không làm phiền</string>
-    <string name="rel_dnd_lift_on">Rung chuông cả trong im lặng hoàn toàn</string>
-    <string name="rel_dnd_lift_off">Chỉ nơi hệ thống cho phép</string>
     <string name="rel_test_reminder">Thử nhắc nhở ngay</string>
     <string name="rel_test_task">Nhắc nhở thử nghiệm</string>
     <string name="date_today">hôm nay</string>
     <string name="date_yesterday">Hôm qua</string>
+    <string name="svc_plain_title">đại lý</string>
 </resources>

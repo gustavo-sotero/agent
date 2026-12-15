@@ -21,7 +21,7 @@
     <string name="main_same_as_agent">E tshwana le moemedi wa gago</string>
     <string name="main_search_failed">Go batla go palelwe: %1$s</string>
     <string name="main_signin_not_finished">Go tsena ga go a wediwa. Kgotla Tsena go leka gape.</string>
-    <string name="main_style_sub">Mmala le tsala</string>
+    <string name="main_style_sub">Mmala le mascot</string>
     <string name="main_style_title">E dire ya gago</string>
     <string name="main_testnotify_body">Ke tsela e melaetsa ya me e bonalang ka yone mo mogaleng wa gago.</string>
     <string name="main_testnotify_title">Ke a tlhatlhoba</string>
@@ -136,10 +136,9 @@
     <string name="tasks_urgent">Potlako</string>
     <string name="rel_fullscreen">Dikgakololo tsa sekirini e e tletseng</string>
     <string name="rel_dnd">Phitlhelelo ya O seka wa ntshwara</string>
-    <string name="rel_dnd_lift_on">Go lla gape fa go didimetse</string>
-    <string name="rel_dnd_lift_off">Fela kwa setlhopha se letlang</string>
     <string name="rel_test_reminder">Lekanya kgakololo jaanong</string>
     <string name="rel_test_task">Kgakololo ya teko</string>
     <string name="date_today">Gompieno</string>
     <string name="date_yesterday">Maabane</string>
+    <string name="svc_plain_title">Moemedi</string>
 </resources>

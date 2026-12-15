@@ -17,6 +17,7 @@ import com.past9.phoneaos.data.HabitRow
 import com.past9.phoneaos.habits.HabitMark
 import com.past9.phoneaos.habits.HabitPlan
 import com.past9.phoneaos.habits.HabitSchedule
+import com.past9.phoneaos.triggers.QuietState
 import com.past9.phoneaos.system.Channels
 import com.past9.phoneaos.system.ExactAlarms
 import com.past9.phoneaos.system.Identity
@@ -50,6 +51,7 @@ object HabitReminders {
         val today = LocalDate.now(zone)
         val prefs = context.getSharedPreferences("habits", Context.MODE_PRIVATE)
         val weekStart = App.graph(context).settings.habitWeekStart()
+        val quietState = Wakes.state(context)
         db.habits().all().forEach { habit ->
             ExactAlarms.cancel(context, ExactAlarms.ACTION_HABIT, habit.id)
             clearOtherDays(prefs, habit.id, today)
@@ -62,7 +64,7 @@ object HabitReminders {
             val date = if (silenced) today.plusDays(1) else today
             val mark = if (silenced) null else markFor(db, habit.id, today)
             val marks = weekMarks(db, habit.id, date, weekStart)
-            val next = HabitSchedule.nextSlot(habit, ZonedDateTime.now(zone), date, mark, Wakes.quiet(context), marks, weekStart)
+            val next = HabitSchedule.nextSlot(habit, ZonedDateTime.now(zone), date, mark, quietState, marks, weekStart)
             debug("arm ${habit.id} at $next${if (silenced) " (silenced today)" else ""}")
             arm(context, habit, next?.toInstant()?.toEpochMilli())
         }
@@ -88,6 +90,7 @@ object HabitReminders {
         }
         val date = if (consumedSnooze) snoozedDay ?: firedAt.toLocalDate() else firedAt.toLocalDate()
         val weekStart = graph.settings.habitWeekStart()
+        val quietState = Wakes.state(context)
         val marks = weekMarks(graph.db, habitId, date, weekStart)
         val silenced = prefs.getString("silenced_date_$habitId", null) == date.toString()
         val checkin = checkinFor(graph.db, habitId, date)
@@ -98,12 +101,18 @@ object HabitReminders {
         val ignored = if (lastCount >= 0 && lastCount == count) prefs.getInt("ignored_$habitId", 0) + 1 else 0
         val factor = if (habit.everyMin > 0) (HabitSchedule.intervalFor(habit, ignored) / habit.everyMin).coerceAtLeast(1) else 1
         val next = if (!HabitPlan.applies(habit, date) || silenced || mark?.answered == true || HabitPlan.reached(habit, mark) || HabitPlan.quotaReached(habit, marks, date, weekStart)) {
-            HabitSchedule.nextSlot(habit, firedAt, date.plusDays(1), null, Wakes.quiet(context), marks, weekStart)
+            HabitSchedule.nextSlot(habit, firedAt, date.plusDays(1), null, quietState, marks, weekStart)
         } else {
-            delayedSlot(context, habit, firedAt, date, mark, factor, marks, weekStart)
+            delayedSlot(context, habit, firedAt, date, mark, factor, quietState, marks, weekStart)
         }
         // Arm before posting: a notification nobody touches still rings at the next slot instead of ending the day.
         arm(context, habit, next?.toInstant()?.toEpochMilli())
+        // The mode or window can change after this alarm was armed. Re-check at fire time so a slot that is
+        // no longer heard never posts; the next armed slot already uses the current state.
+        if (quietState.hours.isQuiet(firedAt.toLocalTime()) && !HabitSchedule.breaksThrough(habit, quietState.mode)) {
+            debug("defer $habitId at $firedAt: quiet hours next=$next")
+            return
+        }
         prefs.edit().putInt("ignored_$habitId", ignored).apply()
         if (!HabitPlan.applies(habit, date) || silenced || mark?.answered == true || HabitPlan.reached(habit, mark) || HabitPlan.quotaReached(habit, marks, date, weekStart)) {
             val reason = when {
@@ -116,7 +125,7 @@ object HabitReminders {
             debug("skip $habitId on $date: $reason next=${next}")
             return
         }
-        val slotCount = HabitSchedule.slots(habit, date, Wakes.quiet(context)).size
+        val slotCount = HabitSchedule.slots(habit, date, quietState).size
         debug("post $habitId on $date at $count/${habit.dailyTarget} slot=${firedAt} next=$next")
         post(context, habit, date, count, slotCount)
         // The count this alert went out with; unchanged at the next fire means the slot was ignored.
@@ -158,10 +167,11 @@ object HabitReminders {
             val mark = markFor(db, habitId, day)
             val now = ZonedDateTime.now(zone)
             val weekStart = graph.settings.habitWeekStart()
+            val quietState = Wakes.state(context)
             val marks = weekMarks(db, habitId, day, weekStart)
             val next = if (HabitPlan.reached(habit, mark) || mark?.answered == true) {
-                HabitSchedule.nextSlot(habit, now, day.plusDays(1), null, Wakes.quiet(context), marks, weekStart)
-            } else HabitSchedule.nextSlot(habit, now, day, mark, Wakes.quiet(context), marks, weekStart)
+                HabitSchedule.nextSlot(habit, now, day.plusDays(1), null, quietState, marks, weekStart)
+            } else HabitSchedule.nextSlot(habit, now, day, mark, quietState, marks, weekStart)
             arm(context, habit, next?.toInstant()?.toEpochMilli())
         }
     }
@@ -205,16 +215,17 @@ object HabitReminders {
         date: LocalDate,
         mark: HabitMark?,
         factor: Int,
+        quietState: QuietState,
         marks: Map<LocalDate, HabitMark>,
         weekStart: java.time.DayOfWeek,
     ): ZonedDateTime? {
-        val base = HabitSchedule.nextSlot(habit, now, date, mark, Wakes.quiet(context), marks, weekStart) ?: return null
+        val base = HabitSchedule.nextSlot(habit, now, date, mark, quietState, marks, weekStart) ?: return null
         if (factor <= 1 || habit.everyMin <= 0) return base
-        val slots = HabitSchedule.slots(habit, base.toLocalDate(), Wakes.quiet(context))
+        val slots = HabitSchedule.slots(habit, base.toLocalDate(), quietState)
         val index = slots.indexOfFirst { !it.atZone(base.zone).isBefore(base) }
         val wanted = if (index >= 0) index + factor - 1 else -1
         if (wanted in slots.indices) return slots[wanted].atZone(base.zone)
-        return HabitSchedule.nextSlot(habit, base, base.toLocalDate().plusDays(1), null, Wakes.quiet(context), marks, weekStart)
+        return HabitSchedule.nextSlot(habit, base, base.toLocalDate().plusDays(1), null, quietState, marks, weekStart)
     }
 
     /** The marks of the week that contains [date], which the per-week quota needs to know. */
@@ -291,9 +302,9 @@ object HabitReminders {
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             // An urgent habit is an alarm in the shade as well, so Do Not Disturb treats it as one.
-            .setCategory(if (HabitSchedule.breaksThrough(habit)) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
+            .setCategory(if (HabitSchedule.intrinsicUrgentAlarm(habit)) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
             .setPriority(
-                if (HabitSchedule.breaksThrough(habit)) NotificationCompat.PRIORITY_HIGH
+                if (HabitSchedule.intrinsicUrgentAlarm(habit)) NotificationCompat.PRIORITY_HIGH
                 else NotificationCompat.PRIORITY_DEFAULT,
             )
             .setAutoCancel(true)

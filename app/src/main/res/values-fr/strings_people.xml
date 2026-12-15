@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Un livre sur la culture des fines herbes ou un bon pour la jardinerie</string>
     <string name="person_gift_occasion">Pour quoi</string>
     <string name="person_gift_occasion_hint">Anniversaire, Noël, juste parce que</string>
+    <string name="people_channel_name">Les gens</string>
+    <string name="people_reminder_today">%1$s : %2$s aujourd’hui</string>
+    <string name="people_reminder_on">%1$s : %2$s sur %3$s %4$s</string>
+    <string name="people_reminder_missed">Alors que le téléphone était éteint.</string>
+    <string name="people_reminder_upcoming">Une date importante approche.</string>
+    <string name="people_reminder_today_line">C\'est aujourd\'hui.</string>
+    <string name="people_reminder_tomorrow">C\'est demain.</string>
+    <string name="people_reminder_in_days">En jours %1$d.</string>
+    <string name="people_reminder_gifts">Idées cadeaux : %1$s</string>
+    <string name="people_reminder_no_gifts">Pas encore d\'idées cadeaux. Appuyez pour en ajouter un.</string>
 </resources>

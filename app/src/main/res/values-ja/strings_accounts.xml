@@ -297,6 +297,11 @@
     <string name="share_play">再生</string>
     <string name="svc_reminder_rings">%1$s 秒鳴ります</string>
     <string name="svc_reminder_every">%1$d 分ごと</string>
-    <string name="svc_reminder_dnd">サイレントモードと静かな時間を通過します</string>
+    <string name="svc_reminder_dnd">静かな時間と完全な沈黙を打ち破ります (おやすみアクセスが必要です)</string>
     <string name="svc_reminder_stream_full">スマートフォンの最大音量でアラームストリームから再生されます。</string>
+    <string name="svc_reminder_quiet_only">緊急は、緊急が許可されている場合にのみ、アプリの静かな時間を通過させることができます。</string>
+    <string name="svc_reminder_non_insistent">穏やかで通常のリマインダーは、「応答不可」または「完全な沈黙」を破ることはありません。</string>
+    <string name="svc_reminder_dnd_label_quiet">静かな時間を打破し、完全な沈黙を実現</string>
+    <string name="svc_reminder_dnd_label_total">完全な沈黙を突破する</string>
+    <string name="svc_reminder_dnd_help">[サイレント アクセス] と [完全な沈黙] の回答を [はい] に設定する必要があります。呼び出し音が終了すると通常のフィルタに戻ります。</string>
 </resources>

@@ -307,6 +307,11 @@
     <string name="share_play">Speel</string>
     <string name="svc_reminder_rings">Lui vir %1$s s</string>
     <string name="svc_reminder_every">elke %1$d min</string>
-    <string name="svc_reminder_dnd">Breek deur Nie Steur Nie en stil ure</string>
+    <string name="svc_reminder_dnd">Breek deur stil ure en totale stilte (benodig Moenie Steur Nie-toegang)</string>
     <string name="svc_reminder_stream_full">Speel op die wekkerstroom teen die telefoon se maksimum volume.</string>
+    <string name="svc_reminder_quiet_only">Dringend laat dit net deur die toepassing se stil ure verbygaan, wanneer dringend deurgelaat word.</string>
+    <string name="svc_reminder_non_insistent">Sagte en normale aanmanings breek nooit Moenie Steur Nie of Totale stilte nie.</string>
+    <string name="svc_reminder_dnd_label_quiet">Breek deur stil ure en Totale stilte</string>
+    <string name="svc_reminder_dnd_label_total">Breek deur Totale stilte</string>
+    <string name="svc_reminder_dnd_help">Moet nie steur nie-toegang en die totale stilte-antwoord is op Ja gestel. Die normale filter word herstel wanneer die ring eindig.</string>
 </resources>

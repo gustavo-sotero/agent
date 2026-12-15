@@ -9,6 +9,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.past9.phoneaos.App
 import com.past9.phoneaos.MainActivity
+import com.past9.phoneaos.R
 import com.past9.phoneaos.system.ExactAlarms
 import com.past9.phoneaos.system.Identity
 import kotlinx.coroutines.sync.Mutex
@@ -123,28 +124,28 @@ object PersonReminders {
         val days = if (day == null) null else ChronoUnit.DAYS.between(today, day)
         val title = when {
             date == null || day == null -> person.name
-            days == 0L -> "${person.name}: ${date.label} today"
+            days == 0L -> context.getString(R.string.people_reminder_today, person.name, date.label)
             else -> {
                 val at = day.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-                "${person.name}: ${date.label} on " +
-                    com.past9.phoneaos.system.DateText.weekdayShort(context, at) + " " +
-                    com.past9.phoneaos.system.DateText.shortDate(context, at)
+                context.getString(R.string.people_reminder_on, person.name, date.label,
+                    com.past9.phoneaos.system.DateText.weekdayShort(context, at),
+                    com.past9.phoneaos.system.DateText.shortDate(context, at))
             }
         }
         val gifts = person.gifts.filterNot { it.given }
         val body = buildString {
-            if (missed) append("While the phone was off. ")
+            if (missed) append(context.getString(R.string.people_reminder_missed) + " ")
             when {
-                days == null -> append("An important date is coming up.")
-                days <= 0L -> append("It's today.")
-                days == 1L -> append("It's tomorrow.")
-                else -> append("In $days days.")
+                days == null -> append(context.getString(R.string.people_reminder_upcoming))
+                days <= 0L -> append(context.getString(R.string.people_reminder_today_line))
+                days == 1L -> append(context.getString(R.string.people_reminder_tomorrow))
+                else -> append(context.getString(R.string.people_reminder_in_days, days))
             }
-            if (gifts.isNotEmpty()) append("\nGift ideas: " + gifts.take(6).joinToString(", ") { it.text })
-            else append("\nNo gift ideas yet. Tap to add one.")
+            if (gifts.isNotEmpty()) append("\n" + context.getString(R.string.people_reminder_gifts, gifts.take(6).joinToString(", ") { it.text }))
+            else append("\n" + context.getString(R.string.people_reminder_no_gifts))
         }
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "People", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.people_channel_name), NotificationManager.IMPORTANCE_HIGH))
         val st = App.graph(context).settings.state.value
         val nid = 400_000 + person.id.toInt()
         val open = PendingIntent.getActivity(context, nid,

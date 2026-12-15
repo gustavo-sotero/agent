@@ -319,6 +319,11 @@
     <string name="share_play">Redă</string>
     <string name="svc_reminder_rings">Sună %1$s s</string>
     <string name="svc_reminder_every">la fiecare %1$d min</string>
-    <string name="svc_reminder_dnd">Trece de Nu deranja și orele liniștite</string>
+    <string name="svc_reminder_dnd">Trece prin orele de liniște și liniște totală (are nevoie de acces Nu deranja)</string>
     <string name="svc_reminder_stream_full">Se redă pe canalul de alarmă la volumul maxim al telefonului.</string>
+    <string name="svc_reminder_quiet_only">Urgent îi permite să treacă doar orele de liniște ale aplicației, atunci când urgent este permis.</string>
+    <string name="svc_reminder_non_insistent">Mementourile blânde și normale nu întrerup niciodată Nu deranjați sau Tăcerea totală.</string>
+    <string name="svc_reminder_dnd_label_quiet">Treceți prin orele de liniște și liniștea totală</string>
+    <string name="svc_reminder_dnd_label_total">Rupe prin Tăcerea totală</string>
+    <string name="svc_reminder_dnd_help">Necesita acces Nu deranjați și răspunsul Tăcere totală setat la Da. Filtrul normal este restabilit când inelul se termină.</string>
 </resources>

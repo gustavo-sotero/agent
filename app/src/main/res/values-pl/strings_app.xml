@@ -22,7 +22,7 @@
     <string name="main_same_as_agent">Taki sam jak u agenta</string>
     <string name="main_search_failed">Wyszukiwanie nie powiodło się: %1$s</string>
     <string name="main_signin_not_finished">Logowanie nie zostało zakończone. Dotknij „Zaloguj”, aby spróbować ponownie.</string>
-    <string name="main_style_sub">Kolor i towarzysz</string>
+    <string name="main_style_sub">Kolor i maskotka</string>
     <string name="main_style_title">Dopasuj do siebie</string>
     <string name="main_testnotify_body">Tak wyglądają moje wiadomości na twoim telefonie.</string>
     <string name="main_testnotify_title">Sprawdzam</string>
@@ -143,10 +143,9 @@
     <string name="tasks_urgent">Pilne</string>
     <string name="rel_fullscreen">Przypomnienia pełnoekranowe</string>
     <string name="rel_dnd">Dostęp do Nie przeszkadzać</string>
-    <string name="rel_dnd_lift_on">Dzwonić także w całkowitej ciszy</string>
-    <string name="rel_dnd_lift_off">Tylko tam, gdzie system pozwala</string>
     <string name="rel_test_reminder">Przetestuj przypomnienie</string>
     <string name="rel_test_task">Przypomnienie testowe</string>
     <string name="date_today">Dzisiaj</string>
     <string name="date_yesterday">Wczoraj</string>
+    <string name="svc_plain_title">Agent</string>
 </resources>

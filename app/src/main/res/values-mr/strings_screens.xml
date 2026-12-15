@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">पार्श्वभूमी स्क्रीन</string>
+    <string name="screen_setup_title">पार्श्वभूमी स्क्रीन सेट करणे आवश्यक आहे</string>
+    <string name="screen_setup_notice_body">%1$s ला बॅकग्राउंडमध्ये ॲप वापरायचे होते. पायऱ्यांसाठी टॅप करा.</string>
+    <string name="screen_default_agent">तुमचा एजंट</string>
+    <string name="screen_unknown_app">एक ॲप</string>
+    <string name="screen_working">कार्यरत</string>
+    <string name="screen_using_title">%1$s पार्श्वभूमीत %2$s वापरत आहे</string>
+    <string name="screen_stopped_title">पार्श्वभूमी स्क्रीन थांबली</string>
+    <string name="screen_taken_over_title">तुमच्याकडे आहे</string>
+    <string name="screen_stopped_text">तुम्ही परवानगी दिल्याशिवाय %1$s तेथे आणखी काहीही करू शकत नाही</string>
+    <string name="screen_tap_watch">पाहण्यासाठी किंवा ताब्यात घेण्यासाठी टॅप करा</string>
+    <string name="screen_action_allow">पुन्हा परवानगी द्या</string>
+    <string name="screen_action_stop">थांबा</string>
+    <string name="screen_action_give">एजंटला परत द्या</string>
+    <string name="screen_action_take">ताब्यात घ्या</string>
+    <string name="screen_action_watch">पहा</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku ला अद्याप या ॲपसाठी परवानगी देण्यात आलेली नाही</string>
+    <string name="screen_reason_shizuku_not_started">शिझुकू इन्स्टॉल केले आहे पण सुरू झाले नाही (फोन रीस्टार्ट झाल्यावर तो थांबतो)</string>
+    <string name="screen_reason_not_set_up">ते अद्याप या फोनवर सेट केलेले नाही</string>
+    <string name="android_intent_open_title">%1$s उघडण्यासाठी टॅप करा</string>
+    <string name="android_intent_open_fallback">ते</string>
+    <string name="places_action_help_remind">तुम्ही पोहोचता किंवा निघता तेव्हाच सूचना पाठवते. हे एखादे कार्य तयार करत नाही किंवा जागृत होत नाही.</string>
+    <string name="places_action_help_task">दिवसातून कमीत कमी एकदा, योग्य वेळी एखादे कार्य तयार करते.</string>
+    <string name="places_action_help_wake">त्या क्षणी वेक अप शेड्यूल.</string>
 </resources>

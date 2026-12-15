@@ -330,6 +330,11 @@
     <string name="share_play">Přehrát</string>
     <string name="svc_reminder_rings">Zvoní %1$s s</string>
     <string name="svc_reminder_every">každých %1$d min</string>
-    <string name="svc_reminder_dnd">Pronikne režimem Nerušit a tichými hodinami</string>
+    <string name="svc_reminder_dnd">Prolomí tiché hodiny a úplné ticho (vyžaduje přístup Nerušit)</string>
     <string name="svc_reminder_stream_full">Přehrává se na kanálu budíku při maximální hlasitosti telefonu.</string>
+    <string name="svc_reminder_quiet_only">Urgentní umožňuje aplikaci projít pouze klidovými hodinami, kdy je povoleno naléhavé.</string>
+    <string name="svc_reminder_non_insistent">Jemná a normální připomenutí nikdy nepřeruší režim Nerušit nebo úplné ticho.</string>
+    <string name="svc_reminder_dnd_label_quiet">Prolomte tiché hodiny a úplné ticho</string>
+    <string name="svc_reminder_dnd_label_total">Prolomit naprosté ticho</string>
+    <string name="svc_reminder_dnd_help">Vyžaduje přístup Nerušit a odpověď Úplné ticho nastavena na Ano. Normální filtr se obnoví, když prsten skončí.</string>
 </resources>

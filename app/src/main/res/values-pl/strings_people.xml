@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Książka o uprawie ziół, czyli voucher do centrum ogrodniczego</string>
     <string name="person_gift_occasion">Po co</string>
     <string name="person_gift_occasion_hint">Urodziny, Boże Narodzenie, tak po prostu</string>
+    <string name="people_channel_name">Ludzie</string>
+    <string name="people_reminder_today">%1$s: %2$s dzisiaj</string>
+    <string name="people_reminder_on">%1$s: %2$s na %3$s %4$s</string>
+    <string name="people_reminder_missed">Gdy telefon był wyłączony.</string>
+    <string name="people_reminder_upcoming">Zbliża się ważna data.</string>
+    <string name="people_reminder_today_line">To dzisiaj.</string>
+    <string name="people_reminder_tomorrow">To jest jutro.</string>
+    <string name="people_reminder_in_days">Za %1$d dni.</string>
+    <string name="people_reminder_gifts">Pomysły na prezent: %1$s</string>
+    <string name="people_reminder_no_gifts">Nie ma jeszcze pomysłów na prezent. Kliknij, aby dodać.</string>
 </resources>

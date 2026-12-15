@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Inú mi dùn láti pàdé rẹ, %1$s. Èmi ni %2$s.</string>
     <string name="onb_nice_to_meet">Inú mi dùn láti pàdé rẹ, %1$s.</string>
     <string name="onb_style_eyebrow">Jẹ́ kí ó jẹ́ tìrẹ</string>
-    <string name="onb_style_title">Yan àwọ̀ rẹ àti alábàárù rẹ</string>
+    <string name="onb_style_title">Mu awọ rẹ ati mascot rẹ</string>
     <string name="onb_looks_good">Ó rí dáadáa</string>
     <string name="onb_preview_status">Ó ń wá · àwọn olùrànlọ́wọ́ 2</string>
     <string name="onb_preview_user_msg">Wá ilé kọfí tó dákẹ́ fún mi nítòsí iṣẹ́</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Dì í mú láti fọwọ́ sí i</string>
     <string name="onb_your_colour">ÀWỌ̀ RẸ</string>
     <string name="onb_selected">%1$s, a ti yàn án</string>
-    <string name="onb_your_sidekick">ALÁBÀÁRÙ RẸ</string>
+    <string name="onb_your_sidekick">MASCOT RẸ</string>
     <string name="onb_power_eyebrow">Agbára</string>
     <string name="onb_power_title">Báwo ni o ṣe fẹ́ fún agent rẹ lágbára?</string>
     <string name="onb_power_line">Agent rẹ ń ronú pẹ̀lú Ai tí o ti ń sanwó fún tẹ́lẹ̀. O lè yípadà nígbàkigbà.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">A kò tíì ṣètò</string>
     <string name="settings_pin_home">Fi %1$s sí ojú-ìwé ilé rẹ</string>
     <string name="settings_pin_home_sub">Àmì kan pẹ̀lú orúkọ àti ojú %1$s</string>
-    <string name="settings_style">Àwọ̀ àti alábàárù</string>
+    <string name="settings_style">Awọ ati mascot</string>
     <string name="settings_language">Èdè</string>
     <string name="settings_language_phone">Èdè fóònù</string>
     <string name="settings_language_machine">Ẹ̀rọ ló túmọ̀ rẹ̀, ràn wá lọ́wọ́ láti mú un dára sí i lórí GitHub</string>
@@ -231,7 +231,7 @@
     <string name="rel_calendar_on">Ìkìlọ̀ ṣáájú àwọn ìpàdé, àwọn ohun tó yẹ kí a ṣe lẹ́yìn</string>
     <string name="rel_calendar_off">Kò pọn dandan: tẹ̀ fún àwọn ìkìlọ̀ ìpàdé àti àwọn ohun tó yẹ kí a ṣe</string>
     <string name="rel_quiet_hours">Àwọn wákàtí ìdákẹ́jẹ́ẹ́</string>
-    <string name="rel_quiet_body">Agent rẹ kò ní mú nǹkan kan wá fúnra rẹ̀ ní àwọn wákàtí wọ̀nyí. Àwọn ìrántí tí o ṣètò fún àkókò kan ṣì máa ń dún.</string>
+    <string name="rel_quiet_body">Lakoko awọn wakati wọnyi ohun elo naa ṣe idaduro awọn olurannileti, ji dide, awọn iṣesi, ipin-iwọle apo-iwọle, awọn abajade igbagbogbo ati awọn akiyesi oluwo. Ni Jẹ ki amojuto nipasẹ, amojuto awọn ohun kan si tun lọ ni pipa; ni ipalọlọ ohun gbogbo, pẹlu amojuto, nwọn duro fun awọn window lati pari. Android Maṣe daamu ati ipalọlọ lapapọ jẹ awọn eto lọtọ.</string>
     <string name="rel_off">Ní pípa</string>
     <string name="rel_quiet_range">%1$s sí %2$s</string>
     <string name="rel_samsung_title">Lórí Samsung, pẹ̀lú:</string>

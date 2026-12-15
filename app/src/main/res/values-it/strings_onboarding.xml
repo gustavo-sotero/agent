@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Piacere di conoscerti, %1$s. Sono %2$s.</string>
     <string name="onb_nice_to_meet">Piacere di conoscerti, %1$s.</string>
     <string name="onb_style_eyebrow">Rendilo tuo</string>
-    <string name="onb_style_title">Scegli il tuo colore e il tuo compagno</string>
+    <string name="onb_style_title">Scegli il tuo colore e la tua mascotte</string>
     <string name="onb_looks_good">Va bene così</string>
     <string name="onb_preview_status">Navigazione · 2 helper</string>
     <string name="onb_preview_user_msg">Trovami un bar tranquillo vicino al lavoro</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Tieni premuto per approvare</string>
     <string name="onb_your_colour">IL TUO COLORE</string>
     <string name="onb_selected">%1$s, selezionato</string>
-    <string name="onb_your_sidekick">IL TUO COMPAGNO</string>
+    <string name="onb_your_sidekick">LA TUA MASCOTTE</string>
     <string name="onb_power_eyebrow">Motore</string>
     <string name="onb_power_title">Come vuoi alimentare il tuo agente?</string>
     <string name="onb_power_line">Il tuo agente ragiona con una IA che già paghi. Puoi cambiare quando vuoi.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Non impostato</string>
     <string name="settings_pin_home">Metti %1$s nella schermata Home</string>
     <string name="settings_pin_home_sub">Un\'icona con nome e volto di %1$s</string>
-    <string name="settings_style">Colore e compagno</string>
+    <string name="settings_style">Colore e mascotte</string>
     <string name="settings_language">Lingua</string>
     <string name="settings_language_phone">Lingua del telefono</string>
     <string name="settings_language_machine">Traduzione automatica, aiutaci a migliorarla su GitHub</string>
@@ -233,7 +233,7 @@
     <string name="rel_calendar_on">Un avviso prima delle riunioni, le attività da fare dopo</string>
     <string name="rel_calendar_off">Facoltativo: tocca per avvisi sulle riunioni e attività da fare</string>
     <string name="rel_quiet_hours">Ore di silenzio</string>
-    <string name="rel_quiet_body">Il tuo agente non ti disturberà da solo in queste ore. I promemoria che imposti per un orario suonano comunque.</string>
+    <string name="rel_quiet_body">Durante queste ore l\'app memorizza promemoria, sveglie, abitudini, valutazione della posta in arrivo, risultati di routine e avvisi degli osservatori. In Lascia passare urgentemente, gli elementi urgenti continuano a suonare; nel Silenzio tutto, anche l\'urgente, aspettano che la finestra finisca. Android Non disturbare e Silenzio totale sono impostazioni separate.</string>
     <string name="rel_off">Disattivato</string>
     <string name="rel_quiet_range">Dalle %1$s alle %2$s</string>
     <string name="rel_samsung_title">Su un Samsung, anche:</string>

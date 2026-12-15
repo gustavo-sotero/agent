@@ -21,7 +21,7 @@
     <string name="main_same_as_agent">ನಿಮ್ಮ ಏಜೆಂಟ್‌ನಂತೆಯೇ</string>
     <string name="main_search_failed">ಹುಡುಕಾಟ ವಿಫಲವಾಗಿದೆ: %1$s</string>
     <string name="main_signin_not_finished">ಸೈನ್ ಇನ್ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಲು ಸೈನ್ ಇನ್ ಒತ್ತಿ.</string>
-    <string name="main_style_sub">ಬಣ್ಣ ಮತ್ತು ಸಂಗಾತಿ</string>
+    <string name="main_style_sub">ಬಣ್ಣ ಮತ್ತು ಮ್ಯಾಸ್ಕಾಟ್</string>
     <string name="main_style_title">ಇದನ್ನು ನಿಮ್ಮದಾಗಿಸಿ</string>
     <string name="main_testnotify_body">ನನ್ನ ಸಂದೇಶಗಳು ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲಿ ಹೀಗೆ ಕಾಣಿಸುತ್ತವೆ.</string>
     <string name="main_testnotify_title">ಚೆಕ್ ಇನ್</string>
@@ -136,10 +136,9 @@
     <string name="tasks_urgent">ತುರ್ತು</string>
     <string name="rel_fullscreen">ಪೂರ್ಣ ಪರದೆ ಜ್ಞಾಪನೆಗಳು</string>
     <string name="rel_dnd">ಡೂ ನಾಟ್ ಡಿಸ್ಟರ್ಬ್ ಪ್ರವೇಶ</string>
-    <string name="rel_dnd_lift_on">ಸಂಪೂರ್ಣ ಮೌನದಲ್ಲೂ ಧ್ವನಿಸು</string>
-    <string name="rel_dnd_lift_off">ಸಿಸ್ಟಮ್ ಅನುಮತಿಸಿದಲ್ಲಿ ಮಾತ್ರ</string>
     <string name="rel_test_reminder">ಈಗ ಜ್ಞಾಪನೆ ಪರೀಕ್ಷಿಸು</string>
     <string name="rel_test_task">ಪರೀಕ್ಷಾ ಜ್ಞಾಪನೆ</string>
     <string name="date_today">ಇಂದು</string>
     <string name="date_yesterday">ನಿನ್ನೆ</string>
+    <string name="svc_plain_title">ಏಜೆಂಟ್</string>
 </resources>

@@ -666,4 +666,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Ecran de fundal</string>
+    <string name="screen_setup_title">Ecranul de fundal trebuie configurat</string>
+    <string name="screen_setup_notice_body">%1$s a vrut să folosească o aplicație în fundal. Atingeți pentru pași.</string>
+    <string name="screen_default_agent">Agentul tău</string>
+    <string name="screen_unknown_app">o aplicație</string>
+    <string name="screen_working">De lucru</string>
+    <string name="screen_using_title">%1$s folosește %2$s în fundal</string>
+    <string name="screen_stopped_title">Ecranul de fundal sa oprit</string>
+    <string name="screen_taken_over_title">Îl ai</string>
+    <string name="screen_stopped_text">%1$s nu mai poate face nimic acolo până când nu o permiteți</string>
+    <string name="screen_tap_watch">Atingeți pentru a viziona sau prelua</string>
+    <string name="screen_action_allow">Permite din nou</string>
+    <string name="screen_action_stop">Opreste-te</string>
+    <string name="screen_action_give">Dă înapoi agentului</string>
+    <string name="screen_action_take">Preia controlul</string>
+    <string name="screen_action_watch">Privește</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku nu a fost încă permis pentru această aplicație</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku este instalat, dar nu a pornit (se oprește când telefonul repornește)</string>
+    <string name="screen_reason_not_set_up">încă nu a fost configurat pe acest telefon</string>
+    <string name="android_intent_open_title">Atingeți pentru a deschide %1$s</string>
+    <string name="android_intent_open_fallback">ea</string>
+    <string name="places_action_help_remind">Trimite o notificare doar când sosiți sau plecați. Nu creează o sarcină sau trezire.</string>
+    <string name="places_action_help_task">Creează o sarcină datorată chiar atunci, cel mult o dată pe zi.</string>
+    <string name="places_action_help_wake">Programează o trezire în acel moment.</string>
 </resources>

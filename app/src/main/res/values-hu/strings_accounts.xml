@@ -308,6 +308,11 @@
     <string name="share_play">Lejátszás</string>
     <string name="svc_reminder_rings">%1$s mp-ig szól</string>
     <string name="svc_reminder_every">%1$d percenként</string>
-    <string name="svc_reminder_dnd">Átjut a Ne zavarjanak és a csendes órákon</string>
+    <string name="svc_reminder_dnd">Áttöri a csendes órákat és a teljes csendet (a Ne zavarjanak hozzáférést igényel)</string>
     <string name="svc_reminder_stream_full">A telefon maximális hangerejével, az ébresztő hangcsatornán szól.</string>
+    <string name="svc_reminder_quiet_only">A Sürgős csak akkor engedi át az alkalmazás csendes óráit, amikor a sürgős átengedett.</string>
+    <string name="svc_reminder_non_insistent">A gyengéd és normál emlékeztetők soha nem törik meg a Ne zavarjanak vagy a teljes csendet.</string>
+    <string name="svc_reminder_dnd_label_quiet">Törje át a csendes órákat és a teljes csendet</string>
+    <string name="svc_reminder_dnd_label_total">Törd át a teljes csendet</string>
+    <string name="svc_reminder_dnd_help">A Ne zavarjanak hozzáférést igényel, és a Teljes csendre adott válasz Igen értékre van állítva. A normál szűrő visszaáll, amikor a gyűrű véget ér.</string>
 </resources>

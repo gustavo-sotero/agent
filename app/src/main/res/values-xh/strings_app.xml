@@ -21,7 +21,7 @@
     <string name="main_same_as_agent">Ifana ne-agent yakho</string>
     <string name="main_search_failed">Ukukhangela akuphumelelanga: %1$s</string>
     <string name="main_signin_not_finished">Ukungena akugqitywanga. Cofa u-Ngena ukuze uzame kwakhona.</string>
-    <string name="main_style_sub">Umbala nomhlobo</string>
+    <string name="main_style_sub">Umbala kunye ne-mascot</string>
     <string name="main_style_title">Yenze ibe yeyakho</string>
     <string name="main_testnotify_body">Yile ndlela imiyalezo yam ebonakala ngayo kwifowuni yakho.</string>
     <string name="main_testnotify_title">Ndiyahlola</string>
@@ -136,10 +136,9 @@
     <string name="tasks_urgent">Ngxamisekile</string>
     <string name="rel_fullscreen">Izikhumbuzo zesikrini esipheleleyo</string>
     <string name="rel_dnd">Ukufikelela ku-Musa ndiphazamise</string>
-    <string name="rel_dnd_lift_on">Khalisa nakuthule cwaka</string>
-    <string name="rel_dnd_lift_off">Kuphela apho inkqubo ivumela</string>
     <string name="rel_test_reminder">Vavanya isikhumbuzo ngoku</string>
     <string name="rel_test_task">Isikhumbuzo sovavanyo</string>
     <string name="date_today">Namhlanje</string>
     <string name="date_yesterday">Izolo</string>
+    <string name="svc_plain_title">Ummeli</string>
 </resources>

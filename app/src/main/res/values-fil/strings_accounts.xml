@@ -308,6 +308,11 @@
     <string name="share_play">I-play</string>
     <string name="svc_reminder_rings">Tumutunog nang %1$s s</string>
     <string name="svc_reminder_every">kada %1$d min</string>
-    <string name="svc_reminder_dnd">Dumadaan sa Huwag abalahin at mga tahimik na oras</string>
+    <string name="svc_reminder_dnd">Pumasa sa mga tahimik na oras at ganap na katahimikan (kailangan ng Do Not Disturb access)</string>
     <string name="svc_reminder_stream_full">Tumutugtog sa alarm stream sa pinakamataas na volume ng telepono.</string>
+    <string name="svc_reminder_quiet_only">Hinahayaan lang ito ng Urgent na pumasa sa mga tahimik na oras ng app, kapag pinayagan ang apurahan.</string>
+    <string name="svc_reminder_non_insistent">Ang malumanay at normal na mga paalala ay hindi kailanman masira ang Huwag Istorbohin o Ganap na katahimikan.</string>
+    <string name="svc_reminder_dnd_label_quiet">Basagin ang mga tahimik na oras at kabuuang katahimikan</string>
+    <string name="svc_reminder_dnd_label_total">Basagin ang kabuuang katahimikan</string>
+    <string name="svc_reminder_dnd_help">Kailangan ang Do Not Disturb access at ang Total silence na sagot ay nakatakda sa Oo. Ang normal na filter ay naibalik kapag natapos ang singsing.</string>
 </resources>

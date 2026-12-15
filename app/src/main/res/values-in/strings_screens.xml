@@ -628,4 +628,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Layar latar belakang</string>
+    <string name="screen_setup_title">Layar latar belakang perlu diatur</string>
+    <string name="screen_setup_notice_body">%1$s ingin menggunakan aplikasi di latar belakang. Ketuk untuk mengetahui langkah-langkahnya.</string>
+    <string name="screen_default_agent">Agen Anda</string>
+    <string name="screen_unknown_app">sebuah aplikasi</string>
+    <string name="screen_working">Bekerja</string>
+    <string name="screen_using_title">%1$s menggunakan %2$s di latar belakang</string>
+    <string name="screen_stopped_title">Layar latar belakang berhenti</string>
+    <string name="screen_taken_over_title">Anda memilikinya</string>
+    <string name="screen_stopped_text">%1$s tidak dapat melakukan apa pun lagi di sana sampai Anda mengizinkannya</string>
+    <string name="screen_tap_watch">Ketuk untuk menonton atau mengambil alih</string>
+    <string name="screen_action_allow">Izinkan lagi</string>
+    <string name="screen_action_stop">Berhenti</string>
+    <string name="screen_action_give">Berikan kembali kepada agen</string>
+    <string name="screen_action_take">Ambil alih</string>
+    <string name="screen_action_watch">Tonton</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku belum diizinkan untuk aplikasi ini</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku diinstal tetapi belum dimulai (berhenti saat ponsel dihidupkan ulang)</string>
+    <string name="screen_reason_not_set_up">itu belum diatur pada ponsel ini</string>
+    <string name="android_intent_open_title">Ketuk untuk membuka %1$s</string>
+    <string name="android_intent_open_fallback">itu</string>
+    <string name="places_action_help_remind">Hanya mengirimkan pemberitahuan ketika Anda tiba atau pergi. Itu tidak membuat tugas atau bangun.</string>
+    <string name="places_action_help_task">Membuat tugas yang harus diselesaikan saat itu juga, paling banyak sekali sehari.</string>
+    <string name="places_action_help_wake">Jadwalkan bangun pada saat itu.</string>
 </resources>

@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Ένα βιβλίο για την καλλιέργεια βοτάνων ή ένα κουπόνι για το κέντρο κήπου</string>
     <string name="person_gift_occasion">Για τι</string>
     <string name="person_gift_occasion_hint">Γενέθλια, Χριστούγεννα, μόνο και μόνο επειδή</string>
+    <string name="people_channel_name">Άνθρωποι</string>
+    <string name="people_reminder_today">%1$s: %2$s σήμερα</string>
+    <string name="people_reminder_on">%1$s: %2$s σε %3$s %4$s</string>
+    <string name="people_reminder_missed">Ενώ το τηλέφωνο ήταν κλειστό.</string>
+    <string name="people_reminder_upcoming">Μια σημαντική ημερομηνία πλησιάζει.</string>
+    <string name="people_reminder_today_line">Είναι σήμερα.</string>
+    <string name="people_reminder_tomorrow">Είναι αύριο.</string>
+    <string name="people_reminder_in_days">Σε %1$d ημέρες.</string>
+    <string name="people_reminder_gifts">Ιδέες δώρων: %1$s</string>
+    <string name="people_reminder_no_gifts">Δεν υπάρχουν ακόμα ιδέες για δώρα. Πατήστε για να προσθέσετε ένα.</string>
 </resources>

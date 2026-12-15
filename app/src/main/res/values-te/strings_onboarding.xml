@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">మిమ్మల్ని కలవడం ఆనందంగా ఉంది, %1$s. నేను %2$s.</string>
     <string name="onb_nice_to_meet">మిమ్మల్ని కలవడం ఆనందంగా ఉంది, %1$s.</string>
     <string name="onb_style_eyebrow">మీకు నచ్చినట్టు మార్చుకోండి</string>
-    <string name="onb_style_title">మీ రంగును, మీ సహాయకుడిని ఎంచుకోండి</string>
+    <string name="onb_style_title">మీ రంగు మరియు మీ మస్కట్‌ను ఎంచుకోండి</string>
     <string name="onb_looks_good">బాగుంది</string>
     <string name="onb_preview_status">బ్రౌజ్ చేస్తోంది · 2 సహాయకులు</string>
     <string name="onb_preview_user_msg">ఆఫీసు దగ్గర ప్రశాంతమైన కేఫ్ ఒకటి వెతుకు</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">ఆమోదించడానికి నొక్కి పట్టుకోండి</string>
     <string name="onb_your_colour">మీ రంగు</string>
     <string name="onb_selected">%1$s, ఎంచుకున్నారు</string>
-    <string name="onb_your_sidekick">మీ సహాయకుడు</string>
+    <string name="onb_your_sidekick">మీ మస్కట్</string>
     <string name="onb_power_eyebrow">శక్తి</string>
     <string name="onb_power_title">మీ ఏజెంట్‌కు ఏ విధంగా శక్తినివ్వాలనుకుంటున్నారు?</string>
     <string name="onb_power_line">మీరు ఇప్పటికే చెల్లిస్తున్న AIతో మీ ఏజెంట్ ఆలోచిస్తుంది. ఎప్పుడైనా మార్చుకోవచ్చు.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">సెట్ చేయలేదు</string>
     <string name="settings_pin_home">%1$sను హోమ్ స్క్రీన్‌పై పిన్ చేయండి</string>
     <string name="settings_pin_home_sub">%1$s పేరు, ముఖంతో ఒక ఐకాన్</string>
-    <string name="settings_style">రంగు మరియు సైడ్‌కిక్</string>
+    <string name="settings_style">రంగు మరియు మస్కట్</string>
     <string name="settings_language">భాష</string>
     <string name="settings_language_phone">ఫోన్ భాష</string>
     <string name="settings_language_machine">మెషీన్ అనువాదం, GitHub లో మెరుగుపరచడంలో సహాయపడండి</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">మీటింగ్‌లకు ముందు హెచ్చరిక, తర్వాత చేయాల్సిన పనులు</string>
     <string name="rel_calendar_off">ఐచ్ఛికం: మీటింగ్ హెచ్చరికలు, చేయాల్సిన పనుల కోసం నొక్కండి</string>
     <string name="rel_quiet_hours">నిశ్శబ్ద గంటలు</string>
-    <string name="rel_quiet_body">ఈ గంటల్లో మీ ఏజెంట్ తనంతట తానే ఏదీ ప్రస్తావించదు. మీరు ఒక సమయానికి పెట్టిన రిమైండర్లు ఇంకా మోగుతాయి.</string>
+    <string name="rel_quiet_body">ఈ గంటలలో యాప్ రిమైండర్‌లు, వేక్-అప్‌లు, అలవాట్లు, ఇన్‌బాక్స్ ట్రయాజ్, సాధారణ ఫలితాలు మరియు వీక్షకుల నోటీసులను నిలిపివేస్తుంది. లెట్ అర్జంట్ త్రూలో, అర్జంట్ ఐటెమ్‌లు ఇప్పటికీ ఆపివేయబడతాయి; అత్యవసరంతో సహా ప్రతిదీ నిశ్శబ్దంలో, వారు విండో ముగిసే వరకు వేచి ఉన్నారు. ఆండ్రాయిడ్ డిస్టర్బ్ చేయవద్దు మరియు మొత్తం నిశ్శబ్దం వేర్వేరు సెట్టింగ్‌లు.</string>
     <string name="rel_off">ఆఫ్</string>
     <string name="rel_quiet_range">%1$s నుండి %2$s</string>
     <string name="rel_samsung_title">Samsung ఫోన్‌లలో, అదనంగా:</string>

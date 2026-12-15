@@ -19,7 +19,7 @@
     <string name="main_same_as_agent">Sama seperti ejen anda</string>
     <string name="main_search_failed">Carian gagal: %1$s</string>
     <string name="main_signin_not_finished">Log masuk tidak selesai. Ketik Log masuk untuk mencuba lagi.</string>
-    <string name="main_style_sub">Warna dan teman</string>
+    <string name="main_style_sub">Warna dan maskot</string>
     <string name="main_style_title">Jadikan milik anda</string>
     <string name="main_testnotify_body">Beginilah rupa mesej saya pada telefon anda.</string>
     <string name="main_testnotify_title">Menyemak</string>
@@ -131,10 +131,9 @@
     <string name="tasks_urgent">Segera</string>
     <string name="rel_fullscreen">Peringatan skrin penuh</string>
     <string name="rel_dnd">Akses Jangan ganggu</string>
-    <string name="rel_dnd_lift_on">Berbunyi juga dalam senyap sepenuhnya</string>
-    <string name="rel_dnd_lift_off">Hanya di tempat sistem benarkan</string>
     <string name="rel_test_reminder">Uji peringatan sekarang</string>
     <string name="rel_test_task">Peringatan ujian</string>
     <string name="date_today">Hari ini</string>
     <string name="date_yesterday">Semalam</string>
+    <string name="svc_plain_title">ejen</string>
 </resources>

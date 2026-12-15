@@ -319,6 +319,11 @@
     <string name="share_play">Riproduci</string>
     <string name="svc_reminder_rings">Suona per %1$s s</string>
     <string name="svc_reminder_every">ogni %1$d min</string>
-    <string name="svc_reminder_dnd">Supera Non disturbare e le ore silenziose</string>
+    <string name="svc_reminder_dnd">Supera le ore tranquille e il silenzio totale (è necessario l\'accesso Non disturbare)</string>
     <string name="svc_reminder_stream_full">Riprodotto sul canale sveglia al volume massimo del telefono.</string>
+    <string name="svc_reminder_quiet_only">Urgente consente solo di passare le ore di silenzio dell\'app, quando è consentito il passaggio urgente.</string>
+    <string name="svc_reminder_non_insistent">I promemoria delicati e normali non interrompono mai la funzione Non disturbare o il Silenzio totale.</string>
+    <string name="svc_reminder_dnd_label_quiet">Attraversa ore tranquille e silenzio totale</string>
+    <string name="svc_reminder_dnd_label_total">Attraversa il silenzio totale</string>
+    <string name="svc_reminder_dnd_help">È necessario l\'accesso Non disturbare e la risposta Silenzio totale impostata su Sì. Al termine dell\'anello viene ripristinato il filtro normale.</string>
 </resources>

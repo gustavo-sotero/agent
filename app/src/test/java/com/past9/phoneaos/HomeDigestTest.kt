@@ -4,6 +4,7 @@ import com.past9.phoneaos.data.HabitRow
 import com.past9.phoneaos.data.TaskRow
 import com.past9.phoneaos.habits.HabitMark
 import com.past9.phoneaos.triggers.QuietHours
+import com.past9.phoneaos.triggers.QuietState
 import com.past9.phoneaos.ui.DigestItem
 import com.past9.phoneaos.ui.DigestKeys
 import com.past9.phoneaos.ui.digest
@@ -92,7 +93,7 @@ class HomeDigestTest {
     @Test fun theNextSlotRespectsTheQuietHoursTheSettingsCarry() {
         val habits = listOf(water())
         val quiet = QuietHours(LocalTime.of(23, 0), LocalTime.of(13, 0))
-        val s = state(emptyList(), habits, emptyMap()).copy(quiet = quiet)
+        val s = state(emptyList(), habits, emptyMap()).copy(quiet = QuietState(quiet))
         val items = byKey(digest(s, habits, emptyMap(), day))
         // 12:00 would be the next slot, but it sits inside quiet hours, so the digest names 14:00.
         assertEquals(14 * 60, items.getValue(DigestKeys.NEXT).value)

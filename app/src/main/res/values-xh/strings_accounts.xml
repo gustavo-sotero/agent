@@ -316,6 +316,11 @@
     <string name="share_play">Dlala</string>
     <string name="svc_reminder_rings">Yakhala %1$s s</string>
     <string name="svc_reminder_every">qho %1$d min</string>
-    <string name="svc_reminder_dnd">Idlula Musa ukuphazamisa kunye neeyure ezizolileyo</string>
+    <string name="svc_reminder_dnd">Ukuqhawula iiyure ezithuleyo kunye nokuthula ngokupheleleyo (ifuna ungaphazamisi ufikelelo)</string>
     <string name="svc_reminder_stream_full">Idlala kumjikelezo wesilumkiso ngelizwi eliphezulu lefowuni.</string>
+    <string name="svc_reminder_quiet_only">Ungxamiseko luvumela kuphela ukuba ludlule iiyure zokuzola ze-app, xa ungxamiseko uvunyelwe.</string>
+    <string name="svc_reminder_non_insistent">Izikhumbuzi ezithambileyo neziqhelekileyo azinakuze ziphule Musa ukuphazamisa okanye ukuthula ngokupheleleyo.</string>
+    <string name="svc_reminder_dnd_label_quiet">Qhawula iiyure ezolileyo kunye neTotal quiet</string>
+    <string name="svc_reminder_dnd_label_total">Qhoboza ukuthula ngokupheleleyo</string>
+    <string name="svc_reminder_dnd_help">Ifuna ungaphazamisi ufikelelo kunye nempendulo ethi cwaka iyonke isetelwe ku Ewe. Isihluzo esiqhelekileyo siyabuyiselwa xa umsesane uphela.</string>
 </resources>

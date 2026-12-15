@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Senang bertemu Anda, %1$s. Saya %2$s.</string>
     <string name="onb_nice_to_meet">Senang bertemu Anda, %1$s.</string>
     <string name="onb_style_eyebrow">Jadikan milik Anda</string>
-    <string name="onb_style_title">Pilih warna dan pendamping Anda</string>
+    <string name="onb_style_title">Pilih warna dan maskot Anda</string>
     <string name="onb_looks_good">Terlihat bagus</string>
     <string name="onb_preview_status">Menjelajah · 2 helper</string>
     <string name="onb_preview_user_msg">Carikan kafe yang tenang dekat tempat kerja</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Tahan untuk menyetujui</string>
     <string name="onb_your_colour">WARNA ANDA</string>
     <string name="onb_selected">%1$s, dipilih</string>
-    <string name="onb_your_sidekick">PENDAMPING ANDA</string>
+    <string name="onb_your_sidekick">MASKOT ANDA</string>
     <string name="onb_power_eyebrow">Tenaga</string>
     <string name="onb_power_title">Bagaimana Anda ingin menjalankan agen Anda?</string>
     <string name="onb_power_line">Agen Anda berpikir memakai AI yang sudah Anda bayar. Anda bisa beralih kapan saja.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Belum diatur</string>
     <string name="settings_pin_home">Taruh %1$s di layar utama Anda</string>
     <string name="settings_pin_home_sub">Ikon dengan nama dan wajah %1$s</string>
-    <string name="settings_style">Warna dan pendamping</string>
+    <string name="settings_style">Warna dan maskot</string>
     <string name="settings_language">Bahasa</string>
     <string name="settings_language_phone">Bahasa ponsel</string>
     <string name="settings_language_machine">Terjemahan mesin, bantu perbaiki di GitHub</string>
@@ -231,7 +231,7 @@
     <string name="rel_calendar_on">Pemberitahuan sebelum rapat, butir tindakan setelahnya</string>
     <string name="rel_calendar_off">Opsional: ketuk untuk pemberitahuan rapat dan butir tindakan</string>
     <string name="rel_quiet_hours">Jam tenang</string>
-    <string name="rel_quiet_body">Agen Anda tidak akan mengangkat apa pun sendiri pada jam ini. Pengingat yang Anda atur untuk waktu tertentu tetap berbunyi.</string>
+    <string name="rel_quiet_body">Selama jam-jam ini aplikasi menahan pengingat, bangun tidur, kebiasaan, triase kotak masuk, hasil rutin, dan pemberitahuan pengamat. Dalam Biarkan mendesak lewat, barang-barang mendesak masih keluar; dalam Diam semuanya, termasuk yang mendesak, mereka menunggu hingga jendela berakhir. Android Jangan Ganggu dan Senyap total adalah pengaturan terpisah.</string>
     <string name="rel_off">Mati</string>
     <string name="rel_quiet_range">%1$s sampai %2$s</string>
     <string name="rel_samsung_title">Di Samsung, juga:</string>

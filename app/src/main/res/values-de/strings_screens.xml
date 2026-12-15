@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Hintergrundbildschirm</string>
+    <string name="screen_setup_title">Der Hintergrundbildschirm muss eingerichtet werden</string>
+    <string name="screen_setup_notice_body">%1$s wollte eine App im Hintergrund nutzen. Tippen Sie für die Schritte.</string>
+    <string name="screen_default_agent">Ihr Agent</string>
+    <string name="screen_unknown_app">eine App</string>
+    <string name="screen_working">Arbeiten</string>
+    <string name="screen_using_title">%1$s verwendet %2$s im Hintergrund</string>
+    <string name="screen_stopped_title">Hintergrundbildschirm angehalten</string>
+    <string name="screen_taken_over_title">Du hast es</string>
+    <string name="screen_stopped_text">%1$s kann dort nichts mehr tun, bis Sie es zulassen</string>
+    <string name="screen_tap_watch">Tippen Sie, um zuzuschauen oder zu übernehmen</string>
+    <string name="screen_action_allow">Nochmals zulassen</string>
+    <string name="screen_action_stop">Stopp</string>
+    <string name="screen_action_give">Geben Sie es dem Agenten zurück</string>
+    <string name="screen_action_take">Übernehmen</string>
+    <string name="screen_action_watch">Beobachten Sie</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku wurde für diese App noch nicht zugelassen</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku ist installiert, aber nicht gestartet (es stoppt, wenn das Telefon neu startet)</string>
+    <string name="screen_reason_not_set_up">Es wurde auf diesem Telefon noch nicht eingerichtet</string>
+    <string name="android_intent_open_title">Tippen Sie hier, um %1$s zu öffnen</string>
+    <string name="android_intent_open_fallback">es</string>
+    <string name="places_action_help_remind">Sendet nur eine Benachrichtigung, wenn Sie ankommen oder gehen. Es wird keine Aufgabe oder Weckfunktion erstellt.</string>
+    <string name="places_action_help_task">Erstellt eine zu diesem Zeitpunkt fällige Aufgabe, höchstens einmal am Tag.</string>
+    <string name="places_action_help_wake">Plant zu diesem Zeitpunkt einen Weckruf.</string>
 </resources>

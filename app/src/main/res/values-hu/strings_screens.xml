@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Háttér képernyő</string>
+    <string name="screen_setup_title">A háttérképernyőt be kell állítani</string>
+    <string name="screen_setup_notice_body">A %1$s egy alkalmazást akart használni a háttérben. Koppintson a lépések megtekintéséhez.</string>
+    <string name="screen_default_agent">Az Ön ügynöke</string>
+    <string name="screen_unknown_app">egy alkalmazást</string>
+    <string name="screen_working">Dolgozik</string>
+    <string name="screen_using_title">A %1$s %2$s-et használja a háttérben</string>
+    <string name="screen_stopped_title">A háttérképernyő leállt</string>
+    <string name="screen_taken_over_title">Megvan</string>
+    <string name="screen_stopped_text">A %1$s nem tud mást tenni, amíg meg nem engedi</string>
+    <string name="screen_tap_watch">Koppintson a megtekintéshez vagy az átvételhez</string>
+    <string name="screen_action_allow">Engedélyezze újra</string>
+    <string name="screen_action_stop">Állj</string>
+    <string name="screen_action_give">Add vissza az ügynöknek</string>
+    <string name="screen_action_take">Vegye át</string>
+    <string name="screen_action_watch">Nézze meg</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku még nem engedélyezett ehhez az alkalmazáshoz</string>
+    <string name="screen_reason_shizuku_not_started">A Shizuku telepítve van, de nem indul el (leáll, amikor a telefon újraindul)</string>
+    <string name="screen_reason_not_set_up">ezen a telefonon még nincs beállítva</string>
+    <string name="android_intent_open_title">Érintse meg a %1$s megnyitásához</string>
+    <string name="android_intent_open_fallback">azt</string>
+    <string name="places_action_help_remind">Csak érkezéskor vagy távozáskor küld értesítést. Nem hoz létre feladatot vagy ébresztést.</string>
+    <string name="places_action_help_task">Létrehoz egy feladatot éppen akkor, de legfeljebb naponta egyszer.</string>
+    <string name="places_action_help_wake">Ébredést ütemez abban a pillanatban.</string>
 </resources>

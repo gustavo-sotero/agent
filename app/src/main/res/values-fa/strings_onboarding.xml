@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">از آشنایی با شما خوشحالم، %1$s. من %2$s هستم.</string>
     <string name="onb_nice_to_meet">از آشنایی با شما خوشحالم، %1$s.</string>
     <string name="onb_style_eyebrow">آن را مال خودتان کنید</string>
-    <string name="onb_style_title">رنگ و همراه خود را انتخاب کنید</string>
+    <string name="onb_style_title">رنگ و طلسم خود را انتخاب کنید</string>
     <string name="onb_looks_good">خوب به نظر می‌رسد</string>
     <string name="onb_preview_status">در حال گشت‌وگذار · ۲ کمک‌کار</string>
     <string name="onb_preview_user_msg">یک کافه آرام نزدیک محل کار برایم پیدا کن</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">برای تأیید نگه دارید</string>
     <string name="onb_your_colour">رنگ شما</string>
     <string name="onb_selected">%1$s، انتخاب شد</string>
-    <string name="onb_your_sidekick">همراه شما</string>
+    <string name="onb_your_sidekick">طلسم شما</string>
     <string name="onb_power_eyebrow">نیرو</string>
     <string name="onb_power_title">می‌خواهید عامل خود را با چه چیزی راه بیندازید؟</string>
     <string name="onb_power_line">عامل شما با یک Ai فکر می‌کند که از قبل پولش را می‌دهید. هر زمان می‌توانید عوضش کنید.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">تنظیم نشده</string>
     <string name="settings_pin_home">%1$s را روی صفحه اصلی بگذارید</string>
     <string name="settings_pin_home_sub">نمادی با نام و چهره %1$s</string>
-    <string name="settings_style">رنگ و همراه</string>
+    <string name="settings_style">رنگ و طلسم</string>
     <string name="settings_language">زبان</string>
     <string name="settings_language_phone">زبان گوشی</string>
     <string name="settings_language_machine">ترجمه ماشینی، در GitHub به بهبود آن کمک کنید</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">هشدار پیش از جلسه‌ها، موارد اقدام پس از آن‌ها</string>
     <string name="rel_calendar_off">اختیاری: برای هشدار جلسه‌ها و موارد اقدام بزنید</string>
     <string name="rel_quiet_hours">ساعت‌های سکوت</string>
-    <string name="rel_quiet_body">عامل شما در این ساعت‌ها خودش چیزی را پیش نمی‌کشد. یادآورهایی که برای زمان مشخصی گذاشته‌اید همچنان زنگ می‌زنند.</string>
+    <string name="rel_quiet_body">در این بازه، برنامه یادآورها، بیدارباش‌ها، عادت‌ها، بررسی صندوق ورودی، نتیجه‌های روتین و اعلان‌های ناظر را نگه می‌دارد. در حالت «عبور فوری‌ها»، موارد فوری همچنان اجرا می‌شوند؛ در حالت «همه‌چیز را ساکت کن، حتی فوری‌ها»، آن‌ها تا پایان بازه صبر می‌کنند. حالت Do Not Disturb اندروید و سکوت کامل تنظیمات جداگانه‌ای هستند.</string>
     <string name="rel_off">خاموش</string>
     <string name="rel_quiet_range">%1$s تا %2$s</string>
     <string name="rel_samsung_title">روی سامسونگ، همچنین:</string>

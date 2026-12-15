@@ -20,7 +20,7 @@
     <string name="main_same_as_agent">እንደ ወኪልዎ</string>
     <string name="main_search_failed">ፍለጋው አልተሳካም፦ %1$s</string>
     <string name="main_signin_not_finished">መግቢያው አልተጠናቀቀም። እንደገና ለመሞከር ግባን ይንኩ።</string>
-    <string name="main_style_sub">ቀለምና ጓደኛ</string>
+    <string name="main_style_sub">ቀለም እና ጭምብል</string>
     <string name="main_style_title">የእርስዎ ያድርጉት</string>
     <string name="main_testnotify_body">መልዕክቶቼ በስልክዎ ላይ እንደዚህ ይመስላሉ።</string>
     <string name="main_testnotify_title">ሰላም እያልኩ ነው</string>
@@ -135,10 +135,9 @@
     <string name="tasks_urgent">አስቸኳይ</string>
     <string name="rel_fullscreen">ሙሉ ማያ አስታዋሾች</string>
     <string name="rel_dnd">አታዘናጋ መዳረሻ</string>
-    <string name="rel_dnd_lift_on">በፍጹም ጸጥታም ይደውል</string>
-    <string name="rel_dnd_lift_off">ስርዓቱ በፈቀደበት ብቻ</string>
     <string name="rel_test_reminder">አሁን አስታዋሽ ይሞክሩ</string>
     <string name="rel_test_task">የሙከራ አስታዋሽ</string>
     <string name="date_today">ዛሬ</string>
     <string name="date_yesterday">ትናንት</string>
+    <string name="svc_plain_title">ወኪል</string>
 </resources>

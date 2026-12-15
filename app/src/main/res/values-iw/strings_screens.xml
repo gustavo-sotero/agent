@@ -684,4 +684,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">מסך רקע</string>
+    <string name="screen_setup_title">צריך להגדיר את מסך הרקע</string>
+    <string name="screen_setup_notice_body">%1$s רצה להשתמש באפליקציה ברקע. הקש לשלבים.</string>
+    <string name="screen_default_agent">הסוכן שלך</string>
+    <string name="screen_unknown_app">אפליקציה</string>
+    <string name="screen_working">עובד</string>
+    <string name="screen_using_title">%1$s משתמש ב-%2$s ברקע</string>
+    <string name="screen_stopped_title">מסך הרקע נעצר</string>
+    <string name="screen_taken_over_title">יש לך את זה</string>
+    <string name="screen_stopped_text">%1$s לא יכול לעשות יותר שם עד שתאפשר זאת</string>
+    <string name="screen_tap_watch">הקש כדי לצפות או להשתלט</string>
+    <string name="screen_action_allow">אפשר שוב</string>
+    <string name="screen_action_stop">עצור</string>
+    <string name="screen_action_give">תחזיר לסוכן</string>
+    <string name="screen_action_take">להשתלט</string>
+    <string name="screen_action_watch">צפו</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku לא הורשה עדיין לאפליקציה זו</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku מותקן אך לא מופעל (הוא מפסיק כשהטלפון מופעל מחדש)</string>
+    <string name="screen_reason_not_set_up">זה עדיין לא הוגדר בטלפון הזה</string>
+    <string name="android_intent_open_title">הקש כדי לפתוח את %1$s</string>
+    <string name="android_intent_open_fallback">זה</string>
+    <string name="places_action_help_remind">שולח התראה רק כאשר אתה מגיע או עוזב. זה לא יוצר משימה או התעוררות.</string>
+    <string name="places_action_help_task">יוצר משימה למועד זה, לכל היותר פעם ביום.</string>
+    <string name="places_action_help_wake">מתזמן השכמה באותו הרגע.</string>
 </resources>

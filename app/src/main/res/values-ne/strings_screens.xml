@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">पृष्ठभूमि स्क्रिन</string>
+    <string name="screen_setup_title">पृष्ठभूमि स्क्रिन सेटअप गर्न आवश्यक छ</string>
+    <string name="screen_setup_notice_body">%1$s पृष्ठभूमिमा एउटा एप प्रयोग गर्न चाहन्थे। चरणहरूको लागि ट्याप गर्नुहोस्।</string>
+    <string name="screen_default_agent">तपाईंको एजेन्ट</string>
+    <string name="screen_unknown_app">एउटा एप</string>
+    <string name="screen_working">काम गर्दै</string>
+    <string name="screen_using_title">%1$s ले पृष्ठभूमिमा %2$s प्रयोग गरिरहेको छ</string>
+    <string name="screen_stopped_title">पृष्ठभूमि स्क्रिन रोकियो</string>
+    <string name="screen_taken_over_title">तपाईंसँग छ</string>
+    <string name="screen_stopped_text">%1$s तपाईंले अनुमति दिंदासम्म त्यहाँ थप केही गर्न सक्दैन</string>
+    <string name="screen_tap_watch">हेर्न वा कब्जा गर्न ट्याप गर्नुहोस्</string>
+    <string name="screen_action_allow">फेरि अनुमति दिनुहोस्</string>
+    <string name="screen_action_stop">रोक्नुहोस्</string>
+    <string name="screen_action_give">एजेन्टलाई फिर्ता दिनुहोस्</string>
+    <string name="screen_action_take">लिनुहोस्</string>
+    <string name="screen_action_watch">हेर्नुहोस्</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku लाई यो एपको लागि अझै अनुमति दिइएको छैन</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku स्थापित छ तर सुरु भएको छैन (फोन रिस्टार्ट हुँदा यो रोकिन्छ)</string>
+    <string name="screen_reason_not_set_up">यो फोनमा अझै सेटअप गरिएको छैन</string>
+    <string name="android_intent_open_title">%1$s खोल्न ट्याप गर्नुहोस्</string>
+    <string name="android_intent_open_fallback">यो</string>
+    <string name="places_action_help_remind">तपाईं आइपुग्दा वा छोड्दा मात्र सूचना पठाउँछ। यसले कार्य वा जागरण सिर्जना गर्दैन।</string>
+    <string name="places_action_help_task">दिनको कम्तीमा एक पटक ठीक समयमा कार्य सिर्जना गर्दछ।</string>
+    <string name="places_action_help_wake">त्यो क्षणमा उठ्ने तालिका बनाउँछ।</string>
 </resources>

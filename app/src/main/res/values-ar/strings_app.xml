@@ -24,7 +24,7 @@
     <string name="main_same_as_agent">مثل وكيلك</string>
     <string name="main_search_failed">فشل البحث: %1$s</string>
     <string name="main_signin_not_finished">لم يكتمل تسجيل الدخول. اضغط تسجيل الدخول للمحاولة مرة أخرى.</string>
-    <string name="main_style_sub">اللون والرفيق</string>
+    <string name="main_style_sub">اللون والتميمة</string>
     <string name="main_style_title">اجعله خاصًا بك</string>
     <string name="main_testnotify_body">هكذا تبدو رسائلي على هاتفك.</string>
     <string name="main_testnotify_title">أطمئن عليك</string>
@@ -151,10 +151,9 @@
     <string name="tasks_urgent">عاجل</string>
     <string name="rel_fullscreen">تذكيرات بملء الشاشة</string>
     <string name="rel_dnd">الوصول إلى عدم الإزعاج</string>
-    <string name="rel_dnd_lift_on">الرنين أيضاً في الصمت التام</string>
-    <string name="rel_dnd_lift_off">فقط حيث يسمح النظام</string>
     <string name="rel_test_reminder">اختبر تذكيراً الآن</string>
     <string name="rel_test_task">تذكير تجريبي</string>
     <string name="date_today">اليوم</string>
     <string name="date_yesterday">أمس</string>
+    <string name="svc_plain_title">عامل</string>
 </resources>

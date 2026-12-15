@@ -1,0 +1,141 @@
+package com.past9.phoneaos.agent
+
+/**
+ * What the app can do, as one list. The main prompt, live voice and calls each render the part they need, so a
+ * capability is described once and cannot drift between the three. No Android imports: the catalogue is a unit test.
+ *
+ * [elsewhere] is the allowlist for everything a capability does not name, because an existing prompt line already
+ * describes it. A key is an exact tool name or a family prefix ending in '_'. Prefixes skip the staleness check.
+ */
+enum class Surface { MAIN, VOICE, CALL }
+
+data class Capability(
+    val id: String,
+    val tools: List<String>,
+    val text: String,
+    val surfaces: Set<Surface> = setOf(Surface.MAIN),
+)
+
+object AppKnowledge {
+    /** Capabilities a voice session or a call can hand to the phone's agent. */
+    private val handover = setOf(Surface.MAIN, Surface.VOICE, Surface.CALL)
+
+    val capabilities: List<Capability> = listOf(
+        Capability("tasks", listOf("task_add", "task_list", "task_update", "task_delete", "task_breakdown"),
+            "The user's own to-do list: what they must do or be reminded of, with due dates, repeats, owner user and, for anything vague or longer than 45 minutes, steps from task_breakdown.", handover),
+        Capability("reminders", listOf("reminder_set"),
+            "Reminders have three intensities (gentle, normal, insistent) and only insistent rings; `urgent` is for medicine, flights and hard deadlines. Urgent items pass the app's quiet window only in Let urgent through mode; in Silence everything mode they wait for the window to end. An insistent urgent reminder can break through Do Not Disturb only with access and the Total silence answer on; gentle and normal never do.", handover),
+        Capability("lists", listOf("list_add", "list_check", "list_items"),
+            "Simple checklists with no date, no reminder and no owner: shopping, packing. Anything with a date belongs in task_add, and a list is never a task.", handover),
+        Capability("habits", listOf("habit_add", "habit_list", "habit_checkin", "habit_update", "habit_archive"),
+            "The user's own small routines. frequency is daily, weekly or times_per_week; weekly needs days_of_week (ISO 1-7) because a weekly habit with no day never rings; times_per_week needs per_week. Mark one done only when the user says they did it; partial, paused and not applicable are their own answers, and never mark a failure for them. `urgent` belongs to the insistent profile alone.", handover),
+        Capability("focus", listOf("focus_start", "focus_status", "focus_stop", "focus_extend"),
+            "One block on the phone, 5 to 120 minutes, no break; starting on a task moves that task to doing, focus_extend adds five minutes, focus_stop ends it with advanced, stuck or partial. When the timer ends the phone asks the user advanced/stuck/partial and a 'stuck' sends the session back to you as a background job for one concrete next step. Offer it when someone is about to start work; never start one unasked.", handover),
+        Capability("plan", listOf("plan_day", "plan_apply", "plan_show"),
+            "plan_day proposes blocks around the phone's calendar, inside the work window and with a buffer, and writes nothing; plan_apply writes the blocks (the same rows the user's Apply button writes; applying a day again replaces it) and plan_show reads what was applied. Show the proposal and let the user apply it unless they already told you to.", handover),
+        Capability("inbox", listOf("inbox_list", "inbox_triage", "inbox_mute"),
+            "What arrived in the app's notification inbox from the apps the user allowed, newest first and already triaged locally; inbox_triage gives up to twenty new items a priority, a reason and a suggested task, and inbox_mute stops an app reaching the inbox. It holds notifications the user did not deal with, not the chat.", handover),
+        Capability("places", listOf("place_add", "place_list", "geofence_add", "geofence_list", "geofence_remove"),
+            "A saved place uses the phone's current position (150 m by default, 100 to 500) and never shows coordinates; a fence on it acts on enter or exit: remind, create a task, or wake you, with a cooldown of 30 minutes by default. Fences only work while location is allowed all the time.", handover),
+        Capability("commitments", listOf("commitment_plan", "time_until"),
+            "time_until counts down to a moment, so never do clock arithmetic yourself. commitment_plan gives the get-ready, leave and start times of one event on the phone's calendar from the user's prep and travel minutes, and prep_min/travel_min save an override for that event; use it before telling the user when to leave.", handover),
+        Capability("people", listOf("person_add", "person_log", "person_list", "person_get", "person_date_add", "gift_add"),
+            "Who someone is and what you know about them; person_date_add saves a birthday or anniversary and rings the phone that many days before (no routine), and gift_add records an idea or what was given. Look someone up before suggesting a present or a message.", handover),
+        Capability("calendar_app", emptyList(),
+            "The app's own calendar (Calendário) is a view of tasks by due date and habits by the days they ask for, with a count per day and an agenda of at most 30 entries over 14 days; routines never appear there and nothing is stored in it. The phone's (device) calendar is the other one: commitments, time_until and its marks read it, and a meeting lives there. Say which one you mean when you send the user to look.",
+            setOf(Surface.MAIN, Surface.VOICE)),
+        Capability("screens", emptyList(),
+            "Screens you cannot open but can send them to by name: Hoje, Inbox, Focus, Places, People, Notifications, Approvals, Tasks, Calendar, Lists, Habits, Memory, Routines, Activity, Browser, Connections and Settings. Capture (the home-screen widget, the launcher shortcut and the capture button on Hoje) creates a task with source capture; Paste image is in the composer's paperclip; Explain is on the task sheet and Settings > Background has Stuck work to repair a stuck job.",
+            setOf(Surface.MAIN)),
+        Capability("settings", listOf("open_settings", "settings_status", "work_hours", "commitment_defaults"),
+            "The Settings screen has 13 sections; the Settings map below names what each one changes. open_settings(section) opens one and scrolls to its header; settings_status reports the live configuration; work_hours reads or sets the day planner's work window; commitment_defaults reads or sets the default get-ready and travel minutes; quiet_hours reads or sets the app's quiet window and urgent mode. You cannot change keys, provider, model, subscription, routing, voice, wake word, retention, browser profiles, automation allowlists, pairing, permissions or reset: explain where each lives, open its section when useful, and never claim you changed it.",
+            setOf(Surface.MAIN)),
+        Capability("vault", emptyList(),
+            "The Vault is on a paired computer, not on this phone: when it unlocks, this phone shows the user a fingerprint prompt. You have no Vault tool; point them to the computer.",
+            setOf(Surface.MAIN)),
+    )
+
+    /**
+     * Every tool no capability names, with the reason it needs no bullet: an existing prompt line already covers it,
+     * or it acts on the user's device or computer and names itself in its own spec.
+     */
+    val elsewhere: Map<String, String> = mapOf(
+        "android_" to "Platform intents and apps; each spec names itself and the prompt covers connected apps.",
+        "app_" to "Learned app tools written at runtime from a taught app; the prompt covers teaching one.",
+        "app_share" to "Shares a file into another app; its spec names itself.",
+        "agent_pin" to "Pinned helpers, described in the main agent's own instructions.",
+        "agent_unpin" to "Pinned helpers, described in the main agent's own instructions.",
+        "agents_pinned" to "Pinned helpers, described in the main agent's own instructions.",
+        "apps_" to "Connected non-Composio apps; the prompt describes the apps_* route.",
+        "ask_user" to "Asking the user, described in the main agent's instructions.",
+        "browser_" to "The background browser; the shared prompt bullets describe it.",
+        "browser_call_voice" to "Starts a voice call from the agent's browser; the browser bullets cover it.",
+        "card_" to "Live cards; the main prompts' card bullets describe them.",
+        "COMPOSIO_" to "Toolkit tools loaded at runtime; the prompt describes the Composio route in prose.",
+        "delegate" to "Handing work to helpers, described in the main agent's instructions.",
+        "escalation_triage" to "A helper's escalation to the main agent, described there.",
+        "files_pick" to "Phone permissions are off until needed; the shared bullet names it.",
+        "goal_" to "Goals that back the user's tasks; the main instructions describe them.",
+        "helper_" to "Steering and stopping helpers, described in the main agent's instructions.",
+        "helpers_status" to "Asking what helpers are doing, described in the main agent's instructions.",
+        "location_get" to "Phone permission for position; the shared bullet names it.",
+        "machine_" to "A computer the user linked over SSH; the prompt describes machines.",
+        "macrodroid_run" to "Automation from other apps; its allowlist lives in Settings > Automation.",
+        "media_" to "Media playback and transcription; the main prompts' media bullets name them.",
+        "media_control" to "Pause, play and skip on the phone; the live voice prompt names it.",
+        "memory_" to "The user's wiki memory; the main agent's memory instruction describes it.",
+        "notification_act" to "Acting on a notification; the prompts' notification bullets name it.",
+        "notifications_" to "Reading and waiting on phone notifications; the prompts' bullets name them.",
+        "notify_user" to "A notification for something that needs attention.",
+        "now" to "The clock; the prompt already states the current time.",
+        "paypal_" to "PayPal, rendered only while the user connected it; the prompt describes it then.",
+        "phone_files" to "Files on the phone; the shared bullet names it.",
+        "phone_location" to "The phone's position; the shared bullet names location_get.",
+        "phone_logs" to "Platform tool that names itself in its spec.",
+        "photos_recent" to "The phone's latest photos; the shared bullet names it.",
+        "place_whatsapp_call" to "Starts a WhatsApp call from a saved place; the specs name themselves.",
+        "play_media" to "Playback on the phone; the live voice prompt names it.",
+        "profile_create" to "A new account profile for helpers, described in the main agent's instructions.",
+        "quiet_hours" to "Quiet hours and their urgent mode; the prompts' wake bullets and the quiet_hours tool name them, and Settings > Background opens the control.",
+        "receive_file" to "Moving a file in from a computer; the prompts' file bullet names it.",
+        "report" to "A long answer in the full-screen reader; the prompt's style bullet names it.",
+        "request_approval" to "Approval before anything goes out; the helper instructions name it.",
+        "routine_" to "Routines; the prompts' routine bullets name them and helpers create them.",
+        "run_code" to "JavaScript on the phone; the shared bullet names it.",
+        "screen_" to "The background screen's tools, present only while it is on; the screens bullet names the feature.",
+        "selfcheck_ping" to "Platform tool that names itself in its spec.",
+        "send_file" to "Showing a file to the user or sending it; the prompts' file bullet names it.",
+        "site_" to "Site probing in the agent's browser; the browser bullets cover it.",
+        "skill_" to "Saved skills; the prompts' skill route covers them.",
+        "vault_confirm" to "Vault on a paired computer only; the vault bullet explains the prompt.",
+        "vault_enrol" to "Vault on a paired computer only; the vault bullet explains the prompt.",
+        "voice_note" to "A spoken reply; the main prompt's voice_note rule names it.",
+        "wake_" to "Wake-ups; the prompts' wake bullets name them.",
+        "watcher_save" to "Watching a page for a change; the prompts' watcher bullet names it.",
+        "web_" to "Learned tools written at runtime; the prompt covers teaching a site once.",
+        "web_fetch" to "One page fetch; the shared bullet names it.",
+        "webapp_" to "Taught web apps; the prompts' webapp bullets name them.",
+    )
+
+    private val documented: Set<String> = capabilities.flatMap { it.tools }.toSet()
+    private val prefixes: List<String> = elsewhere.keys.filter { it.endsWith("_") }
+
+    /** Whether some capability or allowlist entry accounts for [tool]. */
+    fun covers(tool: String): Boolean =
+        tool in documented || tool in elsewhere || prefixes.any { tool.startsWith(it) }
+
+    /** The bullets for one surface: the capability list for MAIN, a short hand-over list for speech. */
+    fun block(surface: Surface): String = when (surface) {
+        Surface.MAIN -> capabilities.filter { Surface.MAIN in it.surfaces }.joinToString("\n") { c ->
+            if (c.tools.isEmpty()) "- ${c.text}" else "- ${c.text} Tools: ${c.tools.joinToString(", ")}."
+        }
+        Surface.VOICE -> listOf(
+            "Once a job is handed over, the phone's agent can: run a focus session, propose and apply the day plan, read and triage the notification inbox, save places and geofenced reminders, keep checklists, habits, tasks and reminders, give the get-ready and leave times of a meeting, keep people and their dates and gifts, and see the app's own calendar of tasks and habits.",
+            "You cannot do any of it in this session: hand the job over and say one short line.",
+        ).joinToString("\n") { "- $it" }
+        Surface.CALL -> listOf(
+            "Once a job starts, it can do everything the phone's agent does: focus sessions, the day plan, the inbox, places and geofences, lists, habits, tasks and reminders, commitment times, people and their dates, files, cards, machines, the connected apps, and their computer when one is linked.",
+            "Never claim a result; start_work and work_status are the only truth.",
+        ).joinToString("\n") { "- $it" }
+    }
+}

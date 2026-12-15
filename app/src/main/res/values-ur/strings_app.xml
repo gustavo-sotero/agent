@@ -20,7 +20,7 @@
     <string name="main_same_as_agent">آپ کے ایجنٹ جیسا</string>
     <string name="main_search_failed">تلاش ناکام ہو گئی: %1$s</string>
     <string name="main_signin_not_finished">سائن اِن مکمل نہیں ہوا۔ دوبارہ کوشش کے لیے سائن اِن دبائیں۔</string>
-    <string name="main_style_sub">رنگ اور ساتھی</string>
+    <string name="main_style_sub">رنگ اور شوبنکر</string>
     <string name="main_style_title">اسے اپنا بنائیں</string>
     <string name="main_testnotify_body">آپ کے فون پر میرے پیغامات ایسے نظر آتے ہیں۔</string>
     <string name="main_testnotify_title">حال پوچھ رہا ہوں</string>
@@ -135,10 +135,9 @@
     <string name="tasks_urgent">فوری</string>
     <string name="rel_fullscreen">فل اسکرین یاد دہانیاں</string>
     <string name="rel_dnd">ڈو ناٹ ڈسٹرب رسائی</string>
-    <string name="rel_dnd_lift_on">مکمل خاموشی میں بھی بجائیں</string>
-    <string name="rel_dnd_lift_off">صرف جہاں سسٹم اجازت دے</string>
     <string name="rel_test_reminder">ابھی یاد دہانی آزمائیں</string>
     <string name="rel_test_task">آزمائشی یاد دہانی</string>
     <string name="date_today">آج</string>
     <string name="date_yesterday">کل</string>
+    <string name="svc_plain_title">ایجنٹ</string>
 </resources>

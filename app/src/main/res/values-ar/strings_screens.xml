@@ -723,4 +723,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">شاشة الخلفية</string>
+    <string name="screen_setup_title">شاشة الخلفية تحتاج إلى إعداد</string>
+    <string name="screen_setup_notice_body">أراد %1$s استخدام أحد التطبيقات في الخلفية. اضغط للحصول على الخطوات.</string>
+    <string name="screen_default_agent">وكيلك</string>
+    <string name="screen_unknown_app">التطبيق</string>
+    <string name="screen_working">عمل</string>
+    <string name="screen_using_title">يستخدم %1$s %2$s في الخلفية</string>
+    <string name="screen_stopped_title">توقفت شاشة الخلفية</string>
+    <string name="screen_taken_over_title">لقد حصلت عليه</string>
+    <string name="screen_stopped_text">لا يستطيع %1$s فعل أي شيء آخر حتى تسمح بذلك</string>
+    <string name="screen_tap_watch">انقر للمشاهدة أو تولي المسؤولية</string>
+    <string name="screen_action_allow">السماح مرة أخرى</string>
+    <string name="screen_action_stop">قف</string>
+    <string name="screen_action_give">ارجع للوكيل</string>
+    <string name="screen_action_take">تولي</string>
+    <string name="screen_action_watch">يشاهد</string>
+    <string name="screen_reason_shizuku_not_allowed">لم يتم السماح لشيزوكو بهذا التطبيق حتى الآن</string>
+    <string name="screen_reason_shizuku_not_started">تم تثبيت Shizuku ولكن لم يتم تشغيله (يتوقف عند إعادة تشغيل الهاتف)</string>
+    <string name="screen_reason_not_set_up">لم يتم إعداده على هذا الهاتف بعد</string>
+    <string name="android_intent_open_title">انقر لفتح %1$s</string>
+    <string name="android_intent_open_fallback">هو - هي</string>
+    <string name="places_action_help_remind">يرسل إشعارًا فقط عند وصولك أو مغادرتك. لا يخلق مهمة أو الاستيقاظ.</string>
+    <string name="places_action_help_task">يقوم بإنشاء مهمة مستحقة في ذلك الوقت، مرة واحدة على الأكثر يوميًا.</string>
+    <string name="places_action_help_wake">جدولة الاستيقاظ في تلك اللحظة.</string>
 </resources>

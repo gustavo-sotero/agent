@@ -70,4 +70,14 @@
     <string name="person_gift_hint">വളരുന്ന ഔഷധസസ്യങ്ങളെക്കുറിച്ചുള്ള ഒരു പുസ്തകം, അല്ലെങ്കിൽ പൂന്തോട്ട കേന്ദ്രത്തിനായുള്ള ഒരു വൗച്ചർ</string>
     <string name="person_gift_occasion">എന്തിനു വേണ്ടി</string>
     <string name="person_gift_occasion_hint">ജന്മദിനം, ക്രിസ്മസ്, കാരണം</string>
+    <string name="people_channel_name">ആളുകൾ</string>
+    <string name="people_reminder_today">%1$s: %2$s ഇന്ന്</string>
+    <string name="people_reminder_on">%1$s: %2$s %3$s %4$s-ൽ</string>
+    <string name="people_reminder_missed">ഫോൺ ഓഫ് ആയിരുന്നപ്പോൾ.</string>
+    <string name="people_reminder_upcoming">ഒരു സുപ്രധാന തീയതി വരുന്നു.</string>
+    <string name="people_reminder_today_line">ഇന്നാണ്.</string>
+    <string name="people_reminder_tomorrow">നാളെയാണ്.</string>
+    <string name="people_reminder_in_days">%1$d ദിവസങ്ങളിൽ.</string>
+    <string name="people_reminder_gifts">സമ്മാന ആശയങ്ങൾ: %1$s</string>
+    <string name="people_reminder_no_gifts">ഇതുവരെ സമ്മാന ആശയങ്ങളൊന്നുമില്ല. ഒരെണ്ണം ചേർക്കാൻ ടാപ്പ് ചെയ്യുക.</string>
 </resources>

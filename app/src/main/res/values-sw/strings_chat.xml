@@ -224,4 +224,8 @@
     <string name="chat_tap_failed">The tap could not be recorded, so nothing was sent. Try again.</string>
 
     <string name="chat_answer_failed">The answer reached the agent, but the question card could not be updated.</string>
+    <string name="chat_size_gb">GB %1$.1f</string>
+    <string name="chat_size_mb">%1$.1f MB</string>
+    <string name="chat_size_kb">%1$d KB</string>
+    <string name="chat_size_b">%1$d B</string>
 </resources>

@@ -70,4 +70,14 @@
     <string name="person_gift_hint">หนังสือเกี่ยวกับการปลูกสมุนไพรหรือบัตรกำนัลศูนย์สวน</string>
     <string name="person_gift_occasion">เพื่ออะไร</string>
     <string name="person_gift_occasion_hint">วันเกิด คริสต์มาส เพียงเพราะว่า</string>
+    <string name="people_channel_name">ผู้คน</string>
+    <string name="people_reminder_today">%1$s: %2$s วันนี้</string>
+    <string name="people_reminder_on">%1$s: %2$s บน %3$s %4$s</string>
+    <string name="people_reminder_missed">ในขณะที่โทรศัพท์ถูกปิดอยู่</string>
+    <string name="people_reminder_upcoming">วันสำคัญกำลังจะมาถึง</string>
+    <string name="people_reminder_today_line">มันเป็นวันนี้</string>
+    <string name="people_reminder_tomorrow">พรุ่งนี้แล้วนะ</string>
+    <string name="people_reminder_in_days">ในอีก %1$d วัน</string>
+    <string name="people_reminder_gifts">ไอเดียของขวัญ: %1$s</string>
+    <string name="people_reminder_no_gifts">ยังไม่มีไอเดียของขวัญ แตะเพื่อเพิ่ม</string>
 </resources>

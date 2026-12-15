@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Nice to meet you, %1$s. I\'m %2$s.</string>
     <string name="onb_nice_to_meet">Nice to meet you, %1$s.</string>
     <string name="onb_style_eyebrow">Make it yours</string>
-    <string name="onb_style_title">Pick your colour and your sidekick</string>
+    <string name="onb_style_title">Pick your colour and your mascot</string>
     <string name="onb_looks_good">Looks good</string>
     <string name="onb_preview_status">Browsing · 2 helpers</string>
     <string name="onb_preview_user_msg">Find me a quiet café near work</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Hold to approve</string>
     <string name="onb_your_colour">YOUR COLOUR</string>
     <string name="onb_selected">%1$s, selected</string>
-    <string name="onb_your_sidekick">YOUR SIDEKICK</string>
+    <string name="onb_your_sidekick">YOUR MASCOT</string>
     <string name="onb_power_eyebrow">Power</string>
     <string name="onb_power_title">How do you want to power your agent?</string>
     <string name="onb_power_line">Your agent thinks with an AI you already pay for. You can switch any time.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Not set</string>
     <string name="settings_pin_home">Put %1$s on your home screen</string>
     <string name="settings_pin_home_sub">An icon with %1$s\'s name and face</string>
-    <string name="settings_style">Colour and sidekick</string>
+    <string name="settings_style">Colour and mascot</string>
     <string name="settings_language">Language</string>
     <string name="settings_language_phone">Phone\'s language</string>
     <string name="settings_language_machine">Machine translated, help improve it on GitHub</string>
@@ -242,7 +242,7 @@
     <string name="rel_calendar_on">A heads-up before meetings, action items after</string>
     <string name="rel_calendar_off">Optional: tap for meeting heads-ups and action items</string>
     <string name="rel_quiet_hours">Quiet hours</string>
-    <string name="rel_quiet_body">Your agent won\'t bring anything up by itself in these hours. Reminders you set for a time still ring.</string>
+    <string name="rel_quiet_body">During these hours the app holds back reminders, wake-ups, habits, inbox triage, routine results and watcher notices. In Let urgent through, urgent items still go off; in Silence everything, including urgent, they wait for the window to end. Android Do Not Disturb and Total silence are separate settings.</string>
     <string name="rel_off">Off</string>
     <string name="rel_quiet_range">%1$s to %2$s</string>
     <string name="rel_samsung_title">On a Samsung, also:</string>

@@ -665,4 +665,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Pantalla de fondo</string>
+    <string name="screen_setup_title">Es necesario configurar la pantalla de fondo.</string>
+    <string name="screen_setup_notice_body">%1$s quería utilizar una aplicación en segundo plano. Toca para ver los pasos.</string>
+    <string name="screen_default_agent">tu agente</string>
+    <string name="screen_unknown_app">una aplicación</string>
+    <string name="screen_working">Laboral</string>
+    <string name="screen_using_title">%1$s está usando %2$s en segundo plano</string>
+    <string name="screen_stopped_title">Pantalla de fondo detenida</string>
+    <string name="screen_taken_over_title">lo tienes</string>
+    <string name="screen_stopped_text">%1$s no puede hacer nada más allí hasta que tú lo permitas.</string>
+    <string name="screen_tap_watch">Toca para mirar o hacerte cargo</string>
+    <string name="screen_action_allow">Permitir de nuevo</string>
+    <string name="screen_action_stop">Detener</string>
+    <string name="screen_action_give">Devolverle al agente</string>
+    <string name="screen_action_take">Tomar el control</string>
+    <string name="screen_action_watch">Mirar</string>
+    <string name="screen_reason_shizuku_not_allowed">A Shizuku aún no se le ha permitido acceder a esta aplicación.</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku está instalado pero no iniciado (se detiene cuando se reinicia el teléfono)</string>
+    <string name="screen_reason_not_set_up">aún no se ha configurado en este teléfono</string>
+    <string name="android_intent_open_title">Toque para abrir %1$s</string>
+    <string name="android_intent_open_fallback">él</string>
+    <string name="places_action_help_remind">Solo envía una notificación cuando llegas o te vas. No crea una tarea ni un despertador.</string>
+    <string name="places_action_help_task">Crea una tarea que debe entregarse en ese momento, como máximo una vez al día.</string>
+    <string name="places_action_help_wake">Programa un despertar en ese momento.</string>
 </resources>

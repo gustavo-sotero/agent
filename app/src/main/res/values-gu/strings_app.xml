@@ -21,7 +21,7 @@
     <string name="main_same_as_agent">તમારા એજન્ટ જેવું જ</string>
     <string name="main_search_failed">શોધ નિષ્ફળ: %1$s</string>
     <string name="main_signin_not_finished">સાઇન-ઇન પૂર્ણ થયું નથી. ફરી પ્રયાસ કરવા સાઇન ઇન પર ટૅપ કરો.</string>
-    <string name="main_style_sub">રંગ અને સાથી</string>
+    <string name="main_style_sub">રંગ અને માસ્કોટ</string>
     <string name="main_style_title">તેને તમારું બનાવો</string>
     <string name="main_testnotify_body">તમારા ફોન પર મારા સંદેશા આ રીતે દેખાય છે.</string>
     <string name="main_testnotify_title">ચેક-ઇન</string>
@@ -136,10 +136,9 @@
     <string name="tasks_urgent">તાત્કાલિક</string>
     <string name="rel_fullscreen">ફુલ-સ્ક્રીન રિમાઇન્ડર</string>
     <string name="rel_dnd">ડુ નોટ ડિસ્ટર્બ ઍક્સેસ</string>
-    <string name="rel_dnd_lift_on">સંપૂર્ણ મૌનમાં પણ વાગે</string>
-    <string name="rel_dnd_lift_off">ફક્ત જ્યાં સિસ્ટમ પરવાનગી આપે</string>
     <string name="rel_test_reminder">હમણાં રિમાઇન્ડર ટેસ્ટ કરો</string>
     <string name="rel_test_task">ટેસ્ટ રિમાઇન્ડર</string>
     <string name="date_today">આજે</string>
     <string name="date_yesterday">ગઈકાલે</string>
+    <string name="svc_plain_title">એજન્ટ</string>
 </resources>

@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">很高兴认识你，%1$s。我是 %2$s。</string>
     <string name="onb_nice_to_meet">很高兴认识你，%1$s。</string>
     <string name="onb_style_eyebrow">打造专属于你的样子</string>
-    <string name="onb_style_title">选择你的颜色和伙伴</string>
+    <string name="onb_style_title">选择你的颜色和吉祥物</string>
     <string name="onb_looks_good">看起来不错</string>
     <string name="onb_preview_status">正在浏览 · 2 个帮手</string>
     <string name="onb_preview_user_msg">帮我找一家离公司近的安静咖啡馆</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">按住以批准</string>
     <string name="onb_your_colour">你的颜色</string>
     <string name="onb_selected">%1$s，已选择</string>
-    <string name="onb_your_sidekick">你的伙伴</string>
+    <string name="onb_your_sidekick">你的吉祥物</string>
     <string name="onb_power_eyebrow">动力</string>
     <string name="onb_power_title">你想用什么来驱动你的智能体？</string>
     <string name="onb_power_line">你的智能体使用你已经在付费的 AI 来思考。你可以随时切换。</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">未设置</string>
     <string name="settings_pin_home">把 %1$s 放到你的主屏幕上</string>
     <string name="settings_pin_home_sub">带有 %1$s 名字和头像的图标</string>
-    <string name="settings_style">颜色和伙伴</string>
+    <string name="settings_style">颜色和吉祥物</string>
     <string name="settings_language">语言</string>
     <string name="settings_language_phone">手机的语言</string>
     <string name="settings_language_machine">机器翻译，欢迎在 GitHub 上帮助改进</string>
@@ -231,7 +231,7 @@
     <string name="rel_calendar_on">会议前提醒，会议后列出待办事项</string>
     <string name="rel_calendar_off">可选：点按以获取会议提醒和待办事项</string>
     <string name="rel_quiet_hours">免打扰时段</string>
-    <string name="rel_quiet_body">在这些时段，你的智能体不会主动提起任何事。你设定了时间的提醒仍会响铃。</string>
+    <string name="rel_quiet_body">在这些时间内，该应用程序会保留提醒、叫醒、习惯、收件箱分类、常规结果和观察者通知。在“让紧急通过”中，紧急项目仍然会响起；他们沉默着一切，包括紧急的事情，等待窗口结束。 Android 请勿打扰和完全静音是单独的设置。</string>
     <string name="rel_off">关</string>
     <string name="rel_quiet_range">%1$s 至 %2$s</string>
     <string name="rel_samsung_title">如果是三星手机，还需要：</string>

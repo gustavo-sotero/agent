@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Schön, dich kennenzulernen, %1$s. Ich bin %2$s.</string>
     <string name="onb_nice_to_meet">Schön, dich kennenzulernen, %1$s.</string>
     <string name="onb_style_eyebrow">Mach es zu deinem</string>
-    <string name="onb_style_title">Wähle deine Farbe und deinen Begleiter</string>
+    <string name="onb_style_title">Wählen Sie Ihre Farbe und Ihr Maskottchen</string>
     <string name="onb_looks_good">Sieht gut aus</string>
     <string name="onb_preview_status">Surft · 2 Helfer</string>
     <string name="onb_preview_user_msg">Finde mir ein ruhiges Café in der Nähe der Arbeit</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Zum Freigeben halten</string>
     <string name="onb_your_colour">DEINE FARBE</string>
     <string name="onb_selected">%1$s, gewählt</string>
-    <string name="onb_your_sidekick">DEIN BEGLEITER</string>
+    <string name="onb_your_sidekick">DEIN MASKOTTCHEN</string>
     <string name="onb_power_eyebrow">Antrieb</string>
     <string name="onb_power_title">Womit soll dein Agent laufen?</string>
     <string name="onb_power_line">Dein Agent denkt mit einer KI, für die du schon zahlst. Du kannst jederzeit wechseln.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Nicht festgelegt</string>
     <string name="settings_pin_home">%1$s auf den Startbildschirm legen</string>
     <string name="settings_pin_home_sub">Ein Symbol mit Name und Gesicht von %1$s</string>
-    <string name="settings_style">Farbe und Begleiter</string>
+    <string name="settings_style">Farbe und Maskottchen</string>
     <string name="settings_language">Sprache</string>
     <string name="settings_language_phone">Sprache des Handys</string>
     <string name="settings_language_machine">Maschinell übersetzt, hilf mit, es auf GitHub zu verbessern</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">Ein Hinweis vor Terminen, Aufgaben danach</string>
     <string name="rel_calendar_off">Optional: tippen für Terminhinweise und Aufgaben</string>
     <string name="rel_quiet_hours">Ruhezeiten</string>
-    <string name="rel_quiet_body">Dein Agent meldet sich in diesen Stunden nicht von selbst. Erinnerungen, die du für eine Uhrzeit gesetzt hast, klingeln trotzdem.</string>
+    <string name="rel_quiet_body">Während dieser Stunden hält die App Erinnerungen, Weckrufe, Gewohnheiten, Posteingangs-Sortierung, Routineergebnisse und Beobachterbenachrichtigungen zurück. Bei Dringendes durchlassen gehen dringende Gegenstände dennoch durch; Sie schweigen alles, auch Dringendes, und warten darauf, dass das Fenster zu Ende geht. Android „Bitte nicht stören“ und „Totale Stille“ sind separate Einstellungen.</string>
     <string name="rel_off">Aus</string>
     <string name="rel_quiet_range">%1$s bis %2$s</string>
     <string name="rel_samsung_title">Auf einem Samsung außerdem:</string>

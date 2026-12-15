@@ -646,4 +646,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Allon bango</string>
+    <string name="screen_setup_title">Allon bango yana buƙatar saiti</string>
+    <string name="screen_setup_notice_body">%1$s yana so ya yi amfani da app a bango. Matsa don matakan.</string>
+    <string name="screen_default_agent">Wakilin ku</string>
+    <string name="screen_unknown_app">wani app</string>
+    <string name="screen_working">Aiki</string>
+    <string name="screen_using_title">%1$s yana amfani da %2$s a bango</string>
+    <string name="screen_stopped_title">Allon bango ya tsaya</string>
+    <string name="screen_taken_over_title">Kuna da shi</string>
+    <string name="screen_stopped_text">%1$s ba zai iya yin wani abu ba a can har sai kun ƙyale shi</string>
+    <string name="screen_tap_watch">Matsa don kallo ko ɗauka</string>
+    <string name="screen_action_allow">Izin sake</string>
+    <string name="screen_action_stop">Tsaya</string>
+    <string name="screen_action_give">Komawa ga wakili</string>
+    <string name="screen_action_take">Take a kan</string>
+    <string name="screen_action_watch">Kalli</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku ba a ba shi izinin wannan app ɗin ba tukuna</string>
+    <string name="screen_reason_shizuku_not_started">An shigar da Shizuku amma bai fara ba (yana tsayawa lokacin da wayar ta sake farawa)</string>
+    <string name="screen_reason_not_set_up">har yanzu ba a saita ta akan wannan wayar ba</string>
+    <string name="android_intent_open_title">Matsa don buɗe %1$s</string>
+    <string name="android_intent_open_fallback">shi</string>
+    <string name="places_action_help_remind">Kawai aika sanarwa lokacin da kuka isa ko tashi. Ba ya haifar da aiki ko farkawa.</string>
+    <string name="places_action_help_task">Yana ƙirƙira ɗawainiya daidai lokacin, aƙalla sau ɗaya a rana.</string>
+    <string name="places_action_help_wake">Tsara jadawalin farkawa a lokacin.</string>
 </resources>

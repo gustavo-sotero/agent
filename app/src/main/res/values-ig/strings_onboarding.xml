@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Obi dị m ụtọ izute gị, %1$s. Abụ m %2$s.</string>
     <string name="onb_nice_to_meet">Obi dị m ụtọ izute gị, %1$s.</string>
     <string name="onb_style_eyebrow">Mee ya nke gị</string>
-    <string name="onb_style_title">Họrọ agba gị na onye enyi gị</string>
+    <string name="onb_style_title">Họrọ agba gị na mascot gị</string>
     <string name="onb_looks_good">Ọ dị mma</string>
     <string name="onb_preview_status">Na-achọgharị · ndị enyemaka 2</string>
     <string name="onb_preview_user_msg">Chọta m ụlọ kọfị dị jụụ nso ebe ọrụ</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Jide ka ị kwenye</string>
     <string name="onb_your_colour">AGBA GỊ</string>
     <string name="onb_selected">%1$s, ahọpụtara</string>
-    <string name="onb_your_sidekick">ONYE ENYI GỊ</string>
+    <string name="onb_your_sidekick">MASCOT gị</string>
     <string name="onb_power_eyebrow">Ike</string>
     <string name="onb_power_title">Kedu ka ịchọrọ inye agent gị ike?</string>
     <string name="onb_power_line">Agent gị na-eche echiche na Ai ị na-akwụ ụgwọ maka ya ugbu a. Ị nwere ike ịgbanwe oge ọ bụla.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Edebeghị</string>
     <string name="settings_pin_home">Tinye %1$s n\'ihuenyo ụlọ gị</string>
     <string name="settings_pin_home_sub">Akara nwere aha na ihu nke %1$s</string>
-    <string name="settings_style">Agba na onye enyi</string>
+    <string name="settings_style">Agba na mascot</string>
     <string name="settings_language">Asụsụ</string>
     <string name="settings_language_phone">Asụsụ ekwentị</string>
     <string name="settings_language_machine">Igwe sụgharịrị ya, nyere aka melite ya na GitHub</string>
@@ -231,7 +231,7 @@
     <string name="rel_calendar_on">Ịdọ aka ntị tupu nzukọ, ihe a ga-eme mgbe ya gasịrị</string>
     <string name="rel_calendar_off">Ọ bụghị ihe dị mkpa: pịa maka ịdọ aka ntị nzukọ na ihe a ga-eme</string>
     <string name="rel_quiet_hours">Awa udo</string>
-    <string name="rel_quiet_body">Agent gị agaghị ewetara gị ihe n\'onwe ya n\'awa ndị a. Ncheta ị debere maka oge ka na-ada.</string>
+    <string name="rel_quiet_body">N\'ime awa ndị a ngwa ahụ na-ejide ihe ncheta, edemede, omume, ntunye igbe mbata, nsonaazụ oge niile yana ọkwa nlele. Na Ka ngwa ngwa site, ngwa ngwa ihe ka na-apụ; na mechie ihe niile, gụnyere ngwa ngwa, ha na-echere ka windo kwụsị. Android Adịla nsogbu na mkpokọta ịgbachi nkịtị bụ ntọala dị iche iche.</string>
     <string name="rel_off">Emechiri</string>
     <string name="rel_quiet_range">%1$s ruo %2$s</string>
     <string name="rel_samsung_title">Na Samsung, na nke a:</string>

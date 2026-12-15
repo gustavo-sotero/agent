@@ -316,6 +316,11 @@
     <string name="share_play">Dlala</string>
     <string name="svc_reminder_rings">Kukhala %1$s s</string>
     <string name="svc_reminder_every">njalo %1$d min</string>
-    <string name="svc_reminder_dnd">Kudlula Ungaphazamisi kanye namahora athulile</string>
+    <string name="svc_reminder_dnd">Ukunqamula amahora okuthula kanye Nokuthula okuphelele (idinga ukufinyelela kokuthi Ungaphazamisi)</string>
     <string name="svc_reminder_stream_full">Idlala kusiteshi se-alamu ngevolumu ephezulu yocingo.</string>
+    <string name="svc_reminder_quiet_only">Okuphuthumayo kuvumela kuphela ukuthi kudlule amahora okuthula ohlelo lokusebenza, lapho okuphuthumayo kuvunyelwe.</string>
+    <string name="svc_reminder_non_insistent">Izikhumbuzi ezithambile nezivamile azilokothi zephule okuthi Ungaphazamisi noma Ukuthula okuphelele.</string>
+    <string name="svc_reminder_dnd_label_quiet">Dlulisa amahora okuthula kanye nokuthula okuphelele</string>
+    <string name="svc_reminder_dnd_label_total">Phumula ukuthula okuphelele</string>
+    <string name="svc_reminder_dnd_help">Idinga ukufinyelela kokuthi Ungaphazamisi futhi impendulo ephelele isethwe ukuze ithi Yebo. Isihlungi esijwayelekile siyabuyiselwa uma iringi iphela.</string>
 </resources>

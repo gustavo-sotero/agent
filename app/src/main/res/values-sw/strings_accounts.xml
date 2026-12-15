@@ -307,6 +307,11 @@
     <string name="share_play">Cheza</string>
     <string name="svc_reminder_rings">Inalia %1$s s</string>
     <string name="svc_reminder_every">kila dakika %1$d</string>
-    <string name="svc_reminder_dnd">Inavuka Usinisumbue na saa za utulivu</string>
+    <string name="svc_reminder_dnd">Muda wa saa za utulivu na Kimya Jumla (inahitaji ufikiaji wa Usinisumbue)</string>
     <string name="svc_reminder_stream_full">Huchezwa kwenye mkondo wa kengele kwa sauti ya juu zaidi ya simu.</string>
+    <string name="svc_reminder_quiet_only">Haraka huruhusu tu kupita saa za utulivu za programu, wakati dharura inaruhusiwa.</string>
+    <string name="svc_reminder_non_insistent">Vikumbusho vya upole na vya kawaida havivunji Usinisumbue au Kimya Kamili.</string>
+    <string name="svc_reminder_dnd_label_quiet">Vunja saa za utulivu na ukimya kamili</string>
+    <string name="svc_reminder_dnd_label_total">Vunja ukimya kamili</string>
+    <string name="svc_reminder_dnd_help">Inahitaji ufikiaji wa Usisumbue na jibu la Jumla la ukimya limewekwa kuwa Ndiyo. Kichujio cha kawaida kinarejeshwa wakati pete inaisha.</string>
 </resources>

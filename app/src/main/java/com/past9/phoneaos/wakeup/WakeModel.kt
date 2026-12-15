@@ -83,12 +83,6 @@ object WakeRules {
         else -> 0xFF8A5100L
     }
 
-    fun label(severity: String): String = when (severity) {
-        "critical" -> "Critical"
-        "heads_up" -> "Heads-up"
-        else -> "Urgent"
-    }
-
     fun rank(severity: String): Int = when (severity) { "critical" -> 3; "urgent" -> 2; else -> 1 }
 
     /**
@@ -129,7 +123,6 @@ object WakeRules {
         return if (start < end) minute in start until end else minute >= start || minute < end
     }
 
-    fun shownTitle(w: Wake): String = if (w.cancelled && !w.title.startsWith("Cancelled: ")) "Cancelled: ${w.title}" else w.title
 }
 
 internal fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).takeIf { s -> s.isNotBlank() } }

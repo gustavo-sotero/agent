@@ -139,7 +139,7 @@ class ScheduleCreateTool(private val dao: TriggerDao, private val onChange: susp
             "reminder_tries" to int("Attempts before it stops, 1-10"),
             "reminder_every_min" to int("Minutes between attempts, 1-60"),
             "reminder_ring_seconds" to int("How long one insistent ring plays, 1-120"),
-            "urgent" to bool("Ring through quiet hours and Do Not Disturb")))
+            "urgent" to bool("Pass the app's quiet hours only in Let urgent through mode; an insistent urgent routine reminder can break Do Not Disturb with access and the Total silence answer on")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val kind = input.optString("kind")
         val spec = input.optString("spec").trim()
@@ -198,7 +198,7 @@ class ScheduleUpdateTool(private val dao: TriggerDao, private val onChange: susp
             "reminder_tries" to int("Attempts before it stops, 1-10"),
             "reminder_every_min" to int("Minutes between attempts, 1-60"),
             "reminder_ring_seconds" to int("How long one insistent ring plays, 1-120"),
-            "urgent" to bool("Ring through quiet hours and Do Not Disturb")))
+            "urgent" to bool("Pass the app's quiet hours only in Let urgent through mode; an insistent urgent routine reminder can break Do Not Disturb with access and the Total silence answer on")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val t = dao.get(input.getLong("id")) ?: return "No such routine"
         val kind = input.optString("kind").ifBlank { t.kind }

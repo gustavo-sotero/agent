@@ -319,6 +319,11 @@
     <string name="share_play">Lecture</string>
     <string name="svc_reminder_rings">Sonne %1$s s</string>
     <string name="svc_reminder_every">toutes les %1$d min</string>
-    <string name="svc_reminder_dnd">Traverse Ne pas déranger et les heures calmes</string>
+    <string name="svc_reminder_dnd">Traverse les heures calmes et le silence total (nécessite un accès Ne pas déranger)</string>
     <string name="svc_reminder_stream_full">Diffusé sur le canal dalarme au volume maximal du téléphone.</string>
+    <string name="svc_reminder_quiet_only">Urgent ne lui permet de passer que les heures calmes de l\'application, lorsque l\'urgence est autorisée.</string>
+    <string name="svc_reminder_non_insistent">Les rappels doux et normaux ne rompent jamais le mode Ne pas déranger ou le silence total.</string>
+    <string name="svc_reminder_dnd_label_quiet">Brisez les heures calmes et le silence total</string>
+    <string name="svc_reminder_dnd_label_total">Briser le silence total</string>
+    <string name="svc_reminder_dnd_help">Nécessite un accès Ne pas déranger et la réponse Silence total définie sur Oui. Le filtre normal est restauré à la fin de la sonnerie.</string>
 </resources>

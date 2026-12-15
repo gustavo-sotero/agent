@@ -685,4 +685,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Фоновый экран</string>
+    <string name="screen_setup_title">Фоновый экран требует настройки</string>
+    <string name="screen_setup_notice_body">%1$s хотел использовать приложение в фоновом режиме. Нажмите, чтобы увидеть шаги.</string>
+    <string name="screen_default_agent">Ваш агент</string>
+    <string name="screen_unknown_app">приложение</string>
+    <string name="screen_working">Работаю</string>
+    <string name="screen_using_title">%1$s использует %2$s в фоновом режиме</string>
+    <string name="screen_stopped_title">Фоновый экран остановлен</string>
+    <string name="screen_taken_over_title">У тебя это есть</string>
+    <string name="screen_stopped_text">%1$s больше ничего не сможет там сделать, пока вы этого не разрешите.</string>
+    <string name="screen_tap_watch">Нажмите, чтобы посмотреть или взять на себя управление</string>
+    <string name="screen_action_allow">Разрешить еще раз</string>
+    <string name="screen_action_stop">Стоп</string>
+    <string name="screen_action_give">Верните агенту</string>
+    <string name="screen_action_take">Возьмите на себя</string>
+    <string name="screen_action_watch">Смотреть</string>
+    <string name="screen_reason_shizuku_not_allowed">Сидзуку пока не разрешен доступ к этому приложению.</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku устанавливается, но не запускается (останавливается при перезагрузке телефона)</string>
+    <string name="screen_reason_not_set_up">оно еще не настроено на этом телефоне</string>
+    <string name="android_intent_open_title">Нажмите, чтобы открыть %1$s</string>
+    <string name="android_intent_open_fallback">это</string>
+    <string name="places_action_help_remind">Отправляет уведомление только тогда, когда вы приезжаете или уходите. Он не создает задачи или пробуждения.</string>
+    <string name="places_action_help_task">Создает задачу, которую необходимо выполнить прямо сейчас, не чаще одного раза в день.</string>
+    <string name="places_action_help_wake">Планирует пробуждение в этот момент.</string>
 </resources>

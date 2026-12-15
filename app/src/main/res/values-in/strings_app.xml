@@ -19,7 +19,7 @@
     <string name="main_same_as_agent">Sama seperti agen Anda</string>
     <string name="main_search_failed">Pencarian gagal: %1$s</string>
     <string name="main_signin_not_finished">Proses masuk belum selesai. Ketuk Masuk untuk mencoba lagi.</string>
-    <string name="main_style_sub">Warna dan pendamping</string>
+    <string name="main_style_sub">Warna dan maskot</string>
     <string name="main_style_title">Jadikan milik Anda</string>
     <string name="main_testnotify_body">Beginilah tampilan pesan saya di ponsel Anda.</string>
     <string name="main_testnotify_title">Mengecek</string>
@@ -131,10 +131,9 @@
     <string name="tasks_urgent">Mendesak</string>
     <string name="rel_fullscreen">Pengingat layar penuh</string>
     <string name="rel_dnd">Akses Jangan ganggu</string>
-    <string name="rel_dnd_lift_on">Berbunyi juga dalam hening total</string>
-    <string name="rel_dnd_lift_off">Hanya di tempat sistem mengizinkan</string>
     <string name="rel_test_reminder">Uji pengingat sekarang</string>
     <string name="rel_test_task">Pengingat uji</string>
     <string name="date_today">Hari ini</string>
     <string name="date_yesterday">Kemarin</string>
+    <string name="svc_plain_title">Agen</string>
 </resources>

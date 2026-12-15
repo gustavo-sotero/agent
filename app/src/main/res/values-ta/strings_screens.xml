@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">பின்னணி திரை</string>
+    <string name="screen_setup_title">பின்னணி திரை அமைக்க வேண்டும்</string>
+    <string name="screen_setup_notice_body">%1$s பின்னணியில் பயன்பாட்டைப் பயன்படுத்த விரும்புகிறது. படிகளுக்கு தட்டவும்.</string>
+    <string name="screen_default_agent">உங்கள் முகவர்</string>
+    <string name="screen_unknown_app">ஒரு பயன்பாடு</string>
+    <string name="screen_working">வேலை</string>
+    <string name="screen_using_title">%1$s பின்னணியில் %2$s ஐப் பயன்படுத்துகிறது</string>
+    <string name="screen_stopped_title">பின்னணி திரை நிறுத்தப்பட்டது</string>
+    <string name="screen_taken_over_title">உங்களிடம் உள்ளது</string>
+    <string name="screen_stopped_text">நீங்கள் அனுமதிக்கும் வரை %1$s அங்கு எதுவும் செய்ய முடியாது</string>
+    <string name="screen_tap_watch">பார்க்க அல்லது பொறுப்பேற்க தட்டவும்</string>
+    <string name="screen_action_allow">மீண்டும் அனுமதிக்கவும்</string>
+    <string name="screen_action_stop">நிறுத்து</string>
+    <string name="screen_action_give">ஏஜெண்டிடம் திருப்பிக் கொடுங்கள்</string>
+    <string name="screen_action_take">எடுத்துக் கொள்ளுங்கள்</string>
+    <string name="screen_action_watch">பார்க்கவும்</string>
+    <string name="screen_reason_shizuku_not_allowed">இந்த பயன்பாட்டிற்கு ஷிசுகு இன்னும் அனுமதிக்கப்படவில்லை</string>
+    <string name="screen_reason_shizuku_not_started">Shizku நிறுவப்பட்டது ஆனால் தொடங்கப்படவில்லை (தொலைபேசி மறுதொடக்கம் செய்யும்போது அது நின்றுவிடும்)</string>
+    <string name="screen_reason_not_set_up">இது இன்னும் இந்த மொபைலில் அமைக்கப்படவில்லை</string>
+    <string name="android_intent_open_title">%1$sஐத் திறக்க தட்டவும்</string>
+    <string name="android_intent_open_fallback">அது</string>
+    <string name="places_action_help_remind">நீங்கள் வரும்போது அல்லது வெளியேறும்போது மட்டுமே அறிவிப்பை அனுப்பும். இது ஒரு பணியை அல்லது விழிப்புணர்வை உருவாக்காது.</string>
+    <string name="places_action_help_task">ஒரு நாளைக்கு ஒரு முறையாவது, சரியான நேரத்தில் ஒரு பணியை உருவாக்குகிறது.</string>
+    <string name="places_action_help_wake">அந்த நேரத்தில் எழுந்திருக்க திட்டமிடுகிறது.</string>
 </resources>

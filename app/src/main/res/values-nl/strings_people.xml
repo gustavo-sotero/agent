@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Een boek over het kweken van kruiden, of een waardebon voor het tuincentrum</string>
     <string name="person_gift_occasion">Waarvoor</string>
     <string name="person_gift_occasion_hint">Verjaardag, Kerstmis, gewoon zomaar</string>
+    <string name="people_channel_name">Mensen</string>
+    <string name="people_reminder_today">%1$s: %2$s vandaag</string>
+    <string name="people_reminder_on">%1$s: %2$s op %3$s %4$s</string>
+    <string name="people_reminder_missed">Terwijl de telefoon uitstond.</string>
+    <string name="people_reminder_upcoming">Er komt een belangrijke datum aan.</string>
+    <string name="people_reminder_today_line">Het is vandaag.</string>
+    <string name="people_reminder_tomorrow">Het is morgen.</string>
+    <string name="people_reminder_in_days">Over %1$d-dagen.</string>
+    <string name="people_reminder_gifts">Cadeau-ideeën: %1$s</string>
+    <string name="people_reminder_no_gifts">Nog geen cadeau-ideeën. Tik om er een toe te voegen.</string>
 </resources>

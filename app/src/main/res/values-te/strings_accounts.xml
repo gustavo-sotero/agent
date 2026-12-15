@@ -316,6 +316,11 @@
     <string name="share_play">ప్లే</string>
     <string name="svc_reminder_rings">%1$s సెకన్లు మోగుతుంది</string>
     <string name="svc_reminder_every">ప్రతి %1$d నిమిషానికి</string>
-    <string name="svc_reminder_dnd">భంగపరచవద్దు మరియు నిశ్శబ్ద సమయాలను దాటుతుంది</string>
+    <string name="svc_reminder_dnd">నిశ్శబ్ద గంటలు మరియు పూర్తి నిశ్శబ్దం (యాక్సెస్‌కు అంతరాయం కలిగించవద్దు)</string>
     <string name="svc_reminder_stream_full">ఫోన్ గరిష్ఠ వాల్యూమ్‌లో అలారం స్ట్రీమ్‌లో ప్లే అవుతుంది.</string>
+    <string name="svc_reminder_quiet_only">అత్యవసరం అనేది అత్యవసరం అనుమతించబడినప్పుడు మాత్రమే యాప్ యొక్క నిశ్శబ్ద సమయాలను దాటడానికి అనుమతిస్తుంది.</string>
+    <string name="svc_reminder_non_insistent">సున్నితమైన మరియు సాధారణ రిమైండర్‌లు ఎప్పుడూ అంతరాయం కలిగించవద్దు లేదా పూర్తి నిశ్శబ్దాన్ని విచ్ఛిన్నం చేయవు.</string>
+    <string name="svc_reminder_dnd_label_quiet">నిశ్శబ్ద గంటలు మరియు పూర్తి నిశ్శబ్దం నుండి విరామం తీసుకోండి</string>
+    <string name="svc_reminder_dnd_label_total">పూర్తి నిశ్శబ్దాన్ని ఛేదించండి</string>
+    <string name="svc_reminder_dnd_help">నీడ్స్ డోంట్ డిస్టర్బ్ యాక్సెస్ మరియు టోటల్ సైలెన్స్ సమాధానం అవును అని సెట్ చేయబడింది. రింగ్ ముగిసినప్పుడు సాధారణ ఫిల్టర్ పునరుద్ధరించబడుతుంది.</string>
 </resources>

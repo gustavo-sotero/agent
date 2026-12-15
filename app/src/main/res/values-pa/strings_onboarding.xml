@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">ਤੁਹਾਨੂੰ ਮਿਲ ਕੇ ਖੁਸ਼ੀ ਹੋਈ, %1$s। ਮੈਂ %2$s ਹਾਂ।</string>
     <string name="onb_nice_to_meet">ਤੁਹਾਨੂੰ ਮਿਲ ਕੇ ਖੁਸ਼ੀ ਹੋਈ, %1$s।</string>
     <string name="onb_style_eyebrow">ਇਸਨੂੰ ਆਪਣਾ ਬਣਾਓ</string>
-    <string name="onb_style_title">ਆਪਣਾ ਰੰਗ ਅਤੇ ਆਪਣਾ ਸਾਥੀ ਚੁਣੋ</string>
+    <string name="onb_style_title">ਆਪਣਾ ਰੰਗ ਅਤੇ ਆਪਣਾ ਮਾਸਕੋਟ ਚੁਣੋ</string>
     <string name="onb_looks_good">ਵਧੀਆ ਲੱਗ ਰਿਹਾ ਹੈ</string>
     <string name="onb_preview_status">ਬ੍ਰਾਊਜ਼ ਕਰ ਰਿਹਾ ਹੈ · 2 ਸਹਾਇਕ</string>
     <string name="onb_preview_user_msg">ਮੈਨੂੰ ਕੰਮ ਦੇ ਨੇੜੇ ਇੱਕ ਸ਼ਾਂਤ ਕੈਫ਼ੇ ਲੱਭ ਕੇ ਦਿਓ</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">ਮਨਜ਼ੂਰ ਕਰਨ ਲਈ ਦਬਾਈ ਰੱਖੋ</string>
     <string name="onb_your_colour">ਤੁਹਾਡਾ ਰੰਗ</string>
     <string name="onb_selected">%1$s, ਚੁਣਿਆ ਗਿਆ</string>
-    <string name="onb_your_sidekick">ਤੁਹਾਡਾ ਸਾਥੀ</string>
+    <string name="onb_your_sidekick">ਤੁਹਾਡਾ ਮਾਸਕੌਟ</string>
     <string name="onb_power_eyebrow">ਪਾਵਰ</string>
     <string name="onb_power_title">ਤੁਸੀਂ ਆਪਣੇ ਏਜੰਟ ਨੂੰ ਕਿਵੇਂ ਚਲਾਉਣਾ ਚਾਹੁੰਦੇ ਹੋ?</string>
     <string name="onb_power_line">ਤੁਹਾਡਾ ਏਜੰਟ ਉਸ Ai ਨਾਲ ਸੋਚਦਾ ਹੈ ਜਿਸਦਾ ਤੁਸੀਂ ਪਹਿਲਾਂ ਹੀ ਭੁਗਤਾਨ ਕਰਦੇ ਹੋ। ਤੁਸੀਂ ਕਦੇ ਵੀ ਬਦਲ ਸਕਦੇ ਹੋ।</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">ਸੈੱਟ ਨਹੀਂ</string>
     <string name="settings_pin_home">%1$s ਨੂੰ ਆਪਣੀ ਹੋਮ ਸਕ੍ਰੀਨ \'ਤੇ ਰੱਖੋ</string>
     <string name="settings_pin_home_sub">%1$s ਦੇ ਨਾਂ ਅਤੇ ਚਿਹਰੇ ਵਾਲਾ ਆਈਕਨ</string>
-    <string name="settings_style">ਰੰਗ ਅਤੇ ਸਾਥੀ</string>
+    <string name="settings_style">ਰੰਗ ਅਤੇ ਮਾਸਕੌਟ</string>
     <string name="settings_language">ਭਾਸ਼ਾ</string>
     <string name="settings_language_phone">ਫ਼ੋਨ ਦੀ ਭਾਸ਼ਾ</string>
     <string name="settings_language_machine">ਮਸ਼ੀਨੀ ਅਨੁਵਾਦ, GitHub ਉੱਤੇ ਇਸਨੂੰ ਸੁਧਾਰਨ ਵਿੱਚ ਮਦਦ ਕਰੋ</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">ਮੀਟਿੰਗਾਂ ਤੋਂ ਪਹਿਲਾਂ ਸੂਚਨਾ, ਬਾਅਦ ਵਿੱਚ ਐਕਸ਼ਨ ਆਈਟਮਾਂ</string>
     <string name="rel_calendar_off">ਵਿਕਲਪਿਕ: ਮੀਟਿੰਗ ਦੀ ਸੂਚਨਾ ਅਤੇ ਐਕਸ਼ਨ ਆਈਟਮਾਂ ਲਈ ਟੈਪ ਕਰੋ</string>
     <string name="rel_quiet_hours">ਸ਼ਾਂਤ ਘੰਟੇ</string>
-    <string name="rel_quiet_body">ਇਨ੍ਹਾਂ ਘੰਟਿਆਂ ਵਿੱਚ ਤੁਹਾਡਾ ਏਜੰਟ ਆਪੇ ਕੁਝ ਨਹੀਂ ਚੁੱਕੇਗਾ। ਤੁਹਾਡੇ ਸਮੇਂ ਲਈ ਸੈੱਟ ਕੀਤੇ ਰਿਮਾਈਂਡਰ ਫਿਰ ਵੀ ਵੱਜਦੇ ਹਨ।</string>
+    <string name="rel_quiet_body">ਇਹਨਾਂ ਘੰਟਿਆਂ ਦੌਰਾਨ ਐਪ ਰੀਮਾਈਂਡਰ, ਵੇਕ-ਅੱਪ, ਆਦਤਾਂ, ਇਨਬਾਕਸ ਟ੍ਰਾਈਜ, ਰੁਟੀਨ ਨਤੀਜੇ ਅਤੇ ਵਾਚਰ ਨੋਟਿਸ ਰੱਖਦਾ ਹੈ। Let urgent through ਵਿੱਚ, ਜ਼ਰੂਰੀ ਚੀਜ਼ਾਂ ਅਜੇ ਵੀ ਬੰਦ ਹੁੰਦੀਆਂ ਹਨ; ਸਭ ਕੁਝ ਚੁੱਪ ਵਿੱਚ, ਜ਼ਰੂਰੀ ਸਮੇਤ, ਉਹ ਵਿੰਡੋ ਦੇ ਖਤਮ ਹੋਣ ਦੀ ਉਡੀਕ ਕਰਦੇ ਹਨ। Android Do Not Disturb ਅਤੇ ਕੁੱਲ ਚੁੱਪ ਵੱਖਰੀਆਂ ਸੈਟਿੰਗਾਂ ਹਨ।</string>
     <string name="rel_off">ਬੰਦ</string>
     <string name="rel_quiet_range">%1$s ਤੋਂ %2$s</string>
     <string name="rel_samsung_title">Samsung \'ਤੇ, ਇਹ ਵੀ:</string>

@@ -646,4 +646,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Bakgrundsskärm</string>
+    <string name="screen_setup_title">Bakgrundsskärmen behöver konfigureras</string>
+    <string name="screen_setup_notice_body">%1$s ville använda en app i bakgrunden. Tryck för stegen.</string>
+    <string name="screen_default_agent">Din agent</string>
+    <string name="screen_unknown_app">en app</string>
+    <string name="screen_working">Arbetar</string>
+    <string name="screen_using_title">%1$s använder %2$s i bakgrunden</string>
+    <string name="screen_stopped_title">Bakgrundsskärmen stoppade</string>
+    <string name="screen_taken_over_title">Du har det</string>
+    <string name="screen_stopped_text">%1$s kan inte göra något mer där förrän du tillåter det</string>
+    <string name="screen_tap_watch">Tryck för att titta eller ta över</string>
+    <string name="screen_action_allow">Tillåt igen</string>
+    <string name="screen_action_stop">Sluta</string>
+    <string name="screen_action_give">Ge tillbaka till agenten</string>
+    <string name="screen_action_take">Ta över</string>
+    <string name="screen_action_watch">Titta</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku har inte tillåtits för denna app ännu</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku är installerad men inte startad (den slutar när telefonen startar om)</string>
+    <string name="screen_reason_not_set_up">det har inte konfigurerats på den här telefonen ännu</string>
+    <string name="android_intent_open_title">Tryck för att öppna %1$s</string>
+    <string name="android_intent_open_fallback">det</string>
+    <string name="places_action_help_remind">Skickar bara ett meddelande när du kommer eller går. Det skapar inte en uppgift eller väckning.</string>
+    <string name="places_action_help_task">Skapar en uppgift förfallo just då, högst en gång om dagen.</string>
+    <string name="places_action_help_wake">Schemalägger en väckning i det ögonblicket.</string>
 </resources>

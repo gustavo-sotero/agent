@@ -297,6 +297,11 @@
     <string name="share_play">播放</string>
     <string name="svc_reminder_rings">响铃 %1$s 秒</string>
     <string name="svc_reminder_every">每 %1$d 分钟</string>
-    <string name="svc_reminder_dnd">可穿透勿扰模式和安静时段</string>
+    <string name="svc_reminder_dnd">打破安静时间和完全沉默（需要“请勿打扰”访问权限）</string>
     <string name="svc_reminder_stream_full">以手机最高音量在闹钟声道播放。</string>
+    <string name="svc_reminder_quiet_only">仅当允许紧急情况通过时，紧急情况才会让它度过应用程序的安静时间。</string>
+    <string name="svc_reminder_non_insistent">温和而正常的提醒永远不会打破请勿打扰或完全安静。</string>
+    <string name="svc_reminder_dnd_label_quiet">突破安静的时间和完全的沉默</string>
+    <string name="svc_reminder_dnd_label_total">突破彻底的沉默</string>
+    <string name="svc_reminder_dnd_help">需要“请勿打扰”访问权限并将“完全静音”答案设置为“是”。当环结束时，恢复正常过滤器。</string>
 </resources>

@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -30,13 +31,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.R
 import com.past9.phoneaos.triggers.QuietHours
+import com.past9.phoneaos.triggers.QuietMode
 import com.past9.phoneaos.ui.AgentSheet
 import com.past9.phoneaos.ui.MinTarget
 import com.past9.phoneaos.ui.SheetHead
@@ -50,6 +55,7 @@ data class QuietHoursDraft(
     val enabled: Boolean,
     val start: LocalTime,
     val end: LocalTime,
+    val mode: QuietMode = QuietMode.URGENT,
 ) {
     val valid: Boolean get() = !enabled || start != end
 
@@ -57,7 +63,8 @@ data class QuietHoursDraft(
         if (enabled) QuietHours(start, end) else QuietHours(LocalTime.MIDNIGHT, LocalTime.MIDNIGHT)
 
     companion object {
-        fun of(quiet: QuietHours) = QuietHoursDraft(quiet.start != quiet.end, quiet.start, quiet.end)
+        fun of(quiet: QuietHours, mode: QuietMode = QuietMode.URGENT) =
+            QuietHoursDraft(quiet.start != quiet.end, quiet.start, quiet.end, mode)
     }
 }
 
@@ -78,15 +85,17 @@ private fun clock(time: LocalTime): String = String.format(Locale.ROOT, "%02d:%0
 @Composable
 internal fun QuietHoursEditor(
     initial: QuietHours,
-    onSave: suspend (QuietHours) -> QuietHoursSaveResult,
+    initialMode: QuietMode = QuietMode.URGENT,
+    onSave: suspend (QuietHours, QuietMode) -> QuietHoursSaveResult,
     onRetryRearm: suspend () -> QuietHoursSaveResult,
 ) {
-    val startDraft = remember(initial) { QuietHoursDraft.of(initial) }
+    val startDraft = remember(initial, initialMode) { QuietHoursDraft.of(initial, initialMode) }
     var enabled by rememberSaveable(initial) { mutableStateOf(startDraft.enabled) }
     var startHour by rememberSaveable(initial) { mutableStateOf(startDraft.start.hour) }
     var startMinute by rememberSaveable(initial) { mutableStateOf(startDraft.start.minute) }
     var endHour by rememberSaveable(initial) { mutableStateOf(startDraft.end.hour) }
     var endMinute by rememberSaveable(initial) { mutableStateOf(startDraft.end.minute) }
+    var mode by rememberSaveable(initial, initialMode) { mutableStateOf(startDraft.mode) }
     var pickingStart by remember { mutableStateOf(false) }
     var pickingEnd by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -94,7 +103,7 @@ internal fun QuietHoursEditor(
     val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
 
-    val draft = QuietHoursDraft(enabled, LocalTime.of(startHour, startMinute), LocalTime.of(endHour, endMinute))
+    val draft = QuietHoursDraft(enabled, LocalTime.of(startHour, startMinute), LocalTime.of(endHour, endMinute), mode)
     val summary = "${clock(draft.start)}\u2013${clock(draft.end)}"
     val equalError = !draft.valid
 
@@ -136,6 +145,39 @@ internal fun QuietHoursEditor(
                 modifier = Modifier.padding(top = 6.dp).testTag("quiet-error"),
             )
         }
+        Spacer(Modifier.height(10.dp))
+        val modeAlpha = if (enabled) 1f else 0.45f
+        Text(
+            stringResource(R.string.rel_quiet_mode_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = cs.onSurfaceVariant.copy(alpha = modeAlpha),
+        )
+        Column(Modifier.fillMaxWidth().alpha(modeAlpha)) {
+            FilterChip(
+                selected = draft.mode == QuietMode.URGENT,
+                onClick = { mode = QuietMode.URGENT; result = null },
+                enabled = enabled,
+                label = { Text(stringResource(R.string.rel_quiet_mode_urgent)) },
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                    .semantics { role = Role.RadioButton }
+                    .testTag("quiet-mode-urgent"),
+            )
+            FilterChip(
+                selected = draft.mode == QuietMode.ALL,
+                onClick = { mode = QuietMode.ALL; result = null },
+                enabled = enabled,
+                label = { Text(stringResource(R.string.rel_quiet_mode_all)) },
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                    .semantics { role = Role.RadioButton }
+                    .testTag("quiet-mode-all"),
+            )
+        }
+        Text(
+            stringResource(R.string.rel_quiet_mode_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
         val failed = result
         if (failed is QuietHoursSaveResult.StorageFailed) Text(
             stringResource(R.string.rel_quiet_storage_failed), style = MaterialTheme.typography.bodySmall, color = cs.error,
@@ -169,7 +211,7 @@ internal fun QuietHoursEditor(
                 busy = true
                 result = null
                 scope.launch {
-                    result = onSave(draft.toQuietHours())
+                    result = onSave(draft.toQuietHours(), draft.mode)
                     busy = false
                 }
             },

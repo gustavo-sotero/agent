@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Isikrini sangemuva</string>
+    <string name="screen_setup_title">Isikrini sangemuva sidinga ukusethwa</string>
+    <string name="screen_setup_notice_body">I-%1$s ibifuna ukusebenzisa uhlelo lokusebenza ngemuva. Thepha ukuze uthole izinyathelo.</string>
+    <string name="screen_default_agent">I-ejenti yakho</string>
+    <string name="screen_unknown_app">uhlelo lokusebenza</string>
+    <string name="screen_working">Iyasebenza</string>
+    <string name="screen_using_title">I-%1$s isebenzisa i-%2$s ngemuva</string>
+    <string name="screen_stopped_title">Isikrini sangemuva simisiwe</string>
+    <string name="screen_taken_over_title">Unayo</string>
+    <string name="screen_stopped_text">I-%1$s akukho okunye engakwenza lapho uze uyivumele</string>
+    <string name="screen_tap_watch">Thepha ukuze ubuke noma uthathe izintambo</string>
+    <string name="screen_action_allow">Vumela futhi</string>
+    <string name="screen_action_stop">Yima</string>
+    <string name="screen_action_give">Buyisela kumenzeli</string>
+    <string name="screen_action_take">Thatha izintambo</string>
+    <string name="screen_action_watch">Buka</string>
+    <string name="screen_reason_shizuku_not_allowed">U-Shizuku akakavunyelwa kulolu hlelo lokusebenza okwamanje</string>
+    <string name="screen_reason_shizuku_not_started">I-Shizuku ifakiwe kodwa ayiqaliwe (iyama lapho ifoni iqala kabusha)</string>
+    <string name="screen_reason_not_set_up">ayikasethwa kule foni</string>
+    <string name="android_intent_open_title">Thepha ukuze uvule i-%1$s</string>
+    <string name="android_intent_open_fallback">yona</string>
+    <string name="places_action_help_remind">Ithumela isaziso kuphela uma ufika noma uhamba. Ayidali umsebenzi noma ukuvuka.</string>
+    <string name="places_action_help_task">Idala umsebenzi okufanele uwenze ngaleso sikhathi, okungenani kanye ngosuku.</string>
+    <string name="places_action_help_wake">Ihlela ukuvuka ngaleso sikhathi.</string>
 </resources>

@@ -6,7 +6,7 @@ import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
 import com.past9.phoneaos.wakeup.Ringing
 import com.past9.phoneaos.wakeup.WakeHub
-import com.past9.phoneaos.wakeup.WakeRules
+import com.past9.phoneaos.wakeup.wakeShownTitle
 import com.past9.phoneaos.wearproto.RelayResult
 import com.past9.phoneaos.wearproto.RingAnswer
 import com.past9.phoneaos.wearproto.RingItem
@@ -26,14 +26,14 @@ object WatchRingRelay {
     @Volatile private var lastSent: ByteArray? = null
 
     /** Wakes that ring on the phone now, as the watch is told of them. */
-    fun items(list: List<Ringing>): List<RingItem> =
-        list.map { r -> RingItem(r.wake.id, RingKind.WAKE, r.wake.severity, WakeRules.shownTitle(r.wake), r.wake.whatToDo, r.sound, r.wake.link) }
+    fun items(context: Context, list: List<Ringing>): List<RingItem> =
+        list.map { r -> RingItem(r.wake.id, RingKind.WAKE, r.wake.severity, wakeShownTitle(context, r.wake), r.wake.whatToDo, r.sound, r.wake.link) }
 
     /** Publish again even when nothing changed (a watch just opened and may have missed the last item). */
     fun republish() { lastSent = null }
 
     fun push(context: Context, list: List<Ringing>) {
-        val bytes = RingWire.items(items(list))
+        val bytes = RingWire.items(items(context, list))
         if (lastSent?.contentEquals(bytes) == true) return
         lastSent = bytes
         // Urgent: a ring must reach the wrist at once, and an empty list must stop one at once.

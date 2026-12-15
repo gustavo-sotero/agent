@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Encantat de conèixer-te, %1$s. Sóc %2$s.</string>
     <string name="onb_nice_to_meet">Encantat de conèixer-te, %1$s.</string>
     <string name="onb_style_eyebrow">Fes-lo teu</string>
-    <string name="onb_style_title">Tria el teu color i el teu company</string>
+    <string name="onb_style_title">Tria el teu color i la teva mascota</string>
     <string name="onb_looks_good">Té bona pinta</string>
     <string name="onb_preview_status">Navegant · 2 ajudants</string>
     <string name="onb_preview_user_msg">Troba\'m una cafeteria tranquil·la a prop de la feina</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Mantén premut per aprovar</string>
     <string name="onb_your_colour">EL TEU COLOR</string>
     <string name="onb_selected">%1$s, seleccionat</string>
-    <string name="onb_your_sidekick">EL TEU COMPANY</string>
+    <string name="onb_your_sidekick">LA TEVA MASCOTA</string>
     <string name="onb_power_eyebrow">Motor</string>
     <string name="onb_power_title">Com vols alimentar el teu agent?</string>
     <string name="onb_power_line">El teu agent pensa amb una IA que ja pagues. Pots canviar quan vulguis.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Sense definir</string>
     <string name="settings_pin_home">Posa %1$s a la pantalla d\'inici</string>
     <string name="settings_pin_home_sub">Una icona amb el nom i la cara de %1$s</string>
-    <string name="settings_style">Color i company</string>
+    <string name="settings_style">Color i mascota</string>
     <string name="settings_language">Idioma</string>
     <string name="settings_language_phone">Idioma del telèfon</string>
     <string name="settings_language_machine">Traducció automàtica, ajuda a millorar-la a GitHub</string>
@@ -233,7 +233,7 @@
     <string name="rel_calendar_on">Un avís abans de les reunions, tasques pendents després</string>
     <string name="rel_calendar_off">Opcional: toca per a avisos de reunions i tasques pendents</string>
     <string name="rel_quiet_hours">Hores de silenci</string>
-    <string name="rel_quiet_body">El teu agent no et dirà res per iniciativa pròpia en aquestes hores. Els recordatoris que has fixat per a una hora continuen sonant.</string>
+    <string name="rel_quiet_body">Durant aquestes hores, l\'aplicació reté recordatoris, despertars, hàbits, triatge de la safata d\'entrada, resultats rutinaris i avisos dels observadors. A Deixa passar urgent, els articles urgents encara surten; a Silenci tot, fins i tot urgent, esperen que s\'acabi la finestra. Android No Molestis i Silenci total són configuracions independents.</string>
     <string name="rel_off">Desactivat</string>
     <string name="rel_quiet_range">De %1$s a %2$s</string>
     <string name="rel_samsung_title">En un Samsung, també:</string>

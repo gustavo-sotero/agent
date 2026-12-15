@@ -61,7 +61,7 @@ import com.past9.phoneaos.habits.HabitMark
 import com.past9.phoneaos.habits.HabitPlan
 import com.past9.phoneaos.habits.HabitSchedule
 import com.past9.phoneaos.system.TimeText
-import com.past9.phoneaos.triggers.QuietHours
+import com.past9.phoneaos.triggers.QuietState
 import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.AppSheet
 import com.past9.phoneaos.ui.ChoiceChips
@@ -99,7 +99,7 @@ fun HabitsScreen(
     bottomPadding: Dp = 120.dp,
     startTab: Int = 0,
     today: LocalDate = LocalDate.now(),
-    quiet: QuietHours = QuietHours(),
+    quiet: QuietState = QuietState(),
     /** Still reading the first page: say so instead of "no habits" or "nothing today". */
     loading: Boolean = false,
 ) {
@@ -531,7 +531,7 @@ fun HabitDetailSheet(
 
 /** Create or change one habit; no free-form copy, only the fields the model also uses. */
 @Composable
-fun HabitEditor(existing: HabitRow?, onSave: (HabitRow) -> Unit, onDismiss: () -> Unit, quiet: QuietHours = QuietHours()) {
+fun HabitEditor(existing: HabitRow?, onSave: (HabitRow) -> Unit, onDismiss: () -> Unit, quiet: QuietState = QuietState()) {
     var title by rememberSaveable(existing?.id) { mutableStateOf(existing?.title.orEmpty()) }
     var frequency by rememberSaveable(existing?.id) { mutableStateOf(existing?.frequency ?: "daily") }
     var days by rememberSaveable(existing?.id) { mutableStateOf(existing?.daysOfWeek.orEmpty()) }
@@ -771,13 +771,19 @@ fun HabitEditor(existing: HabitRow?, onSave: (HabitRow) -> Unit, onDismiss: () -
                     Triple("insistent", stringResource(R.string.svc_reminder_intensity_insistent), null),
                 ),
                 intensity,
-                { intensity = it },
+                { intensity = it; if (it != "insistent") urgent = false },
             )
             Spacer(Modifier.height(6.dp))
             if (intensity == "insistent") {
                 // The switch exists only where it can act: gentle and normal have no urgent profile.
                 val context = LocalContext.current
-                com.past9.phoneaos.ui.BreakThroughSwitch(urgent) { on ->
+                val windowOn = quiet.hours.start != quiet.hours.end
+                val dndLabel = stringResource(
+                    if (quiet.mode == com.past9.phoneaos.triggers.QuietMode.URGENT && windowOn) R.string.svc_reminder_dnd_label_quiet
+                    else R.string.svc_reminder_dnd_label_total,
+                )
+                val dndHelp = stringResource(R.string.svc_reminder_dnd_help)
+                com.past9.phoneaos.ui.BreakThroughSwitch(urgent, dndLabel, dndHelp) { on ->
                     urgent = on
                     // Turning it on without access would be a promise the system ignores: ask for it once.
                     if (on && context.getSystemService(NotificationManager::class.java)

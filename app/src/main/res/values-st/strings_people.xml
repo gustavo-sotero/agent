@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Buka e buang ka litlama tse ntseng li hola, kapa voucher ea setsi sa serapa</string>
     <string name="person_gift_occasion">Bakeng sa eng</string>
     <string name="person_gift_occasion_hint">Letsatsi la tsoalo, Keresemese, hobane feela</string>
+    <string name="people_channel_name">Batho</string>
+    <string name="people_reminder_today">%1$s: %2$s kajeno</string>
+    <string name="people_reminder_on">%1$s: %2$s ho %3$s %4$s</string>
+    <string name="people_reminder_missed">Ha mohala o ntse o koetsoe.</string>
+    <string name="people_reminder_upcoming">Letsatsi la bohlokoa lea tla.</string>
+    <string name="people_reminder_today_line">Ke kajeno.</string>
+    <string name="people_reminder_tomorrow">Ke hosane.</string>
+    <string name="people_reminder_in_days">Ka matsatsi a %1$d.</string>
+    <string name="people_reminder_gifts">Mehopolo ea limpho: %1$s</string>
+    <string name="people_reminder_no_gifts">Ha ho na mehopolo ea limpho hajoale. Tlanya ho kenya e le \'ngoe.</string>
 </resources>

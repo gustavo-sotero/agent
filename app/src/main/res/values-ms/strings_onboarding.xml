@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Gembira bertemu anda, %1$s. Saya %2$s.</string>
     <string name="onb_nice_to_meet">Gembira bertemu anda, %1$s.</string>
     <string name="onb_style_eyebrow">Jadikan milik anda</string>
-    <string name="onb_style_title">Pilih warna dan teman anda</string>
+    <string name="onb_style_title">Pilih warna anda dan maskot anda</string>
     <string name="onb_looks_good">Nampak bagus</string>
     <string name="onb_preview_status">Melayari web · 2 pembantu</string>
     <string name="onb_preview_user_msg">Carikan saya kafe yang tenang berhampiran tempat kerja</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Tekan dan tahan untuk meluluskan</string>
     <string name="onb_your_colour">WARNA ANDA</string>
     <string name="onb_selected">%1$s, dipilih</string>
-    <string name="onb_your_sidekick">TEMAN ANDA</string>
+    <string name="onb_your_sidekick">MASKOT ANDA</string>
     <string name="onb_power_eyebrow">Kuasa</string>
     <string name="onb_power_title">Bagaimana anda mahu menggerakkan ejen anda?</string>
     <string name="onb_power_line">Ejen anda berfikir menggunakan AI yang sudah anda bayar. Anda boleh bertukar pada bila-bila masa.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Belum ditetapkan</string>
     <string name="settings_pin_home">Letak %1$s pada skrin utama anda</string>
     <string name="settings_pin_home_sub">Ikon dengan nama dan wajah %1$s</string>
-    <string name="settings_style">Warna dan teman</string>
+    <string name="settings_style">Warna dan maskot</string>
     <string name="settings_language">Bahasa</string>
     <string name="settings_language_phone">Bahasa telefon</string>
     <string name="settings_language_machine">Terjemahan mesin, bantu menambah baik di GitHub</string>
@@ -231,7 +231,7 @@
     <string name="rel_calendar_on">Makluman sebelum mesyuarat, item tindakan selepasnya</string>
     <string name="rel_calendar_off">Pilihan: ketik untuk makluman mesyuarat dan item tindakan</string>
     <string name="rel_quiet_hours">Waktu senyap</string>
-    <string name="rel_quiet_body">Ejen anda tidak akan membangkitkan apa-apa dengan sendirinya pada waktu ini. Peringatan yang anda tetapkan untuk masa tertentu masih berbunyi.</string>
+    <string name="rel_quiet_body">Pada waktu ini, apl menahan peringatan, bangun tidur, tabiat, triage peti masuk, keputusan rutin dan notis pemerhati. Dalam Let urgent through, item urgent masih padam; dalam Senyap segala-galanya, termasuk yang mendesak, mereka menunggu sehingga tingkap berakhir. Android Jangan Ganggu dan Senyap sepenuhnya ialah tetapan berasingan.</string>
     <string name="rel_off">Mati</string>
     <string name="rel_quiet_range">%1$s hingga %2$s</string>
     <string name="rel_samsung_title">Pada Samsung, juga:</string>

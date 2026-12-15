@@ -85,7 +85,7 @@ class WatchEngineTest {
     @Test fun theWatchIsToldWhatRingsOnThePhoneWithItsSoundFlag() {
         val c = ctx()
         WakeHub.apply(c, WakeSnapshot(listOf(wake("w1", "critical")), 5, "", "agent"))
-        val items = WatchRingRelay.items(WakeHub.ringing.value)
+        val items = WatchRingRelay.items(c, WakeHub.ringing.value)
         assertEquals(1, items.size)
         assertEquals("w1", items[0].id); assertEquals(RingKind.WAKE, items[0].kind); assertEquals("critical", items[0].severity); assertTrue(items[0].sound)
         // Clear for the next test.

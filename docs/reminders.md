@@ -14,7 +14,7 @@ A task can carry a reminder. The reminder is local to the phone: it lives in Roo
 
 Two switches refine an `insistent` reminder:
 
-- **Urgent** lets it ring through quiet hours and through Do Not Disturb. Use it for medicine, a flight, an exam — things where waking you is the point.
+- **Urgent** lets it pass the app's quiet hours in **Let urgent through** mode, and an `insistent` urgent reminder can break through Do Not Disturb only with notification-policy access and the **Yes, on urgent reminders** answer on; in **Silence everything, including urgent** even urgent waits for the window to end. Use it for medicine, a flight, an exam - things where waking you is the point.
 - **Sound** picks the tone. `default` and `soft` both play the phone's own notification sound — `soft` at whatever volume the phone is at, `default` with the alarm stream raised so it carries — and `alarm` plays the phone's alarm tone. The intensity picks a default (`soft` for gentle, `default` for the rest); an override gives the pair its own notification channel.
 
 A reminder stops at whichever comes first: its attempt limit, or six hours after the task's due time. A deferred attempt (quiet hours) does not spend an attempt. Reaching the end posts one quiet "reminder stopped" notice and leaves the task exactly as it was.
@@ -48,7 +48,7 @@ Do Not Disturb belongs to you. The app never edits your DND policy — no allowe
 What it does:
 
 - **Priority only** and **Alarms only** already let the alarm stream through, so an `insistent` reminder rings there without any special access.
-- **Total silence** mutes every stream by design. With notification-policy access granted and the **Also ring in Total silence** switch on (the default), an `insistent` + `urgent` reminder temporarily lifts the interruption filter to Priority only for the ring, then restores the filter it found. The saved filter is persisted before the lift, so a process killed mid-ring is repaired by the next sync.
+- **Total silence** mutes every stream by design. With notification-policy access granted and the **Yes, on urgent reminders** answer on (the default), an `insistent` + `urgent` reminder temporarily lifts the interruption filter to Priority only for the ring, then restores the filter it found. The saved filter is persisted before the lift, so a process killed mid-ring is repaired by the next sync. Quiet mode never changes this predicate: **Silence everything** only defers the reminder to the end of the app's quiet window.
 - Without policy access, or with the switch off, nothing is lifted: the reminder sounds only where the system already allows it. The row in Settings → Background shows the missing access and opens the right page. Nothing crashes.
 - `gentle`, `normal`, and non-urgent `insistent` reminders never lift the filter.
 

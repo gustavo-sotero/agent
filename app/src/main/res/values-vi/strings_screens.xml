@@ -628,4 +628,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Màn hình nền</string>
+    <string name="screen_setup_title">Màn hình nền cần thiết lập</string>
+    <string name="screen_setup_notice_body">%1$s muốn sử dụng một ứng dụng ở chế độ nền. Nhấn để biết các bước.</string>
+    <string name="screen_default_agent">Đại lý của bạn</string>
+    <string name="screen_unknown_app">một ứng dụng</string>
+    <string name="screen_working">Đang làm việc</string>
+    <string name="screen_using_title">%1$s đang sử dụng %2$s ở chế độ nền</string>
+    <string name="screen_stopped_title">Màn hình nền đã dừng</string>
+    <string name="screen_taken_over_title">Bạn có nó</string>
+    <string name="screen_stopped_text">%1$s không thể làm gì hơn ở đó cho đến khi bạn cho phép</string>
+    <string name="screen_tap_watch">Nhấn để xem hoặc tiếp quản</string>
+    <string name="screen_action_allow">Cho phép lại</string>
+    <string name="screen_action_stop">Dừng lại</string>
+    <string name="screen_action_give">Trả lại cho đại lý</string>
+    <string name="screen_action_take">Tiếp quản</string>
+    <string name="screen_action_watch">Xem</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku chưa được phép sử dụng ứng dụng này</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku đã được cài đặt nhưng không khởi động được (nó dừng khi điện thoại khởi động lại)</string>
+    <string name="screen_reason_not_set_up">nó chưa được thiết lập trên điện thoại này</string>
+    <string name="android_intent_open_title">Nhấn để mở %1$s</string>
+    <string name="android_intent_open_fallback">nó</string>
+    <string name="places_action_help_remind">Chỉ gửi thông báo khi bạn đến hoặc rời đi. Nó không tạo ra một nhiệm vụ hoặc đánh thức.</string>
+    <string name="places_action_help_task">Tạo một nhiệm vụ đến hạn ngay lúc đó, tối đa một lần một ngày.</string>
+    <string name="places_action_help_wake">Lên lịch thức dậy vào thời điểm đó.</string>
 </resources>

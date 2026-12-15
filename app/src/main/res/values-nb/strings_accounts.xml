@@ -307,6 +307,11 @@
     <string name="share_play">Spill av</string>
     <string name="svc_reminder_rings">Ringer i %1$s s</string>
     <string name="svc_reminder_every">hvert %1$d min</string>
-    <string name="svc_reminder_dnd">Går gjennom Ikke forstyrr og stille timer</string>
+    <string name="svc_reminder_dnd">Bryter gjennom stille timer og total stillhet (trenger Ikke forstyrr-tilgang)</string>
     <string name="svc_reminder_stream_full">Spilles av på alarmkanalen med telefonens maksimale volum.</string>
+    <string name="svc_reminder_quiet_only">Urgent lar den bare passere appens stille timer, når haster slippes gjennom.</string>
+    <string name="svc_reminder_non_insistent">Milde og normale påminnelser bryter aldri Ikke forstyrr eller total stillhet.</string>
+    <string name="svc_reminder_dnd_label_quiet">Bryt gjennom stille timer og total stillhet</string>
+    <string name="svc_reminder_dnd_label_total">Bryt gjennom Total stillhet</string>
+    <string name="svc_reminder_dnd_help">Trenger Ikke forstyrr-tilgang og svaret Total stillhet er satt til Ja. Det vanlige filteret gjenopprettes når ringen slutter.</string>
 </resources>

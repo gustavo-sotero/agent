@@ -19,7 +19,7 @@
     <string name="main_same_as_agent">Sama kuin agenttisi</string>
     <string name="main_search_failed">Haku epäonnistui: %1$s</string>
     <string name="main_signin_not_finished">Kirjautuminen ei valmistunut. Yritä uudelleen napauttamalla Kirjaudu.</string>
-    <string name="main_style_sub">Väri ja apuri</string>
+    <string name="main_style_sub">Väri ja maskotti</string>
     <string name="main_style_title">Tee siitä omasi</string>
     <string name="main_testnotify_body">Näin viestini näyttävät puhelimessasi.</string>
     <string name="main_testnotify_title">Moikka</string>
@@ -134,10 +134,9 @@
     <string name="tasks_urgent">Kiireellinen</string>
     <string name="rel_fullscreen">Koko näytön muistutukset</string>
     <string name="rel_dnd">Älä häiritse -käyttöoikeus</string>
-    <string name="rel_dnd_lift_on">Soi myös täydessä hiljaisuudessa</string>
-    <string name="rel_dnd_lift_off">Vain missä järjestelmä sallii</string>
     <string name="rel_test_reminder">Testaa muistutus nyt</string>
     <string name="rel_test_task">Testimuistutus</string>
     <string name="date_today">Tänään</string>
     <string name="date_yesterday">eilen</string>
+    <string name="svc_plain_title">Agentti</string>
 </resources>

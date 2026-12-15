@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">ਬੈਕਗ੍ਰਾਊਂਡ ਸਕ੍ਰੀਨ</string>
+    <string name="screen_setup_title">ਬੈਕਗ੍ਰਾਊਂਡ ਸਕ੍ਰੀਨ ਨੂੰ ਸੈੱਟਅੱਪ ਕਰਨ ਦੀ ਲੋੜ ਹੈ</string>
+    <string name="screen_setup_notice_body">%1$s ਬੈਕਗ੍ਰਾਊਂਡ ਵਿੱਚ ਇੱਕ ਐਪ ਵਰਤਣਾ ਚਾਹੁੰਦਾ ਸੀ। ਕਦਮਾਂ ਲਈ ਟੈਪ ਕਰੋ।</string>
+    <string name="screen_default_agent">ਤੁਹਾਡਾ ਏਜੰਟ</string>
+    <string name="screen_unknown_app">ਇੱਕ ਐਪ</string>
+    <string name="screen_working">ਕੰਮ ਕਰ ਰਿਹਾ ਹੈ</string>
+    <string name="screen_using_title">%1$s ਬੈਕਗ੍ਰਾਊਂਡ ਵਿੱਚ %2$s ਦੀ ਵਰਤੋਂ ਕਰ ਰਿਹਾ ਹੈ</string>
+    <string name="screen_stopped_title">ਬੈਕਗ੍ਰਾਊਂਡ ਸਕ੍ਰੀਨ ਬੰਦ ਹੋ ਗਈ</string>
+    <string name="screen_taken_over_title">ਤੁਹਾਡੇ ਕੋਲ ਹੈ</string>
+    <string name="screen_stopped_text">%1$s ਉੱਥੇ ਹੋਰ ਕੁਝ ਨਹੀਂ ਕਰ ਸਕਦਾ ਜਦੋਂ ਤੱਕ ਤੁਸੀਂ ਇਸਦੀ ਇਜਾਜ਼ਤ ਨਹੀਂ ਦਿੰਦੇ</string>
+    <string name="screen_tap_watch">ਦੇਖਣ ਜਾਂ ਸੰਭਾਲਣ ਲਈ ਟੈਪ ਕਰੋ</string>
+    <string name="screen_action_allow">ਦੁਬਾਰਾ ਇਜਾਜ਼ਤ ਦਿਓ</string>
+    <string name="screen_action_stop">ਰੁਕੋ</string>
+    <string name="screen_action_give">ਏਜੰਟ ਨੂੰ ਵਾਪਸ ਦੇ ਦਿਓ</string>
+    <string name="screen_action_take">ਸੰਭਾਲ ਲਿਆ</string>
+    <string name="screen_action_watch">ਦੇਖੋ</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku ਨੂੰ ਅਜੇ ਤੱਕ ਇਸ ਐਪ ਲਈ ਇਜਾਜ਼ਤ ਨਹੀਂ ਦਿੱਤੀ ਗਈ ਹੈ</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku ਇੰਸਟਾਲ ਹੈ ਪਰ ਚਾਲੂ ਨਹੀਂ ਹੋਇਆ (ਇਹ ਫ਼ੋਨ ਰੀਸਟਾਰਟ ਹੋਣ \'ਤੇ ਬੰਦ ਹੋ ਜਾਂਦਾ ਹੈ)</string>
+    <string name="screen_reason_not_set_up">ਇਸ ਨੂੰ ਅਜੇ ਇਸ ਫ਼ੋਨ \'ਤੇ ਸੈੱਟਅੱਪ ਨਹੀਂ ਕੀਤਾ ਗਿਆ ਹੈ</string>
+    <string name="android_intent_open_title">%1$s ਖੋਲ੍ਹਣ ਲਈ ਟੈਪ ਕਰੋ</string>
+    <string name="android_intent_open_fallback">ਇਹ</string>
+    <string name="places_action_help_remind">ਤੁਹਾਡੇ ਪਹੁੰਚਣ ਜਾਂ ਨਿਕਲਣ \'ਤੇ ਹੀ ਸੂਚਨਾ ਭੇਜਦਾ ਹੈ। ਇਹ ਕੋਈ ਕੰਮ ਜਾਂ ਜਾਗਣ ਨਹੀਂ ਬਣਾਉਂਦਾ.</string>
+    <string name="places_action_help_task">ਦਿਨ ਵਿੱਚ ਵੱਧ ਤੋਂ ਵੱਧ ਇੱਕ ਵਾਰ, ਉਸੇ ਸਮੇਂ ਇੱਕ ਕਾਰਜ ਬਣਾਉਂਦਾ ਹੈ।</string>
+    <string name="places_action_help_wake">ਉਸ ਪਲ \'ਤੇ ਜਾਗਣ ਦਾ ਸਮਾਂ ਤਹਿ ਕਰਦਾ ਹੈ।</string>
 </resources>

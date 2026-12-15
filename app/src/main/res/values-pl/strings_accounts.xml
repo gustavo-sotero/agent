@@ -330,6 +330,11 @@
     <string name="share_play">Odtwórz</string>
     <string name="svc_reminder_rings">Dzwoni %1$s s</string>
     <string name="svc_reminder_every">co %1$d min</string>
-    <string name="svc_reminder_dnd">Przechodzi przez Nie przeszkadzać i ciche godziny</string>
+    <string name="svc_reminder_dnd">Przerywa ciche godziny i całkowitą ciszę (wymaga dostępu do trybu Nie przeszkadzać)</string>
     <string name="svc_reminder_stream_full">Odtwarzane na strumieniu budzika przy maksymalnej głośności telefonu.</string>
+    <string name="svc_reminder_quiet_only">Pilne pozwala przejść przez ciche godziny aplikacji tylko wtedy, gdy dozwolone są pilne.</string>
+    <string name="svc_reminder_non_insistent">Delikatne i normalne przypomnienia nigdy nie przerywają trybu Nie przeszkadzać ani całkowitej ciszy.</string>
+    <string name="svc_reminder_dnd_label_quiet">Przełamać ciche godziny i całkowitą ciszę</string>
+    <string name="svc_reminder_dnd_label_total">Przełamać całkowitą ciszę</string>
+    <string name="svc_reminder_dnd_help">Wymaga dostępu „Nie przeszkadzać”, a odpowiedź „Całkowita cisza” ustawiona na „Tak”. Normalny filtr zostaje przywrócony po zakończeniu pierścienia.</string>
 </resources>

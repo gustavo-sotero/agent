@@ -168,7 +168,7 @@ class HabitTimeTest {
                 }
             }
         }
-        rule.onNodeWithText(str(R.string.svc_reminder_dnd)).performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.svc_reminder_dnd_label_quiet)).performScrollTo().performClick()
         rule.onNodeWithText(str(R.string.settings_save)).performClick()
         assertEquals(true, saved?.urgent)
     }
@@ -189,6 +189,7 @@ class HabitTimeTest {
             }
         }
         // Quiet hours are part of a gentle promise; no switch may suggest otherwise.
-        assertEquals(0, rule.onAllNodesWithText(str(R.string.svc_reminder_dnd)).fetchSemanticsNodes().size)
+        assertEquals(0, rule.onAllNodesWithText(str(R.string.svc_reminder_dnd_label_quiet)).fetchSemanticsNodes().size)
+        assertEquals(0, rule.onAllNodesWithText(str(R.string.svc_reminder_dnd_label_total)).fetchSemanticsNodes().size)
     }
 }

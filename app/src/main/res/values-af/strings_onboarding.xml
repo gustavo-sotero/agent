@@ -17,7 +17,7 @@
     <string name="onb_nice_to_meet_named">Aangename kennis, %1$s. Ek is %2$s.</string>
     <string name="onb_nice_to_meet">Aangename kennis, %1$s.</string>
     <string name="onb_style_eyebrow">Maak dit joune</string>
-    <string name="onb_style_title">Kies jou kleur en jou maat</string>
+    <string name="onb_style_title">Kies jou kleur en jou gelukbringer</string>
     <string name="onb_looks_good">Lyk goed</string>
     <string name="onb_preview_status">Blaai · 2 helpers</string>
     <string name="onb_preview_user_msg">Vind vir my \'n rustige kafee naby die werk</string>
@@ -26,7 +26,7 @@
     <string name="onb_hold_to_approve">Hou om goed te keur</string>
     <string name="onb_your_colour">JOU KLEUR</string>
     <string name="onb_selected">%1$s, gekies</string>
-    <string name="onb_your_sidekick">JOU MAAT</string>
+    <string name="onb_your_sidekick">JOU MASCOT</string>
     <string name="onb_power_eyebrow">Krag</string>
     <string name="onb_power_title">Hoe wil jy jou agent aandryf?</string>
     <string name="onb_power_line">Jou agent dink met \'n KI waarvoor jy reeds betaal. Jy kan enige tyd wissel.</string>
@@ -155,7 +155,7 @@
     <string name="settings_not_set">Nie gestel nie</string>
     <string name="settings_pin_home">Sit %1$s op jou tuisskerm</string>
     <string name="settings_pin_home_sub">\'n Ikoon met %1$s se naam en gesig</string>
-    <string name="settings_style">Kleur en maat</string>
+    <string name="settings_style">Kleur en gelukbringer</string>
     <string name="settings_language">Taal</string>
     <string name="settings_language_phone">Foon se taal</string>
     <string name="settings_language_machine">Masjienvertaal, help om dit op GitHub te verbeter</string>
@@ -231,7 +231,7 @@
     <string name="rel_calendar_on">\'n Waarskuwing voor vergaderings, aksiepunte daarna</string>
     <string name="rel_calendar_off">Opsioneel: tik vir vergaderingwaarskuwings en aksiepunte</string>
     <string name="rel_quiet_hours">Stil ure</string>
-    <string name="rel_quiet_body">Jou agent bring niks op sy eie op gedurende hierdie ure nie. Herinneringe wat jy vir \'n tyd stel, lui steeds.</string>
+    <string name="rel_quiet_body">Gedurende hierdie ure hou die toepassing onthounotas, wakkerwordinge, gewoontes, inkassie-triage, roetine-uitslae en kykerkennisgewings terug. In Laat dringend deurgaan gaan dringende items steeds af; in Stil alles, insluitend dringend, wag hulle vir die venster om te eindig. Android Moenie Steur Nie en Totale stilte is afsonderlike instellings.</string>
     <string name="rel_off">Af</string>
     <string name="rel_quiet_range">%1$s tot %2$s</string>
     <string name="rel_samsung_title">Op \'n Samsung, ook:</string>

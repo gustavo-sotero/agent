@@ -70,4 +70,14 @@
     <string name="person_gift_hint">ስለ ዕፅዋት ማደግ መጽሐፍ፣ ወይም ለአትክልቱ ማእከል የሚሆን ቫውቸር</string>
     <string name="person_gift_occasion">ለምንድነው</string>
     <string name="person_gift_occasion_hint">ልደት ፣ ገና ፣ ምክንያቱም</string>
+    <string name="people_channel_name">ሰዎች</string>
+    <string name="people_reminder_today">%1$s፡ %2$s ዛሬ</string>
+    <string name="people_reminder_on">%1$s፡ %2$s በ%3$s %4$s ላይ</string>
+    <string name="people_reminder_missed">ስልኩ ጠፍቶ እያለ።</string>
+    <string name="people_reminder_upcoming">አንድ አስፈላጊ ቀን እየመጣ ነው.</string>
+    <string name="people_reminder_today_line">ዛሬ ነው።</string>
+    <string name="people_reminder_tomorrow">ነገ ነው።</string>
+    <string name="people_reminder_in_days">በ%1$d ቀናት ውስጥ።</string>
+    <string name="people_reminder_gifts">የስጦታ ሀሳቦች: %1$s</string>
+    <string name="people_reminder_no_gifts">እስካሁን ምንም የስጦታ ሀሳቦች የሉም። አንድ ለመጨመር መታ ያድርጉ።</string>
 </resources>

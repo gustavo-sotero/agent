@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Οθόνη φόντου</string>
+    <string name="screen_setup_title">Η οθόνη φόντου χρειάζεται ρύθμιση</string>
+    <string name="screen_setup_notice_body">Ο %1$s ήθελε να χρησιμοποιήσει μια εφαρμογή στο παρασκήνιο. Πατήστε για τα βήματα.</string>
+    <string name="screen_default_agent">Ο ατζέντης σου</string>
+    <string name="screen_unknown_app">μια εφαρμογή</string>
+    <string name="screen_working">Εργασία</string>
+    <string name="screen_using_title">Το %1$s χρησιμοποιεί το %2$s στο παρασκήνιο</string>
+    <string name="screen_stopped_title">Η οθόνη φόντου σταμάτησε</string>
+    <string name="screen_taken_over_title">Το έχεις</string>
+    <string name="screen_stopped_text">Το %1$s δεν μπορεί να κάνει τίποτα περισσότερο εκεί μέχρι να το επιτρέψετε</string>
+    <string name="screen_tap_watch">Πατήστε για να παρακολουθήσετε ή να αναλάβετε</string>
+    <string name="screen_action_allow">Επιτρέψτε ξανά</string>
+    <string name="screen_action_stop">Σταμάτα</string>
+    <string name="screen_action_give">Δώστε πίσω στον πράκτορα</string>
+    <string name="screen_action_take">Αναλάβετε</string>
+    <string name="screen_action_watch">Παρακολουθήστε</string>
+    <string name="screen_reason_shizuku_not_allowed">Το Shizuku δεν έχει επιτραπεί ακόμα για αυτήν την εφαρμογή</string>
+    <string name="screen_reason_shizuku_not_started">Το Shizuku είναι εγκατεστημένο αλλά δεν έχει ξεκινήσει (σταματά όταν επανεκκινείται το τηλέφωνο)</string>
+    <string name="screen_reason_not_set_up">δεν έχει ρυθμιστεί ακόμα σε αυτό το τηλέφωνο</string>
+    <string name="android_intent_open_title">Πατήστε για να ανοίξετε το %1$s</string>
+    <string name="android_intent_open_fallback">αυτό</string>
+    <string name="places_action_help_remind">Στέλνει ειδοποίηση μόνο όταν φτάσετε ή φύγετε. Δεν δημιουργεί εργασία ή αφύπνιση.</string>
+    <string name="places_action_help_task">Δημιουργεί μια εργασία που πρέπει να γίνει αμέσως, το πολύ μία φορά την ημέρα.</string>
+    <string name="places_action_help_wake">Προγραμματίζει αφύπνιση εκείνη τη στιγμή.</string>
 </resources>

@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -18,6 +19,7 @@ import com.past9.phoneaos.ui.LocalSheetPreview
 import com.past9.phoneaos.ui.screens.PlaceActions
 import com.past9.phoneaos.ui.screens.PlaceEditor
 import com.past9.phoneaos.ui.screens.PlacesScreen
+import com.past9.phoneaos.ui.screens.TriggerEditor
 import com.past9.phoneaos.ui.theme.AppTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -109,6 +111,25 @@ class PlacesScreenTest {
         rule.onNodeWithText(ctx.getString(R.string.places_locate)).performClick()
         rule.onNodeWithText(ctx.getString(R.string.places_locate_denied)).assertIsDisplayed()
         rule.onNodeWithText(ctx.getString(R.string.places_open_settings)).assertExists()
+    }
+
+    @Test fun theTriggerEditorExplainsEachAction() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        rule.setContent {
+            AppTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalSheetPreview provides true) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                        TriggerEditor(com.past9.phoneaos.data.PlaceRow(id = 1, name = "Home", lat = 0.0, lng = 0.0, radiusM = 200, kind = "home", address = "", createdAt = 0L),
+                            null, PlaceActions(), onDismiss = {}, onDone = {})
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText(ctx.getString(R.string.places_action_help_remind)).assertIsDisplayed()
+        rule.onNodeWithText(ctx.getString(R.string.places_action_task)).performClick()
+        rule.onNodeWithText(ctx.getString(R.string.places_action_help_task)).assertIsDisplayed()
+        rule.onNodeWithText(ctx.getString(R.string.places_action_wake)).performClick()
+        rule.onNodeWithText(ctx.getString(R.string.places_action_help_wake)).assertIsDisplayed()
     }
 
     @androidx.compose.runtime.Composable

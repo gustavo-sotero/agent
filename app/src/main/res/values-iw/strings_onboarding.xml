@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">נעים להכיר, %1$s. אני %2$s.</string>
     <string name="onb_nice_to_meet">נעים להכיר, %1$s.</string>
     <string name="onb_style_eyebrow">התאם אישית</string>
-    <string name="onb_style_title">בחר צבע וחבר</string>
+    <string name="onb_style_title">בחר את הצבע שלך ואת הקמע שלך</string>
     <string name="onb_looks_good">נראה טוב</string>
     <string name="onb_preview_status">גולש · 2 עוזרים</string>
     <string name="onb_preview_user_msg">מצא לי בית קפה שקט ליד העבודה</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">החזק כדי לאשר</string>
     <string name="onb_your_colour">הצבע שלך</string>
     <string name="onb_selected">%1$s, נבחר</string>
-    <string name="onb_your_sidekick">החבר שלך</string>
+    <string name="onb_your_sidekick">הקמע שלך</string>
     <string name="onb_power_eyebrow">הפעלה</string>
     <string name="onb_power_title">איך אתה רוצה להפעיל את הסוכן שלך?</string>
     <string name="onb_power_line">הסוכן שלך חושב עם Ai שאתה כבר משלם עליו. אפשר להחליף בכל עת.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">לא הוגדר</string>
     <string name="settings_pin_home">שים את %1$s במסך הבית שלך</string>
     <string name="settings_pin_home_sub">אייקון עם השם והפנים של %1$s</string>
-    <string name="settings_style">צבע וחבר</string>
+    <string name="settings_style">צבע וקמע</string>
     <string name="settings_language">שפה</string>
     <string name="settings_language_phone">שפת הטלפון</string>
     <string name="settings_language_machine">תרגום מכונה, עזרו לשפר אותו ב-GitHub</string>
@@ -234,7 +234,7 @@
     <string name="rel_calendar_on">תזכורת לפני פגישות, משימות אחריהן</string>
     <string name="rel_calendar_off">אופציונלי: הקש לקבלת תזכורות לפני פגישות ומשימות</string>
     <string name="rel_quiet_hours">שעות שקט</string>
-    <string name="rel_quiet_body">הסוכן שלך לא יעלה שום דבר בעצמו בשעות האלה. תזכורות שקבעת לזמן מסוים עדיין מצלצלות.</string>
+    <string name="rel_quiet_body">בשעות אלו האפליקציה מעכבת תזכורות, התעוררויות, הרגלים, ניסוח תיבת דואר נכנס, תוצאות שגרתיות והודעות צופה. ב-Let דחוף לעבור, פריטים דחופים עדיין יוצאים; בשתיקה הכל, כולל דחוף, הם מחכים שהחלון יסתיים. אנדרואיד נא לא להפריע ושקט מוחלט הן הגדרות נפרדות.</string>
     <string name="rel_off">כבוי</string>
     <string name="rel_quiet_range">%1$s עד %2$s</string>
     <string name="rel_samsung_title">בסמסונג, גם:</string>

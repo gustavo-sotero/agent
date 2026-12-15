@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import com.past9.phoneaos.App
 import com.past9.phoneaos.MainActivity
+import com.past9.phoneaos.R
 import com.past9.phoneaos.system.ForegroundGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -197,9 +198,9 @@ object Screens {
     /** Start the helper with what this phone has. Null when it was started; otherwise why it could not be. */
     fun start(context: Context): String? {
         if (ScreenStarter.shizukuGranted()) return ScreenStarter.startWithShizuku(context)
-        if (ScreenStarter.shizukuRunning()) { ScreenStarter.shizukuAsk(); return "Shizuku has not been allowed for this app yet" }
-        if (ScreenStarter.shizukuInstalled(context)) return "Shizuku is installed but not started (it stops when the phone restarts)"
-        return "it has not been set up on this phone yet"
+        if (ScreenStarter.shizukuRunning()) { ScreenStarter.shizukuAsk(); return context.getString(R.string.screen_reason_shizuku_not_allowed) }
+        if (ScreenStarter.shizukuInstalled(context)) return context.getString(R.string.screen_reason_shizuku_not_started)
+        return context.getString(R.string.screen_reason_not_set_up)
     }
 
     private fun askForSetup(context: Context, why: String) {
@@ -208,13 +209,14 @@ object Screens {
         if (com.past9.phoneaos.system.ChatOnScreen.resumed) { ScreenUi.show.value = ScreenUi.SETUP; return }
         // Not looking at the app: a quiet notification that opens the steps. Never a pop-up.
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        nm.createNotificationChannel(NotificationChannel(ScreenService.CHANNEL, "Background screen", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(ScreenService.CHANNEL, context.getString(R.string.screen_channel_name), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(context, 4472, Intent(context, MainActivity::class.java).putExtra("open", "screen_setup").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val st = App.graph(context).settings.state.value
+        val agentName = st.agentName.ifBlank { context.getString(R.string.screen_default_agent) }
         runCatching {
             nm.notify(4472, androidx.core.app.NotificationCompat.Builder(context, ScreenService.CHANNEL)
                 .setSmallIcon(com.past9.phoneaos.system.Identity.statIcon(context, st.mascot))
-                .setContentTitle("The background screen needs setting up").setContentText("${st.agentName.ifBlank { "Your agent" }} wanted to use an app in the background. Tap for the steps.")
+                .setContentTitle(context.getString(R.string.screen_setup_title)).setContentText(context.getString(R.string.screen_setup_notice_body, agentName))
                 .setAutoCancel(true).setContentIntent(open).build())
         }
     }
@@ -234,18 +236,20 @@ class ScreenService : Service() {
     private fun build(): Notification {
         val st = App.graph(this).settings.state.value
         val s = Screens.session(this).state.value
-        val name = st.agentName.ifBlank { "Your agent" }
+        val name = st.agentName.ifBlank { getString(R.string.screen_default_agent) }
         // Straight to the full-screen watch view, in its own task: the app he was in is not disturbed and comes back when he leaves it.
         val open = PendingIntent.getActivity(this, 0, Intent(this, ScreenWatchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         fun act(action: String, code: Int) = PendingIntent.getService(this, code, Intent(this, ScreenService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val title = when {
-            s.stopped -> "Background screen stopped"
-            s.takenOver -> "You have it"
-            else -> "${s.owner.takeIf { it.isNotBlank() && it != "main" && it != "linked computer" } ?: name} is using ${s.app.ifBlank { "an app" }} in the background"
+            s.stopped -> getString(R.string.screen_stopped_title)
+            s.takenOver -> getString(R.string.screen_taken_over_title)
+            else -> getString(R.string.screen_using_title,
+                s.owner.takeIf { it.isNotBlank() && it != "main" && it != "linked computer" } ?: name,
+                s.app.ifBlank { getString(R.string.screen_unknown_app) })
         }
         val text = when {
-            s.stopped -> "$name can do nothing more there until you allow it"
-            else -> s.step.ifBlank { "Tap to watch or take over" }
+            s.stopped -> getString(R.string.screen_stopped_text, name)
+            else -> s.step.ifBlank { getString(R.string.screen_tap_watch) }
         }
         val b = androidx.core.app.NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(com.past9.phoneaos.system.Identity.statIcon(this, st.mascot)).setContentTitle(title).setContentText(text)
@@ -255,18 +259,18 @@ class ScreenService : Service() {
         // platform's own keys, so nothing here depends on the library version. Where it is not promoted, this is a plain ongoing notification.
         if (!s.stopped) b.addExtras(android.os.Bundle().apply {
             putBoolean("android.requestPromotedOngoing", true)
-            putString("android.shortCriticalText", s.app.ifBlank { "Working" }.take(7))
+            putString("android.shortCriticalText", s.app.ifBlank { getString(R.string.screen_working) }.take(7))
         })
-        if (s.stopped) b.addAction(0, "Allow again", act(ALLOW, 2)) else b.addAction(0, "Stop", act(STOP, 1))
-        if (s.takenOver) b.addAction(0, "Give back to the agent", act(GIVE, 3)) else if (!s.stopped && s.open) b.addAction(0, "Take over", act(TAKE, 4))
-        if (!s.takenOver) b.addAction(0, "Watch", open)
+        if (s.stopped) b.addAction(0, getString(R.string.screen_action_allow), act(ALLOW, 2)) else b.addAction(0, getString(R.string.screen_action_stop), act(STOP, 1))
+        if (s.takenOver) b.addAction(0, getString(R.string.screen_action_give), act(GIVE, 3)) else if (!s.stopped && s.open) b.addAction(0, getString(R.string.screen_action_take), act(TAKE, 4))
+        if (!s.takenOver) b.addAction(0, getString(R.string.screen_action_watch), open)
         return b.build()
     }
 
     override fun onCreate() {
         super.onCreate()
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Background screen", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.screen_channel_name), NotificationManager.IMPORTANCE_LOW))
         if (!ForegroundGuard.enter(this, ID, if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0) { build() }) return
         val session = Screens.session(this)
         jobs = CoroutineScope(Dispatchers.Main).launch {

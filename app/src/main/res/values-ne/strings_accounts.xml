@@ -308,6 +308,11 @@
     <string name="share_play">चलाउनुहोस्</string>
     <string name="svc_reminder_rings">%1$s सेकेन्ड बज्छ</string>
     <string name="svc_reminder_every">हरेक %1$d मिनेट</string>
-    <string name="svc_reminder_dnd">नबिराउनुहोस् र शान्त समय पार गर्छ</string>
+    <string name="svc_reminder_dnd">शान्त घण्टा र कुल मौनता मार्फत ब्रेक (बाधा नगर्ने पहुँच चाहिन्छ)</string>
     <string name="svc_reminder_stream_full">फोनको अधिकतम भोल्युममा अलार्म स्ट्रिममा बज्छ।</string>
+    <string name="svc_reminder_quiet_only">अर्जेन्टले यसलाई एपको शान्त समयहरू पार गर्न दिन्छ, जब अत्यावश्यक मार्फत अनुमति दिइन्छ।</string>
+    <string name="svc_reminder_non_insistent">कोमल र सामान्य रिमाइन्डरहरूले कहिले पनि डिस्टर्ब नगर्नुहोस् वा पूर्ण मौनता तोड्दैन।</string>
+    <string name="svc_reminder_dnd_label_quiet">शान्त घण्टा र कुल मौन मार्फत ब्रेक</string>
+    <string name="svc_reminder_dnd_label_total">पूर्ण मौनता तोड्नुहोस्</string>
+    <string name="svc_reminder_dnd_help">बाधा नपुऱ्याउनुहोस् पहुँच र कुल मौन जवाफ हो मा सेट गर्न आवश्यक छ। घण्टी समाप्त हुँदा सामान्य फिल्टर पुनर्स्थापित हुन्छ।</string>
 </resources>

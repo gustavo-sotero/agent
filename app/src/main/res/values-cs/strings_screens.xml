@@ -684,4 +684,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Obrazovka pozadí</string>
+    <string name="screen_setup_title">Je třeba nastavit obrazovku na pozadí</string>
+    <string name="screen_setup_notice_body">%1$s chtěl použít aplikaci na pozadí. Klepnutím zobrazíte kroky.</string>
+    <string name="screen_default_agent">Váš agent</string>
+    <string name="screen_unknown_app">aplikace</string>
+    <string name="screen_working">Práce</string>
+    <string name="screen_using_title">%1$s používá %2$s na pozadí</string>
+    <string name="screen_stopped_title">Obrazovka na pozadí se zastavila</string>
+    <string name="screen_taken_over_title">Máš to</string>
+    <string name="screen_stopped_text">%1$s tam nemůže dělat nic víc, dokud to nedovolíte</string>
+    <string name="screen_tap_watch">Klepnutím můžete sledovat nebo převzít</string>
+    <string name="screen_action_allow">Znovu povolit</string>
+    <string name="screen_action_stop">Přestaň</string>
+    <string name="screen_action_give">Vraťte to agentovi</string>
+    <string name="screen_action_take">Převzít</string>
+    <string name="screen_action_watch">Sledujte</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku zatím není pro tuto aplikaci povolen</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku je nainstalován, ale není spuštěn (zastaví se, když se telefon restartuje)</string>
+    <string name="screen_reason_not_set_up">na tomto telefonu ještě nebylo nastaveno</string>
+    <string name="android_intent_open_title">Klepnutím otevřete %1$s</string>
+    <string name="android_intent_open_fallback">to</string>
+    <string name="places_action_help_remind">Posílá upozornění pouze při příjezdu nebo odjezdu. Nevytváří úkol ani probuzení.</string>
+    <string name="places_action_help_task">Vytvoří úkol splatný právě tehdy, maximálně jednou denně.</string>
+    <string name="places_action_help_wake">V tu chvíli naplánuje probuzení.</string>
 </resources>

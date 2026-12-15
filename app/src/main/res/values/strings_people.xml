@@ -128,4 +128,14 @@
     <string name="person_logged_met">Met up</string>
     <string name="person_logged_note">Note</string>
     <string name="person_logged_other">Contact</string>
+    <string name="people_channel_name">People</string>
+    <string name="people_reminder_today">%1$s: %2$s today</string>
+    <string name="people_reminder_on">%1$s: %2$s on %3$s %4$s</string>
+    <string name="people_reminder_missed">While the phone was off.</string>
+    <string name="people_reminder_upcoming">An important date is coming up.</string>
+    <string name="people_reminder_today_line">It\'s today.</string>
+    <string name="people_reminder_tomorrow">It\'s tomorrow.</string>
+    <string name="people_reminder_in_days">In %1$d days.</string>
+    <string name="people_reminder_gifts">Gift ideas: %1$s</string>
+    <string name="people_reminder_no_gifts">No gift ideas yet. Tap to add one.</string>
 </resources>

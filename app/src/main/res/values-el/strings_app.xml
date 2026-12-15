@@ -20,7 +20,7 @@
     <string name="main_same_as_agent">Ίδιο με του πράκτορά σου</string>
     <string name="main_search_failed">Η αναζήτηση απέτυχε: %1$s</string>
     <string name="main_signin_not_finished">Η σύνδεση δεν ολοκληρώθηκε. Πάτησε Σύνδεση για να δοκιμάσεις ξανά.</string>
-    <string name="main_style_sub">Χρώμα και συνοδός</string>
+    <string name="main_style_sub">Χρώμα και μασκότ</string>
     <string name="main_style_title">Κάν’ το δικό σου</string>
     <string name="main_testnotify_body">Έτσι φαίνονται τα μηνύματά μου στο τηλέφωνό σου.</string>
     <string name="main_testnotify_title">Δοκιμαστικό μήνυμα</string>
@@ -135,10 +135,9 @@
     <string name="tasks_urgent">Επείγον</string>
     <string name="rel_fullscreen">Υπενθυμίσεις πλήρους οθόνης</string>
     <string name="rel_dnd">Πρόσβαση στο Μην ενοχλείτε</string>
-    <string name="rel_dnd_lift_on">Χτύπα και σε πλήρη σιωπή</string>
-    <string name="rel_dnd_lift_off">Μόνο όπου το επιτρέπει το σύστημα</string>
     <string name="rel_test_reminder">Δοκίμασε υπενθύμιση τώρα</string>
     <string name="rel_test_task">Δοκιμαστική υπενθύμιση</string>
     <string name="date_today">Σήμερα</string>
     <string name="date_yesterday">Χθες</string>
+    <string name="svc_plain_title">Πράκτορας</string>
 </resources>

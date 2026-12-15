@@ -21,7 +21,7 @@
     <string name="main_same_as_agent">Comme votre agent</string>
     <string name="main_search_failed">Échec de la recherche : %1$s</string>
     <string name="main_signin_not_finished">La connexion n\'a pas abouti. Touchez Se connecter pour réessayer.</string>
-    <string name="main_style_sub">Couleur et compagnon</string>
+    <string name="main_style_sub">Couleur et mascotte</string>
     <string name="main_style_title">Personnalisez-le</string>
     <string name="main_testnotify_body">Voici à quoi ressemblent mes messages sur votre téléphone.</string>
     <string name="main_testnotify_title">Petit test</string>
@@ -139,10 +139,9 @@
     <string name="tasks_urgent">Urgent</string>
     <string name="rel_fullscreen">Rappels en plein écran</string>
     <string name="rel_dnd">Accès Ne pas déranger</string>
-    <string name="rel_dnd_lift_on">Sonner aussi en silence total</string>
-    <string name="rel_dnd_lift_off">Uniquement si le système l\'autorise</string>
     <string name="rel_test_reminder">Tester un rappel maintenant</string>
     <string name="rel_test_task">Rappel de test</string>
     <string name="date_today">Aujourd\'hui</string>
     <string name="date_yesterday">Hier</string>
+    <string name="svc_plain_title">Agent</string>
 </resources>

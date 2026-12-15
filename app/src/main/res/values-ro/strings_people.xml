@@ -70,4 +70,14 @@
     <string name="person_gift_hint">O carte despre cultivarea ierburilor sau un voucher pentru centrul de grădină</string>
     <string name="person_gift_occasion">Pentru ce</string>
     <string name="person_gift_occasion_hint">Ziua de naștere, Crăciunul, doar pentru că</string>
+    <string name="people_channel_name">Oameni</string>
+    <string name="people_reminder_today">%1$s: %2$s astăzi</string>
+    <string name="people_reminder_on">%1$s: %2$s pe %3$s %4$s</string>
+    <string name="people_reminder_missed">În timp ce telefonul era oprit.</string>
+    <string name="people_reminder_upcoming">Urmează o dată importantă.</string>
+    <string name="people_reminder_today_line">Este azi.</string>
+    <string name="people_reminder_tomorrow">e mâine.</string>
+    <string name="people_reminder_in_days">În zilele %1$d.</string>
+    <string name="people_reminder_gifts">Idei de cadouri: %1$s</string>
+    <string name="people_reminder_no_gifts">Nu există încă idei de cadouri. Atingeți pentru a adăuga unul.</string>
 </resources>

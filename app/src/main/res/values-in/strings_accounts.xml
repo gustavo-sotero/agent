@@ -297,6 +297,11 @@
     <string name="share_play">Putar</string>
     <string name="svc_reminder_rings">Berbunyi %1$s dtk</string>
     <string name="svc_reminder_every">tiap %1$d mnt</string>
-    <string name="svc_reminder_dnd">Menembus Jangan ganggu dan jam tenang</string>
+    <string name="svc_reminder_dnd">Menerobos jam tenang dan keheningan total (membutuhkan akses Jangan Ganggu)</string>
     <string name="svc_reminder_stream_full">Diputar di aliran alarm pada volume maksimum ponsel.</string>
+    <string name="svc_reminder_quiet_only">Urgent hanya membiarkannya melewati jam-jam tenang aplikasi, ketika mendesak diizinkan masuk.</string>
+    <string name="svc_reminder_non_insistent">Pengingat yang lembut dan normal tidak pernah merusak mode Jangan Ganggu atau Senyap total.</string>
+    <string name="svc_reminder_dnd_label_quiet">Menerobos jam-jam tenang dan keheningan total</string>
+    <string name="svc_reminder_dnd_label_total">Menerobos Keheningan Total</string>
+    <string name="svc_reminder_dnd_help">Perlu akses Jangan Ganggu dan jawaban Senyap total disetel ke Ya. Filter normal dikembalikan ketika cincin berakhir.</string>
 </resources>

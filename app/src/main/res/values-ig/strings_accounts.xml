@@ -305,6 +305,11 @@
     <string name="share_play">Kpọọ</string>
     <string name="svc_reminder_rings">Na-ada %1$s s</string>
     <string name="svc_reminder_every">kwa %1$d min</string>
-    <string name="svc_reminder_dnd">Na-agafe Enweghi nsogbu na oge dị jụụ</string>
+    <string name="svc_reminder_dnd">Na-agbaji n\'oge awa dị jụụ yana ịgbachi nkịtị (mkpa enwetaghị nsogbu)</string>
     <string name="svc_reminder_stream_full">Ọ na-ada na ọwa mkpu na olu kachasị elu nke ekwe ntị.</string>
+    <string name="svc_reminder_quiet_only">Ngwa ngwa naanị na-ahapụ ya ka ọ gafee awa jụụ nke ngwa ahụ, mgbe anabatara ngwa ngwa.</string>
+    <string name="svc_reminder_non_insistent">Ihe ncheta dị nro na nke nkịtị anaghị emebi emebi ma ọ bụ gbachi nkịtị.</string>
+    <string name="svc_reminder_dnd_label_quiet">Wepụ oge awa jụụ yana ngụkọta juu</string>
+    <string name="svc_reminder_dnd_label_total">Mebie ọnụ ọnụ</string>
+    <string name="svc_reminder_dnd_help">Mkpa adịghị akpaghasị ohere ịnweta yana ngụkọta azịza juu ka atọrọ ee. A na-eweghachite nzacha nkịtị mgbe mgbanaka kwụsịrị.</string>
 </resources>

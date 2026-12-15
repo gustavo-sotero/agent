@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">پس منظر کی سکرین</string>
+    <string name="screen_setup_title">پس منظر کی اسکرین کو ترتیب دینے کی ضرورت ہے۔</string>
+    <string name="screen_setup_notice_body">%1$s پس منظر میں ایک ایپ استعمال کرنا چاہتا تھا۔ اقدامات کے لیے تھپتھپائیں۔</string>
+    <string name="screen_default_agent">آپ کا ایجنٹ</string>
+    <string name="screen_unknown_app">ایک ایپ</string>
+    <string name="screen_working">کام کرنا</string>
+    <string name="screen_using_title">%1$s پس منظر میں %2$s استعمال کر رہا ہے۔</string>
+    <string name="screen_stopped_title">پس منظر کی اسکرین رک گئی۔</string>
+    <string name="screen_taken_over_title">آپ کے پاس ہے۔</string>
+    <string name="screen_stopped_text">%1$s وہاں مزید کچھ نہیں کر سکتا جب تک آپ اسے اجازت نہ دیں۔</string>
+    <string name="screen_tap_watch">دیکھنے یا سنبھالنے کے لیے تھپتھپائیں۔</string>
+    <string name="screen_action_allow">دوبارہ اجازت دیں۔</string>
+    <string name="screen_action_stop">رک جاؤ</string>
+    <string name="screen_action_give">ایجنٹ کو واپس دو</string>
+    <string name="screen_action_take">سنبھالو</string>
+    <string name="screen_action_watch">دیکھو</string>
+    <string name="screen_reason_shizuku_not_allowed">شیزوکو کو ابھی تک اس ایپ کی اجازت نہیں دی گئی ہے۔</string>
+    <string name="screen_reason_shizuku_not_started">شیزوکو انسٹال ہے لیکن شروع نہیں ہوا (فون دوبارہ شروع ہونے پر یہ رک جاتا ہے)</string>
+    <string name="screen_reason_not_set_up">اسے ابھی تک اس فون پر سیٹ نہیں کیا گیا ہے۔</string>
+    <string name="android_intent_open_title">%1$s کھولنے کے لیے تھپتھپائیں۔</string>
+    <string name="android_intent_open_fallback">یہ</string>
+    <string name="places_action_help_remind">صرف آپ کے پہنچنے یا جانے پر اطلاع بھیجتا ہے۔ اس سے کوئی کام یا بیدار نہیں ہوتا۔</string>
+    <string name="places_action_help_task">دن میں کم از کم ایک بار اسی وقت ایک ٹاسک بناتا ہے۔</string>
+    <string name="places_action_help_wake">اس وقت جاگنے کا شیڈول بنائیں۔</string>
 </resources>

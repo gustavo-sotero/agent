@@ -17,7 +17,7 @@
     <string name="onb_nice_to_meet_named">Hauska tavata, %1$s. Olen %2$s.</string>
     <string name="onb_nice_to_meet">Hauska tavata, %1$s.</string>
     <string name="onb_style_eyebrow">Tee siitä omasi</string>
-    <string name="onb_style_title">Valitse väri ja apurisi</string>
+    <string name="onb_style_title">Valitse värisi ja maskottisi</string>
     <string name="onb_looks_good">Näyttää hyvältä</string>
     <string name="onb_preview_status">Selaa · 2 apulaista</string>
     <string name="onb_preview_user_msg">Etsi minulle rauhallinen kahvila töiden lähellä</string>
@@ -26,7 +26,7 @@
     <string name="onb_hold_to_approve">Pidä painettuna hyväksyäksesi</string>
     <string name="onb_your_colour">VÄRISI</string>
     <string name="onb_selected">%1$s, valittu</string>
-    <string name="onb_your_sidekick">APURISI</string>
+    <string name="onb_your_sidekick">SINUN MASKOTTISI</string>
     <string name="onb_power_eyebrow">Voimanlähde</string>
     <string name="onb_power_title">Millä haluat käyttää agenttiasi?</string>
     <string name="onb_power_line">Agenttisi ajattelee tekoälyllä, josta jo maksat. Voit vaihtaa milloin tahansa.</string>
@@ -155,7 +155,7 @@
     <string name="settings_not_set">Ei asetettu</string>
     <string name="settings_pin_home">Lisää %1$s aloitusnäyttöösi</string>
     <string name="settings_pin_home_sub">Kuvake, jossa on %1$s-nimi ja kasvot</string>
-    <string name="settings_style">Väri ja apuri</string>
+    <string name="settings_style">Väri ja maskotti</string>
     <string name="settings_language">Kieli</string>
     <string name="settings_language_phone">Puhelimen kieli</string>
     <string name="settings_language_machine">Konekäännetty, auta parantamaan sitä GitHubissa</string>
@@ -231,7 +231,7 @@
     <string name="rel_calendar_on">Muistutus ennen kokouksia, toimenpiteet niiden jälkeen</string>
     <string name="rel_calendar_off">Valinnainen: napauta kokousmuistutuksia ja toimenpiteitä varten</string>
     <string name="rel_quiet_hours">Hiljaiset tunnit</string>
-    <string name="rel_quiet_body">Agenttisi ei nosta mitään esiin itse näinä tunteina. Tiettyyn aikaan asettamasi muistutukset soivat silti.</string>
+    <string name="rel_quiet_body">Tänä aikana sovellus pidättää muistutuksia, herätyksiä, tottumuksia, postilaatikon lajittelua, rutiinituloksia ja tarkkailijan ilmoituksia. Päästä kiireellisesti läpi, kiireelliset asiat sammuvat edelleen; Hiljaisuudessa kaikki, myös kiireelliset, he odottavat ikkunan loppumista. Android Älä häiritse ja Täydellinen hiljaisuus ovat erillisiä asetuksia.</string>
     <string name="rel_off">Pois</string>
     <string name="rel_quiet_range">%1$s – %2$s</string>
     <string name="rel_samsung_title">Samsungilla myös:</string>

@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">%1$s, പരിചയപ്പെട്ടതിൽ സന്തോഷം. ഞാൻ %2$s ആണ്.</string>
     <string name="onb_nice_to_meet">%1$s, പരിചയപ്പെട്ടതിൽ സന്തോഷം.</string>
     <string name="onb_style_eyebrow">നിങ്ങളുടേതാക്കൂ</string>
-    <string name="onb_style_title">നിറവും കൂട്ടാളിയും തിരഞ്ഞെടുക്കൂ</string>
+    <string name="onb_style_title">നിങ്ങളുടെ നിറവും ചിഹ്നവും തിരഞ്ഞെടുക്കുക</string>
     <string name="onb_looks_good">കൊള്ളാം</string>
     <string name="onb_preview_status">ബ്രൗസ് ചെയ്യുന്നു · 2 സഹായികൾ</string>
     <string name="onb_preview_user_msg">ജോലിസ്ഥലത്തിനടുത്ത് ശാന്തമായ ഒരു കഫേ കണ്ടെത്തൂ</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">അംഗീകരിക്കാൻ അമർത്തിപ്പിടിക്കൂ</string>
     <string name="onb_your_colour">നിങ്ങളുടെ നിറം</string>
     <string name="onb_selected">%1$s, തിരഞ്ഞെടുത്തു</string>
-    <string name="onb_your_sidekick">നിങ്ങളുടെ കൂട്ടാളി</string>
+    <string name="onb_your_sidekick">നിങ്ങളുടെ ചിഹ്നം</string>
     <string name="onb_power_eyebrow">പവർ</string>
     <string name="onb_power_title">ഏജന്റിനെ എങ്ങനെ പ്രവർത്തിപ്പിക്കണം?</string>
     <string name="onb_power_line">നിങ്ങളുടെ ഏജന്റ് നിങ്ങൾ ഇതിനകം പണം നൽകുന്ന ഒരു AI ഉപയോഗിച്ച് ചിന്തിക്കുന്നു. എപ്പോൾ വേണമെങ്കിലും മാറ്റാം.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">സജ്ജമാക്കിയിട്ടില്ല</string>
     <string name="settings_pin_home">%1$s ഹോം സ്ക്രീനിൽ ചേർക്കുക</string>
     <string name="settings_pin_home_sub">%1$s-ന്റെ പേരും മുഖവുമുള്ള ഐക്കൺ</string>
-    <string name="settings_style">നിറവും കൂട്ടാളിയും</string>
+    <string name="settings_style">നിറവും ചിഹ്നവും</string>
     <string name="settings_language">ഭാഷ</string>
     <string name="settings_language_phone">ഫോണിന്റെ ഭാഷ</string>
     <string name="settings_language_machine">മെഷീൻ വിവർത്തനം, GitHub-ൽ മെച്ചപ്പെടുത്താൻ സഹായിക്കൂ</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">മീറ്റിങ്ങിന് മുമ്പ് മുന്നറിയിപ്പ്, ശേഷം ചെയ്യേണ്ട കാര്യങ്ങൾ</string>
     <string name="rel_calendar_off">ഓപ്ഷണൽ: മീറ്റിങ് മുന്നറിയിപ്പുകൾക്കും ചെയ്യേണ്ട കാര്യങ്ങൾക്കും ടാപ്പ് ചെയ്യുക</string>
     <string name="rel_quiet_hours">നിശബ്ദ സമയം</string>
-    <string name="rel_quiet_body">ഈ സമയങ്ങളിൽ നിങ്ങളുടെ ഏജന്റ് സ്വയം ഒന്നും അറിയിക്കില്ല. ഒരു സമയത്തിന് നിങ്ങൾ സജ്ജമാക്കിയ റിമൈൻഡറുകൾ ഇപ്പോഴും അടിക്കും.</string>
+    <string name="rel_quiet_body">ഈ സമയങ്ങളിൽ ആപ്പ് ഓർമ്മപ്പെടുത്തലുകൾ, വേക്ക്-അപ്പുകൾ, ശീലങ്ങൾ, ഇൻബോക്സ് ട്രിയേജ്, പതിവ് ഫലങ്ങൾ, വാച്ചർ അറിയിപ്പുകൾ എന്നിവ തടഞ്ഞുവയ്ക്കുന്നു. അടിയന്തിരമായവ അനുവദിക്കുക എന്നതിൽ, അടിയന്തിരമായ ഇനങ്ങൾ ഇപ്പോഴും മുഴങ്ങുന്നു; എല്ലാം നിശബ്ദമാക്കുക എന്നതിൽ, അടിയന്തിരമായവ ഉൾപ്പെടെ, അവ വിൻഡോ അവസാനിക്കുന്നതുവരെ കാത്തിരിക്കുന്നു. Android-ലെ \'തടസ്സപ്പെടുത്തരുത്\' (Do Not Disturb) , \'പൂർണ്ണ നിശബ്ദത\' (Total silence) എന്നിവ വ്യത്യസ്ത ക്രമീകരണങ്ങളാണ്.</string>
     <string name="rel_off">ഓഫ്</string>
     <string name="rel_quiet_range">%1$s മുതൽ %2$s വരെ</string>
     <string name="rel_samsung_title">Samsung ആണെങ്കിൽ, ഇതുകൂടി:</string>

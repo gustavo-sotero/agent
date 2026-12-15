@@ -42,8 +42,8 @@ class ReminderFlowTest {
 
     @After fun tearDown() { ChatOnScreen.resumed = false }
 
-    private fun task(reminder: String = ReminderEscalation.NORMAL, due: Long = System.currentTimeMillis() - minute): Long = runBlocking {
-        db.tasks().insertTask(TaskRow(title = "Pills", owner = "user", dueAt = due, reminder = reminder, createdAt = due, updatedAt = due))
+    private fun task(reminder: String = ReminderEscalation.NORMAL, due: Long = System.currentTimeMillis() - minute, urgent: Boolean = false): Long = runBlocking {
+        db.tasks().insertTask(TaskRow(title = "Pills", owner = "user", dueAt = due, reminder = reminder, urgent = urgent, createdAt = due, updatedAt = due))
     }
 
     private fun fired(reminder: String = ReminderEscalation.NORMAL): Pair<Long, Long> {
@@ -161,5 +161,56 @@ class ReminderFlowTest {
         val alarm = shadowOf(am).scheduledAlarms.filter { it.operation == ExactAlarms.intent(ctx, ExactAlarms.ACTION_REMINDER, id, 0) }
         assertEquals(1, alarm.size)
         assertNotNull(runBlocking { db.reminders().state(id) })
+    }
+
+    @Test fun silenceEverythingModeDefersAnUrgentReminderWithoutSpendingATry() {
+        val now = java.time.ZonedDateTime.now()
+        val start = now.minusHours(1).toLocalTime().withSecond(0).withNano(0)
+        val end = now.plusHours(1).toLocalTime().withSecond(0).withNano(0)
+        App.graph(ctx).settings.setExtraNow("quiet_hours", "$start-$end")
+        App.graph(ctx).settings.setExtraNow("quiet_mode", "all")
+        val due = now.toInstant().toEpochMilli() - minute
+        val id = task(ReminderEscalation.INSISTENT, due, urgent = true)
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        nm.cancelAll()
+        runBlocking { Reminders.fire(ctx, id, due) }
+        val row = runBlocking { db.reminders().state(id) }!!
+        assertEquals("the attempt was not shown, so no try is spent", 0, row.tries)
+        val expected = com.past9.phoneaos.triggers.QuietHours(start, end).nextLoud(now).toInstant().toEpochMilli()
+        assertEquals(expected, row.nextAt)
+        assertEquals("nothing may be posted during the window", 0, shadowOf(nm).allNotifications.size)
+    }
+
+    @Test fun urgentInsistentStillFiresInLetUrgentThroughMode() {
+        val now = java.time.ZonedDateTime.now()
+        val start = now.minusHours(1).toLocalTime().withSecond(0).withNano(0)
+        val end = now.plusHours(1).toLocalTime().withSecond(0).withNano(0)
+        App.graph(ctx).settings.setExtraNow("quiet_hours", "$start-$end")
+        App.graph(ctx).settings.setExtraNow("quiet_mode", "urgent")
+        val due = now.toInstant().toEpochMilli() - minute
+        val id = task(ReminderEscalation.INSISTENT, due, urgent = true)
+        runBlocking { Reminders.fire(ctx, id, due) }
+        val row = runBlocking { db.reminders().state(id) }!!
+        assertEquals("the attempt was shown", 1, row.tries)
+    }
+
+    @Test fun silenceEverythingDefersARoutineReminderToo() {
+        val now = java.time.ZonedDateTime.now()
+        val start = now.minusHours(1).toLocalTime().withSecond(0).withNano(0)
+        val end = now.plusHours(1).toLocalTime().withSecond(0).withNano(0)
+        App.graph(ctx).settings.setExtraNow("quiet_hours", "$start-$end")
+        App.graph(ctx).settings.setExtraNow("quiet_mode", "all")
+        val triggerId = runBlocking {
+            db.triggers().upsert(com.past9.phoneaos.data.TriggerRow(name = "Night routine", kind = "daily", spec = "02:00",
+                prompt = "Check in", reminder = ReminderEscalation.INSISTENT, urgent = true))
+        }
+        val key = Reminders.routineKey(triggerId)
+        val due = now.toInstant().toEpochMilli() - minute
+        runBlocking { db.reminders().put(ReminderStateRow(taskId = key, dueAt = due, nextAt = due, updatedAt = due)) }
+        runBlocking { Reminders.fire(ctx, key, due) }
+        val row = runBlocking { db.reminders().state(key) }!!
+        assertEquals(0, row.tries)
+        val expected = com.past9.phoneaos.triggers.QuietHours(start, end).nextLoud(now).toInstant().toEpochMilli()
+        assertEquals(expected, row.nextAt)
     }
 }

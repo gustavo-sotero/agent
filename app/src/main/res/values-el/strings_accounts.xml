@@ -308,6 +308,11 @@
     <string name="share_play">Αναπαραγωγή</string>
     <string name="svc_reminder_rings">Χτυπά για %1$s δευτ.</string>
     <string name="svc_reminder_every">κάθε %1$d λεπτά</string>
-    <string name="svc_reminder_dnd">Περνά την Εσείς δεν ενοχλείτε και τις ώρες ησυχίας</string>
+    <string name="svc_reminder_dnd">Ξεπερνά τις ώρες ησυχίας και απόλυτη ησυχία (χρειάζεται πρόσβαση στο Do Not Disturb)</string>
     <string name="svc_reminder_stream_full">Αναπαράγεται στο κανάλι ξυπνητηριού στη μέγιστη ένταση του τηλεφώνου.</string>
+    <string name="svc_reminder_quiet_only">Το επείγοντα το επιτρέπει μόνο να περάσει τις ώρες ησυχίας της εφαρμογής, όταν επιτρέπεται το επείγοντα.</string>
+    <string name="svc_reminder_non_insistent">Οι απαλές και κανονικές υπενθυμίσεις δεν σπάνε ποτέ το Do Not Disturb ή την απόλυτη σιωπή.</string>
+    <string name="svc_reminder_dnd_label_quiet">Ξεπεράστε τις ώρες ησυχίας και την απόλυτη ησυχία</string>
+    <string name="svc_reminder_dnd_label_total">Σπάστε την απόλυτη σιωπή</string>
+    <string name="svc_reminder_dnd_help">Απαιτείται πρόσβαση στο Do Not Disturb και η απάντηση ολικής σιωπής ορίστηκε σε Ναι. Το κανονικό φίλτρο αποκαθίσταται όταν τελειώσει ο δακτύλιος.</string>
 </resources>

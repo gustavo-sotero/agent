@@ -13,6 +13,7 @@ import com.past9.phoneaos.agent.str
 import com.past9.phoneaos.agent.strList
 import com.past9.phoneaos.triggers.Check
 import com.past9.phoneaos.triggers.QuietHours
+import com.past9.phoneaos.triggers.QuietMode
 import com.past9.phoneaos.triggers.Wake
 import com.past9.phoneaos.triggers.WakePlan
 import com.past9.phoneaos.triggers.Wakes
@@ -26,6 +27,7 @@ private fun whenText(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.
 class WakeScheduleTool(private val context: Context) : Tool {
     override val spec = ToolSpec("wake_schedule",
         "Schedule a follow-up: wake yourself later FOR A REASON, to do a job. Use it whenever something will need following up (a reply you're waiting for, an application to chase, a deadline coming, a price to recheck, a meeting's aftermath). " +
+            "A wake shows a full-screen notification until answered; with Do Not Disturb access the notification bypasses Do Not Disturb, and sound depends on the phone's mode (Total silence can keep it muted). " +
             "Give the cheapest check that tells, with no AI, whether there's anything to do; you are only woken when it finds something: " +
             "'notification' = a phone notification arrived since now from app (e.g. Gmail) mentioning any of words (e.g. Brightwater); 'task_open' = only if that to-do is still not done; " +
             "'script' = a tested Node script with the watcher contract (last line {\"fire\":bool,\"message\":\"...\"}); 'none' = always wake (only when you must act regardless). " +
@@ -42,7 +44,7 @@ class WakeScheduleTool(private val context: Context) : Tool {
             "script" to str("script check: the tested Node script"),
             "retry_every_minutes" to int("If the check finds nothing, look again after this long (at least 15), doubling each time"),
             "max_tries" to int("How many looks in all (default 1)"),
-            "urgent" to bool("May break the user's quiet hours (rarely)")))
+            "urgent" to bool("May pass the app's quiet hours in Let urgent through mode; in Silence everything mode it still waits for the window to end (rarely)")))
 
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val now = System.currentTimeMillis()
@@ -76,14 +78,21 @@ class WakeScheduleTool(private val context: Context) : Tool {
 class WakeListTool(private val context: Context) : Tool {
     override val spec = ToolSpec("wake_list", "The follow-ups (wakes) scheduled now: when, why, the check, and which go off together. Look here before adding one.", schema())
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val state = Wakes.state(context)
         val all = Wakes.Store(context).all()
-        if (all.isEmpty()) return "No wakes scheduled. Quiet hours: ${Wakes.quiet(context)}."
-        val groups = WakePlan.clusters(all, Wakes.quiet(context), ZoneId.systemDefault())
-        return "Quiet hours: ${Wakes.quiet(context)}.\n" + groups.joinToString("\n") { g ->
+        val summary = "Quiet hours: ${state.hours} · Mode: ${modeLabel(state.mode)}"
+        if (all.isEmpty()) return "No wakes scheduled. $summary."
+        val groups = WakePlan.clusters(all, state, ZoneId.systemDefault())
+        return "$summary.\n" + groups.joinToString("\n") { g ->
             g.joinToString("\n") { w -> "#${w.id} ${whenText(w.at)} [${w.source}, ${w.check.type}${if (w.tries > 0) ", try ${w.tries + 1}/${w.maxTries}" else ""}] ${w.reason}" } +
                 if (g.size > 1) "\n  (these ${g.size} go off together)" else ""
         }
     }
+}
+
+private fun modeLabel(mode: QuietMode): String = when (mode) {
+    QuietMode.URGENT -> "Let urgent through"
+    QuietMode.ALL -> "Silence everything, including urgent"
 }
 
 class WakeCancelTool(private val context: Context) : Tool {
@@ -98,16 +107,32 @@ class WakeCancelTool(private val context: Context) : Tool {
 }
 
 class QuietHoursTool(private val context: Context) : Tool {
-    override val spec = ToolSpec("quiet_hours", "See or set the user's quiet hours: no notifications from wakes then, except urgent ones (reminders they set for a time still ring). With no range it reports them.",
-        schema(emptyList(), "range" to str("Local time like 23:00-07:00, or 'off'"), "after_meetings" to bool("Read transcripts after calendar meetings (default on)")))
+    override val spec = ToolSpec("quiet_hours",
+        "See or set the user's quiet hours and what happens to urgent items inside them. The app defers reminders, wakes and habits during the window: in 'urgent' mode (Let urgent through) urgent ones still go off; in 'all' mode (Silence everything, including urgent) even urgent ones wait for the window to end. This is the app's own quiet window, separate from Android Do Not Disturb and Total silence; gentle and normal reminders never break Do Not Disturb. With no arguments it reports the current state.",
+        schema(emptyList(),
+            "range" to str("Local time like 23:00-07:00, or 'off'"),
+            "mode" to enumOf("What urgent items do inside quiet hours: let them through or silence everything", "urgent", "all"),
+            "after_meetings" to bool("Read transcripts after calendar meetings (default on)")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val s = App.graph(context).settings
-        input.optString("range").takeIf { it.isNotBlank() }?.let { r ->
-            val q = QuietHours.parse(r) ?: return "Not changed: use a range like 23:00-07:00, or 'off'."
-            s.setExtra("quiet_hours", q.toString())
-        }
+        val hasRange = input.has("range") && input.optString("range").isNotBlank()
+        val hasMode = input.has("mode") && input.optString("mode").isNotBlank()
+        // Validate every present field before writing any of them: never a half-applied quiet setting.
+        val newHours = if (hasRange) {
+            QuietHours.parse(input.optString("range")) ?: return "Not changed: use a range like 23:00-07:00, or 'off'."
+        } else null
+        val newMode = if (hasMode) {
+            when (input.optString("mode").trim().lowercase()) {
+                "urgent" -> QuietMode.URGENT
+                "all" -> QuietMode.ALL
+                else -> return "Not changed: mode must be 'urgent' or 'all'."
+            }
+        } else null
+        newHours?.let { s.setExtra("quiet_hours", it.toString()) }
+        newMode?.let { s.setExtra("quiet_mode", it.wire) }
         if (input.has("after_meetings")) s.setExtra("after_meeting", if (input.optBoolean("after_meetings")) null else "off")
         Wakes.rearm(context)
-        return "Quiet hours: ${Wakes.quiet(context)}. After-meeting action items: ${if (Wakes.afterMeeting(context)) "on" else "off"}. Calendar: ${if (com.past9.phoneaos.triggers.Calendar.allowed(context)) "readable" else "not allowed yet (Settings > Background > Reminders on time)"}."
+        val state = Wakes.state(context)
+        return "Quiet hours: ${state.hours} · Mode: ${modeLabel(state.mode)}. After-meeting action items: ${if (Wakes.afterMeeting(context)) "on" else "off"}. Calendar: ${if (com.past9.phoneaos.triggers.Calendar.allowed(context)) "readable" else "not allowed yet (Settings > Background > Reminders on time)"}."
     }
 }

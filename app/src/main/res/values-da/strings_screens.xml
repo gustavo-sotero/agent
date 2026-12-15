@@ -646,4 +646,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Baggrundsskærm</string>
+    <string name="screen_setup_title">Baggrundsskærmen skal konfigureres</string>
+    <string name="screen_setup_notice_body">%1$s ønskede at bruge en app i baggrunden. Tryk for trinene.</string>
+    <string name="screen_default_agent">Din agent</string>
+    <string name="screen_unknown_app">en app</string>
+    <string name="screen_working">Arbejder</string>
+    <string name="screen_using_title">%1$s bruger %2$s i baggrunden</string>
+    <string name="screen_stopped_title">Baggrundsskærmen stoppede</string>
+    <string name="screen_taken_over_title">Du har det</string>
+    <string name="screen_stopped_text">%1$s kan ikke gøre mere der, før du tillader det</string>
+    <string name="screen_tap_watch">Tryk for at se eller tage over</string>
+    <string name="screen_action_allow">Tillad igen</string>
+    <string name="screen_action_stop">Stop</string>
+    <string name="screen_action_give">Giv tilbage til agenten</string>
+    <string name="screen_action_take">Tag over</string>
+    <string name="screen_action_watch">Se</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku har endnu ikke fået tilladelse til denne app</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku er installeret, men ikke startet (det stopper, når telefonen genstarter)</string>
+    <string name="screen_reason_not_set_up">det er ikke blevet sat op på denne telefon endnu</string>
+    <string name="android_intent_open_title">Tryk for at åbne %1$s</string>
+    <string name="android_intent_open_fallback">det</string>
+    <string name="places_action_help_remind">Sender kun en notifikation, når du ankommer eller går. Det skaber ikke en opgave eller opvågning.</string>
+    <string name="places_action_help_task">Opretter en opgave, der skal betales lige da, højst én gang om dagen.</string>
+    <string name="places_action_help_wake">Planlægger en opvågning i det øjeblik.</string>
 </resources>

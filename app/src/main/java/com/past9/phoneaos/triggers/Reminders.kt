@@ -153,9 +153,6 @@ object Reminders {
         save(context, armed, said(context))
     }
 
-    private fun quiet(context: Context): QuietHours =
-        QuietHours.parse(App.graph(context)?.settings?.extra("quiet_hours")) ?: QuietHours()
-
     private fun zone(): ZoneId = ZoneId.systemDefault()
 
     private fun dndLiftEnabled(context: Context): Boolean =
@@ -210,6 +207,8 @@ object Reminders {
         reconcileDnd(context)
         reconcileVolume(context)
         val now = System.currentTimeMillis()
+        val nowZ = Instant.ofEpochMilli(now).atZone(zone())
+        val quietState = Wakes.state(context)
         val all = g.db.tasks().allTasks().associateBy { it.id }
         val openTasks = g.db.tasks().openTasks()
             .filter { it.owner == "user" && it.dueAt != null && it.reminder != ReminderEscalation.OFF }
@@ -280,7 +279,7 @@ object Reminders {
                 // the test button asked for that one ring.
                 val asked = tookRingRequest(context, it.id)
                 val ring = (!ChatOnScreen.resumed || asked) && ReminderDnd.shouldRing(rule) &&
-                    (rule.urgent || !quiet(context).isQuiet(Instant.ofEpochMilli(now).atZone(zone()))) &&
+                    quietState.allows(rule.urgent, nowZ) &&
                     ReminderRingService.ring(context, it.id, 1, rule.maxTries, it.title, missedBody, rule.sound, rule.urgent, it.dueAt, rule.ringMs)
                 show(context, it.id, it.title, missedBody, rule, 1, rule.maxTries, ringing = ring)
                 said += ReminderPlan.key(it.id, it.dueAt)
@@ -349,10 +348,13 @@ object Reminders {
 
         val rule = ruleOf(t)
         val checkin = row.phase == ReminderEscalation.PHASE_CHECKIN
+        val nowZ = Instant.ofEpochMilli(now).atZone(zone())
+        val quietState = Wakes.state(context)
 
-        // Quiet hours: the user never saw this attempt, so it must not spend a try.
-        if (!checkin && !rule.urgent && quiet(context).isQuiet(Instant.ofEpochMilli(now).atZone(zone()))) {
-            val next = quiet(context).nextLoud(Instant.ofEpochMilli(now).atZone(zone())).toInstant().toEpochMilli()
+        // Quiet hours: the user never saw this attempt, so it must not spend a try. In Silence everything mode
+        // even an urgent reminder waits for the window to end.
+        if (!checkin && quietState.hours.isQuiet(nowZ) && !quietState.allows(rule.urgent, nowZ)) {
+            val next = quietState.hours.nextLoud(nowZ).toInstant().toEpochMilli()
             rows.put(row.copy(nextAt = next, updatedAt = now))
             ExactAlarms.set(context, ExactAlarms.ACTION_REMINDER, id, next, clock = true)
             armed[id] = next
@@ -382,7 +384,7 @@ object Reminders {
         show(context, id, t.title, body(context, t), shown, tries, shown.maxTries, ringing = ring)
         said += ReminderPlan.key(id, t.dueAt)
 
-        val next = if (checkin) null else ReminderEscalation.afterFire(rule, fired, now, quiet(context), zone())
+        val next = if (checkin) null else ReminderEscalation.afterFire(rule, fired, now, quietState, zone())
         if (next == null) {
             rows.put(ReminderEscalation.expire(fired, now))
             if (!checkin) notice(context, id, t.title, tries)
@@ -423,9 +425,11 @@ object Reminders {
             return
         }
         val rule = ruleOf(t)
+        val nowZ = Instant.ofEpochMilli(now).atZone(zone())
+        val quietState = Wakes.state(context)
         // Quiet hours: the user never saw this attempt, so it must not spend a try.
-        if (!rule.urgent && quiet(context).isQuiet(Instant.ofEpochMilli(now).atZone(zone()))) {
-            val next = quiet(context).nextLoud(Instant.ofEpochMilli(now).atZone(zone())).toInstant().toEpochMilli()
+        if (quietState.hours.isQuiet(nowZ) && !quietState.allows(rule.urgent, nowZ)) {
+            val next = quietState.hours.nextLoud(nowZ).toInstant().toEpochMilli()
             rows.put(row.copy(nextAt = next, updatedAt = now))
             ExactAlarms.set(context, ExactAlarms.ACTION_REMINDER, id, next, clock = true)
             armed[id] = next
@@ -442,7 +446,7 @@ object Reminders {
             ReminderRingService.ring(context, id, tries, rule.maxTries, t.name, body, rule.sound, rule.urgent, row.dueAt, rule.ringMs)
         show(context, id, t.name, body, rule, tries, rule.maxTries, ringing = ring)
         said += ReminderPlan.key(id, row.dueAt)
-        val next = ReminderEscalation.afterFire(rule, fired, now, quiet(context), zone())
+        val next = ReminderEscalation.afterFire(rule, fired, now, quietState, zone())
         if (next == null) {
             rows.put(ReminderEscalation.expire(fired, now))
             notice(context, id, t.name, tries)

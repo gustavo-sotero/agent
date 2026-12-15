@@ -21,7 +21,7 @@
     <string name="main_same_as_agent">ഏജന്റിന്റേതുപോലെ</string>
     <string name="main_search_failed">തിരച്ചിൽ പരാജയപ്പെട്ടു: %1$s</string>
     <string name="main_signin_not_finished">സൈൻ ഇൻ പൂർത്തിയായില്ല. വീണ്ടും ശ്രമിക്കാൻ സൈൻ ഇൻ ടാപ്പ് ചെയ്യുക.</string>
-    <string name="main_style_sub">നിറവും കൂട്ടാളിയും</string>
+    <string name="main_style_sub">നിറവും ചിഹ്നവും</string>
     <string name="main_style_title">ഇത് നിങ്ങളുടേതാക്കുക</string>
     <string name="main_testnotify_body">നിങ്ങളുടെ ഫോണിൽ എന്റെ സന്ദേശങ്ങൾ ഇങ്ങനെയാണ് കാണുന്നത്.</string>
     <string name="main_testnotify_title">എന്തുണ്ട് വിശേഷം</string>
@@ -136,10 +136,9 @@
     <string name="tasks_urgent">അടിയന്തിരം</string>
     <string name="rel_fullscreen">ഫുൾ-സ്ക്രീൻ ഓർമ്മപ്പെടുത്തലുകൾ</string>
     <string name="rel_dnd">ഡു നോട്ട് ഡിസ്റ്റർബ് ആക്സസ്</string>
-    <string name="rel_dnd_lift_on">പൂർണ്ണ നിശ്ശബ്ദതയിലും മുഴങ്ങട്ടെ</string>
-    <string name="rel_dnd_lift_off">സിസ്റ്റം അനുവദിക്കുന്നിടത്ത് മാത്രം</string>
     <string name="rel_test_reminder">ഇപ്പോൾ ഓർമ്മപ്പെടുത്തൽ പരിശോധിക്കുക</string>
     <string name="rel_test_task">പരീക്ഷണ ഓർമ്മപ്പെടുത്തൽ</string>
     <string name="date_today">ഇന്ന്</string>
     <string name="date_yesterday">ഇന്നലെ</string>
+    <string name="svc_plain_title">ഏജൻ്റ്</string>
 </resources>

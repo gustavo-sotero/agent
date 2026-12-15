@@ -84,7 +84,7 @@ data class TaskRow(
     val blocker: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
-    /** Rings through quiet hours and, when insistent, through Do Not Disturb. */
+    /** Passes the app's quiet hours only in Let urgent through mode; an insistent urgent reminder can break Do Not Disturb with access and the Total silence answer on. */
     val urgent: Boolean = false,
     /** gentle | normal | insistent | none */
     val reminder: String = "normal",
@@ -167,7 +167,7 @@ data class TriggerRow(
     val reminderMaxTries: Int? = null,
     /** How long one ring plays, in milliseconds. Clamped to 1..120000 where a ring is started. */
     val reminderRingMs: Int = DEFAULT_RING_MS,
-    /** Rings through quiet hours and, when insistent, through Do Not Disturb. */
+    /** Passes the app's quiet hours only in Let urgent through mode; an insistent urgent reminder can break Do Not Disturb with access and the Total silence answer on. */
     val urgent: Boolean = false,
 )
 

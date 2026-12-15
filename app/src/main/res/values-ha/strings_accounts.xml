@@ -307,6 +307,11 @@
     <string name="share_play">Kunna</string>
     <string name="svc_reminder_rings">Yana ƙara %1$s s</string>
     <string name="svc_reminder_every">kowane %1$d min</string>
-    <string name="svc_reminder_dnd">Yana wuce Kada a dame ni da lokutan shiru</string>
+    <string name="svc_reminder_dnd">Yana karya cikin sa\'o\'i na shiru da jimillar shiru (buƙatun Kar a dame shiga)</string>
     <string name="svc_reminder_stream_full">Yana kunnawa a hanyar ƙararrawa a mafi girman ƙarar wayar.</string>
+    <string name="svc_reminder_quiet_only">Gaggawa kawai ya bar shi ya wuce sa\'o\'in shiru na app, lokacin da aka ba da izinin shiga cikin gaggawa.</string>
+    <string name="svc_reminder_non_insistent">Tunatarwa masu taushi da na yau da kullun ba su taɓa karyewa Kar a dame ko jimlar shiru.</string>
+    <string name="svc_reminder_dnd_label_quiet">Tsallake cikin sa\'o\'i na shiru da Jimillar shiru</string>
+    <string name="svc_reminder_dnd_label_total">Tsaye jimlar shiru</string>
+    <string name="svc_reminder_dnd_help">Bukatun Kar da dame damar shiga da jimlar amsar shiru ta saita zuwa Ee. Ana dawo da tacewa ta al\'ada lokacin da zoben ya ƙare.</string>
 </resources>

@@ -21,6 +21,7 @@ import com.past9.phoneaos.data.AgentSettings
 import com.past9.phoneaos.ui.LocalSheetPreview
 import com.past9.phoneaos.ui.screens.RuntimeInfo
 import com.past9.phoneaos.ui.screens.SettingsActions
+import com.past9.phoneaos.ui.screens.SettingsLines
 import com.past9.phoneaos.ui.screens.SettingsScreen
 import com.past9.phoneaos.ui.theme.AppTheme
 import org.junit.Assert.assertEquals
@@ -38,12 +39,16 @@ class SettingsInteractionTest {
     private val ctx get() = ApplicationProvider.getApplicationContext<android.content.Context>()
     private fun s(id: Int) = ctx.getString(id)
 
-    private fun show(actions: SettingsActions = SettingsActions(), settings: AgentSettings = AgentSettings(onboarded = true, agentName = "Nova")) {
+    private fun show(
+        actions: SettingsActions = SettingsActions(),
+        settings: AgentSettings = AgentSettings(onboarded = true, agentName = "Nova"),
+        lines: SettingsLines = SettingsLines(),
+    ) {
         rule.setContent {
             AppTheme {
                 CompositionLocalProvider(LocalSheetPreview provides true) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-                        SettingsScreen(settings, RuntimeInfo(false, 0, false, ""), "1.0", actions)
+                        SettingsScreen(settings, RuntimeInfo(false, 0, false, ""), "1.0", actions, lines = lines)
                     }
                 }
             }
@@ -104,6 +109,32 @@ class SettingsInteractionTest {
         show()
         // The double-encoded separator the audit found must never appear anywhere on the screen.
         rule.onNodeWithText("\u00c2\u00b7", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun morningTimeControlOpensTheClockAndSavesThePickedTime() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = App.graph(ctx).settings
+        val old = store.extra("morning_summary_at")
+        val oldOn = store.extra("morning_summary")
+        runCatching { androidx.work.WorkManager.initialize(ctx, androidx.work.Configuration.Builder().build()) }
+        try {
+            store.setExtraNow("morning_summary_at", "06:00")
+            store.setExtraNow("morning_summary", "true")
+            show(settings = AgentSettings(onboarded = true), lines = SettingsLines(morning = true, morningAt = java.time.LocalTime.of(7, 15)))
+            rule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("morning-summary-time"))
+            rule.onNodeWithTag("morning-summary-time").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithText(s(R.string.settings_morning_time)).assertExists()
+            rule.onNodeWithText(s(R.string.settings_save)).performClick()
+            rule.waitForIdle()
+            assertEquals("saving the sheet stores the chosen time", "07:15", store.extra("morning_summary_at"))
+            val work = androidx.work.WorkManager.getInstance(ctx)
+                .getWorkInfosForUniqueWork(com.past9.phoneaos.triggers.MorningSummary.WORK).get()
+            assertEquals("saving also reschedules the morning summary worker", 1, work.size)
+        } finally {
+            store.setExtraNow("morning_summary_at", old)
+            store.setExtraNow("morning_summary", oldOn)
+        }
     }
 
     @Test fun settingsRowsKeepStableKeys() {

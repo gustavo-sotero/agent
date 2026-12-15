@@ -308,6 +308,11 @@
     <string name="share_play">Oynat</string>
     <string name="svc_reminder_rings">%1$s sn çalar</string>
     <string name="svc_reminder_every">her %1$d dk</string>
-    <string name="svc_reminder_dnd">Rahatsız etme ve sessiz saatleri aşar</string>
+    <string name="svc_reminder_dnd">Sessiz saatleri ve Tam sessizliği ortadan kaldırır (Rahatsız Etmeyin erişimi gerekir)</string>
     <string name="svc_reminder_stream_full">Telefonun en yüksek ses düzeyinde alarm akışında çalar.</string>
+    <string name="svc_reminder_quiet_only">Acil, yalnızca acil duruma izin verildiğinde uygulamanın sessiz saatlerini geçmesine izin verir.</string>
+    <string name="svc_reminder_non_insistent">Nazik ve normal hatırlatmalar Rahatsız Etmeyin veya Tam sessizliği asla bozmaz.</string>
+    <string name="svc_reminder_dnd_label_quiet">Sessiz saatleri ve tam sessizliği aşın</string>
+    <string name="svc_reminder_dnd_label_total">Tam sessizliği kırın</string>
+    <string name="svc_reminder_dnd_help">Rahatsız Etmeyin erişimi gerekiyor ve Tam sessizlik yanıtı Evet olarak ayarlandı. Halka sona erdiğinde normal filtre geri yüklenir.</string>
 </resources>

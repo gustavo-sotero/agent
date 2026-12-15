@@ -19,7 +19,7 @@
     <string name="main_same_as_agent">エージェントと同じ</string>
     <string name="main_search_failed">検索に失敗しました：%1$s</string>
     <string name="main_signin_not_finished">サインインが完了しませんでした。「サインイン」をタップしてやり直してください。</string>
-    <string name="main_style_sub">色とお供</string>
+    <string name="main_style_sub">カラーとマスコット</string>
     <string name="main_style_title">自分好みに</string>
     <string name="main_testnotify_body">スマホ上で私のメッセージはこのように表示されます。</string>
     <string name="main_testnotify_title">様子見</string>
@@ -131,10 +131,9 @@
     <string name="tasks_urgent">緊急</string>
     <string name="rel_fullscreen">全画面リマインダー</string>
     <string name="rel_dnd">サイレントモードへのアクセス</string>
-    <string name="rel_dnd_lift_on">完全サイレントでも鳴らす</string>
-    <string name="rel_dnd_lift_off">システムが許可する場合のみ</string>
     <string name="rel_test_reminder">今すぐリマインダーをテスト</string>
     <string name="rel_test_task">テストリマインダー</string>
     <string name="date_today">今日</string>
     <string name="date_yesterday">昨日</string>
+    <string name="svc_plain_title">エージェント</string>
 </resources>

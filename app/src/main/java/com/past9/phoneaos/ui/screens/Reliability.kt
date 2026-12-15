@@ -11,7 +11,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -88,13 +90,9 @@ fun ReliabilitySheet(onDismiss: () -> Unit) {
             val liftLoaded = com.past9.phoneaos.ui.rememberLoaded(Unit) { runCatching { App.graph(context).settings.extra("dnd_lift") }.getOrNull() ?: "on" }
             var liftNow by remember { mutableStateOf<String?>(null) }
             val lift = liftNow ?: liftLoaded ?: "on"
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("on" to stringResource(R.string.rel_dnd_lift_on), "off" to stringResource(R.string.rel_dnd_lift_off)).forEach { (v, label) ->
-                    FilterChip(selected = lift == v, onClick = {
-                        liftNow = v
-                        scope.launch { App.graph(context).settings.setExtra("dnd_lift", v) }
-                    }, label = { Text(label) })
-                }
+            DndLiftChooser(dnd.ok, lift) { v ->
+                liftNow = v
+                scope.launch { App.graph(context).settings.setExtra("dnd_lift", v) }
             }
         }
         TextButton(onClick = {
@@ -134,27 +132,37 @@ fun ReliabilitySheet(onDismiss: () -> Unit) {
         Text(stringResource(R.string.rel_quiet_hours), style = MaterialTheme.typography.titleSmall)
         Text(stringResource(R.string.rel_quiet_body), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
-        val quietLoaded = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.triggers.Wakes.quiet(context) }
+        val quietLoaded = com.past9.phoneaos.ui.rememberLoaded(Unit) { com.past9.phoneaos.triggers.Wakes.state(context) }
         val quiet = quietLoaded
         if (quiet == null) {
             androidx.compose.material3.LoadingIndicator(Modifier.size(24.dp))
         } else {
             QuietHoursEditor(
-                initial = quiet,
-                onSave = { qh ->
+                initial = quiet.hours,
+                initialMode = quiet.mode,
+                onSave = { qh, mode ->
                     kotlinx.coroutines.withContext(com.past9.phoneaos.ui.Loads.io) {
                         val store = App.graph(context).settings
+                        val oldHours = store.extra("quiet_hours")
+                        val oldMode = store.extra("quiet_mode")
+                        fun rollback() {
+                            runCatching { store.setExtraNow("quiet_hours", oldHours) }
+                            runCatching { store.setExtraNow("quiet_mode", oldMode) }
+                            runCatching { store.setExtraNow("quiet_hours_rearm_pending", null) }
+                        }
                         var storageOk = false
                         try {
                             store.setExtraNow("quiet_hours_rearm_pending", "1")
-                            storageOk = store.setExtraNowResult("quiet_hours", qh.toString()) && store.extra("quiet_hours") == qh.toString()
+                            val hoursOk = store.setExtraNowResult("quiet_hours", qh.toString()) && store.extra("quiet_hours") == qh.toString()
+                            val modeOk = hoursOk && store.setExtraNowResult("quiet_mode", mode.wire) && store.extra("quiet_mode") == mode.wire
+                            storageOk = hoursOk && modeOk
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (e: Exception) {
                             storageOk = false
                         }
                         if (!storageOk) {
-                            runCatching { store.setExtraNow("quiet_hours_rearm_pending", null) }
+                            rollback()
                             QuietHoursSaveResult.StorageFailed
                         } else {
                             val exact = runCatching { com.past9.phoneaos.system.ExactAlarms.canExact(context) }.getOrDefault(false)
@@ -194,6 +202,41 @@ fun ReliabilitySheet(onDismiss: () -> Unit) {
             OutlinedButton(onClick = { Background.openSamsungBattery(context) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.rel_samsung_open)) }
         }
     }
+}
+
+@Composable
+internal fun DndLiftChooser(dndOk: Boolean, lift: String, onPick: (String) -> Unit) {
+    Text(
+        stringResource(R.string.rel_dnd_lift_question),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 8.dp).testTag("dnd-lift-question"),
+    )
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(
+            "on" to stringResource(R.string.rel_dnd_lift_yes),
+            "off" to stringResource(R.string.rel_dnd_lift_no),
+        ).forEach { (v, label) ->
+            FilterChip(
+                selected = lift == v,
+                enabled = dndOk,
+                onClick = { if (dndOk) onPick(v) },
+                label = { Text(label) },
+                modifier = Modifier.alpha(if (dndOk) 1f else 0.45f).testTag(if (v == "on") "dnd-lift-yes" else "dnd-lift-no"),
+            )
+        }
+    }
+    Text(
+        stringResource(R.string.rel_dnd_lift_help),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 2.dp),
+    )
+    if (!dndOk) Text(
+        stringResource(R.string.rel_dnd_access_help),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.padding(top = 2.dp),
+    )
 }
 
 @Composable

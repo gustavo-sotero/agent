@@ -46,6 +46,37 @@ data class QuietHours(val start: LocalTime = LocalTime.of(23, 0), val end: Local
     }
 }
 
+/**
+ * What the app does with urgent items inside quiet hours: let them through (the default, existing behaviour) or
+ * silence everything, including urgent. This is an app-layer deferral only; Android DND and Total silence stay a
+ * separate layer.
+ */
+enum class QuietMode {
+    URGENT, ALL;
+
+    val wire: String get() = name.lowercase()
+
+    companion object {
+        fun parse(raw: String?): QuietMode = when (raw?.trim()?.lowercase()) {
+            "all" -> ALL
+            "urgent" -> URGENT
+            else -> URGENT
+        }
+    }
+}
+
+/** Quiet hours plus the mode that decides whether urgent items pass them. Pure Kotlin, no Android. */
+data class QuietState(
+    val hours: QuietHours = QuietHours(),
+    val mode: QuietMode = QuietMode.URGENT,
+) {
+    fun allows(urgent: Boolean, at: ZonedDateTime): Boolean =
+        !hours.isQuiet(at) || (urgent && mode == QuietMode.URGENT)
+
+    fun deferredAt(urgent: Boolean, at: ZonedDateTime): ZonedDateTime =
+        if (allows(urgent, at)) at else hours.nextLoud(at)
+}
+
 /** How a wake decides, in code, whether the AI is needed. */
 data class Check(
     /** none | notification | task_open | script | transcript | heads_up */
@@ -170,43 +201,46 @@ object WakePlan {
     /** Calendar wakes are planned this far ahead. */
     const val HORIZON = 36 * 60 * MIN
 
-    /** The moment this wake may actually go off: quiet hours push a non-urgent one to their end. */
-    fun effectiveAt(w: Wake, quiet: QuietHours, zone: java.time.ZoneId): Long {
-        if (w.urgent) return w.at
+    /** The moment this wake may actually go off: quiet hours push it to their end unless the state allows it. */
+    fun effectiveAt(w: Wake, state: QuietState, zone: java.time.ZoneId): Long {
         val z = ZonedDateTime.ofInstant(Instant.ofEpochMilli(w.at), zone)
-        return quiet.nextLoud(z).toInstant().toEpochMilli()
+        return if (state.allows(w.urgent, z)) w.at else state.hours.nextLoud(z).toInstant().toEpochMilli()
     }
 
     /** Due now: everything whose moment has come, plus anything due within [MERGE] (merged into this run). */
-    fun due(wakes: List<Wake>, now: ZonedDateTime, quiet: QuietHours): List<Wake> {
+    fun due(wakes: List<Wake>, now: ZonedDateTime, state: QuietState): List<Wake> {
         val n = now.toInstant().toEpochMilli()
-        if (wakes.none { effectiveAt(it, quiet, now.zone) <= n }) return emptyList()
-        return wakes.filter { effectiveAt(it, quiet, now.zone) <= n + MERGE }
+        if (wakes.none { effectiveAt(it, state, now.zone) <= n }) return emptyList()
+        return wakes.filter { effectiveAt(it, state, now.zone) <= n + MERGE }
     }
 
     /**
      * When to wake the phone next: the first wake, moved later (up to [MERGE]) when that lets it share one wake-up
      * with the ones right after it. Null when nothing is scheduled: no reason, no wake.
      */
-    fun nextAlarm(wakes: List<Wake>, now: ZonedDateTime, quiet: QuietHours): Long? {
+    fun nextAlarm(wakes: List<Wake>, now: ZonedDateTime, state: QuietState): Long? {
         val n = now.toInstant().toEpochMilli()
-        val times = wakes.map { effectiveAt(it, quiet, now.zone).coerceAtLeast(n + 1000) }.sorted()
+        val times = wakes.map { effectiveAt(it, state, now.zone).coerceAtLeast(n + 1000) }.sorted()
         val first = times.firstOrNull() ?: return null
         // Slide to the last one within the window only if every one of them can still wait (none is urgent).
         val cluster = times.filter { it <= first + MERGE }
-        // An urgent one in the group is never held back to wait for the others.
-        val anyUrgent = wakes.any { it.urgent && effectiveAt(it, quiet, now.zone).coerceAtLeast(n + 1000) <= first + MERGE }
+        // An urgent one in the group is never held back to wait for the others — only while urgent items are
+        // actually allowed through quiet hours; in ALL mode they are deferred like everything else.
+        val anyUrgent = wakes.any {
+            it.urgent && state.mode == QuietMode.URGENT &&
+                effectiveAt(it, state, now.zone).coerceAtLeast(n + 1000) <= first + MERGE
+        }
         return if (anyUrgent) first else cluster.last().coerceAtMost(first + MERGE)
     }
 
     /** Group wakes into the wake-ups they'll share (for display and tests). */
-    fun clusters(wakes: List<Wake>, quiet: QuietHours, zone: java.time.ZoneId): List<List<Wake>> {
-        val sorted = wakes.sortedBy { effectiveAt(it, quiet, zone) }
+    fun clusters(wakes: List<Wake>, state: QuietState, zone: java.time.ZoneId): List<List<Wake>> {
+        val sorted = wakes.sortedBy { effectiveAt(it, state, zone) }
         val out = mutableListOf<MutableList<Wake>>()
         for (w in sorted) {
-            val t = effectiveAt(w, quiet, zone)
+            val t = effectiveAt(w, state, zone)
             val last = out.lastOrNull()
-            if (last != null && t - effectiveAt(last.first(), quiet, zone) <= MERGE) last += w else out += mutableListOf(w)
+            if (last != null && t - effectiveAt(last.first(), state, zone) <= MERGE) last += w else out += mutableListOf(w)
         }
         return out
     }
@@ -346,7 +380,7 @@ class WakeEngine(
     private val alarm: WakeAlarm,
     private val prep: () -> Int = { 0 },
     private val travel: () -> Int = { 0 },
-    private val quiet: () -> QuietHours,
+    private val quiet: () -> QuietState,
 ) {
     /** Schedule one (from the agent). Refused without a reason. */
     suspend fun schedule(w: Wake, now: Long): Pair<Long?, String?> {

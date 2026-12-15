@@ -21,7 +21,7 @@
     <string name="main_same_as_agent">Come il tuo agente</string>
     <string name="main_search_failed">Ricerca non riuscita: %1$s</string>
     <string name="main_signin_not_finished">Accesso non completato. Tocca Accedi per riprovare.</string>
-    <string name="main_style_sub">Colore e compagno</string>
+    <string name="main_style_sub">Colore e mascotte</string>
     <string name="main_style_title">Rendilo tuo</string>
     <string name="main_testnotify_body">Ecco come appaiono i miei messaggi sul tuo telefono.</string>
     <string name="main_testnotify_title">Un controllo veloce</string>
@@ -139,10 +139,9 @@
     <string name="tasks_urgent">Urgente</string>
     <string name="rel_fullscreen">Promemoria a schermo intero</string>
     <string name="rel_dnd">Accesso a Non disturbare</string>
-    <string name="rel_dnd_lift_on">Suona anche in silenzio totale</string>
-    <string name="rel_dnd_lift_off">Solo dove il sistema lo consente</string>
     <string name="rel_test_reminder">Prova un promemoria ora</string>
     <string name="rel_test_task">Promemoria di prova</string>
     <string name="date_today">Oggi</string>
     <string name="date_yesterday">Ieri</string>
+    <string name="svc_plain_title">Agente</string>
 </resources>

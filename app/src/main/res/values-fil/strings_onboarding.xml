@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Masaya akong makilala ka, %1$s. Ako si %2$s.</string>
     <string name="onb_nice_to_meet">Masaya akong makilala ka, %1$s.</string>
     <string name="onb_style_eyebrow">Gawing sa iyo</string>
-    <string name="onb_style_title">Piliin ang kulay at sidekick mo</string>
+    <string name="onb_style_title">Piliin ang iyong kulay at ang iyong maskot</string>
     <string name="onb_looks_good">Maganda</string>
     <string name="onb_preview_status">Nagba-browse · 2 helper</string>
     <string name="onb_preview_user_msg">Hanapan mo ako ng tahimik na café malapit sa trabaho</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Pindutin nang matagal para aprubahan</string>
     <string name="onb_your_colour">IYONG KULAY</string>
     <string name="onb_selected">%1$s, napili</string>
-    <string name="onb_your_sidekick">IYONG SIDEKICK</string>
+    <string name="onb_your_sidekick">ANG MASCOT MO</string>
     <string name="onb_power_eyebrow">Lakas</string>
     <string name="onb_power_title">Paano mo gustong pagana ang iyong agent?</string>
     <string name="onb_power_line">Nag-iisip ang iyong agent gamit ang AI na binabayaran mo na. Puwede kang lumipat anumang oras.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Hindi pa naka-set</string>
     <string name="settings_pin_home">Ilagay si %1$s sa home screen mo</string>
     <string name="settings_pin_home_sub">Isang icon na may pangalan at mukha ni %1$s</string>
-    <string name="settings_style">Kulay at sidekick</string>
+    <string name="settings_style">Kulay at maskot</string>
     <string name="settings_language">Wika</string>
     <string name="settings_language_phone">Wika ng telepono</string>
     <string name="settings_language_machine">Isinalin ng makina, tumulong sa pagpapabuti nito sa GitHub</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">Paalala bago ang mga meeting, action item pagkatapos</string>
     <string name="rel_calendar_off">Opsyonal: pindutin para sa paalala sa meeting at action item</string>
     <string name="rel_quiet_hours">Quiet hours</string>
-    <string name="rel_quiet_body">Walang ilalabas nang mag-isa ang iyong agent sa mga oras na ito. Tumutunog pa rin ang mga paalalang itinakda mo sa oras.</string>
+    <string name="rel_quiet_body">Sa mga oras na ito, pinipigilan ng app ang mga paalala, wake-up, gawi, triage ng inbox, regular na resulta at mga abiso ng tagamasid. Sa Let urgent through, urgent items pa rin ang lumabas; sa Katahimikan ang lahat, kabilang ang kagyat, hinihintay nilang matapos ang bintana. Ang Android Do Not Disturb at Total silence ay magkahiwalay na setting.</string>
     <string name="rel_off">Naka-off</string>
     <string name="rel_quiet_range">%1$s hanggang %2$s</string>
     <string name="rel_samsung_title">Sa Samsung, gayundin:</string>

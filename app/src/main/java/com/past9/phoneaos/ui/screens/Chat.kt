@@ -1858,7 +1858,7 @@ private fun FileCard(item: ChatItem, onSaved: ((ChatItem) -> Unit)? = null) {
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(file.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(listOfNotNull(facts?.second?.let { humanSize(it) }, meta.optString("from").takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_file_from, it) }).joinToString(" · "),
+                    Text(listOfNotNull(facts?.second?.let { humanSize(ctx, it) }, meta.optString("from").takeIf { it.isNotBlank() }?.let { stringResource(R.string.chat_file_from, it) }).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
             }
@@ -1899,7 +1899,12 @@ private fun FileCard(item: ChatItem, onSaved: ((ChatItem) -> Unit)? = null) {
     }
 }
 
-private fun humanSize(b: Long) = when { b >= 1L shl 30 -> "%.1f GB".format(b / 1073741824.0); b >= 1L shl 20 -> "%.1f MB".format(b / 1048576.0); b >= 1024 -> "${b / 1024} KB"; else -> "$b B" }
+private fun humanSize(ctx: android.content.Context, b: Long): String = when {
+    b >= 1L shl 30 -> ctx.getString(R.string.chat_size_gb, b / 1073741824.0)
+    b >= 1L shl 20 -> ctx.getString(R.string.chat_size_mb, b / 1048576.0)
+    b >= 1024 -> ctx.getString(R.string.chat_size_kb, b / 1024)
+    else -> ctx.getString(R.string.chat_size_b, b)
+}
 
 /**
  * The chooser a file's Share button starts. One place, so the intent it hands to another app is checkable

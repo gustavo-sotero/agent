@@ -9,8 +9,9 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
+import com.past9.phoneaos.R
 
-/** What the phone needs so a wake-up can ring through everything, each with the settings page that fixes it. */
+/** What the phone needs so a wake-up can show as a full-screen notification until answered (sound depends on the phone's mode), each with the settings page that fixes it. */
 object WakePermissions {
     data class Check(val key: String, val label: String, val ok: Boolean, val help: String, val fix: Intent?)
 
@@ -27,13 +28,13 @@ object WakePermissions {
         val exact = Build.VERSION.SDK_INT < 31 || context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
         val appNotes = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg)
         return listOf(
-            Check("notifications", "Notifications on", notes, "Tap: Notifications, allow", appNotes),
-            Check("channel", "Wake-ups channel on, Urgent", channelOn, "Tap: Wake-ups, allow, pop on screen", if (Build.VERSION.SDK_INT >= 26) Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg).putExtra(Settings.EXTRA_CHANNEL_ID, WakeUpService.CHANNEL) else appNotes),
-            Check("fullscreen", "Full-screen notifications", fsi, "Android 14+: tap and allow full-screen notifications for Agent", if (Build.VERSION.SDK_INT >= 34) Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$pkg")) else null),
-            Check("overlay", "Appear on top", overlay, "Tap and allow, so it covers the app you are in", Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$pkg"))),
-            Check("dnd", "Do Not Disturb access", dnd, "Tap and allow Agent, so the alarm volume goes up in Do Not Disturb", Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)),
-            Check("battery", "Battery: unrestricted", battery, "Tap and choose Allow (Samsung: also not in sleeping apps)", Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$pkg"))),
-            Check("exact", "Alarms and reminders", exact, "Tap and allow", if (Build.VERSION.SDK_INT >= 31) Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$pkg")) else null),
+            Check("notifications", context.getString(R.string.wake_perm_notifications_label), notes, context.getString(R.string.wake_perm_notifications_help), appNotes),
+            Check("channel", context.getString(R.string.wake_perm_channel_label), channelOn, context.getString(R.string.wake_perm_channel_help), if (Build.VERSION.SDK_INT >= 26) Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg).putExtra(Settings.EXTRA_CHANNEL_ID, WakeUpService.CHANNEL) else appNotes),
+            Check("fullscreen", context.getString(R.string.wake_perm_fullscreen_label), fsi, context.getString(R.string.wake_perm_fullscreen_help), if (Build.VERSION.SDK_INT >= 34) Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$pkg")) else null),
+            Check("overlay", context.getString(R.string.wake_perm_overlay_label), overlay, context.getString(R.string.wake_perm_overlay_help), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$pkg"))),
+            Check("dnd", context.getString(R.string.wake_perm_dnd_label), dnd, context.getString(R.string.wake_perm_dnd_help), Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)),
+            Check("battery", context.getString(R.string.wake_perm_battery_label), battery, context.getString(R.string.wake_perm_battery_help), Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$pkg"))),
+            Check("exact", context.getString(R.string.wake_perm_exact_label), exact, context.getString(R.string.wake_perm_exact_help), if (Build.VERSION.SDK_INT >= 31) Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$pkg")) else null),
         )
     }
 

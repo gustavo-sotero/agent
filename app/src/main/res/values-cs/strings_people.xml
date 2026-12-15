@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Kniha o pěstování bylinek, nebo poukaz do zahradnictví</string>
     <string name="person_gift_occasion">Za co</string>
     <string name="person_gift_occasion_hint">Narozeniny, Vánoce, prostě proto</string>
+    <string name="people_channel_name">Lidé</string>
+    <string name="people_reminder_today">%1$s: %2$s dnes</string>
+    <string name="people_reminder_on">%1$s: %2$s na %3$s %4$s</string>
+    <string name="people_reminder_missed">Zatímco byl telefon vypnutý.</string>
+    <string name="people_reminder_upcoming">Blíží se důležité datum.</string>
+    <string name="people_reminder_today_line">je to dnes.</string>
+    <string name="people_reminder_tomorrow">je zítra.</string>
+    <string name="people_reminder_in_days">Za %1$d dní.</string>
+    <string name="people_reminder_gifts">Nápady na dárky: %1$s</string>
+    <string name="people_reminder_no_gifts">Zatím žádné nápady na dárky. Klepnutím jednu přidáte.</string>
 </resources>

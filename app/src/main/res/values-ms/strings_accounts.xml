@@ -297,6 +297,11 @@
     <string name="share_play">Main</string>
     <string name="svc_reminder_rings">Berbunyi %1$s saat</string>
     <string name="svc_reminder_every">setiap %1$d min</string>
-    <string name="svc_reminder_dnd">Menembusi Jangan ganggu dan waktu senyap</string>
+    <string name="svc_reminder_dnd">Memecahkan waktu senyap dan senyap sepenuhnya (memerlukan akses Jangan Ganggu)</string>
     <string name="svc_reminder_stream_full">Dimainkan pada strim penggera dengan kelantangan maksimum telefon.</string>
+    <string name="svc_reminder_quiet_only">Urgent hanya membenarkan ia melepasi waktu senyap apl, apabila mendesak dibenarkan.</string>
+    <string name="svc_reminder_non_insistent">Peringatan yang lembut dan biasa tidak pernah memecahkan Jangan Ganggu atau senyap sepenuhnya.</string>
+    <string name="svc_reminder_dnd_label_quiet">Menerobos waktu senyap dan senyap sepenuhnya</string>
+    <string name="svc_reminder_dnd_label_total">Memecah kesunyian total</string>
+    <string name="svc_reminder_dnd_help">Memerlukan akses Jangan Ganggu dan jawapan senyap total ditetapkan kepada Ya. Penapis biasa dipulihkan apabila cincin berakhir.</string>
 </resources>

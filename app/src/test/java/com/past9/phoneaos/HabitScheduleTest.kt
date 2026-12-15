@@ -5,6 +5,8 @@ import com.past9.phoneaos.habits.HabitMark
 import com.past9.phoneaos.habits.HabitPlan
 import com.past9.phoneaos.habits.HabitSchedule
 import com.past9.phoneaos.triggers.QuietHours
+import com.past9.phoneaos.triggers.QuietMode
+import com.past9.phoneaos.triggers.QuietState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -17,7 +19,7 @@ import java.time.ZonedDateTime
 /** The slot engine is pure: every cadence, window and quiet-hour rule is decided here, once. */
 class HabitScheduleTest {
     private val day = LocalDate.of(2026, 11, 27) // a Friday
-    private val quiet = QuietHours(LocalTime.of(23, 0), LocalTime.of(7, 0))
+    private val quiet = QuietState(QuietHours(LocalTime.of(23, 0), LocalTime.of(7, 0)))
 
     private fun habit(
         time: String = "08:00",
@@ -72,7 +74,7 @@ class HabitScheduleTest {
     @Test
     fun quietSlotsAreDroppedNotShifted() {
         // 07:00 is quiet; the first kept slot is 08:00, and 08:00 is still 08:00.
-        val early = QuietHours(LocalTime.of(23, 0), LocalTime.of(8, 0))
+        val early = QuietState(QuietHours(LocalTime.of(23, 0), LocalTime.of(8, 0)))
         val slots = HabitSchedule.slots(habit(end = "10:00", every = 60), day, early)
         assertEquals(listOf(LocalTime.of(8, 0), LocalTime.of(9, 0), LocalTime.of(10, 0)), slots.map { it.toLocalTime() })
     }
@@ -82,6 +84,16 @@ class HabitScheduleTest {
         // 06:00 sits inside quiet hours; the urgent promise is that this reminder still happens there.
         val slots = HabitSchedule.slots(habit(time = "06:00", intensity = "insistent", urgent = true), day, quiet)
         assertEquals(listOf(LocalTime.of(6, 0)), slots.map { it.toLocalTime() })
+    }
+
+    @Test
+    fun allModeMakesEvenAnUrgentInsistentHabitWait() {
+        val all = QuietState(quiet.hours, QuietMode.ALL)
+        assertEquals(0, HabitSchedule.slots(habit(time = "06:00", intensity = "insistent", urgent = true), day, all).size)
+        val urgentHabit = habit(time = "06:00", intensity = "insistent", urgent = true)
+        assertEquals(true, HabitSchedule.breaksThrough(urgentHabit, QuietMode.URGENT))
+        assertEquals(false, HabitSchedule.breaksThrough(urgentHabit, QuietMode.ALL))
+        assertEquals(false, HabitSchedule.breaksThrough(habit(time = "06:00", intensity = "normal", urgent = true), QuietMode.URGENT))
     }
 
     @Test
@@ -100,7 +112,7 @@ class HabitScheduleTest {
     @Test
     fun aDstDayKeepsOneSlotPerWallClockTime() {
         val lisbon = ZoneId.of("Europe/Lisbon")
-        val slots = HabitSchedule.slots(habit(end = "22:00", every = 60), LocalDate.of(2026, 3, 29), QuietHours(LocalTime.of(23, 0), LocalTime.of(7, 0)))
+        val slots = HabitSchedule.slots(habit(end = "22:00", every = 60), LocalDate.of(2026, 3, 29), QuietState(QuietHours(LocalTime.of(23, 0), LocalTime.of(7, 0))))
         assertEquals(15, slots.size)
         assertEquals(lisbon, slots.first().atZone(lisbon).zone)
     }

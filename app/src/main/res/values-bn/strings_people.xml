@@ -70,4 +70,14 @@
     <string name="person_gift_hint">ক্রমবর্ধমান ভেষজ সম্পর্কে একটি বই, বা বাগান কেন্দ্রের জন্য একটি ভাউচার</string>
     <string name="person_gift_occasion">কি জন্য</string>
     <string name="person_gift_occasion_hint">জন্মদিন, বড়দিন, শুধু কারণ</string>
+    <string name="people_channel_name">মানুষ</string>
+    <string name="people_reminder_today">%1$s: %2$s আজ</string>
+    <string name="people_reminder_on">%1$s: %3$s %4$s-এ %2$s</string>
+    <string name="people_reminder_missed">এমন সময় ফোন বন্ধ ছিল।</string>
+    <string name="people_reminder_upcoming">একটি গুরুত্বপূর্ণ তারিখ আসছে।</string>
+    <string name="people_reminder_today_line">এটা আজ.</string>
+    <string name="people_reminder_tomorrow">এটা আগামীকাল</string>
+    <string name="people_reminder_in_days">%1$d দিনে।</string>
+    <string name="people_reminder_gifts">উপহারের ধারণা: %1$s</string>
+    <string name="people_reminder_no_gifts">এখনও কোন উপহার ধারনা. একটি যোগ করতে আলতো চাপুন।</string>
 </resources>

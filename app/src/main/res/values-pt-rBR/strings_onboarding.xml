@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Prazer, %1$s. Eu sou %2$s.</string>
     <string name="onb_nice_to_meet">Prazer, %1$s.</string>
     <string name="onb_style_eyebrow">Deixe com a sua cara</string>
-    <string name="onb_style_title">Escolha sua cor e seu companheiro</string>
+    <string name="onb_style_title">Escolha sua cor e seu mascote</string>
     <string name="onb_looks_good">Ficou bom</string>
     <string name="onb_preview_status">Navegando · 2 ajudantes</string>
     <string name="onb_preview_user_msg">Ache um café sossegado perto do trabalho</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Segure para aprovar</string>
     <string name="onb_your_colour">SUA COR</string>
     <string name="onb_selected">%1$s, selecionada</string>
-    <string name="onb_your_sidekick">SEU COMPANHEIRO</string>
+    <string name="onb_your_sidekick">SEU MASCOTE</string>
     <string name="onb_power_eyebrow">Motor</string>
     <string name="onb_power_title">Como você quer alimentar seu agente?</string>
     <string name="onb_power_line">Seu agente pensa com uma IA pela qual você já paga. Você pode trocar quando quiser.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Não definido</string>
     <string name="settings_pin_home">Colocar %1$s na tela inicial</string>
     <string name="settings_pin_home_sub">Um ícone com o nome e o rosto de %1$s</string>
-    <string name="settings_style">Cor e companheiro</string>
+    <string name="settings_style">Cor e mascote</string>
     <string name="settings_language">Idioma</string>
     <string name="settings_language_phone">Idioma do celular</string>
     <string name="settings_language_machine">Tradução automática, ajude a melhorar no GitHub</string>
@@ -233,7 +233,7 @@
     <string name="rel_calendar_on">Um aviso antes das reuniões, itens de ação depois</string>
     <string name="rel_calendar_off">Opcional: toque para avisos de reunião e itens de ação</string>
     <string name="rel_quiet_hours">Horário silencioso</string>
-    <string name="rel_quiet_body">Seu agente não vai puxar assunto por conta própria nestes horários. Lembretes que você marcou para um horário ainda tocam.</string>
+    <string name="rel_quiet_body">Durante esse horário, o aplicativo retém lembretes, despertares, hábitos, triagem da caixa de entrada, resultados de rotina e avisos do observador. Em Deixe os urgentes passar, itens urgentes ainda disparam; em Silencie tudo, inclusive os urgentes, eles esperam a janela acabar. Android Não perturbe e Silêncio total são configurações separadas.</string>
     <string name="rel_off">Desativado</string>
     <string name="rel_quiet_range">%1$s às %2$s</string>
     <string name="rel_samsung_title">Em um Samsung, também:</string>

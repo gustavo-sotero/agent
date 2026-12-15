@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">آپ سے مل کر اچھا لگا، %1$s۔ میں %2$s ہوں۔</string>
     <string name="onb_nice_to_meet">آپ سے مل کر اچھا لگا، %1$s۔</string>
     <string name="onb_style_eyebrow">اسے اپنا بنائیں</string>
-    <string name="onb_style_title">اپنا رنگ اور اپنا ساتھی چنیں</string>
+    <string name="onb_style_title">اپنا رنگ اور اپنا شوبنکر چنیں۔</string>
     <string name="onb_looks_good">اچھا لگ رہا ہے</string>
     <string name="onb_preview_status">براؤز کر رہا ہے · 2 مددگار</string>
     <string name="onb_preview_user_msg">کام کے قریب ایک پرسکون کیفے ڈھونڈو</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">منظوری کے لیے دبائے رکھیں</string>
     <string name="onb_your_colour">آپ کا رنگ</string>
     <string name="onb_selected">%1$s، منتخب</string>
-    <string name="onb_your_sidekick">آپ کا ساتھی</string>
+    <string name="onb_your_sidekick">آپ کا ماسکوٹ</string>
     <string name="onb_power_eyebrow">طاقت</string>
     <string name="onb_power_title">آپ اپنا ایجنٹ کس سے چلانا چاہتے ہیں؟</string>
     <string name="onb_power_line">آپ کا ایجنٹ ایسے Ai سے سوچتا ہے جس کی ادائیگی آپ پہلے سے کرتے ہیں۔ آپ کسی بھی وقت بدل سکتے ہیں۔</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">سیٹ نہیں</string>
     <string name="settings_pin_home">%1$s کو اپنی ہوم اسکرین پر رکھیں</string>
     <string name="settings_pin_home_sub">%1$s کے نام اور چہرے والا آئیکن</string>
-    <string name="settings_style">رنگ اور ساتھی</string>
+    <string name="settings_style">رنگ اور شوبنکر</string>
     <string name="settings_language">زبان</string>
     <string name="settings_language_phone">فون کی زبان</string>
     <string name="settings_language_machine">مشینی ترجمہ، GitHub پر اسے بہتر بنانے میں مدد کریں</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">میٹنگز سے پہلے خبردار، بعد میں ایکشن آئٹمز</string>
     <string name="rel_calendar_off">اختیاری: میٹنگ کی خبرداریوں اور ایکشن آئٹمز کے لیے دبائیں</string>
     <string name="rel_quiet_hours">خاموش اوقات</string>
-    <string name="rel_quiet_body">آپ کا ایجنٹ ان اوقات میں خود کچھ نہیں اٹھائے گا۔ جو یاد دہانیاں آپ نے وقت کے لیے رکھی ہیں وہ پھر بھی بجتی ہیں۔</string>
+    <string name="rel_quiet_body">ان گھنٹوں کے دوران ایپ یاددہانی، جاگنے، عادات، ان باکس ٹرائیج، معمول کے نتائج اور واچر نوٹس رکھتی ہے۔ لیٹ ارجنٹ تھرو میں، ارجنٹ آئٹمز اب بھی بند ہیں۔ ہر چیز کو خاموش کرنے میں، بشمول فوری، وہ کھڑکی کے ختم ہونے کا انتظار کرتے ہیں۔ اینڈرائیڈ ڈو ناٹ ڈسٹرب اور مکمل خاموشی الگ الگ سیٹنگز ہیں۔</string>
     <string name="rel_off">بند</string>
     <string name="rel_quiet_range">%1$s سے %2$s</string>
     <string name="rel_samsung_title">Samsung پر، مزید:</string>

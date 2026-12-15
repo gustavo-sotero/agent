@@ -297,6 +297,11 @@
     <string name="share_play">ចាក់</string>
     <string name="svc_reminder_rings">រោទិ៍រយៈពេល %1$s វិនាទី</string>
     <string name="svc_reminder_every">រៀងរាល់ %1$d នាទី</string>
-    <string name="svc_reminder_dnd">ឆ្លងកាត់កុំរំខាន និងម៉ោងស្ងប់ស្ងាត់</string>
+    <string name="svc_reminder_dnd">ឆ្លងកាត់ម៉ោងស្ងាត់ និងស្ងាត់សរុប (ត្រូវការសិទ្ធិចូលប្រើកុំរំខាន)</string>
     <string name="svc_reminder_stream_full">ចាក់នៅលើស្ទ្រីមរោទិ៍ក្នុងកម្រិតសំឡេងអតិបរមារបស់ទូរសព្ទ។</string>
+    <string name="svc_reminder_quiet_only">Urgent គ្រាន់តែអនុញ្ញាតឱ្យវាឆ្លងកាត់ម៉ោងស្ងាត់របស់កម្មវិធី នៅពេលដែលបន្ទាន់ត្រូវបានអនុញ្ញាត។</string>
+    <string name="svc_reminder_non_insistent">ការរំលឹកដ៏ទន់ភ្លន់ និងធម្មតាមិនដែលបំបែកកុំរំខាន ឬភាពស្ងៀមស្ងាត់ទាំងស្រុងឡើយ។</string>
+    <string name="svc_reminder_dnd_label_quiet">ទម្លុះម៉ោងស្ងាត់ និងស្ងាត់ទាំងស្រុង</string>
+    <string name="svc_reminder_dnd_label_total">បំបែកភាពស្ងៀមស្ងាត់សរុប</string>
+    <string name="svc_reminder_dnd_help">ត្រូវការការចូលប្រើកុំរំខាន ហើយចម្លើយស្ងាត់សរុបកំណត់ទៅបាទ។ តម្រងធម្មតាត្រូវបានស្ដារឡើងវិញនៅពេលដែលចិញ្ចៀនបញ្ចប់។</string>
 </resources>

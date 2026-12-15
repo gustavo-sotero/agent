@@ -85,7 +85,7 @@ class ReminderContractTest {
         rule.onNodeWithText("Dentist").performClick()
         rule.onNodeWithText(str(R.string.tasks_edit)).performClick()
         rule.onNodeWithTag("task-reminder-row").performScrollTo().performClick()
-        rule.onNodeWithText(str(R.string.svc_reminder_dnd)).performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.svc_reminder_dnd_label_quiet)).performScrollTo().performClick()
         rule.onNodeWithText(str(R.string.chat_save)).performClick()
         assertEquals(true, saved?.urgent)
         assertTrue("still the same reminder", saved?.reminder == ReminderEscalation.INSISTENT)
@@ -93,12 +93,43 @@ class ReminderContractTest {
 
     @Test
     fun aGentleReminderHasNoRingChoiceButSaysItsSound() {
-        val task = TaskRow(id = 4, title = "Water plants", owner = "user", reminder = ReminderEscalation.GENTLE)
+        val task = TaskRow(id = 4, title = "Water plants", owner = "user", dueAt = System.currentTimeMillis() + 3_600_000, reminder = ReminderEscalation.GENTLE)
         show(task, TaskActions())
         rule.onNodeWithText("Water plants").performClick()
+        rule.onNodeWithText(str(R.string.tasks_edit)).performClick()
+        rule.onNodeWithTag("task-reminder-row").performScrollTo().performClick()
         rule.onAllNodesWithText(str(R.string.svc_reminder_intensity_gentle), substring = true).onFirst().assertIsDisplayed()
         // Only an insistent reminder rings, so the ring chips are absent instead of lying.
         rule.onNodeWithText(str(R.string.svc_reminder_rings, "20")).assertDoesNotExist()
+        // And it never claims a Do Not Disturb breakthrough.
+        rule.onNodeWithText(str(R.string.svc_reminder_dnd)).assertDoesNotExist()
+        rule.onAllNodesWithText(str(R.string.svc_reminder_non_insistent), substring = true).onFirst().performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun aLegacyUrgentGentleReminderOnlyClaimsQuietHours() {
+        val task = TaskRow(id = 5, title = "Water plants", owner = "user", dueAt = System.currentTimeMillis() + 3_600_000, reminder = ReminderEscalation.GENTLE, urgent = true)
+        show(task, TaskActions())
+        rule.onNodeWithText("Water plants").performClick()
+        rule.onNodeWithText(str(R.string.tasks_edit)).performClick()
+        rule.onNodeWithTag("task-reminder-row").performScrollTo().performClick()
+        rule.onAllNodesWithText(str(R.string.svc_reminder_quiet_only), substring = true).onFirst().performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.svc_reminder_dnd)).assertDoesNotExist()
+    }
+
+    @Test
+    fun switchingAwayFromInsistentClearsUrgent() {
+        var saved: TaskRow? = null
+        val task = TaskRow(id = 6, title = "Dentist", owner = "user", dueAt = System.currentTimeMillis() + 3_600_000,
+            reminder = ReminderEscalation.INSISTENT, urgent = true)
+        show(task, TaskActions(onSave = { saved = it }))
+        rule.onNodeWithText("Dentist").performClick()
+        rule.onNodeWithText(str(R.string.tasks_edit)).performClick()
+        rule.onNodeWithTag("task-reminder-row").performScrollTo().performClick()
+        rule.onAllNodesWithText(str(R.string.svc_reminder_intensity_gentle)).onFirst().performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.chat_save)).performClick()
+        assertEquals(false, saved?.urgent)
+        assertEquals(ReminderEscalation.GENTLE, saved?.reminder)
     }
 
     @Test

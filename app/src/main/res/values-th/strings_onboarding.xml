@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">ยินดีที่ได้รู้จัก %1$s ฉันคือ %2$s</string>
     <string name="onb_nice_to_meet">ยินดีที่ได้รู้จัก %1$s</string>
     <string name="onb_style_eyebrow">ทำให้เป็นของคุณ</string>
-    <string name="onb_style_title">เลือกสีและเพื่อนคู่ใจของคุณ</string>
+    <string name="onb_style_title">เลือกสีและมาสคอตของคุณ</string>
     <string name="onb_looks_good">ดูดีเลย</string>
     <string name="onb_preview_status">กำลังท่องเว็บ · ผู้ช่วย 2 ราย</string>
     <string name="onb_preview_user_msg">หาคาเฟ่เงียบ ๆ ใกล้ที่ทำงานให้หน่อย</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">กดค้างเพื่ออนุมัติ</string>
     <string name="onb_your_colour">สีของคุณ</string>
     <string name="onb_selected">%1$s เลือกแล้ว</string>
-    <string name="onb_your_sidekick">เพื่อนคู่ใจของคุณ</string>
+    <string name="onb_your_sidekick">มิ่งขวัญของคุณ</string>
     <string name="onb_power_eyebrow">พลังขับเคลื่อน</string>
     <string name="onb_power_title">คุณอยากให้เอเจนต์ของคุณใช้อะไรขับเคลื่อน</string>
     <string name="onb_power_line">เอเจนต์ของคุณคิดด้วย AI ที่คุณจ่ายเงินอยู่แล้ว เปลี่ยนได้ทุกเมื่อ</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">ยังไม่ได้ตั้ง</string>
     <string name="settings_pin_home">วาง %1$s ไว้บนหน้าจอหลักของคุณ</string>
     <string name="settings_pin_home_sub">ไอคอนที่มีชื่อและใบหน้าของ %1$s</string>
-    <string name="settings_style">สีและเพื่อนคู่ใจ</string>
+    <string name="settings_style">สีและมาสคอต</string>
     <string name="settings_language">ภาษา</string>
     <string name="settings_language_phone">ภาษาของโทรศัพท์</string>
     <string name="settings_language_machine">แปลโดยเครื่อง ช่วยปรับปรุงได้บน GitHub</string>
@@ -231,7 +231,7 @@
     <string name="rel_calendar_on">แจ้งก่อนประชุม และรายการที่ต้องทำหลังประชุม</string>
     <string name="rel_calendar_off">ไม่บังคับ: แตะเพื่อรับการแจ้งก่อนประชุมและรายการที่ต้องทำ</string>
     <string name="rel_quiet_hours">ช่วงเวลาเงียบ</string>
-    <string name="rel_quiet_body">เอเจนต์ของคุณจะไม่พูดอะไรขึ้นเองในช่วงเวลาเหล่านี้ การเตือนที่คุณตั้งเวลาไว้ยังดังตามปกติ</string>
+    <string name="rel_quiet_body">ในช่วงเวลาเหล่านี้ แอปจะระงับการเตือน การตื่นนอน นิสัย การคัดแยกกล่องจดหมาย ผลลัพธ์ประจำ และการแจ้งเตือนผู้เฝ้าดู ในปล่อยให้เรื่องเร่งด่วนผ่าน รายการเร่งด่วนยังคงดับอยู่ ในความเงียบงันทุกอย่างรวมทั้งเร่งด่วนพวกเขารอให้หน้าต่างปิด Android Do Not Disturb และ Total Silence เป็นการตั้งค่าที่แยกกัน</string>
     <string name="rel_off">ปิด</string>
     <string name="rel_quiet_range">%1$s ถึง %2$s</string>
     <string name="rel_samsung_title">บน Samsung เพิ่มเติม:</string>

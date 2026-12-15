@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Книга по выращиванию трав или путевка в садовый центр</string>
     <string name="person_gift_occasion">Для чего</string>
     <string name="person_gift_occasion_hint">День рождения, Рождество, просто так</string>
+    <string name="people_channel_name">Люди</string>
+    <string name="people_reminder_today">%1$s: %2$s сегодня</string>
+    <string name="people_reminder_on">%1$s: %2$s на %3$s %4$s</string>
+    <string name="people_reminder_missed">Пока телефон был выключен.</string>
+    <string name="people_reminder_upcoming">Приближается важная дата.</string>
+    <string name="people_reminder_today_line">Это сегодня.</string>
+    <string name="people_reminder_tomorrow">Это завтра.</string>
+    <string name="people_reminder_in_days">В дни %1$d.</string>
+    <string name="people_reminder_gifts">Идеи подарков: %1$s</string>
+    <string name="people_reminder_no_gifts">Идей для подарков пока нет. Нажмите, чтобы добавить его.</string>
 </resources>

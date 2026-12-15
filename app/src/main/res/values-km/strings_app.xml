@@ -19,7 +19,7 @@
     <string name="main_same_as_agent">ដូចភ្នាក់ងាររបស់អ្នក</string>
     <string name="main_search_failed">ការស្វែងរកបរាជ័យ៖ %1$s</string>
     <string name="main_signin_not_finished">ការចូលមិនទាន់ចប់ទេ។ ចុចចូលដើម្បីសាកម្តងទៀត។</string>
-    <string name="main_style_sub">ពណ៌ និងមិត្តរួមដំណើរ</string>
+    <string name="main_style_sub">ពណ៌និង mascot</string>
     <string name="main_style_title">ធ្វើឱ្យវាជារបស់អ្នក</string>
     <string name="main_testnotify_body">នេះជារបៀបដែលសាររបស់ខ្ញុំបង្ហាញលើទូរសព្ទរបស់អ្នក។</string>
     <string name="main_testnotify_title">សួរសុខទុក្ខ</string>
@@ -131,10 +131,9 @@
     <string name="tasks_urgent">បន្ទាន់</string>
     <string name="rel_fullscreen">ការរំលឹកពេញអេក្រង់</string>
     <string name="rel_dnd">ការចូលប្រើ កុំរំខាន</string>
-    <string name="rel_dnd_lift_on">បន្លឺសំឡេងសូម្បីតែពេលស្ងាត់ស្ងៀម</string>
-    <string name="rel_dnd_lift_off">តែកន្លែងដែលប្រព័ន្ធអនុញ្ញាត</string>
     <string name="rel_test_reminder">សាកល្បងការរំលឹកឥឡូវ</string>
     <string name="rel_test_task">ការរំលឹកសាកល្បង</string>
     <string name="date_today">ថ្ងៃនេះ</string>
     <string name="date_yesterday">ម្សិលមិញ</string>
+    <string name="svc_plain_title">ភ្នាក់ងារ</string>
 </resources>

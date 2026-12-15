@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Isikrini esingasemva</string>
+    <string name="screen_setup_title">Iskrini sangasemva sifuna ukusetwa</string>
+    <string name="screen_setup_notice_body">I-%1$s ibifuna ukusebenzisa usetyenziso olungasemva. Cinezela amanyathelo.</string>
+    <string name="screen_default_agent">Ummeli wakho</string>
+    <string name="screen_unknown_app">usetyenziso</string>
+    <string name="screen_working">Ukusebenza</string>
+    <string name="screen_using_title">I-%1$s isebenzisa i-%2$s ngasemva</string>
+    <string name="screen_stopped_title">Iskrini sangasemva simisiwe</string>
+    <string name="screen_taken_over_title">Unayo</string>
+    <string name="screen_stopped_text">I-%1$s ayinakwenza nto ngakumbi apho de uyivumele</string>
+    <string name="screen_tap_watch">Cofa ukuze ubukele okanye uthathe indawo</string>
+    <string name="screen_action_allow">Vumela kwakhona</string>
+    <string name="screen_action_stop">Misa</string>
+    <string name="screen_action_give">Buyisela kwi-arhente</string>
+    <string name="screen_action_take">Thatha indawo</string>
+    <string name="screen_action_watch">Bukela</string>
+    <string name="screen_reason_shizuku_not_allowed">UShizuku akakavunyelwa kule app okwangoku</string>
+    <string name="screen_reason_shizuku_not_started">I-Shizuku ifakiwe kodwa ayiqalwanga (iyayeka xa ifowuni iphinda iqala)</string>
+    <string name="screen_reason_not_set_up">ayikamiswa kule fowuni okwangoku</string>
+    <string name="android_intent_open_title">Cofa ukuze uvule i-%1$s</string>
+    <string name="android_intent_open_fallback">yona</string>
+    <string name="places_action_help_remind">Ithumela isaziso kuphela xa ufika okanye uhamba. Ayidali msebenzi okanye ukuvuka.</string>
+    <string name="places_action_help_task">Yenza umsebenzi ofanele ukuwenza kanye ngelo xesha, kanye ngemini.</string>
+    <string name="places_action_help_wake">Ucwangcisa ukuvuka ngelo xesha.</string>
 </resources>

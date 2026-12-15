@@ -21,7 +21,7 @@
     <string name="main_same_as_agent">La fel ca agentul tău</string>
     <string name="main_search_failed">Căutarea a eșuat: %1$s</string>
     <string name="main_signin_not_finished">Autentificarea nu s-a terminat. Atinge Autentificare pentru a încerca din nou.</string>
-    <string name="main_style_sub">Culoare și însoțitor</string>
+    <string name="main_style_sub">Culoare și mascota</string>
     <string name="main_style_title">Fă-l al tău</string>
     <string name="main_testnotify_body">Așa arată mesajele mele pe telefonul tău.</string>
     <string name="main_testnotify_title">Salut de verificare</string>
@@ -139,10 +139,9 @@
     <string name="tasks_urgent">Urgent</string>
     <string name="rel_fullscreen">Memento pe ecran complet</string>
     <string name="rel_dnd">Acces la Nu deranja</string>
-    <string name="rel_dnd_lift_on">Sună și în liniște totală</string>
-    <string name="rel_dnd_lift_off">Doar unde permite sistemul</string>
     <string name="rel_test_reminder">Testează un memento acum</string>
     <string name="rel_test_task">Memento de test</string>
     <string name="date_today">Astăzi</string>
     <string name="date_yesterday">Ieri</string>
+    <string name="svc_plain_title">Agent</string>
 </resources>

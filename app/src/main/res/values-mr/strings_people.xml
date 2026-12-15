@@ -70,4 +70,14 @@
     <string name="person_gift_hint">वाढत्या औषधी वनस्पतींवरील पुस्तक किंवा उद्यान केंद्रासाठी एक व्हाउचर</string>
     <string name="person_gift_occasion">कशासाठी</string>
     <string name="person_gift_occasion_hint">वाढदिवस, ख्रिसमस, फक्त कारण</string>
+    <string name="people_channel_name">लोक</string>
+    <string name="people_reminder_today">%1$s: %2$s आज</string>
+    <string name="people_reminder_on">%1$s: %3$s %4$s वर %2$s</string>
+    <string name="people_reminder_missed">फोन बंद असतानाच.</string>
+    <string name="people_reminder_upcoming">एक महत्त्वाची तारीख येत आहे.</string>
+    <string name="people_reminder_today_line">आज आहे.</string>
+    <string name="people_reminder_tomorrow">उद्या आहे.</string>
+    <string name="people_reminder_in_days">%1$d दिवसात.</string>
+    <string name="people_reminder_gifts">भेटवस्तू कल्पना: %1$s</string>
+    <string name="people_reminder_no_gifts">अद्याप भेटवस्तू कल्पना नाहीत. एक जोडण्यासाठी टॅप करा.</string>
 </resources>

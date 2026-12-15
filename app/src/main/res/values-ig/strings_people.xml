@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Akwụkwọ na-eto ahịhịa, ma ọ bụ akwụkwọ ikike maka ogige ubi</string>
     <string name="person_gift_occasion">Maka gịnị</string>
     <string name="person_gift_occasion_hint">Ụbọchị ọmụmụ, Krismas, naanị n\'ihi na</string>
+    <string name="people_channel_name">Ndị mmadụ</string>
+    <string name="people_reminder_today">%1$s: %2$s taa</string>
+    <string name="people_reminder_on">%1$s: %2$s na %3$s %4$s</string>
+    <string name="people_reminder_missed">Mgbe ekwentị kwụsịrị.</string>
+    <string name="people_reminder_upcoming">Otu ụbọchị dị mkpa na-abịa.</string>
+    <string name="people_reminder_today_line">Ọ bụ taa.</string>
+    <string name="people_reminder_tomorrow">Ọ bụ echi.</string>
+    <string name="people_reminder_in_days">N\'ime ụbọchị %1$d.</string>
+    <string name="people_reminder_gifts">Echiche onyinye: %1$s</string>
+    <string name="people_reminder_no_gifts">Enweghị echiche onyinye ma. Pịa ka ịgbakwunye otu.</string>
 </resources>

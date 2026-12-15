@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Skrine sa bokamorao</string>
+    <string name="screen_setup_title">Skrine sa bokamorao se hloka ho hlophisoa</string>
+    <string name="screen_setup_notice_body">%1$s e ne e batla ho sebelisa sesebelisoa se ka morao. Tlanya bakeng sa mehato.</string>
+    <string name="screen_default_agent">Moemeli oa hau</string>
+    <string name="screen_unknown_app">app</string>
+    <string name="screen_working">Ho sebetsa</string>
+    <string name="screen_using_title">%1$s e sebelisa %2$s ka morao</string>
+    <string name="screen_stopped_title">Screen sa ka morao se emisitsoe</string>
+    <string name="screen_taken_over_title">U na le eona</string>
+    <string name="screen_stopped_text">%1$s ha e na ho etsa letho ho feta moo ho fihlela o e lumella</string>
+    <string name="screen_tap_watch">Tlanya ho shebella kapa ho laola</string>
+    <string name="screen_action_allow">Dumella hape</string>
+    <string name="screen_action_stop">Emisa</string>
+    <string name="screen_action_give">Khutlisa ho moemeli</string>
+    <string name="screen_action_take">Nka sebaka</string>
+    <string name="screen_action_watch">Sheba</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku ha e so lumelloe bakeng sa sesebelisoa sena</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku e kentsoe empa ha e qala (e emisa ha mohala o qala hape)</string>
+    <string name="screen_reason_not_set_up">ha e so thehoe mohaleng ona</string>
+    <string name="android_intent_open_title">Tlanya ho bula %1$s</string>
+    <string name="android_intent_open_fallback">eona</string>
+    <string name="places_action_help_remind">E romella feela tsebiso ha u fihla kapa u tsamaea. Ha e hlahise mosebetsi kapa ho tsoha.</string>
+    <string name="places_action_help_task">E etsa mosebetsi o loketseng ka nako eo, hangata hang ka letsatsi.</string>
+    <string name="places_action_help_wake">E rera ho tsoha ka nako eo.</string>
 </resources>

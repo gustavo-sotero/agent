@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">पृष्ठभूमि स्क्रीन</string>
+    <string name="screen_setup_title">पृष्ठभूमि स्क्रीन को सेटअप करने की आवश्यकता है</string>
+    <string name="screen_setup_notice_body">%1$s पृष्ठभूमि में एक ऐप का उपयोग करना चाहता था। चरणों के लिए टैप करें.</string>
+    <string name="screen_default_agent">आपका एजेंट</string>
+    <string name="screen_unknown_app">एक ऐप</string>
+    <string name="screen_working">कार्य करना</string>
+    <string name="screen_using_title">%1$s पृष्ठभूमि में %2$s का उपयोग कर रहा है</string>
+    <string name="screen_stopped_title">बैकग्राउंड स्क्रीन बंद हो गई</string>
+    <string name="screen_taken_over_title">आपके पास यह है</string>
+    <string name="screen_stopped_text">जब तक आप इसकी अनुमति नहीं देते तब तक %1$s वहां कुछ और नहीं कर सकता</string>
+    <string name="screen_tap_watch">देखने या कब्ज़ा करने के लिए टैप करें</string>
+    <string name="screen_action_allow">पुनः अनुमति दें</string>
+    <string name="screen_action_stop">रुकें</string>
+    <string name="screen_action_give">एजेंट को वापस दे दो</string>
+    <string name="screen_action_take">संभालो</string>
+    <string name="screen_action_watch">देखो</string>
+    <string name="screen_reason_shizuku_not_allowed">शिज़ुकु को अभी तक इस ऐप के लिए अनुमति नहीं दी गई है</string>
+    <string name="screen_reason_shizuku_not_started">शिज़ुकु स्थापित है लेकिन प्रारंभ नहीं हुआ है (फ़ोन पुनरारंभ होने पर यह बंद हो जाता है)</string>
+    <string name="screen_reason_not_set_up">इसे अभी तक इस फ़ोन पर सेट नहीं किया गया है</string>
+    <string name="android_intent_open_title">%1$s खोलने के लिए टैप करें</string>
+    <string name="android_intent_open_fallback">यह</string>
+    <string name="places_action_help_remind">आपके आने या जाने पर केवल एक सूचना भेजता है। यह कोई कार्य या वेक-अप नहीं बनाता है।</string>
+    <string name="places_action_help_task">दिन में अधिकतम एक बार, उसी समय देय कार्य बनाता है।</string>
+    <string name="places_action_help_wake">उस क्षण जागने का समय निर्धारित करता है।</string>
 </resources>

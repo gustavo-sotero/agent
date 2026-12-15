@@ -70,4 +70,14 @@
     <string name="person_gift_hint">વધતી જડીબુટ્ટીઓ પરનું પુસ્તક અથવા બગીચાના કેન્દ્ર માટે વાઉચર</string>
     <string name="person_gift_occasion">શેના માટે</string>
     <string name="person_gift_occasion_hint">જન્મદિવસ, ક્રિસમસ, ફક્ત એટલા માટે</string>
+    <string name="people_channel_name">લોકો</string>
+    <string name="people_reminder_today">%1$s: %2$s આજે</string>
+    <string name="people_reminder_on">%1$s: %3$s %4$s પર %2$s</string>
+    <string name="people_reminder_missed">જ્યારે ફોન બંધ હતો.</string>
+    <string name="people_reminder_upcoming">એક મહત્વપૂર્ણ તારીખ આવી રહી છે.</string>
+    <string name="people_reminder_today_line">તે આજે છે.</string>
+    <string name="people_reminder_tomorrow">કાલે છે.</string>
+    <string name="people_reminder_in_days">%1$d દિવસમાં.</string>
+    <string name="people_reminder_gifts">ભેટ વિચારો: %1$s</string>
+    <string name="people_reminder_no_gifts">હજુ સુધી કોઈ ભેટ વિચારો નથી. એક ઉમેરવા માટે ટૅપ કરો.</string>
 </resources>

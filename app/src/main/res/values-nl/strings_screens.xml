@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Achtergrondscherm</string>
+    <string name="screen_setup_title">Het achtergrondscherm moet worden ingesteld</string>
+    <string name="screen_setup_notice_body">%1$s wilde een app op de achtergrond gebruiken. Tik voor de stappen.</string>
+    <string name="screen_default_agent">Uw agent</string>
+    <string name="screen_unknown_app">een app</string>
+    <string name="screen_working">Werken</string>
+    <string name="screen_using_title">%1$s gebruikt %2$s op de achtergrond</string>
+    <string name="screen_stopped_title">Achtergrondscherm gestopt</string>
+    <string name="screen_taken_over_title">Je hebt het</string>
+    <string name="screen_stopped_text">%1$s kan daar niets meer doen totdat u dit toestaat</string>
+    <string name="screen_tap_watch">Tik om te kijken of over te nemen</string>
+    <string name="screen_action_allow">Opnieuw toestaan</string>
+    <string name="screen_action_stop">Stop</string>
+    <string name="screen_action_give">Geef het terug aan de agent</string>
+    <string name="screen_action_take">Overnemen</string>
+    <string name="screen_action_watch">Kijk</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku is nog niet toegestaan voor deze app</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku is geïnstalleerd maar niet gestart (het stopt wanneer de telefoon opnieuw opstart)</string>
+    <string name="screen_reason_not_set_up">het is nog niet ingesteld op deze telefoon</string>
+    <string name="android_intent_open_title">Tik om %1$s te openen</string>
+    <string name="android_intent_open_fallback">het</string>
+    <string name="places_action_help_remind">Stuurt alleen een melding als je aankomt of vertrekt. Het creëert geen taak of wake-up.</string>
+    <string name="places_action_help_task">Creëert een taak die op dat moment moet worden uitgevoerd, maximaal één keer per dag.</string>
+    <string name="places_action_help_wake">Plant een wake-up op dat moment.</string>
 </resources>

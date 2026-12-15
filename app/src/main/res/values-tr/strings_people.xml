@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Bitki yetiştirmeyle ilgili bir kitap veya bahçe merkezi için bir kupon</string>
     <string name="person_gift_occasion">ne için</string>
     <string name="person_gift_occasion_hint">Doğum günü, Noel, sırf çünkü</string>
+    <string name="people_channel_name">İnsanlar</string>
+    <string name="people_reminder_today">%1$s: %2$s bugün</string>
+    <string name="people_reminder_on">%1$s: %3$s %4$s üzerinde %2$s</string>
+    <string name="people_reminder_missed">Telefon kapalıyken.</string>
+    <string name="people_reminder_upcoming">Önemli bir tarih yaklaşıyor.</string>
+    <string name="people_reminder_today_line">Bugün.</string>
+    <string name="people_reminder_tomorrow">Yarın.</string>
+    <string name="people_reminder_in_days">%1$d gün içinde.</string>
+    <string name="people_reminder_gifts">Hediye fikirleri: %1$s</string>
+    <string name="people_reminder_no_gifts">Henüz hediye fikri yok. Bir tane eklemek için dokunun.</string>
 </resources>

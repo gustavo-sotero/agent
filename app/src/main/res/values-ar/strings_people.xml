@@ -70,4 +70,14 @@
     <string name="person_gift_hint">كتاب عن زراعة الأعشاب، أو قسيمة لمركز الحديقة</string>
     <string name="person_gift_occasion">لماذا</string>
     <string name="person_gift_occasion_hint">عيد ميلاد، عيد الميلاد، لمجرد ذلك</string>
+    <string name="people_channel_name">الناس</string>
+    <string name="people_reminder_today">%1$s: %2$s اليوم</string>
+    <string name="people_reminder_on">%1$s: %2$s على %3$s %4$s</string>
+    <string name="people_reminder_missed">بينما كان الهاتف مغلقا.</string>
+    <string name="people_reminder_upcoming">موعد مهم قادم.</string>
+    <string name="people_reminder_today_line">إنه اليوم.</string>
+    <string name="people_reminder_tomorrow">إنه الغد.</string>
+    <string name="people_reminder_in_days">في أيام %1$d.</string>
+    <string name="people_reminder_gifts">أفكار الهدايا: %1$s</string>
+    <string name="people_reminder_no_gifts">لا توجد أفكار للهدايا حتى الآن. انقر لإضافة واحدة.</string>
 </resources>

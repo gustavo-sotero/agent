@@ -17,7 +17,7 @@
     <string name="onb_nice_to_meet_named">Na ji daɗin saduwa da kai, %1$s. Ni %2$s ne.</string>
     <string name="onb_nice_to_meet">Na ji daɗin saduwa da kai, %1$s.</string>
     <string name="onb_style_eyebrow">Mai da shi naka</string>
-    <string name="onb_style_title">Zaɓi launinka da abokin tafiyarka</string>
+    <string name="onb_style_title">Zaɓi launi da mascot ɗin ku</string>
     <string name="onb_looks_good">Yana da kyau</string>
     <string name="onb_preview_status">Yana bincike · mataimaka 2</string>
     <string name="onb_preview_user_msg">Nemo mini wani kantin kofi mai natsuwa kusa da wurin aiki</string>
@@ -26,7 +26,7 @@
     <string name="onb_hold_to_approve">Riƙe don amincewa</string>
     <string name="onb_your_colour">LAUNINKA</string>
     <string name="onb_selected">%1$s, an zaɓa</string>
-    <string name="onb_your_sidekick">ABOKIN TAFIYARKA</string>
+    <string name="onb_your_sidekick">MASCOT ɗin ku</string>
     <string name="onb_power_eyebrow">Ƙarfi</string>
     <string name="onb_power_title">Ta yaya kake son tafiyar da wakilinka?</string>
     <string name="onb_power_line">Wakilinka yana tunani da AI da kake biya ta riga. Za ka iya canzawa a kowane lokaci.</string>
@@ -155,7 +155,7 @@
     <string name="settings_not_set">Ba a saita ba</string>
     <string name="settings_pin_home">Sa %1$s a allon gidanka</string>
     <string name="settings_pin_home_sub">Alama mai suna da fuskar %1$s</string>
-    <string name="settings_style">Launi da abokin tafiya</string>
+    <string name="settings_style">Launi da mascot</string>
     <string name="settings_language">Harshe</string>
     <string name="settings_language_phone">Harshen waya</string>
     <string name="settings_language_machine">An fassara ta na\'ura, taimaka wajen inganta ta a GitHub</string>
@@ -231,7 +231,7 @@
     <string name="rel_calendar_on">Gargaɗi kafin taro, ayyukan da za a yi bayansu</string>
     <string name="rel_calendar_off">Zaɓi: danna don gargaɗin taro da ayyukan da za a yi</string>
     <string name="rel_quiet_hours">Sa\'o\'in natsuwa</string>
-    <string name="rel_quiet_body">Wakilinka ba zai kawo wani abu da kansa a waɗannan sa\'o\'i ba. Tunatarwar da ka saita don lokaci tana ƙara har yanzu.</string>
+    <string name="rel_quiet_body">A cikin waɗannan sa\'o\'i app ɗin yana riƙe da masu tuni, farkawa, halaye, bambancin akwatin saƙo, sakamako na yau da kullun da sanarwar masu kallo. A Bari gaggawa ta hanyar, abubuwan gaggawa har yanzu suna tafiya; cikin shiru komai harda gaggawar suka tsaya jiran tagar ta kare. Android Kar Ka Damu da Jumla shuru saituna daban ne.</string>
     <string name="rel_off">A kashe</string>
     <string name="rel_quiet_range">%1$s zuwa %2$s</string>
     <string name="rel_samsung_title">A Samsung, ƙari:</string>

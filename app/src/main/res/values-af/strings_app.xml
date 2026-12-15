@@ -19,7 +19,7 @@
     <string name="main_same_as_agent">Dieselfde as jou agent</string>
     <string name="main_search_failed">Soektog het misluk: %1$s</string>
     <string name="main_signin_not_finished">Aanmelding is nie voltooi nie. Tik op Meld aan om weer te probeer.</string>
-    <string name="main_style_sub">Kleur en maat</string>
+    <string name="main_style_sub">Kleur en gelukbringer</string>
     <string name="main_style_title">Maak dit joune</string>
     <string name="main_testnotify_body">So lyk my boodskappe op jou foon.</string>
     <string name="main_testnotify_title">Net \'n groetjie</string>
@@ -134,10 +134,9 @@
     <string name="tasks_urgent">Dringend</string>
     <string name="rel_fullscreen">Volskermherinneringe</string>
     <string name="rel_dnd">Toegang tot Moenie steur nie</string>
-    <string name="rel_dnd_lift_on">Luid ook in totale stilte</string>
-    <string name="rel_dnd_lift_off">Net waar die stelsel dit toelaat</string>
     <string name="rel_test_reminder">Toets nou \'n herinnering</string>
     <string name="rel_test_task">Toetsherinnering</string>
     <string name="date_today">Vandag</string>
     <string name="date_yesterday">Gister</string>
+    <string name="svc_plain_title">Agent</string>
 </resources>

@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Kirja yrttien kasvattamisesta tai lahjakortti puutarhakeskukseen</string>
     <string name="person_gift_occasion">Mitä varten</string>
     <string name="person_gift_occasion_hint">Syntymäpäivä, joulu, vain siksi</string>
+    <string name="people_channel_name">Ihmiset</string>
+    <string name="people_reminder_today">%1$s: %2$s tänään</string>
+    <string name="people_reminder_on">%1$s: %2$s mallissa %3$s %4$s</string>
+    <string name="people_reminder_missed">Kun puhelin oli pois päältä.</string>
+    <string name="people_reminder_upcoming">Tärkeä päivämäärä tulossa.</string>
+    <string name="people_reminder_today_line">Se on tänään.</string>
+    <string name="people_reminder_tomorrow">Se on huomenna.</string>
+    <string name="people_reminder_in_days">%1$d päivässä.</string>
+    <string name="people_reminder_gifts">Lahjaideoita: %1$s</string>
+    <string name="people_reminder_no_gifts">Ei vielä lahjaideoita. Lisää yksi napauttamalla.</string>
 </resources>

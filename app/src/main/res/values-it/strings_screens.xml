@@ -665,4 +665,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Schermata di sfondo</string>
+    <string name="screen_setup_title">È necessario configurare la schermata di sfondo</string>
+    <string name="screen_setup_notice_body">%1$s voleva utilizzare un\'app in background. Tocca per i passaggi.</string>
+    <string name="screen_default_agent">Il tuo agente</string>
+    <string name="screen_unknown_app">un\'app</string>
+    <string name="screen_working">Funzionante</string>
+    <string name="screen_using_title">%1$s utilizza %2$s in background</string>
+    <string name="screen_stopped_title">Schermata di sfondo interrotta</string>
+    <string name="screen_taken_over_title">Ce l\'hai</string>
+    <string name="screen_stopped_text">%1$s non può fare altro finché non lo consenti</string>
+    <string name="screen_tap_watch">Tocca per guardare o prendere il controllo</string>
+    <string name="screen_action_allow">Consenti di nuovo</string>
+    <string name="screen_action_stop">Fermati</string>
+    <string name="screen_action_give">Restituiscilo all\'agente</string>
+    <string name="screen_action_take">Prendi il controllo</string>
+    <string name="screen_action_watch">Guarda</string>
+    <string name="screen_reason_shizuku_not_allowed">A Shizuku non è ancora stato consentito utilizzare questa app</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku è installato ma non avviato (si ferma al riavvio del telefono)</string>
+    <string name="screen_reason_not_set_up">non è stato ancora configurato su questo telefono</string>
+    <string name="android_intent_open_title">Tocca per aprire %1$s</string>
+    <string name="android_intent_open_fallback">esso</string>
+    <string name="places_action_help_remind">Invia una notifica solo quando arrivi o parti. Non crea un\'attività o una sveglia.</string>
+    <string name="places_action_help_task">Crea un\'attività con scadenza in quel momento, al massimo una volta al giorno.</string>
+    <string name="places_action_help_wake">Pianifica una sveglia in quel momento.</string>
 </resources>

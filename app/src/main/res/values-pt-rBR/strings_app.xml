@@ -21,7 +21,7 @@
     <string name="main_same_as_agent">Igual ao seu agente</string>
     <string name="main_search_failed">A busca falhou: %1$s</string>
     <string name="main_signin_not_finished">O login não foi concluído. Toque em Entrar para tentar de novo.</string>
-    <string name="main_style_sub">Cor e companheiro</string>
+    <string name="main_style_sub">Cor e mascote</string>
     <string name="main_style_title">Deixe com a sua cara</string>
     <string name="main_testnotify_body">Assim ficam as minhas mensagens no seu celular.</string>
     <string name="main_testnotify_title">Só conferindo</string>
@@ -139,10 +139,9 @@
     <string name="tasks_urgent">Urgente</string>
     <string name="rel_fullscreen">Lembretes em tela cheia</string>
     <string name="rel_dnd">Acesso a Não perturbe</string>
-    <string name="rel_dnd_lift_on">Tocar também em silêncio total</string>
-    <string name="rel_dnd_lift_off">Somente onde o sistema permite</string>
     <string name="rel_test_reminder">Testar um lembrete agora</string>
     <string name="rel_test_task">Lembrete de teste</string>
     <string name="date_today">Hoje</string>
     <string name="date_yesterday">Ontem</string>
+    <string name="svc_plain_title">Agente</string>
 </resources>

@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">ಹಿನ್ನೆಲೆ ಪರದೆ</string>
+    <string name="screen_setup_title">ಹಿನ್ನೆಲೆ ಪರದೆಯನ್ನು ಹೊಂದಿಸುವ ಅಗತ್ಯವಿದೆ</string>
+    <string name="screen_setup_notice_body">%1$s ಹಿನ್ನೆಲೆಯಲ್ಲಿ ಅಪ್ಲಿಕೇಶನ್ ಬಳಸಲು ಬಯಸಿದೆ. ಹಂತಗಳಿಗಾಗಿ ಟ್ಯಾಪ್ ಮಾಡಿ.</string>
+    <string name="screen_default_agent">ನಿಮ್ಮ ಏಜೆಂಟ್</string>
+    <string name="screen_unknown_app">ಒಂದು ಅಪ್ಲಿಕೇಶನ್</string>
+    <string name="screen_working">ಕೆಲಸ ಮಾಡುತ್ತಿದೆ</string>
+    <string name="screen_using_title">%1$s ಹಿನ್ನೆಲೆಯಲ್ಲಿ %2$s ಬಳಸುತ್ತಿದೆ</string>
+    <string name="screen_stopped_title">ಹಿನ್ನೆಲೆ ಪರದೆಯನ್ನು ನಿಲ್ಲಿಸಲಾಗಿದೆ</string>
+    <string name="screen_taken_over_title">ನಿಮ್ಮ ಬಳಿ ಇದೆ</string>
+    <string name="screen_stopped_text">ನೀವು ಅನುಮತಿಸುವವರೆಗೂ %1$s ಅಲ್ಲಿ ಹೆಚ್ಚೇನೂ ಮಾಡಲು ಸಾಧ್ಯವಿಲ್ಲ</string>
+    <string name="screen_tap_watch">ವೀಕ್ಷಿಸಲು ಅಥವಾ ವಹಿಸಿಕೊಳ್ಳಲು ಟ್ಯಾಪ್ ಮಾಡಿ</string>
+    <string name="screen_action_allow">ಮತ್ತೊಮ್ಮೆ ಅನುಮತಿಸಿ</string>
+    <string name="screen_action_stop">ನಿಲ್ಲಿಸು</string>
+    <string name="screen_action_give">ಏಜೆಂಟರಿಗೆ ಹಿಂತಿರುಗಿ</string>
+    <string name="screen_action_take">ವಹಿಸಿಕೊಳ್ಳಿ</string>
+    <string name="screen_action_watch">ವೀಕ್ಷಿಸಿ</string>
+    <string name="screen_reason_shizuku_not_allowed">ಈ ಅಪ್ಲಿಕೇಶನ್‌ಗೆ ಶಿಜುಕುವನ್ನು ಇನ್ನೂ ಅನುಮತಿಸಲಾಗಿಲ್ಲ</string>
+    <string name="screen_reason_shizuku_not_started">ಶಿಜುಕು ಸ್ಥಾಪಿಸಲಾಗಿದೆ ಆದರೆ ಪ್ರಾರಂಭಿಸಲಾಗಿಲ್ಲ (ಫೋನ್ ಮರುಪ್ರಾರಂಭಿಸಿದಾಗ ಅದು ನಿಲ್ಲುತ್ತದೆ)</string>
+    <string name="screen_reason_not_set_up">ಈ ಫೋನ್‌ನಲ್ಲಿ ಅದನ್ನು ಇನ್ನೂ ಹೊಂದಿಸಲಾಗಿಲ್ಲ</string>
+    <string name="android_intent_open_title">%1$s ತೆರೆಯಲು ಟ್ಯಾಪ್ ಮಾಡಿ</string>
+    <string name="android_intent_open_fallback">ಇದು</string>
+    <string name="places_action_help_remind">ನೀವು ಬಂದಾಗ ಅಥವಾ ಹೊರಡುವಾಗ ಮಾತ್ರ ಅಧಿಸೂಚನೆಯನ್ನು ಕಳುಹಿಸುತ್ತದೆ. ಇದು ಕಾರ್ಯವನ್ನು ರಚಿಸುವುದಿಲ್ಲ ಅಥವಾ ಎಚ್ಚರಗೊಳ್ಳುವುದಿಲ್ಲ.</string>
+    <string name="places_action_help_task">ಆಗಲೇ ಬಾಕಿ ಇರುವ ಕಾರ್ಯವನ್ನು ರಚಿಸುತ್ತದೆ, ಹೆಚ್ಚೆಂದರೆ ದಿನಕ್ಕೆ ಒಮ್ಮೆ.</string>
+    <string name="places_action_help_wake">ಆ ಕ್ಷಣದಲ್ಲಿ ಎಚ್ಚರಗೊಳ್ಳುವುದನ್ನು ನಿಗದಿಪಡಿಸುತ್ತದೆ.</string>
 </resources>

@@ -80,6 +80,10 @@ object DeviceTools {
         "webapp_guide" to "Teaching and saving a web app is done by the agent that owns it.", "webapp_save" to "Teaching and saving a web app is done by the agent that owns it.",
         "webapp_remove" to "Removing a learned app is the person's or the phone agent's call.",
         "watcher_save" to "Watchers run in the phone's own agent.",
+        "open_settings" to "Opens the phone app's own Settings screen.",
+        "settings_status" to "Reads the phone agent's own configuration.",
+        "work_hours" to "Sets the phone day planner's work window.",
+        "commitment_defaults" to "Sets the phone agent's default prep and travel minutes.",
     ) + listOf("paypal_create_invoice", "paypal_send_invoice", "paypal_get_invoice", "paypal_list_invoices", "paypal_cancel_invoice", "paypal_create_order", "paypal_get_order", "paypal_capture_order", "paypal_refund", "paypal_list_transactions", "paypal_recent")
         .associateWith { "PayPal keys live on the phone and money moves only with an approval in the phone's own chat." } + listOf("delegate", "helpers_status", "helper_steer", "helper_push", "helper_stop", "escalation_triage", "agent_pin", "agent_unpin", "agents_pinned").associateWith { "Runs the phone's own helpers; the computer has its own." } +
         listOf("routine_create", "routine_list", "routine_update", "routine_delete", "wake_schedule", "wake_list", "wake_cancel", "quiet_hours").associateWith { "The phone agent's own routines and wake-ups; the computer has its own." } +

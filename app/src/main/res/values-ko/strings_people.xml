@@ -70,4 +70,14 @@
     <string name="person_gift_hint">허브 재배에 관한 책 또는 가든 센터 이용권</string>
     <string name="person_gift_occasion">무엇을 위해</string>
     <string name="person_gift_occasion_hint">생일, 크리스마스, 그 이유만으로</string>
+    <string name="people_channel_name">사람</string>
+    <string name="people_reminder_today">%1$s: %2$s 오늘</string>
+    <string name="people_reminder_on">%1$s: %3$s %4$s의 %2$s</string>
+    <string name="people_reminder_missed">전화가 꺼져 있는 동안.</string>
+    <string name="people_reminder_upcoming">중요한 날짜가 다가오고 있습니다.</string>
+    <string name="people_reminder_today_line">오늘이에요.</string>
+    <string name="people_reminder_tomorrow">내일이에요.</string>
+    <string name="people_reminder_in_days">%1$d일 후.</string>
+    <string name="people_reminder_gifts">선물 아이디어: %1$s</string>
+    <string name="people_reminder_no_gifts">아직 선물 아이디어가 없습니다. 추가하려면 탭하세요.</string>
 </resources>

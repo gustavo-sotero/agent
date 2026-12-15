@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import com.past9.phoneaos.R
 import com.past9.phoneaos.agent.Tool
 import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.agent.ToolSpec
@@ -354,7 +355,8 @@ class IntentSender(private val context: Context, private val inFront: () -> Bool
         val pi = PendingIntent.getActivity(context, id, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val icon = runCatching { com.past9.phoneaos.system.Identity.statIcon(context, com.past9.phoneaos.App.graph(context).settings.state.value.mascot) }.getOrDefault(android.R.drawable.ic_menu_send)
         val n = NotificationCompat.Builder(context, com.past9.phoneaos.system.AndroidPhone.CH_MESSAGES).setSmallIcon(icon)
-            .setContentTitle("Tap to open ${label ?: "it"}").setContentText(spec.data.ifBlank { spec.action })
+            .setContentTitle(context.getString(R.string.android_intent_open_title, label ?: context.getString(R.string.android_intent_open_fallback)))
+            .setContentText(spec.data.ifBlank { spec.action })
             .setContentIntent(pi).setAutoCancel(true).build()
         runCatching { NotificationManagerCompat.from(context).notify(id, n) }
         return "sent: as a notification the user taps, because Android does not let an app open a screen from the background. " +

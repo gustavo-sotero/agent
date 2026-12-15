@@ -20,7 +20,7 @@
     <string name="main_same_as_agent">Ugyanaz, mint az ügynöké</string>
     <string name="main_search_failed">A keresés nem sikerült: %1$s</string>
     <string name="main_signin_not_finished">A bejelentkezés nem fejeződött be. Koppints a Bejelentkezésre az újrapróbáláshoz.</string>
-    <string name="main_style_sub">Szín és társ</string>
+    <string name="main_style_sub">Szín és kabalája</string>
     <string name="main_style_title">Tedd magadévá</string>
     <string name="main_testnotify_body">Így néznek ki az üzeneteim a telefonodon.</string>
     <string name="main_testnotify_title">Jelentkezem</string>
@@ -135,10 +135,9 @@
     <string name="tasks_urgent">Sürgős</string>
     <string name="rel_fullscreen">Teljes képernyős emlékeztetők</string>
     <string name="rel_dnd">Ne zavarj hozzáférés</string>
-    <string name="rel_dnd_lift_on">Teljes csendben is csengjen</string>
-    <string name="rel_dnd_lift_off">Csak ahol a rendszer engedi</string>
     <string name="rel_test_reminder">Emlékeztető tesztelése</string>
     <string name="rel_test_task">Teszt emlékeztető</string>
     <string name="date_today">Ma</string>
     <string name="date_yesterday">tegnap</string>
+    <string name="svc_plain_title">ügynök</string>
 </resources>

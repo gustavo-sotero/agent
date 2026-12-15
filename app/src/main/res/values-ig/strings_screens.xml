@@ -628,4 +628,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Ihuenyo ndabere</string>
+    <string name="screen_setup_title">Ihuenyo ndabere kwesịrị ịtọlite</string>
+    <string name="screen_setup_notice_body">%1$s chọrọ iji ngwa dị n\'azụ. Kpatụ maka nzọụkwụ.</string>
+    <string name="screen_default_agent">Onye nnọchi anya gị</string>
+    <string name="screen_unknown_app">ngwa</string>
+    <string name="screen_working">Na-arụ ọrụ</string>
+    <string name="screen_using_title">%1$s na-eji %2$s n\'azụ</string>
+    <string name="screen_stopped_title">Ihuenyo ndabere kwụsịrị</string>
+    <string name="screen_taken_over_title">Ị nwere ya</string>
+    <string name="screen_stopped_text">%1$s enweghị ike ime ihe ọ bụla ọzọ ruo mgbe ị kwere ya</string>
+    <string name="screen_tap_watch">Pịa ka ilele ma ọ bụ weghara</string>
+    <string name="screen_action_allow">Hapụ ọzọ</string>
+    <string name="screen_action_stop">Kwụsị</string>
+    <string name="screen_action_give">Nyeghachi onye nnọchi anya</string>
+    <string name="screen_action_take">Weghara</string>
+    <string name="screen_action_watch">Lelee</string>
+    <string name="screen_reason_shizuku_not_allowed">Ekwebeghị Shizuku maka ngwa a</string>
+    <string name="screen_reason_shizuku_not_started">Awụnyere Shizuku mana amalitebeghị (ọ na-akwụsị mgbe ekwentị malitegharịrị)</string>
+    <string name="screen_reason_not_set_up">edobebeghị ya na ekwentị a</string>
+    <string name="android_intent_open_title">Pịa ka imepe %1$s</string>
+    <string name="android_intent_open_fallback">ya</string>
+    <string name="places_action_help_remind">Naanị izipu ọkwa mgbe ị rutere ma ọ bụ pụọ. Ọ naghị emepụta ọrụ ma ọ bụ teta.</string>
+    <string name="places_action_help_task">Na-emepụta ọrụ kwesịrị ekwesị mgbe ahụ, kacha otu ugboro n\'ụbọchị.</string>
+    <string name="places_action_help_wake">Hazie iteta n\'ụra n\'oge ahụ.</string>
 </resources>

@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Kitabu cha kukuza mimea, au vocha ya kituo cha bustani</string>
     <string name="person_gift_occasion">Kwa nini</string>
     <string name="person_gift_occasion_hint">Siku ya kuzaliwa, Krismasi, kwa sababu tu</string>
+    <string name="people_channel_name">Watu</string>
+    <string name="people_reminder_today">%1$s: %2$s leo</string>
+    <string name="people_reminder_on">%1$s: %2$s kwenye %3$s %4$s</string>
+    <string name="people_reminder_missed">Huku simu ikiwa imezimwa.</string>
+    <string name="people_reminder_upcoming">Tarehe muhimu inakuja.</string>
+    <string name="people_reminder_today_line">Ni leo.</string>
+    <string name="people_reminder_tomorrow">Ni kesho.</string>
+    <string name="people_reminder_in_days">Siku za %1$d.</string>
+    <string name="people_reminder_gifts">Mawazo ya zawadi: %1$s</string>
+    <string name="people_reminder_no_gifts">Hakuna mawazo ya zawadi bado. Gusa ili kuongeza moja.</string>
 </resources>

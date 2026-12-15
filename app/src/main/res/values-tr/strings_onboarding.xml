@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Tanıştığımıza memnun oldum %1$s. Ben %2$s.</string>
     <string name="onb_nice_to_meet">Tanıştığımıza memnun oldum %1$s.</string>
     <string name="onb_style_eyebrow">Kendine göre ayarla</string>
-    <string name="onb_style_title">Rengini ve yoldaşını seç</string>
+    <string name="onb_style_title">Renginizi ve maskotunuzu seçin</string>
     <string name="onb_looks_good">İyi görünüyor</string>
     <string name="onb_preview_status">Geziniyor · 2 yardımcı</string>
     <string name="onb_preview_user_msg">İşe yakın sakin bir kafe bul</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Onaylamak için basılı tut</string>
     <string name="onb_your_colour">RENGİN</string>
     <string name="onb_selected">%1$s, seçildi</string>
-    <string name="onb_your_sidekick">YOLDAŞIN</string>
+    <string name="onb_your_sidekick">MASKOTUNUZ</string>
     <string name="onb_power_eyebrow">Güç</string>
     <string name="onb_power_title">Ajanını neyle çalıştırmak istersin?</string>
     <string name="onb_power_line">Ajanın, zaten ödediğin bir yapay zekâyla düşünür. İstediğin zaman değiştirebilirsin.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Ayarlanmadı</string>
     <string name="settings_pin_home">%1$s uygulamasını ana ekrana koy</string>
     <string name="settings_pin_home_sub">%1$s adını ve yüzünü taşıyan bir simge</string>
-    <string name="settings_style">Renk ve yoldaş</string>
+    <string name="settings_style">Renk ve maskot</string>
     <string name="settings_language">Dil</string>
     <string name="settings_language_phone">Telefonun dili</string>
     <string name="settings_language_machine">Makine çevirisi, GitHub\'da iyileştirmeye yardım edin</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">Toplantılardan önce uyarı, sonra eylem maddeleri</string>
     <string name="rel_calendar_off">İsteğe bağlı: toplantı uyarıları ve eylem maddeleri için dokun</string>
     <string name="rel_quiet_hours">Sessiz saatler</string>
-    <string name="rel_quiet_body">Ajanın bu saatlerde kendi başına hiçbir şey açmaz. Belirli bir saate kurduğun hatırlatıcılar yine çalar.</string>
+    <string name="rel_quiet_body">Bu saatler boyunca uygulama, hatırlatıcıları, uyandırmaları, alışkanlıkları, gelen kutusu önceliklendirmesini, rutin sonuçları ve izleyici bildirimlerini saklar. Acil geçsin modunda, acil öğeler hâlâ devre dışı kalıyor; Sessizlik\'te acil olanlar da dahil her şey pencerenin bitmesini bekler. Android Rahatsız Etmeyin ve Tam sessizlik ayrı ayarlardır.</string>
     <string name="rel_off">Kapalı</string>
     <string name="rel_quiet_range">%1$s – %2$s</string>
     <string name="rel_samsung_title">Samsung\'da ayrıca:</string>

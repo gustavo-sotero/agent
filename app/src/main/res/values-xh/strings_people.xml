@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Incwadi yokukhula kwemifuno, okanye ivawutsha yeziko legadi</string>
     <string name="person_gift_occasion">Ngantoni</string>
     <string name="person_gift_occasion_hint">Usuku lokuzalwa, iKrisimesi, kuba nje</string>
+    <string name="people_channel_name">Abantu</string>
+    <string name="people_reminder_today">%1$s: %2$s namhlanje</string>
+    <string name="people_reminder_on">%1$s: %2$s kwi-%3$s %4$s</string>
+    <string name="people_reminder_missed">Ngelixesha iphone ibicimile.</string>
+    <string name="people_reminder_upcoming">Umhla obalulekileyo uyeza.</string>
+    <string name="people_reminder_today_line">Kunamhlanje.</string>
+    <string name="people_reminder_tomorrow">Kungomso.</string>
+    <string name="people_reminder_in_days">Ngeentsuku ze-%1$d.</string>
+    <string name="people_reminder_gifts">Imibono yesipho: %1$s</string>
+    <string name="people_reminder_no_gifts">Akukho mibono yesipho okwangoku. Cofa ukongeza enye.</string>
 </resources>

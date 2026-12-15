@@ -316,6 +316,11 @@
     <string name="share_play">ਚਲਾਓ</string>
     <string name="svc_reminder_rings">%1$s ਸਕਿੰਟ ਵੱਜਦਾ ਹੈ</string>
     <string name="svc_reminder_every">ਹਰ %1$d ਮਿੰਟ</string>
-    <string name="svc_reminder_dnd">ਪਰੇਸ਼ਾਨ ਨਾ ਕਰੋ ਅਤੇ ਸ਼ਾਂਤ ਸਮਿਆਂ ਵਿੱਚੋਂ ਲੰਘਦਾ ਹੈ</string>
+    <string name="svc_reminder_dnd">ਸ਼ਾਂਤ ਘੰਟਿਆਂ ਅਤੇ ਕੁੱਲ ਚੁੱਪ ਨੂੰ ਤੋੜਦਾ ਹੈ (ਪਰੇਸ਼ਾਨ ਨਾ ਕਰੋ ਪਹੁੰਚ ਦੀ ਲੋੜ ਹੈ)</string>
     <string name="svc_reminder_stream_full">ਫ਼ੋਨ ਦੀ ਵੱਧ ਤੋਂ ਵੱਧ ਆਵਾਜ਼ ਤੇ ਅਲਾਰਮ ਸਟ੍ਰੀਮ ਤੇ ਵੱਜਦਾ ਹੈ।</string>
+    <string name="svc_reminder_quiet_only">ਅਰਜੈਂਟ ਸਿਰਫ ਇਸ ਨੂੰ ਐਪ ਦੇ ਸ਼ਾਂਤ ਘੰਟਿਆਂ ਨੂੰ ਪਾਸ ਕਰਨ ਦਿੰਦਾ ਹੈ, ਜਦੋਂ ਜ਼ਰੂਰੀ ਦੀ ਇਜਾਜ਼ਤ ਦਿੱਤੀ ਜਾਂਦੀ ਹੈ।</string>
+    <string name="svc_reminder_non_insistent">ਕੋਮਲ ਅਤੇ ਸਧਾਰਣ ਰੀਮਾਈਂਡਰ ਕਦੇ ਵੀ ਪਰੇਸ਼ਾਨ ਨਾ ਕਰੋ ਜਾਂ ਪੂਰੀ ਚੁੱਪ ਨੂੰ ਤੋੜਦੇ ਹਨ।</string>
+    <string name="svc_reminder_dnd_label_quiet">ਸ਼ਾਂਤ ਘੰਟਿਆਂ ਅਤੇ ਕੁੱਲ ਚੁੱਪ ਨੂੰ ਤੋੜੋ</string>
+    <string name="svc_reminder_dnd_label_total">ਪੂਰੀ ਚੁੱਪ ਤੋੜੋ</string>
+    <string name="svc_reminder_dnd_help">ਪਰੇਸ਼ਾਨ ਨਾ ਕਰੋ ਪਹੁੰਚ ਦੀ ਲੋੜ ਹੈ ਅਤੇ ਕੁੱਲ ਚੁੱਪ ਜਵਾਬ ਹਾਂ \'ਤੇ ਸੈੱਟ ਕੀਤਾ ਗਿਆ ਹੈ। ਰਿੰਗ ਖਤਮ ਹੋਣ \'ਤੇ ਸਧਾਰਣ ਫਿਲਟਰ ਨੂੰ ਬਹਾਲ ਕੀਤਾ ਜਾਂਦਾ ਹੈ।</string>
 </resources>

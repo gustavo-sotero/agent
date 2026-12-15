@@ -297,6 +297,11 @@
     <string name="share_play">재생</string>
     <string name="svc_reminder_rings">%1$s초 동안 울립니다</string>
     <string name="svc_reminder_every">%1$d분마다</string>
-    <string name="svc_reminder_dnd">방해 금지 및 조용한 시간을 통과합니다</string>
+    <string name="svc_reminder_dnd">조용한 시간과 완전한 침묵을 깨고(방해 금지 액세스 필요)</string>
     <string name="svc_reminder_stream_full">휴대전화의 최대 볼륨으로 알람 스트림에서 재생됩니다.</string>
+    <string name="svc_reminder_quiet_only">긴급은 긴급이 허용되는 경우에만 앱의 조용한 시간을 통과시킵니다.</string>
+    <string name="svc_reminder_non_insistent">부드럽고 일반적인 알림은 방해 금지 또는 완전한 침묵을 깨뜨리지 않습니다.</string>
+    <string name="svc_reminder_dnd_label_quiet">조용한 시간과 완전한 침묵을 깨고</string>
+    <string name="svc_reminder_dnd_label_total">완전한 침묵을 깨뜨려라</string>
+    <string name="svc_reminder_dnd_help">방해 금지 액세스가 필요하고 전체 무음 응답이 예로 설정되어야 합니다. 링이 끝나면 일반 필터가 복원됩니다.</string>
 </resources>

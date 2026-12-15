@@ -14,6 +14,8 @@ SOURCE = r"""<resources>
     <string name="tap">Tap <b>Allow</b> to continue</string>
     <string name="quote">Don\'t stop</string>
     <string name="retry">Retry</string>
+    <string name="places">Places</string>
+    <string name="apply">Apply</string>
     <plurals name="items"><item quantity="one">%d item</item><item quantity="other">%d items</item></plurals>
     <string-array name="days"><item>Mon</item><item>Tue</item></string-array>
     <string name="skip" translatable="false">Skip me</string>
@@ -24,6 +26,8 @@ GOOD_RU = """<resources>
     <string name="tap">Нажмите <b>Разрешить</b>, чтобы продолжить</string>
     <string name="quote">Не останавливайтесь</string>
     <string name="retry">Повторить</string>
+    <string name="places">Места</string>
+    <string name="apply">Применить</string>
     <plurals name="items"><item quantity="one">%d элемент</item><item quantity="few">%d элемента</item><item quantity="many">%d элементов</item><item quantity="other">%d элемента</item></plurals>
     <string-array name="days"><item>Пн</item><item>Вт</item></string-array>
 </resources>"""
@@ -100,6 +104,8 @@ class Checker(unittest.TestCase):
     <string name="tap">Toque em <b>Permitir</b> para continuar</string>
     <string name="quote">Não pare</string>
     <string name="retry">Retry</string>
+    <string name="places">Places</string>
+    <string name="apply">Apply</string>
     <plurals name="items"><item quantity="one">%d item</item><item quantity="many">%d itens</item><item quantity="other">%d itens</item></plurals>
     <string-array name="days"><item>Seg</item><item>Ter</item></string-array>
 </resources>"""
@@ -108,6 +114,8 @@ class Checker(unittest.TestCase):
     <string name="tap">Toca <b>Permitir</b> para continuar</string>
     <string name="quote">No te detengas</string>
     <string name="retry">Retry</string>
+    <string name="places">Places</string>
+    <string name="apply">Apply</string>
     <plurals name="items"><item quantity="one">%d elemento</item><item quantity="many">%d elementos</item><item quantity="other">%d elementos</item></plurals>
     <string-array name="days"><item>Lun</item><item>Mar</item></string-array>
 </resources>"""
@@ -116,6 +124,27 @@ class Checker(unittest.TestCase):
         self.red("values-pt-rBR", self.PT, "identical to English")
 
     def test_a_one_word_english_value_is_left_alone_outside_the_strict_locales(self):
+        code, out = run({"values-es": self.ES})
+        self.assertEqual(code, 0, out)
+
+    def test_pt_br_rejects_short_places_label(self):
+        # "Places" is one word and must still be translated in the two Portuguese locales.
+        pt = self.PT.replace('<string name="retry">Retry</string>', '<string name="retry">Repetir</string>')
+        code, out = run({"values-pt-rBR": pt})
+        self.assertEqual(code, 1, out)
+        self.assertIn("places", out)
+        self.assertIn("identical to English", out)
+
+    def test_pt_pt_rejects_short_apply_label(self):
+        pt = self.PT.replace('<string name="retry">Retry</string>', '<string name="retry">Repetir</string>') \
+            .replace('<string name="places">Places</string>', '<string name="places">Locais</string>')
+        code, out = run({"values-pt-rPT": pt})
+        self.assertEqual(code, 1, out)
+        self.assertIn("apply", out)
+        self.assertIn("identical to English", out)
+
+    def test_es_keeps_short_english_labels_above_the_floor(self):
+        # One-word values are normal in Spanish (Places/Apply are often the same), so the 3-word floor passes.
         code, out = run({"values-es": self.ES})
         self.assertEqual(code, 0, out)
 

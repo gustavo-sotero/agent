@@ -316,6 +316,11 @@
     <string name="share_play">Bapala</string>
     <string name="svc_reminder_rings">E lla %1$s s</string>
     <string name="svc_reminder_every">ka %1$d min</string>
-    <string name="svc_reminder_dnd">E feta ho Se ke oa tshwenya le linako tse khutsitseng</string>
+    <string name="svc_reminder_dnd">E qeta lihora tse khutsitseng le khutso e felletseng (e hloka phihlello ea U se ke Ua Ts\'khathatsa)</string>
     <string name="svc_reminder_stream_full">E bapala mo mokgweng wa alamo ka modumo o phahameng wa fono.</string>
+    <string name="svc_reminder_quiet_only">E potlakile e lumella feela hore e fete lihora tse khutsitseng tsa app, ha ho potlakile ho lumelloa.</string>
+    <string name="svc_reminder_non_insistent">Likhopotso tse bonolo le tse tloaelehileng ha ho mohla li senyang U se ke Ua Khathatsa kapa U khutsa ka ho Fetisisa.</string>
+    <string name="svc_reminder_dnd_label_quiet">Hlakola lihora tse khutsitseng le khutso e felletseng</string>
+    <string name="svc_reminder_dnd_label_total">Hlakola khutso e felletseng</string>
+    <string name="svc_reminder_dnd_help">Litlhokahalo tsa Seke oa Khathatsa phihlello \'me Kakaretso ea karabo ea khutso e setetsoe E. Sefe e tloaelehileng e khutlisoa ha selikalikoe se fela.</string>
 </resources>

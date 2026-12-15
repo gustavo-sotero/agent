@@ -308,7 +308,7 @@ class TasksBehaviourTest {
         )
         rule.onNodeWithText(str(R.string.tasks_edit)).performClick()
         rule.onNodeWithTag("task-reminder-row").performScrollTo().performClick()
-        rule.onNodeWithText(str(R.string.svc_reminder_dnd)).performScrollTo().performClick()
+        rule.onNodeWithText(str(R.string.svc_reminder_dnd_label_quiet)).performScrollTo().performClick()
         rule.onNodeWithText(str(R.string.chat_save)).performClick()
         assertTrue("urgent is on the row", saved?.urgent == true)
         assertEquals("insistent", saved?.reminder)

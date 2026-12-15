@@ -316,7 +316,12 @@
     <string name="share_play">Play</string>
     <string name="svc_reminder_rings">Rings for %1$s s</string>
     <string name="svc_reminder_every">every %1$d min</string>
-    <string name="svc_reminder_dnd">Break through Do Not Disturb and quiet hours</string>
+    <string name="svc_reminder_dnd">Breaks through quiet hours and Total silence (needs Do Not Disturb access)</string>
+    <string name="svc_reminder_quiet_only">Urgent only lets it pass the app\'s quiet hours, when urgent is allowed through.</string>
+    <string name="svc_reminder_non_insistent">Gentle and normal reminders never break Do Not Disturb or Total silence.</string>
+    <string name="svc_reminder_dnd_label_quiet">Break through quiet hours and Total silence</string>
+    <string name="svc_reminder_dnd_label_total">Break through Total silence</string>
+    <string name="svc_reminder_dnd_help">Needs Do Not Disturb access and the Total silence answer set to Yes. The normal filter is restored when the ring ends.</string>
     <string name="svc_reminder_stream_full">Plays on the alarm stream at full phone volume.</string>
     <!-- Profiles: search, accessible swatches, explicit Cancel, duplicate and bounded file transfer. -->
     <string name="profiles_search">Search profiles</string>

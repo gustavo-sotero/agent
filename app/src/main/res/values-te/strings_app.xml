@@ -21,7 +21,7 @@
     <string name="main_same_as_agent">మీ ఏజెంట్‌తో సమానం</string>
     <string name="main_search_failed">శోధన విఫలమైంది: %1$s</string>
     <string name="main_signin_not_finished">సైన్ ఇన్ పూర్తవలేదు. మళ్లీ ప్రయత్నించడానికి సైన్ ఇన్ నొక్కండి.</string>
-    <string name="main_style_sub">రంగు మరియు సహచరుడు</string>
+    <string name="main_style_sub">రంగు మరియు మస్కట్</string>
     <string name="main_style_title">మీ శైలిలో మార్చుకోండి</string>
     <string name="main_testnotify_body">మీ ఫోన్‌లో నా సందేశాలు ఇలా కనిపిస్తాయి.</string>
     <string name="main_testnotify_title">చెక్ ఇన్</string>
@@ -136,10 +136,9 @@
     <string name="tasks_urgent">అత్యవసరం</string>
     <string name="rel_fullscreen">పూర్తి స్క్రీన్ రిమైండర్లు</string>
     <string name="rel_dnd">డూ నాట్ డిస్టర్బ్ యాక్సెస్</string>
-    <string name="rel_dnd_lift_on">పూర్తి నిశ్శబ్దంలోనూ మోగించు</string>
-    <string name="rel_dnd_lift_off">సిస్టమ్ అనుమతించిన చోట మాత్రమే</string>
     <string name="rel_test_reminder">ఇప్పుడే రిమైండర్ పరీక్షించు</string>
     <string name="rel_test_task">పరీక్ష రిమైండర్</string>
     <string name="date_today">ఈరోజు</string>
     <string name="date_yesterday">నిన్న</string>
+    <string name="svc_plain_title">ఏజెంట్</string>
 </resources>

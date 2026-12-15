@@ -70,4 +70,14 @@
     <string name="person_gift_hint">ハーブの育て方に関する本、またはガーデン センターのクーポン</string>
     <string name="person_gift_occasion">何のために</string>
     <string name="person_gift_occasion_hint">誕生日、クリスマス、ただそれだけの理由で</string>
+    <string name="people_channel_name">ピープル</string>
+    <string name="people_reminder_today">%1$s: 今日の%2$s</string>
+    <string name="people_reminder_on">%1$s: %2$s 上の %3$s %4$s</string>
+    <string name="people_reminder_missed">電話が切れている間に。</string>
+    <string name="people_reminder_upcoming">重要な日付が近づいています。</string>
+    <string name="people_reminder_today_line">今日です。</string>
+    <string name="people_reminder_tomorrow">明日です。</string>
+    <string name="people_reminder_in_days">%1$d 日で。</string>
+    <string name="people_reminder_gifts">ギフトのアイデア: %1$s</string>
+    <string name="people_reminder_no_gifts">ギフトのアイデアはまだありません。タップして追加します。</string>
 </resources>

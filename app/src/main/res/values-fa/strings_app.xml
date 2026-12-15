@@ -20,7 +20,7 @@
     <string name="main_same_as_agent">مثل عامل شما</string>
     <string name="main_search_failed">جستجو ناموفق بود: %1$s</string>
     <string name="main_signin_not_finished">ورود کامل نشد. برای تلاش دوباره، ورود را بزنید.</string>
-    <string name="main_style_sub">رنگ و همراه</string>
+    <string name="main_style_sub">رنگ و طلسم</string>
     <string name="main_style_title">آن را مال خودتان کنید</string>
     <string name="main_testnotify_body">پیام‌های من روی گوشی شما این‌طور دیده می‌شوند.</string>
     <string name="main_testnotify_title">احوال‌پرسی</string>
@@ -135,10 +135,9 @@
     <string name="tasks_urgent">فوری</string>
     <string name="rel_fullscreen">یادآورهای تمام‌صفحه</string>
     <string name="rel_dnd">دسترسی به مزاحم نشوید</string>
-    <string name="rel_dnd_lift_on">در سکوت کامل هم زنگ بزن</string>
-    <string name="rel_dnd_lift_off">فقط جایی که سیستم اجازه می‌دهد</string>
     <string name="rel_test_reminder">همین حالا یک یادآور را آزمایش کن</string>
     <string name="rel_test_task">یادآور آزمایشی</string>
     <string name="date_today">امروز</string>
     <string name="date_yesterday">دیروز</string>
+    <string name="svc_plain_title">عامل</string>
 </resources>

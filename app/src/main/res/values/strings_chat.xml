@@ -223,4 +223,8 @@
     <string name="chat_history_position">%1$d–%2$d of %3$d</string>
     <string name="chat_history_beginning">Beginning</string>
     <string name="chat_history_later">Later messages</string>
+    <string name="chat_size_gb">%1$.1f GB</string>
+    <string name="chat_size_mb">%1$.1f MB</string>
+    <string name="chat_size_kb">%1$d KB</string>
+    <string name="chat_size_b">%1$d B</string>
 </resources>

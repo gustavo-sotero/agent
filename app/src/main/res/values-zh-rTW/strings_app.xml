@@ -19,7 +19,7 @@
     <string name="main_same_as_agent">與你的代理相同</string>
     <string name="main_search_failed">搜尋失敗：%1$s</string>
     <string name="main_signin_not_finished">登入未完成。點一下「登入」重試。</string>
-    <string name="main_style_sub">顏色和夥伴</string>
+    <string name="main_style_sub">顏色和吉祥物</string>
     <string name="main_style_title">打造專屬於你的樣子</string>
     <string name="main_testnotify_body">這是我的訊息在你手機上的樣子。</string>
     <string name="main_testnotify_title">報到</string>
@@ -131,10 +131,9 @@
     <string name="tasks_urgent">緊急</string>
     <string name="rel_fullscreen">全螢幕提醒</string>
     <string name="rel_dnd">勿擾模式存取權</string>
-    <string name="rel_dnd_lift_on">完全靜音時也響鈴</string>
-    <string name="rel_dnd_lift_off">僅在系統允許時</string>
     <string name="rel_test_reminder">立即測試提醒</string>
     <string name="rel_test_task">測試提醒</string>
     <string name="date_today">今天</string>
     <string name="date_yesterday">昨天</string>
+    <string name="svc_plain_title">代理人</string>
 </resources>

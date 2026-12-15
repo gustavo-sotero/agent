@@ -21,7 +21,7 @@
     <string name="main_same_as_agent">உங்கள் ஏஜென்ட் போலவே</string>
     <string name="main_search_failed">தேடல் தோல்வியடைந்தது: %1$s</string>
     <string name="main_signin_not_finished">உள்நுழைவு முடியவில்லை. மீண்டும் முயல, உள்நுழை என்பதைத் தட்டவும்.</string>
-    <string name="main_style_sub">நிறமும் துணை உதவியாளரும்</string>
+    <string name="main_style_sub">நிறம் மற்றும் சின்னம்</string>
     <string name="main_style_title">உங்களுக்கு ஏற்றபடி மாற்றுங்கள்</string>
     <string name="main_testnotify_body">உங்கள் ஃபோனில் என் செய்திகள் இப்படித் தெரியும்.</string>
     <string name="main_testnotify_title">சரிபார்ப்பு</string>
@@ -136,10 +136,9 @@
     <string name="tasks_urgent">அவசரம்</string>
     <string name="rel_fullscreen">முழுத்திரை நினைவூட்டல்கள்</string>
     <string name="rel_dnd">தொந்தரவு செய்யாதே அணுகல்</string>
-    <string name="rel_dnd_lift_on">முழு அமைதியிலும் ஒலிக்கட்டும்</string>
-    <string name="rel_dnd_lift_off">சிஸ்டம் அனுமதிக்கும் இடத்தில் மட்டும்</string>
     <string name="rel_test_reminder">இப்போது நினைவூட்டலைச் சோதி</string>
     <string name="rel_test_task">சோதனை நினைவூட்டல்</string>
     <string name="date_today">இன்று</string>
     <string name="date_yesterday">நேற்று</string>
+    <string name="svc_plain_title">முகவர்</string>
 </resources>

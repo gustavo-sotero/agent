@@ -3,6 +3,7 @@ package com.past9.phoneaos.wakeup
 import android.content.Context
 import android.widget.ScrollView
 import androidx.test.core.app.ApplicationProvider
+import com.past9.phoneaos.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -28,7 +29,7 @@ class WakeScreenTest {
         WakeScreen.bind(v, Ringing(wake("w2", "urgent"), true))
         // The buttons answer the wake that is bound now.
         val root = (v as ScrollView).getChildAt(0) as android.view.ViewGroup
-        val ack = (0 until root.childCount).map { root.getChildAt(it) }.filterIsInstance<android.widget.Button>().first { it.text == "I'm on it" }
+        val ack = (0 until root.childCount).map { root.getChildAt(it) }.filterIsInstance<android.widget.Button>().first { it.text == ctx.getString(R.string.wake_action_on_it) }
         ack.performClick()
         assertEquals("w2", acked)
     }

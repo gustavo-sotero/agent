@@ -68,7 +68,7 @@ class WakeModelTest {
         val s = WakeSnapshot.fromWire(wire, 2_000_000L)!!
         assertEquals(2_060_000L, s.wakes.single().ringAt)
         assertEquals(setOf("pc"), s.wakes.single().seen)
-        assertEquals("Cancelled: Board", WakeRules.shownTitle(s.wakes.single()))
+        assertEquals("Cancelled: Board", s.wakes.single().title)
         assertEquals(10, s.snoozeMinutes)
         val back = WakeSnapshot.fromLocal(s.toJson().toString())
         assertEquals(s, back)

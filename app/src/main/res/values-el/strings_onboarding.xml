@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Χαίρω πολύ, %1$s. Είμαι το %2$s.</string>
     <string name="onb_nice_to_meet">Χαίρω πολύ, %1$s.</string>
     <string name="onb_style_eyebrow">Κάν’ το δικό σου</string>
-    <string name="onb_style_title">Διάλεξε χρώμα και συνοδό</string>
+    <string name="onb_style_title">Διαλέξτε το χρώμα και τη μασκότ σας</string>
     <string name="onb_looks_good">Φαίνεται καλό</string>
     <string name="onb_preview_status">Περιήγηση · 2 βοηθοί</string>
     <string name="onb_preview_user_msg">Βρες μου ένα ήσυχο καφέ κοντά στη δουλειά</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Κράτα πατημένο για έγκριση</string>
     <string name="onb_your_colour">ΤΟ ΧΡΩΜΑ ΣΟΥ</string>
     <string name="onb_selected">%1$s, επιλέχθηκε</string>
-    <string name="onb_your_sidekick">Ο ΣΥΝΟΔΟΣ ΣΟΥ</string>
+    <string name="onb_your_sidekick">Η ΜΑΣΚΩΤΑ ΣΟΥ</string>
     <string name="onb_power_eyebrow">Τροφοδοσία</string>
     <string name="onb_power_title">Πώς θέλεις να τροφοδοτείς τον πράκτορά σου;</string>
     <string name="onb_power_line">Ο πράκτοράς σου σκέφτεται με ένα AI που ήδη πληρώνεις. Μπορείς να αλλάξεις όποτε θέλεις.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Δεν έχει οριστεί</string>
     <string name="settings_pin_home">Τοποθέτηση του %1$s στην αρχική οθόνη</string>
     <string name="settings_pin_home_sub">Ένα εικονίδιο με το όνομα και το πρόσωπο του %1$s</string>
-    <string name="settings_style">Χρώμα και συνοδός</string>
+    <string name="settings_style">Χρώμα και μασκότ</string>
     <string name="settings_language">Γλώσσα</string>
     <string name="settings_language_phone">Γλώσσα του τηλεφώνου</string>
     <string name="settings_language_machine">Μηχανική μετάφραση, βοηθήστε να βελτιωθεί στο GitHub</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">Ειδοποίηση πριν από τις συσκέψεις, εργασίες μετά</string>
     <string name="rel_calendar_off">Προαιρετικό: πάτησε για ειδοποιήσεις συσκέψεων και εργασίες</string>
     <string name="rel_quiet_hours">Ώρες ησυχίας</string>
-    <string name="rel_quiet_body">Ο πράκτοράς σου δεν θα σου πει τίποτα από μόνος του αυτές τις ώρες. Οι υπενθυμίσεις που ορίζεις για συγκεκριμένη ώρα εξακολουθούν να χτυπούν.</string>
+    <string name="rel_quiet_body">Κατά τη διάρκεια αυτών των ωρών, η εφαρμογή συγκρατεί υπενθυμίσεις, αφυπνίσεις, συνήθειες, διαλογή εισερχομένων, αποτελέσματα ρουτίνας και ειδοποιήσεις παρακολούθησης. Στο Να περάσει το επείγοντα, τα επείγοντα αντικείμενα εξακολουθούν να σβήνουν. στη Σιωπή τα πάντα, ακόμη και τα επείγοντα, περιμένουν να τελειώσει το παράθυρο. Το Android Do Not Disturb και η Total silence είναι ξεχωριστές ρυθμίσεις.</string>
     <string name="rel_off">Ανενεργό</string>
     <string name="rel_quiet_range">%1$s έως %2$s</string>
     <string name="rel_samsung_title">Σε Samsung, επιπλέον:</string>

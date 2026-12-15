@@ -319,6 +319,11 @@
     <string name="share_play">Reproduzir</string>
     <string name="svc_reminder_rings">Toca durante %1$s s</string>
     <string name="svc_reminder_every">a cada %1$d min</string>
-    <string name="svc_reminder_dnd">Atravessa Não incomodar e as horas de silêncio</string>
+    <string name="svc_reminder_dnd">Fura o horário de silêncio e o Silêncio total (precisa de acesso ao Não incomodar)</string>
     <string name="svc_reminder_stream_full">Toca no canal de alarme no volume máximo do telemóvel.</string>
+    <string name="svc_reminder_quiet_only">O urgente s? passa nas horas de sil?ncio da aplica??o, quando urgente ? permitido.</string>
+    <string name="svc_reminder_non_insistent">Os lembretes gentis e normais nunca interrompem o modo Não incomodar ou o silêncio total.</string>
+    <string name="svc_reminder_dnd_label_quiet">Furar o horário de silêncio e o Silêncio total</string>
+    <string name="svc_reminder_dnd_label_total">Romper o silêncio total</string>
+    <string name="svc_reminder_dnd_help">Necessita de acesso N?o incomodar e da resposta Sil?ncio total definida para Sim. O filtro normal ? restaurado quando o toque termina.</string>
 </resources>

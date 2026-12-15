@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Một cuốn sách về trồng thảo mộc hoặc một phiếu mua hàng tại trung tâm làm vườn</string>
     <string name="person_gift_occasion">Để làm gì</string>
     <string name="person_gift_occasion_hint">Sinh nhật, Giáng sinh, chỉ vì</string>
+    <string name="people_channel_name">mọi người</string>
+    <string name="people_reminder_today">%1$s: %2$s hôm nay</string>
+    <string name="people_reminder_on">%1$s: %2$s trên %3$s %4$s</string>
+    <string name="people_reminder_missed">Trong khi điện thoại đã tắt.</string>
+    <string name="people_reminder_upcoming">Một ngày quan trọng sắp đến.</string>
+    <string name="people_reminder_today_line">Đó là ngày hôm nay.</string>
+    <string name="people_reminder_tomorrow">Đó là ngày mai.</string>
+    <string name="people_reminder_in_days">Trong những ngày %1$d.</string>
+    <string name="people_reminder_gifts">Ý tưởng quà tặng: %1$s</string>
+    <string name="people_reminder_no_gifts">Chưa có ý tưởng quà tặng. Nhấn để thêm một.</string>
 </resources>

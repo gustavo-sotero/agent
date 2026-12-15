@@ -70,4 +70,14 @@
     <string name="person_gift_hint">வளரும் மூலிகைகள் பற்றிய புத்தகம் அல்லது தோட்ட மையத்திற்கான வவுச்சர்</string>
     <string name="person_gift_occasion">எதற்கு</string>
     <string name="person_gift_occasion_hint">பிறந்தநாள், கிறிஸ்துமஸ், ஏனெனில்</string>
+    <string name="people_channel_name">மக்கள்</string>
+    <string name="people_reminder_today">%1$s: %2$s இன்று</string>
+    <string name="people_reminder_on">%1$s: %2$s %3$s %4$s இல்</string>
+    <string name="people_reminder_missed">போன் ஆஃப் ஆக இருந்த போது.</string>
+    <string name="people_reminder_upcoming">ஒரு முக்கியமான தேதி வருகிறது.</string>
+    <string name="people_reminder_today_line">இன்று தான்.</string>
+    <string name="people_reminder_tomorrow">அது நாளை.</string>
+    <string name="people_reminder_in_days">%1$d நாட்களில்.</string>
+    <string name="people_reminder_gifts">பரிசு யோசனைகள்: %1$s</string>
+    <string name="people_reminder_no_gifts">இன்னும் பரிசு யோசனைகள் இல்லை. ஒன்றைச் சேர்க்க தட்டவும்.</string>
 </resources>

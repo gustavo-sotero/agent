@@ -20,10 +20,10 @@ import org.json.JSONObject
  */
 class ReminderSetTool(private val context: Context) : Tool {
     override val spec = ToolSpec("reminder_set",
-        "Adjust the reminder on an existing task. Reminder intensities are gentle (one soft notice), normal (every 5 minutes, up to 3) and insistent (full screen when allowed, every 2 minutes, up to 5). 'urgent' rings through quiet hours and Do Not Disturb, including Total silence; use it only when the user would want the phone to interrupt them. 'stop' ends the escalation without touching the task; 'snooze_min' moves only the next attempt. Only an insistent reminder rings: 3.5 seconds by default, and 'ring_ms' sets 1 s to 2 minutes.",
+        "Adjust the reminder on an existing task. Reminder intensities are gentle (one soft notice), normal (every 5 minutes, up to 3) and insistent (full screen when allowed, every 2 minutes, up to 5). 'urgent' let it pass the app's quiet hours in Let urgent through mode, and an insistent urgent reminder can break Do Not Disturb only with access and the Total silence answer on; in Silence everything mode even urgent waits for the window to end, and gentle/normal never break Do Not Disturb. Use it only when the user would want the phone to interrupt them. 'stop' ends the escalation without touching the task; 'snooze_min' moves only the next attempt. Only an insistent reminder rings: 3.5 seconds by default, and 'ring_ms' sets 1 s to 2 minutes.",
         schema(listOf("task_id"), "task_id" to int("Task id"),
             "reminder" to enumOf("Intensity: none, gentle, normal or insistent", ReminderEscalation.OFF, *ReminderEscalation.INTENSITIES.toTypedArray()),
-            "urgent" to bool("Ring through quiet hours and Do Not Disturb"),
+            "urgent" to bool("Pass the app's quiet hours only in Let urgent through mode; an insistent urgent reminder can break Do Not Disturb with access and the Total silence answer on"),
             "sound" to enumOf("Reminder tone: default and soft play the phone's notification sound, alarm plays its alarm tone", *ReminderEscalation.SOUNDS.toTypedArray()),
             "repeat_min" to int("Minutes between attempts, 1-60"),
             "max_tries" to int("Total attempts, 1-10"),

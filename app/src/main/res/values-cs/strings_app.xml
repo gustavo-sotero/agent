@@ -22,7 +22,7 @@
     <string name="main_same_as_agent">Stejný jako u agenta</string>
     <string name="main_search_failed">Hledání se nezdařilo: %1$s</string>
     <string name="main_signin_not_finished">Přihlášení nebylo dokončeno. Klepnutím na Přihlásit to zkuste znovu.</string>
-    <string name="main_style_sub">Barva a parťák</string>
+    <string name="main_style_sub">Barva a maskot</string>
     <string name="main_style_title">Přizpůsobte si to</string>
     <string name="main_testnotify_body">Takhle vypadají mé zprávy ve vašem telefonu.</string>
     <string name="main_testnotify_title">Ozývám se</string>
@@ -143,10 +143,9 @@
     <string name="tasks_urgent">Naléhavé</string>
     <string name="rel_fullscreen">Připomínky na celou obrazovku</string>
     <string name="rel_dnd">Přístup k Nerušit</string>
-    <string name="rel_dnd_lift_on">Zvonit i při úplném tichu</string>
-    <string name="rel_dnd_lift_off">Jen tam, kde to systém dovolí</string>
     <string name="rel_test_reminder">Otestovat připomínku</string>
     <string name="rel_test_task">Testovací připomínka</string>
     <string name="date_today">dnes</string>
     <string name="date_yesterday">včera</string>
+    <string name="svc_plain_title">Agent</string>
 </resources>

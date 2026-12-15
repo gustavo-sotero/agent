@@ -327,6 +327,11 @@
     <string name="share_play">Reproducir</string>
     <string name="svc_reminder_rings">Suena %1$s s</string>
     <string name="svc_reminder_every">cada %1$d min</string>
-    <string name="svc_reminder_dnd">Atraviesa No molestar y las horas de silencio</string>
+    <string name="svc_reminder_dnd">Rompe las horas de tranquilidad y el silencio total (necesita acceso No molestar)</string>
     <string name="svc_reminder_stream_full">Se reproduce en el canal de alarma con el volumen máximo del teléfono.</string>
+    <string name="svc_reminder_quiet_only">Urgente solo le permite pasar las horas de silencio de la aplicación, cuando se permite el paso de urgente.</string>
+    <string name="svc_reminder_non_insistent">Los recordatorios suaves y normales nunca rompen el modo No molestar o el silencio total.</string>
+    <string name="svc_reminder_dnd_label_quiet">Rompe las horas de tranquilidad y el silencio total.</string>
+    <string name="svc_reminder_dnd_label_total">Romper el silencio total</string>
+    <string name="svc_reminder_dnd_help">Necesita acceso No molestar y la respuesta Silencio total establecida en Sí. El filtro normal se restablece cuando termina el anillo.</string>
 </resources>

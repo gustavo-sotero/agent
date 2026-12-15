@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">आपसे मिलकर खुशी हुई, %1$s। मैं %2$s हूँ।</string>
     <string name="onb_nice_to_meet">आपसे मिलकर खुशी हुई, %1$s।</string>
     <string name="onb_style_eyebrow">इसे अपना बनाएँ</string>
-    <string name="onb_style_title">अपना रंग और साथी चुनें</string>
+    <string name="onb_style_title">अपना रंग और अपना शुभंकर चुनें</string>
     <string name="onb_looks_good">अच्छा लग रहा है</string>
     <string name="onb_preview_status">ब्राउज़ कर रहा है · 2 हेल्पर</string>
     <string name="onb_preview_user_msg">मेरे काम के पास कोई शांत कैफ़े ढूँढ दो</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">मंज़ूर करने के लिए दबाए रखें</string>
     <string name="onb_your_colour">आपका रंग</string>
     <string name="onb_selected">%1$s, चुना गया</string>
-    <string name="onb_your_sidekick">आपका साथी</string>
+    <string name="onb_your_sidekick">आपका शुभंकर</string>
     <string name="onb_power_eyebrow">पावर</string>
     <string name="onb_power_title">आप अपने एजेंट को किससे चलाना चाहते हैं?</string>
     <string name="onb_power_line">आपका एजेंट उस AI से सोचता है जिसके लिए आप पहले से भुगतान करते हैं। आप कभी भी बदल सकते हैं।</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">सेट नहीं है</string>
     <string name="settings_pin_home">%1$s को अपनी होम स्क्रीन पर रखें</string>
     <string name="settings_pin_home_sub">%1$s के नाम और चेहरे वाला आइकन</string>
-    <string name="settings_style">रंग और साथी</string>
+    <string name="settings_style">रंग और शुभंकर</string>
     <string name="settings_language">भाषा</string>
     <string name="settings_language_phone">फ़ोन की भाषा</string>
     <string name="settings_language_machine">मशीन अनुवाद, GitHub पर इसे बेहतर बनाने में मदद करें</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">मीटिंग से पहले सूचना, बाद में एक्शन आइटम</string>
     <string name="rel_calendar_off">वैकल्पिक: मीटिंग की सूचना और एक्शन आइटम के लिए टैप करें</string>
     <string name="rel_quiet_hours">शांत घंटे</string>
-    <string name="rel_quiet_body">इन घंटों में आपका एजेंट अपने आप कुछ नहीं उठाएगा। समय के लिए आपके सेट किए रिमाइंडर फिर भी बजते हैं।</string>
+    <string name="rel_quiet_body">इन घंटों के दौरान ऐप रिमाइंडर, वेक-अप, आदतें, इनबॉक्स ट्राइएज, नियमित परिणाम और दर्शक नोटिस को रोक कर रखता है। लेट अर्जेंट थ्रू में, अत्यावश्यक वस्तुएं अभी भी बंद हो जाती हैं; चुपचाप सब कुछ, अत्यावश्यक सहित, वे खिड़की ख़त्म होने का इंतज़ार करते हैं। एंड्रॉइड डू नॉट डिस्टर्ब और टोटल साइलेंस अलग-अलग सेटिंग्स हैं।</string>
     <string name="rel_off">बंद</string>
     <string name="rel_quiet_range">%1$s से %2$s तक</string>
     <string name="rel_samsung_title">Samsung पर यह भी:</string>

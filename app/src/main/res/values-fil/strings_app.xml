@@ -20,7 +20,7 @@
     <string name="main_same_as_agent">Kapareho ng iyong agent</string>
     <string name="main_search_failed">Nabigo ang paghahanap: %1$s</string>
     <string name="main_signin_not_finished">Hindi natapos ang pag-sign in. Pindutin ang Mag-sign in para subukan muli.</string>
-    <string name="main_style_sub">Kulay at sidekick</string>
+    <string name="main_style_sub">Kulay at maskot</string>
     <string name="main_style_title">Gawing sa iyo</string>
     <string name="main_testnotify_body">Ganito ang itsura ng mga mensahe ko sa telepono mo.</string>
     <string name="main_testnotify_title">Nangangamusta</string>
@@ -135,10 +135,9 @@
     <string name="tasks_urgent">Apurahan</string>
     <string name="rel_fullscreen">Full-screen na paalala</string>
     <string name="rel_dnd">Access sa Huwag abalahin</string>
-    <string name="rel_dnd_lift_on">Tumunog din sa ganap na katahimikan</string>
-    <string name="rel_dnd_lift_off">Sa lugar lang na pinapayagan ng system</string>
     <string name="rel_test_reminder">Subukan ang paalala ngayon</string>
     <string name="rel_test_task">Paalala sa pagsubok</string>
     <string name="date_today">Ngayong araw</string>
     <string name="date_yesterday">Kahapon</string>
+    <string name="svc_plain_title">Ahente</string>
 </resources>

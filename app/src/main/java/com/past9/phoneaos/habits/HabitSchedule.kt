@@ -1,6 +1,8 @@
 package com.past9.phoneaos.habits
 
 import com.past9.phoneaos.triggers.QuietHours
+import com.past9.phoneaos.triggers.QuietMode
+import com.past9.phoneaos.triggers.QuietState
 import com.past9.phoneaos.data.HabitRow
 import com.past9.phoneaos.system.TimeText
 import java.time.LocalDate
@@ -19,21 +21,21 @@ object HabitSchedule {
     const val MIN_EVERY = 15
     const val MAX_EVERY = 720
 
-    /** Slot instants for [date], ascending, inclusive of windowEnd, never inside [quiet]. */
-    fun slots(habit: HabitRow, date: LocalDate, quiet: QuietHours): List<LocalDateTime> {
+    /** Slot instants for [date], ascending, inclusive of windowEnd, never inside the quiet window heard by the habit. */
+    fun slots(habit: HabitRow, date: LocalDate, state: QuietState): List<LocalDateTime> {
         val start = parseTime(habit.preferredTime) ?: LocalTime.of(8, 0)
         val end = parseTime(habit.windowEnd)
         val step = habit.everyMin
-        val hearing = hearing(habit, quiet)
+        val quiet = hearing(habit, state)
         // One reminder is today's behaviour: the preferred time, and nothing else.
-        if (step <= 0 || end == null || !end.isAfter(start)) return single(start, date, hearing)
+        if (step <= 0 || end == null || !end.isAfter(start)) return single(habit, start, date, state)
         val cap = (if (habit.maxPerDay > 0) habit.maxPerDay else MAX_SLOTS).coerceIn(1, MAX_SLOTS)
         val out = ArrayList<LocalDateTime>(cap)
         var at = date.atTime(start)
         val endAt = date.atTime(end)
         val minutes = step.toLong().coerceIn(1L, MAX_EVERY.toLong())
         while (!at.isAfter(endAt) && out.size < cap) {
-            if (!hearing.isQuiet(at.toLocalTime())) out.add(at)
+            if (!quiet.isQuiet(at.toLocalTime())) out.add(at)
             val next = at.plusMinutes(minutes)
             // LocalTime arithmetic wraps at midnight; a window never does, so a wrap ends the day.
             if (!next.isAfter(at)) break
@@ -51,7 +53,7 @@ object HabitSchedule {
         now: ZonedDateTime,
         date: LocalDate,
         mark: HabitMark?,
-        quiet: QuietHours,
+        state: QuietState,
         marks: Map<LocalDate, HabitMark> = emptyMap(),
         weekStart: DayOfWeek = DayOfWeek.MONDAY,
     ): ZonedDateTime? {
@@ -63,7 +65,7 @@ object HabitSchedule {
             if (HabitPlan.quotaReached(habit, marks, day, weekStart)) continue
             val dayMark = if (i == 0L) mark else null
             if (dayMark?.answered == true || HabitPlan.reached(habit, dayMark)) continue
-            for (slot in slots(habit, day, quiet)) {
+            for (slot in slots(habit, day, state)) {
                 val at = slot.atZone(now.zone)
                 if (i == 0L && !at.isAfter(now)) continue
                 return at
@@ -106,18 +108,28 @@ object HabitSchedule {
         )
     }
 
-    private fun single(start: LocalTime, date: LocalDate, quiet: QuietHours): List<LocalDateTime> =
-        if (quiet.isQuiet(start)) emptyList() else listOf(date.atTime(start))
+    private fun single(habit: HabitRow, start: LocalTime, date: LocalDate, state: QuietState): List<LocalDateTime> =
+        if (hearing(habit, state).isQuiet(start)) emptyList() else listOf(date.atTime(start))
+
+    /** Whether the habit itself is an urgent alarm, independent of the app's quiet-hours mode. */
+    fun intrinsicUrgentAlarm(habit: HabitRow): Boolean =
+        habit.urgent && habit.reminderIntensity == "insistent"
 
     /**
-     * The one habit that may speak inside quiet hours: it must be insistent (only that profile has an urgent
-     * switch) and ask for it. Everything else keeps the global quiet window, exactly as before.
+     * A habit that may break the window: it must be insistent (only that profile has an urgent switch), ask
+     * for urgency, and the app must be in Let urgent through mode. In Silence everything mode even this one
+     * respects the window.
      */
-    fun breaksThrough(habit: HabitRow): Boolean = habit.urgent && habit.reminderIntensity == "insistent"
+    fun breaksThrough(habit: HabitRow, mode: QuietMode = QuietMode.URGENT): Boolean =
+        intrinsicUrgentAlarm(habit) && mode == QuietMode.URGENT
 
-    /** [quiet] as this habit hears it: an urgent insistent habit has no quiet window at all. */
-    private fun hearing(habit: HabitRow, quiet: QuietHours): QuietHours =
-        if (breaksThrough(habit)) QuietHours(LocalTime.MIDNIGHT, LocalTime.MIDNIGHT) else quiet
+    /** The ISO days a weekly habit asks for: comma-separated 1..7, blanks and anything else ignored. Never throws. */
+    fun daysOfWeek(raw: String): Set<Int> =
+        raw.split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..7 }.toSet()
+
+    /** [state]'s quiet window as this habit hears it: an urgent insistent habit has no window in URGENT mode. */
+    private fun hearing(habit: HabitRow, state: QuietState): QuietHours =
+        if (breaksThrough(habit, state.mode)) QuietHours(LocalTime.MIDNIGHT, LocalTime.MIDNIGHT) else state.hours
 
     private fun parseTime(value: String): LocalTime? =
         runCatching { LocalTime.parse(value.trim()) }.getOrNull()

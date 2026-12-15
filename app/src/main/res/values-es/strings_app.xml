@@ -22,7 +22,7 @@
     <string name="main_same_as_agent">El mismo que tu agente</string>
     <string name="main_search_failed">La búsqueda ha fallado: %1$s</string>
     <string name="main_signin_not_finished">No se ha completado el inicio de sesión. Toca Iniciar sesión para volver a intentarlo.</string>
-    <string name="main_style_sub">Color y compañero</string>
+    <string name="main_style_sub">Color y mascota</string>
     <string name="main_style_title">Hazlo tuyo</string>
     <string name="main_testnotify_body">Así se ven mis mensajes en tu móvil.</string>
     <string name="main_testnotify_title">Paso a saludar</string>
@@ -140,10 +140,9 @@
     <string name="tasks_urgent">Urgente</string>
     <string name="rel_fullscreen">Recordatorios en pantalla completa</string>
     <string name="rel_dnd">Acceso a No molestar</string>
-    <string name="rel_dnd_lift_on">Sonar también en silencio total</string>
-    <string name="rel_dnd_lift_off">Solo donde el sistema lo permita</string>
     <string name="rel_test_reminder">Probar un recordatorio ahora</string>
     <string name="rel_test_task">Recordatorio de prueba</string>
     <string name="date_today">hoy</string>
     <string name="date_yesterday">ayer</string>
+    <string name="svc_plain_title">Agente</string>
 </resources>

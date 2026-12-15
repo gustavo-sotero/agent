@@ -21,7 +21,7 @@
     <string name="main_same_as_agent">Igual que el teu agent</string>
     <string name="main_search_failed">La cerca ha fallat: %1$s</string>
     <string name="main_signin_not_finished">L\'inici de sessió no s\'ha completat. Toca Inicia la sessió per tornar-ho a provar.</string>
-    <string name="main_style_sub">Color i company</string>
+    <string name="main_style_sub">Color i mascota</string>
     <string name="main_style_title">Fes-lo teu</string>
     <string name="main_testnotify_body">Així es veuen els meus missatges al teu telèfon.</string>
     <string name="main_testnotify_title">Una comprovació ràpida</string>
@@ -139,10 +139,9 @@
     <string name="tasks_urgent">Urgent</string>
     <string name="rel_fullscreen">Recordatoris a pantalla completa</string>
     <string name="rel_dnd">Accés a No molestar</string>
-    <string name="rel_dnd_lift_on">Sonar també en silenci total</string>
-    <string name="rel_dnd_lift_off">Només on el sistema ho permet</string>
     <string name="rel_test_reminder">Prova un recordatori ara</string>
     <string name="rel_test_task">Recordatori de prova</string>
     <string name="date_today">Avui</string>
     <string name="date_yesterday">Ahir</string>
+    <string name="svc_plain_title">Agent</string>
 </resources>

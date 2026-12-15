@@ -69,7 +69,7 @@ object LocalWakes {
 
     /** When it actually rings: quiet hours move a non-urgent wake to their end (07:00 by default). */
     fun ringsAt(w: Wake, quiet: QuietHours = QUIET, zone: ZoneId = ZoneId.systemDefault()): Long =
-        WakePlan.effectiveAt(w, quiet, zone)
+        WakePlan.effectiveAt(w, QuietState(quiet), zone)
 
     /** "23:15" style, for the editor's line. */
     fun clock(at: Long, zone: ZoneId = ZoneId.systemDefault()): String =

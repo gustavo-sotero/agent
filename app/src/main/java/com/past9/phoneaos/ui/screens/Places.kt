@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -402,7 +403,7 @@ internal fun TriggerSheet(place: PlaceRow, triggers: List<GeofenceTriggerRow>, a
 
 /** Add or edit one trigger: event, action, text, cooldown and on/off, with the shared bounds. */
 @Composable
-private fun TriggerEditor(place: PlaceRow, trigger: GeofenceTriggerRow?, actions: PlaceActions, onDismiss: () -> Unit, onDone: () -> Unit) {
+internal fun TriggerEditor(place: PlaceRow, trigger: GeofenceTriggerRow?, actions: PlaceActions, onDismiss: () -> Unit, onDone: () -> Unit) {
     var event by rememberSaveable(trigger?.id) { mutableStateOf(trigger?.event ?: "enter") }
     var action by rememberSaveable(trigger?.id) { mutableStateOf(trigger?.action ?: "remind") }
     var text by rememberSaveable(trigger?.id) { mutableStateOf(trigger?.text.orEmpty()) }
@@ -432,6 +433,18 @@ private fun TriggerEditor(place: PlaceRow, trigger: GeofenceTriggerRow?, actions
         ChoiceChips(listOf(Triple("enter", stringResource(R.string.places_enter), null), Triple("exit", stringResource(R.string.places_exit), null)), event, { event = it }, label = stringResource(R.string.places_trigger_event))
         Spacer(Modifier.height(14.dp))
         ChoiceChips(listOf(Triple("remind", stringResource(R.string.places_action_remind), null), Triple("task", stringResource(R.string.places_action_task), null), Triple("wake", stringResource(R.string.places_action_wake), null)), action, { action = it }, label = stringResource(R.string.places_trigger_action))
+        Text(
+            stringResource(
+                when (action) {
+                    "task" -> R.string.places_action_help_task
+                    "wake" -> R.string.places_action_help_wake
+                    else -> R.string.places_action_help_remind
+                },
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp).testTag("places-action-help"),
+        )
         Spacer(Modifier.height(16.dp))
         SheetField(text, { text = it }, stringResource(R.string.places_trigger_text), stringResource(R.string.places_trigger_text_hint), minLines = 2,
             isError = text.trim().length > GeofencePlan.MAX_TRIGGER_TEXT, supportingText = if (text.trim().length > GeofencePlan.MAX_TRIGGER_TEXT) stringResource(R.string.places_trigger_text_bad, GeofencePlan.MAX_TRIGGER_TEXT) else null)

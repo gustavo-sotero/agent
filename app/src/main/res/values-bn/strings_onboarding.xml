@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">আপনার সাথে পরিচিত হয়ে ভালো লাগল, %1$s। আমি %2$s।</string>
     <string name="onb_nice_to_meet">আপনার সাথে পরিচিত হয়ে ভালো লাগল, %1$s।</string>
     <string name="onb_style_eyebrow">নিজের মতো করে সাজাও</string>
-    <string name="onb_style_title">আপনার রং আর সঙ্গী বেছে নাও</string>
+    <string name="onb_style_title">আপনার রঙ এবং আপনার মাসকট চয়ন করুন</string>
     <string name="onb_looks_good">বেশ ভালো লাগছে</string>
     <string name="onb_preview_status">ব্রাউজ করছে · ২টি সহকারী</string>
     <string name="onb_preview_user_msg">কাছাকাছি একটা শান্ত ক্যাফে খুঁজে দাও</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">অনুমোদনের জন্য চেপে ধরো</string>
     <string name="onb_your_colour">আপনার রং</string>
     <string name="onb_selected">%1$s, নির্বাচিত</string>
-    <string name="onb_your_sidekick">আপনার সঙ্গী</string>
+    <string name="onb_your_sidekick">আপনার মাসকট</string>
     <string name="onb_power_eyebrow">চালিকাশক্তি</string>
     <string name="onb_power_title">আপনার এজেন্টকে কীভাবে চালাতে চাও?</string>
     <string name="onb_power_line">আপনার এজেন্ট এমন একটি AI দিয়ে চিন্তা করে যার জন্য আপনি ইতিমধ্যে টাকা দিচ্ছেন। যেকোনো সময় বদলাতে পারবেন।</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">সেট করা নেই</string>
     <string name="settings_pin_home">%1$s হোম স্ক্রিনে রাখুন</string>
     <string name="settings_pin_home_sub">%1$s-এর নাম ও মুখসহ একটি আইকন</string>
-    <string name="settings_style">রং ও সঙ্গী</string>
+    <string name="settings_style">রঙ এবং মাসকট</string>
     <string name="settings_language">ভাষা</string>
     <string name="settings_language_phone">ফোনের ভাষা</string>
     <string name="settings_language_machine">মেশিন অনুবাদ, GitHub-এ উন্নত করতে সাহায্য করুন</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">মিটিংয়ের আগে আগাম জানানো, পরে করণীয় কাজগুলো</string>
     <string name="rel_calendar_off">ঐচ্ছিক: মিটিংয়ের আগাম জানানো ও করণীয় কাজের জন্য ট্যাপ করুন</string>
     <string name="rel_quiet_hours">নীরব সময়</string>
-    <string name="rel_quiet_body">এই সময়ে আপনার এজেন্ট নিজে থেকে কিছু জানাবে না। কোনো নির্দিষ্ট সময়ের জন্য আপনার সেট করা রিমাইন্ডার তবুও বাজবে।</string>
+    <string name="rel_quiet_body">এই সময়ের মধ্যে অ্যাপটি রিমাইন্ডার, জেগে ওঠা, অভ্যাস, ইনবক্স ট্রাইজ, রুটিন ফলাফল এবং পর্যবেক্ষক বিজ্ঞপ্তিগুলি ধরে রাখে। লেট আর্জেন্ট থ্রুতে, জরুরী জিনিসগুলি এখনও বন্ধ হয়ে যায়; জরুরী সহ সবকিছু নীরব অবস্থায়, তারা জানালা শেষ হওয়ার জন্য অপেক্ষা করে। অ্যান্ড্রয়েড ডু নট ডিস্টার্ব এবং টোটাল সাইলেন্স আলাদা সেটিংস।</string>
     <string name="rel_off">বন্ধ</string>
     <string name="rel_quiet_range">%1$s থেকে %2$s</string>
     <string name="rel_samsung_title">Samsung-এ, এছাড়াও:</string>

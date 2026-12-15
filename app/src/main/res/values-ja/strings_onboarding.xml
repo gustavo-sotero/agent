@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">はじめまして、%1$s さん。私は %2$s です。</string>
     <string name="onb_nice_to_meet">はじめまして、%1$s さん。</string>
     <string name="onb_style_eyebrow">自分好みに</string>
-    <string name="onb_style_title">色とお供を選びましょう</string>
+    <string name="onb_style_title">カラーとマスコットを選択してください</string>
     <string name="onb_looks_good">いい感じ</string>
     <string name="onb_preview_status">ブラウジング中 · ヘルパー 2 件</string>
     <string name="onb_preview_user_msg">職場の近くで静かなカフェを探して</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">長押しして承認</string>
     <string name="onb_your_colour">あなたの色</string>
     <string name="onb_selected">%1$s、選択済み</string>
-    <string name="onb_your_sidekick">あなたのお供</string>
+    <string name="onb_your_sidekick">あなたのマスコット</string>
     <string name="onb_power_eyebrow">動力</string>
     <string name="onb_power_title">エージェントを何で動かしますか？</string>
     <string name="onb_power_line">エージェントは、すでに契約している AI で考えます。いつでも切り替えられます。</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">未設定</string>
     <string name="settings_pin_home">%1$s をホーム画面に置く</string>
     <string name="settings_pin_home_sub">%1$s の名前と顔のアイコン</string>
-    <string name="settings_style">色とお供</string>
+    <string name="settings_style">カラーとマスコット</string>
     <string name="settings_language">言語</string>
     <string name="settings_language_phone">スマホの言語</string>
     <string name="settings_language_machine">機械翻訳です。GitHubで改善にご協力ください</string>
@@ -231,7 +231,7 @@
     <string name="rel_calendar_on">会議前の通知と、会議後のアクション項目</string>
     <string name="rel_calendar_off">任意：会議の通知とアクション項目のためにタップ</string>
     <string name="rel_quiet_hours">おやすみ時間</string>
-    <string name="rel_quiet_body">この時間帯、エージェントは自分から何も持ちかけません。時刻を指定したリマインダーは鳴ります。</string>
+    <string name="rel_quiet_body">この時間中、アプリはリマインダー、起床、習慣、受信トレイのトリアージ、ルーチンの結果、ウォッチャーの通知を保留します。緊急を通しましょう、緊急アイテムはまだ消えます。緊急のものも含め、すべてを沈黙させて、ウィンドウが終了するのを待ちます。 Android の「応答不可」と「完全な沈黙」は別の設定です。</string>
     <string name="rel_off">オフ</string>
     <string name="rel_quiet_range">%1$s ～ %2$s</string>
     <string name="rel_samsung_title">Samsung の場合は、追加で：</string>

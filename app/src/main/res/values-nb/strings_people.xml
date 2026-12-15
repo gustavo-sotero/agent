@@ -70,4 +70,14 @@
     <string name="person_gift_hint">En bok om dyrking av urter, eller en kupong til hagesenteret</string>
     <string name="person_gift_occasion">For hva</string>
     <string name="person_gift_occasion_hint">Bursdag, jul, bare fordi</string>
+    <string name="people_channel_name">Folk</string>
+    <string name="people_reminder_today">%1$s: %2$s i dag</string>
+    <string name="people_reminder_on">%1$s: %2$s på %3$s %4$s</string>
+    <string name="people_reminder_missed">Mens telefonen var av.</string>
+    <string name="people_reminder_upcoming">En viktig dato nærmer seg.</string>
+    <string name="people_reminder_today_line">Det er i dag.</string>
+    <string name="people_reminder_tomorrow">Det er i morgen.</string>
+    <string name="people_reminder_in_days">Om %1$d dager.</string>
+    <string name="people_reminder_gifts">Gaveideer: %1$s</string>
+    <string name="people_reminder_no_gifts">Ingen gaveideer ennå. Trykk for å legge til en.</string>
 </resources>

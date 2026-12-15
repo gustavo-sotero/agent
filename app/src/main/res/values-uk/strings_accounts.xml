@@ -330,6 +330,11 @@
     <string name="share_play">Відтворити</string>
     <string name="svc_reminder_rings">Дзвонить %1$s с</string>
     <string name="svc_reminder_every">кожні %1$d хв</string>
-    <string name="svc_reminder_dnd">Пробивається крізь «Не турбувати» та тихі години</string>
+    <string name="svc_reminder_dnd">Порушує години тиші та повну тишу (потрібен доступ до режиму «Не турбувати»)</string>
     <string name="svc_reminder_stream_full">Грає в каналі будильника на максимальній гучності телефона.</string>
+    <string name="svc_reminder_quiet_only">У терміновому режимі можна використовувати лише тихі години програми, коли дозволено терміновий.</string>
+    <string name="svc_reminder_non_insistent">Лагідні та звичайні нагадування ніколи не порушують режим «Не турбувати» чи повну тишу.</string>
+    <string name="svc_reminder_dnd_label_quiet">Прорвіться крізь тихі години та повну тишу</string>
+    <string name="svc_reminder_dnd_label_total">Прорвати повну тишу</string>
+    <string name="svc_reminder_dnd_help">Потрібен доступ до режиму «Не турбувати», а для відповіді «Повна тиша» встановлено «Так». Нормальний фільтр відновлюється, коли кільце закінчується.</string>
 </resources>

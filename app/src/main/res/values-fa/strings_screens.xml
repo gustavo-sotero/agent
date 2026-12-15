@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">صفحه پس زمینه</string>
+    <string name="screen_setup_title">صفحه پس زمینه نیاز به تنظیم دارد</string>
+    <string name="screen_setup_notice_body">%1$s می‌خواست از یک برنامه در پس‌زمینه استفاده کند. برای مراحل ضربه بزنید.</string>
+    <string name="screen_default_agent">نماینده شما</string>
+    <string name="screen_unknown_app">یک برنامه</string>
+    <string name="screen_working">در حال کار کردن</string>
+    <string name="screen_using_title">%1$s از %2$s در پس‌زمینه استفاده می‌کند</string>
+    <string name="screen_stopped_title">صفحه پس‌زمینه متوقف شد</string>
+    <string name="screen_taken_over_title">شما آن را دارید</string>
+    <string name="screen_stopped_text">%1$s نمی تواند در آنجا هیچ کاری انجام دهد مگر اینکه شما اجازه دهید</string>
+    <string name="screen_tap_watch">برای تماشا یا تحویل گرفتن ضربه بزنید</string>
+    <string name="screen_action_allow">دوباره اجازه دهید</string>
+    <string name="screen_action_stop">توقف کنید</string>
+    <string name="screen_action_give">به نماینده پس بدهید</string>
+    <string name="screen_action_take">به عهده بگیرید</string>
+    <string name="screen_action_watch">تماشا کنید</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku هنوز برای این برنامه مجاز نیست</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku نصب شده است اما راه اندازی نشده است (هنگام راه اندازی مجدد گوشی متوقف می شود)</string>
+    <string name="screen_reason_not_set_up">هنوز روی این گوشی راه اندازی نشده است</string>
+    <string name="android_intent_open_title">برای باز کردن %1$s ضربه بزنید</string>
+    <string name="android_intent_open_fallback">آن را</string>
+    <string name="places_action_help_remind">فقط هنگام ورود یا خروج شما اعلان ارسال می کند. کار یا بیداری ایجاد نمی کند.</string>
+    <string name="places_action_help_task">در همان زمان، حداکثر یک بار در روز، وظیفه ای را ایجاد می کند.</string>
+    <string name="places_action_help_wake">در آن لحظه بیدار شدن را برنامه ریزی می کند.</string>
 </resources>

@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Ravi de vous rencontrer, %1$s. Je suis %2$s.</string>
     <string name="onb_nice_to_meet">Ravi de vous rencontrer, %1$s.</string>
     <string name="onb_style_eyebrow">Personnalisez-le</string>
-    <string name="onb_style_title">Choisissez votre couleur et votre compagnon</string>
+    <string name="onb_style_title">Choisissez votre couleur et votre mascotte</string>
     <string name="onb_looks_good">Ça me va</string>
     <string name="onb_preview_status">Navigation · 2 auxiliaires</string>
     <string name="onb_preview_user_msg">Trouvez-moi un café calme près du travail</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Maintenir pour approuver</string>
     <string name="onb_your_colour">VOTRE COULEUR</string>
     <string name="onb_selected">%1$s, sélectionnée</string>
-    <string name="onb_your_sidekick">VOTRE COMPAGNON</string>
+    <string name="onb_your_sidekick">VOTRE MASCOTTE</string>
     <string name="onb_power_eyebrow">Moteur</string>
     <string name="onb_power_title">Comment voulez-vous alimenter votre agent ?</string>
     <string name="onb_power_line">Votre agent réfléchit avec une IA que vous payez déjà. Vous pouvez en changer à tout moment.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Non défini</string>
     <string name="settings_pin_home">Mettre %1$s sur votre écran d\'accueil</string>
     <string name="settings_pin_home_sub">Une icône avec le nom et le visage de %1$s</string>
-    <string name="settings_style">Couleur et compagnon</string>
+    <string name="settings_style">Couleur et mascotte</string>
     <string name="settings_language">Langue</string>
     <string name="settings_language_phone">Langue du téléphone</string>
     <string name="settings_language_machine">Traduction automatique, aidez à l\'améliorer sur GitHub</string>
@@ -233,7 +233,7 @@
     <string name="rel_calendar_on">Un avertissement avant les réunions, les tâches à faire après</string>
     <string name="rel_calendar_off">Facultatif : touchez pour les avertissements de réunion et les tâches à faire</string>
     <string name="rel_quiet_hours">Heures calmes</string>
-    <string name="rel_quiet_body">Votre agent ne vous sollicitera de lui-même à aucun moment dans ces heures. Les rappels que vous avez réglés pour une heure sonnent quand même.</string>
+    <string name="rel_quiet_body">Pendant ces heures, l\'application retient les rappels, les réveils, les habitudes, le tri de la boîte de réception, les résultats de routine et les notifications des observateurs. Dans Laisser passer l\'urgence, les articles urgents disparaissent toujours ; Dans Silence tout, y compris urgent, ils attendent la fin de la fenêtre. Android Ne pas déranger et Silence total sont des paramètres distincts.</string>
     <string name="rel_off">Désactivé</string>
     <string name="rel_quiet_range">%1$s à %2$s</string>
     <string name="rel_samsung_title">Sur un Samsung, aussi :</string>

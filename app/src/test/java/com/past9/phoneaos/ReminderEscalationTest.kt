@@ -2,6 +2,7 @@ package com.past9.phoneaos
 
 import com.past9.phoneaos.data.ReminderStateRow
 import com.past9.phoneaos.triggers.QuietHours
+import com.past9.phoneaos.triggers.QuietState
 import com.past9.phoneaos.triggers.ReminderEscalation
 import com.past9.phoneaos.triggers.ReminderEscalation.MIN
 import org.junit.Assert.assertEquals
@@ -16,7 +17,7 @@ import java.time.ZoneId
 class ReminderEscalationTest {
     private val now = 1_600_000_000_000L
     private val zone = ZoneId.of("UTC")
-    private val quiet = QuietHours(LocalTime.of(23, 0), LocalTime.of(7, 0))
+    private val quiet = QuietState(QuietHours(LocalTime.of(23, 0), LocalTime.of(7, 0)))
 
     private fun state(tries: Int, lastFiredAt: Long, dueAt: Long = now) =
         ReminderStateRow(taskId = 1, dueAt = dueAt, tries = tries, lastFiredAt = lastFiredAt)
@@ -86,6 +87,18 @@ class ReminderEscalationTest {
         val due = Instant.parse("2020-09-13T23:30:00Z").toEpochMilli()
         val r = ReminderEscalation.rule(ReminderEscalation.INSISTENT, urgent = true)
         assertEquals(due, ReminderEscalation.firstAt(r, due, quiet, zone))
+    }
+
+    @Test fun allModeDefersUrgentRemindersToo() {
+        val due = Instant.parse("2020-09-14T05:30:00Z").toEpochMilli()
+        val r = ReminderEscalation.rule(ReminderEscalation.INSISTENT, urgent = true)
+        val all = QuietState(quiet.hours, com.past9.phoneaos.triggers.QuietMode.ALL)
+        assertEquals(Instant.parse("2020-09-14T07:00:00Z").toEpochMilli(), ReminderEscalation.firstAt(r, due, all, zone))
+        val s = state(tries = 1, lastFiredAt = Instant.parse("2020-09-14T07:00:00Z").toEpochMilli(), dueAt = due)
+        assertEquals(
+            Instant.parse("2020-09-14T07:02:00Z").toEpochMilli(),
+            ReminderEscalation.afterFire(r, s, s.lastFiredAt, all, zone),
+        )
     }
 
     @Test fun acknowledgeStopsAndKeepsTaskOpen() {

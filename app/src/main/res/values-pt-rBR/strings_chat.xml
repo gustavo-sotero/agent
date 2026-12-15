@@ -228,4 +228,8 @@
     <string name="openui_sent_at">Enviado %1$s</string>
     <string name="openui_sent_failed">Toque para tentar de novo</string>
     <string name="question_no_longer_waiting">Essa pergunta não está mais esperando resposta.</string>
+    <string name="chat_size_gb">%1$.1f GB</string>
+    <string name="chat_size_mb">%1$.1fMB</string>
+    <string name="chat_size_kb">%1$d KB</string>
+    <string name="chat_size_b">%1$d B</string>
 </resources>

@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Un llibre sobre el cultiu d\'herbes o un val per al centre de jardineria</string>
     <string name="person_gift_occasion">Per a què</string>
     <string name="person_gift_occasion_hint">Aniversari, Nadal, només perquè</string>
+    <string name="people_channel_name">Gent</string>
+    <string name="people_reminder_today">%1$s: %2$s avui</string>
+    <string name="people_reminder_on">%1$s: %2$s a %3$s %4$s</string>
+    <string name="people_reminder_missed">Mentre el telèfon estava apagat.</string>
+    <string name="people_reminder_upcoming">S\'acosta una data important.</string>
+    <string name="people_reminder_today_line">És avui.</string>
+    <string name="people_reminder_tomorrow">És demà.</string>
+    <string name="people_reminder_in_days">D\'aquí a %1$d dies.</string>
+    <string name="people_reminder_gifts">Idees de regal: %1$s</string>
+    <string name="people_reminder_no_gifts">Encara no hi ha idees de regal. Toqueu per afegir-ne un.</string>
 </resources>

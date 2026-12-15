@@ -646,4 +646,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Bakgrunnsskjerm</string>
+    <string name="screen_setup_title">Bakgrunnsskjermen må konfigureres</string>
+    <string name="screen_setup_notice_body">%1$s ønsket å bruke en app i bakgrunnen. Trykk for trinnene.</string>
+    <string name="screen_default_agent">Agenten din</string>
+    <string name="screen_unknown_app">en app</string>
+    <string name="screen_working">Arbeider</string>
+    <string name="screen_using_title">%1$s bruker %2$s i bakgrunnen</string>
+    <string name="screen_stopped_title">Bakgrunnsskjermen stoppet</string>
+    <string name="screen_taken_over_title">Du har det</string>
+    <string name="screen_stopped_text">%1$s kan ikke gjøre noe mer der før du tillater det</string>
+    <string name="screen_tap_watch">Trykk for å se eller ta over</string>
+    <string name="screen_action_allow">Tillat igjen</string>
+    <string name="screen_action_stop">Stopp</string>
+    <string name="screen_action_give">Gi tilbake til agenten</string>
+    <string name="screen_action_take">Ta over</string>
+    <string name="screen_action_watch">Se på</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku har ikke fått tillatelse til denne appen ennå</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku er installert, men ikke startet (den stopper når telefonen starter på nytt)</string>
+    <string name="screen_reason_not_set_up">den er ikke satt opp på denne telefonen ennå</string>
+    <string name="android_intent_open_title">Trykk for å åpne %1$s</string>
+    <string name="android_intent_open_fallback">det</string>
+    <string name="places_action_help_remind">Sender kun et varsel når du ankommer eller drar. Det skaper ikke en oppgave eller vekking.</string>
+    <string name="places_action_help_task">Oppretter en oppgave som skal betales akkurat da, maksimalt én gang om dagen.</string>
+    <string name="places_action_help_wake">Planlegger en oppvåkning i det øyeblikket.</string>
 </resources>

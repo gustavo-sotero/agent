@@ -74,7 +74,9 @@ object ReminderContract {
             add(soundLabel(rule.sound))
             if (ReminderEscalation.INSISTENT == rule.intensity) add(stringResource(R.string.svc_reminder_rings, secondsLabel(rule.ringMs)))
             if (rule.repeats) add(stringResource(R.string.svc_reminder_every, rule.repeatMin))
-            if (rule.urgent) add(stringResource(R.string.svc_reminder_dnd))
+            if (rule.urgent) add(stringResource(
+                if (rule.intensity == ReminderEscalation.INSISTENT) R.string.svc_reminder_dnd else R.string.svc_reminder_quiet_only,
+            ))
         }
         return parts.joinToString(" · ")
     }
@@ -89,7 +91,9 @@ object ReminderContract {
         val parts = buildList {
             add(intensityLabel(intensity))
             add(soundLabel(null))
-            if (urgent && intensity == ReminderEscalation.INSISTENT) add(stringResource(R.string.svc_reminder_dnd))
+            if (urgent) add(stringResource(
+                if (intensity == ReminderEscalation.INSISTENT) R.string.svc_reminder_dnd else R.string.svc_reminder_quiet_only,
+            ))
         }
         return parts.joinToString(" · ")
     }
@@ -107,8 +111,8 @@ fun RingChips(selectedMs: Int, onSelect: (Int) -> Unit) {
 
 /** One switch that says exactly what it does, and writes the task's own `urgent` field. */
 @Composable
-fun BreakThroughSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
-    // The whole row is the target, so TalkBack reads one "Break throughâ€¦" switch and a touch anywhere on it works.
+fun BreakThroughSwitch(checked: Boolean, label: String, help: String, onChange: (Boolean) -> Unit) {
+    // The whole row is the target, so TalkBack reads one switch and a touch anywhere on it works.
     Row(
         Modifier.fillMaxWidth().heightIn(min = MinTarget)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
@@ -116,7 +120,8 @@ fun BreakThroughSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(stringResource(R.string.svc_reminder_dnd), style = MaterialTheme.typography.bodyMedium)
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(4.dp))
         Switch(checked = checked, onCheckedChange = null)

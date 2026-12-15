@@ -628,4 +628,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">背景画面</string>
+    <string name="screen_setup_title">背景画面需要设置</string>
+    <string name="screen_setup_notice_body">%1$s 想在后台使用应用程序。点击查看步骤。</string>
+    <string name="screen_default_agent">您的代理人</string>
+    <string name="screen_unknown_app">一个应用程序</string>
+    <string name="screen_working">在职的</string>
+    <string name="screen_using_title">%1$s在后台使用%2$s</string>
+    <string name="screen_stopped_title">背景屏幕停止</string>
+    <string name="screen_taken_over_title">你有它</string>
+    <string name="screen_stopped_text">在您允许之前，%1$s 不能再做任何事情</string>
+    <string name="screen_tap_watch">点按即可观看或接管</string>
+    <string name="screen_action_allow">再次允许</string>
+    <string name="screen_action_stop">停止</string>
+    <string name="screen_action_give">返还给代理</string>
+    <string name="screen_action_take">接管</string>
+    <string name="screen_action_watch">手表</string>
+    <string name="screen_reason_shizuku_not_allowed">该应用程序尚未允许 Shizuku 使用</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku已安装但未启动（手机重启后停止）</string>
+    <string name="screen_reason_not_set_up">尚未在此手机上进行设置</string>
+    <string name="android_intent_open_title">点击打开%1$s</string>
+    <string name="android_intent_open_fallback">它</string>
+    <string name="places_action_help_remind">仅在您到达或离开时发送通知。它不会创建任务或唤醒。</string>
+    <string name="places_action_help_task">创建立即到期的任务，每天最多一次。</string>
+    <string name="places_action_help_wake">安排在那一刻叫醒。</string>
 </resources>

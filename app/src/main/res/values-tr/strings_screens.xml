@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Arka plan ekranı</string>
+    <string name="screen_setup_title">Arka plan ekranının ayarlanması gerekiyor</string>
+    <string name="screen_setup_notice_body">%1$s arka planda bir uygulamayı kullanmak istiyordu. Adımlar için dokunun.</string>
+    <string name="screen_default_agent">Temsilciniz</string>
+    <string name="screen_unknown_app">bir uygulama</string>
+    <string name="screen_working">Çalışma</string>
+    <string name="screen_using_title">%1$s arka planda %2$s kullanıyor</string>
+    <string name="screen_stopped_title">Arka plan ekranı durduruldu</string>
+    <string name="screen_taken_over_title">sende var</string>
+    <string name="screen_stopped_text">%1$s siz izin verene kadar orada başka hiçbir şey yapamaz</string>
+    <string name="screen_tap_watch">İzlemek veya devralmak için dokunun</string>
+    <string name="screen_action_allow">Tekrar izin ver</string>
+    <string name="screen_action_stop">Durdur</string>
+    <string name="screen_action_give">Temsilciye geri ver</string>
+    <string name="screen_action_take">Devralın</string>
+    <string name="screen_action_watch">İzle</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku\'nun bu uygulamaya henüz girmesine izin verilmedi</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku kuruldu ancak başlatılmadı (telefon yeniden başlatıldığında durur)</string>
+    <string name="screen_reason_not_set_up">bu telefonda henüz kurulmadı</string>
+    <string name="android_intent_open_title">%1$s\'i açmak için dokunun</string>
+    <string name="android_intent_open_fallback">o</string>
+    <string name="places_action_help_remind">Yalnızca vardığınızda veya ayrıldığınızda bildirim gönderir. Bir görev veya uyandırma yaratmaz.</string>
+    <string name="places_action_help_task">En fazla günde bir kez, süresi dolması gereken bir görev oluşturur.</string>
+    <string name="places_action_help_wake">O anda bir uyandırma planlar.</string>
 </resources>

@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Ke itumelela go go tlhaloganya, %1$s. Ke %2$s.</string>
     <string name="onb_nice_to_meet">Ke itumelela go go tlhaloganya, %1$s.</string>
     <string name="onb_style_eyebrow">E dire ya gago</string>
-    <string name="onb_style_title">Kgetha mmala wa gago le tsala ya gago</string>
+    <string name="onb_style_title">Tlhopha mmala wa gago le mascot wa gago</string>
     <string name="onb_looks_good">Go bonala sentle</string>
     <string name="onb_preview_status">E a batla · bathusi ba 2</string>
     <string name="onb_preview_user_msg">Mpatele kafi e e didimetseng gaufi le tiro</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Tshwara go dumela</string>
     <string name="onb_your_colour">MMALA WA GAGO</string>
     <string name="onb_selected">%1$s, e kgethilwe</string>
-    <string name="onb_your_sidekick">TSALA YA GAGO</string>
+    <string name="onb_your_sidekick">MASKOT YA GAGO</string>
     <string name="onb_power_eyebrow">Maatla</string>
     <string name="onb_power_title">O batla go fa moemedi wa gago maatla jang?</string>
     <string name="onb_power_line">Moemedi wa gago o akanya ka Ai e o seng o e duelela. O ka fetola nako nngwe le nngwe.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Ga le a baakangwa</string>
     <string name="settings_pin_home">Tsenya %1$s mo sekirining sa gago sa kwa gae</string>
     <string name="settings_pin_home_sub">Letshwao le le nang le leina le difatshe tsa %1$s</string>
-    <string name="settings_style">Mmala le tsala</string>
+    <string name="settings_style">Mmala le mascot</string>
     <string name="settings_language">Puo</string>
     <string name="settings_language_phone">Puo ya mogala</string>
     <string name="settings_language_machine">E ranolotswe ke metšhini, thusa go e tokafatsa mo GitHub</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">Temoso pele ga dikopano, ditiro tse di tshwanetseng go dirwa morago</string>
     <string name="rel_calendar_off">Ga e patelese: kgotla go bona ditemoso tsa dikopano le ditiro tse di tshwanetseng go dirwa</string>
     <string name="rel_quiet_hours">Diura tsa kagiso</string>
-    <string name="rel_quiet_body">Moemedi wa gago ga a kitla a tlisa sepe a le nosi mo diureng tseno. Dikgopotso tse o di rulaganyeditseng nako di santse di lela.</string>
+    <string name="rel_quiet_body">Mo diureng tseno app e tshwara dikgopotso, go tsoga, mekgwa, go tlhopha lebokoso la makwalo, dipholo tsa ka metlha le dikitsiso tsa molebeledi. Mo go Let urgent through, dilwana tse di potlakileng di sa ntse di tima; mo Silence sengwe le sengwe, go akaretsa le se se potlakileng, ba emela gore fensetere e fele. Android O se ke wa Tshwenya le Ho kgutsa ka ho feletseng ke dipehelo tse arohaneng.</string>
     <string name="rel_off">E tima</string>
     <string name="rel_quiet_range">%1$s go ya go %2$s</string>
     <string name="rel_samsung_title">Mo go Samsung, gape:</string>

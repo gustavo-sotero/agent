@@ -22,7 +22,7 @@
     <string name="main_same_as_agent">Як у вашого агента</string>
     <string name="main_search_failed">Пошук не вдався: %1$s</string>
     <string name="main_signin_not_finished">Вхід не завершено. Натисніть «Увійти», щоб повторити.</string>
-    <string name="main_style_sub">Колір і помічник</string>
+    <string name="main_style_sub">Колір і талісман</string>
     <string name="main_style_title">Налаштуйте під себе</string>
     <string name="main_testnotify_body">Ось як мої повідомлення виглядають на вашому телефоні.</string>
     <string name="main_testnotify_title">На зв’язку</string>
@@ -143,10 +143,9 @@
     <string name="tasks_urgent">Терміново</string>
     <string name="rel_fullscreen">Повноекранні нагадування</string>
     <string name="rel_dnd">Доступ до «Не турбувати»</string>
-    <string name="rel_dnd_lift_on">Дзвонити й у повній тиші</string>
-    <string name="rel_dnd_lift_off">Лише там, де дозволяє система</string>
     <string name="rel_test_reminder">Перевірити нагадування зараз</string>
     <string name="rel_test_task">Тестове нагадування</string>
     <string name="date_today">Сьогодні</string>
     <string name="date_yesterday">вчора</string>
+    <string name="svc_plain_title">Агент</string>
 </resources>

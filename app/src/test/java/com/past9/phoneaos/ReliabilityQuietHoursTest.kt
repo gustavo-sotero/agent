@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.past9.phoneaos.triggers.QuietHours
+import com.past9.phoneaos.triggers.QuietMode
 import com.past9.phoneaos.ui.screens.QuietHoursDraft
 import com.past9.phoneaos.ui.screens.QuietHoursEditor
 import com.past9.phoneaos.ui.screens.QuietHoursSaveResult
@@ -37,13 +38,14 @@ class ReliabilityQuietHoursTest {
 
     private fun show(
         initial: QuietHours = QuietHours(),
-        onSave: suspend (QuietHours) -> QuietHoursSaveResult = { QuietHoursSaveResult.Saved(true) },
+        initialMode: QuietMode = QuietMode.URGENT,
+        onSave: suspend (QuietHours, QuietMode) -> QuietHoursSaveResult = { _, _ -> QuietHoursSaveResult.Saved(true) },
         onRetry: suspend () -> QuietHoursSaveResult = { QuietHoursSaveResult.Saved(true) },
     ) {
         rule.setContent {
             AppTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    QuietHoursEditor(initial, onSave, onRetry)
+                    QuietHoursEditor(initial, initialMode, onSave, onRetry)
                 }
             }
         }
@@ -65,19 +67,54 @@ class ReliabilityQuietHoursTest {
 
     @Test fun overnightRangePersistsAndRearmsOnce() {
         var saved: QuietHours? = null
+        var savedMode: QuietMode? = null
         var saves = 0
-        show(onSave = { qh -> saves++; saved = qh; QuietHoursSaveResult.Saved(true) })
+        show(onSave = { qh, mode -> saves++; saved = qh; savedMode = mode; QuietHoursSaveResult.Saved(true) })
         rule.onNodeWithTag("quiet-summary").assertExists()
         rule.onNodeWithTag("quiet-save").performClick()
         rule.waitForIdle()
         assertEquals(1, saves)
         assertEquals(QuietHours(LocalTime.of(23, 0), LocalTime.of(7, 0)), saved)
+        assertEquals(QuietMode.URGENT, savedMode)
+    }
+
+    @Test fun choosingAllModeSavesHoursAndModeTogether() {
+        var saved: QuietHours? = null
+        var savedMode: QuietMode? = null
+        show(onSave = { qh, mode -> saved = qh; savedMode = mode; QuietHoursSaveResult.Saved(true) })
+        rule.onNodeWithTag("quiet-mode-all").performClick()
+        rule.onNodeWithTag("quiet-save").performClick()
+        rule.waitForIdle()
+        assertEquals(QuietHours(LocalTime.of(23, 0), LocalTime.of(7, 0)), saved)
+        assertEquals(QuietMode.ALL, savedMode)
+    }
+
+    @Test fun modeStaysVisibleButDisabledWhenTheWindowIsOff() {
+        show(initial = QuietHours(LocalTime.MIDNIGHT, LocalTime.MIDNIGHT))
+        rule.onNodeWithTag("quiet-mode-urgent").assertExists().assertIsNotEnabled()
+        rule.onNodeWithTag("quiet-mode-all").assertExists().assertIsNotEnabled()
+    }
+
+    @Test fun aRememberedModeSurvivesTurningTheWindowOff() {
+        var saved: QuietHours? = null
+        var savedMode: QuietMode? = null
+        show(
+            initial = QuietHours(),
+            initialMode = QuietMode.ALL,
+            onSave = { qh, mode -> saved = qh; savedMode = mode; QuietHoursSaveResult.Saved(true) },
+        )
+        rule.onNodeWithTag("quiet-enabled").performClick()
+        rule.onNodeWithTag("quiet-mode-all").assertIsNotEnabled()
+        rule.onNodeWithTag("quiet-save").performClick()
+        rule.waitForIdle()
+        assertEquals(QuietMode.ALL, savedMode)
+        assertEquals(QuietHours(LocalTime.MIDNIGHT, LocalTime.MIDNIGHT), saved)
     }
 
     @Test fun offPersistsOffAndRearmsOnce() {
         var saved: QuietHours? = null
         var saves = 0
-        show(onSave = { qh -> saves++; saved = qh; QuietHoursSaveResult.Saved(true) })
+        show(onSave = { qh, _ -> saves++; saved = qh; QuietHoursSaveResult.Saved(true) })
         rule.onNodeWithTag("quiet-enabled").performClick()
         rule.onNodeWithTag("quiet-save").performClick()
         rule.waitForIdle()
@@ -96,7 +133,7 @@ class ReliabilityQuietHoursTest {
 
     @Test fun quietHoursStorageFailureDoesNotRearm() {
         var retries = 0
-        show(onSave = { QuietHoursSaveResult.StorageFailed }, onRetry = { retries++; QuietHoursSaveResult.Saved(true) })
+        show(onSave = { _, _ -> QuietHoursSaveResult.StorageFailed }, onRetry = { retries++; QuietHoursSaveResult.Saved(true) })
         rule.onNodeWithTag("quiet-save").performClick()
         rule.waitForIdle()
         rule.onNodeWithText(s(R.string.rel_quiet_storage_failed)).assertExists()
@@ -107,7 +144,7 @@ class ReliabilityQuietHoursTest {
     @Test fun saveIsSingleFlight() {
         val gate = CompletableDeferred<QuietHoursSaveResult>()
         var saves = 0
-        show(onSave = { saves++; gate.await() })
+        show(onSave = { _, _ -> saves++; gate.await() })
         rule.onNodeWithTag("quiet-save").performClick()
         rule.onNodeWithTag("quiet-save").performClick()
         rule.waitForIdle()
@@ -118,7 +155,7 @@ class ReliabilityQuietHoursTest {
     @Test fun retryRearmDoesNotRewriteQuietHours() {
         var saves = 0
         var retries = 0
-        show(onSave = { saves++; QuietHoursSaveResult.RearmFailed }, onRetry = { retries++; QuietHoursSaveResult.Saved(true) })
+        show(onSave = { _, _ -> saves++; QuietHoursSaveResult.RearmFailed }, onRetry = { retries++; QuietHoursSaveResult.Saved(true) })
         rule.onNodeWithTag("quiet-save").performClick()
         rule.waitForIdle()
         rule.onNodeWithText(s(R.string.rel_quiet_rearm_failed)).assertExists()
@@ -130,7 +167,7 @@ class ReliabilityQuietHoursTest {
     }
 
     @Test fun savedWithoutExactAlarmPermissionDoesNotClaimExact() {
-        show(onSave = { QuietHoursSaveResult.Saved(false) })
+        show(onSave = { _, _ -> QuietHoursSaveResult.Saved(false) })
         rule.onNodeWithTag("quiet-save").performClick()
         rule.waitForIdle()
         rule.onNodeWithText(s(R.string.rel_quiet_saved_inexact)).assertExists()

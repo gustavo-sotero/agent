@@ -308,6 +308,11 @@
     <string name="share_play">Afspelen</string>
     <string name="svc_reminder_rings">Rinkelt %1$s s</string>
     <string name="svc_reminder_every">elke %1$d min</string>
-    <string name="svc_reminder_dnd">Gaat door Niet storen en stille uren</string>
+    <string name="svc_reminder_dnd">Doorbreekt stille uren en totale stilte (vereist toegang tot Niet storen)</string>
     <string name="svc_reminder_stream_full">Speelt op de alarmstream op het maximale volume van de telefoon.</string>
+    <string name="svc_reminder_quiet_only">Urgent laat het alleen de stille uren van de app passeren, wanneer urgent doorgelaten wordt.</string>
+    <string name="svc_reminder_non_insistent">Zachte en normale herinneringen onderbreken nooit Niet storen of Totale stilte.</string>
+    <string name="svc_reminder_dnd_label_quiet">Doorbreek stille uren en totale stilte</string>
+    <string name="svc_reminder_dnd_label_total">Doorbreek totale stilte</string>
+    <string name="svc_reminder_dnd_help">Heeft toegang tot Niet storen nodig en het antwoord Totale stilte is ingesteld op Ja. Het normale filter wordt hersteld wanneer de ring eindigt.</string>
 </resources>

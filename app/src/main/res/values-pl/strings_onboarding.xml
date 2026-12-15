@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Miło cię poznać, %1$s. Jestem %2$s.</string>
     <string name="onb_nice_to_meet">Miło cię poznać, %1$s.</string>
     <string name="onb_style_eyebrow">Dopasuj do siebie</string>
-    <string name="onb_style_title">Wybierz kolor i towarzysza</string>
+    <string name="onb_style_title">Wybierz swój kolor i maskotkę</string>
     <string name="onb_looks_good">Wygląda dobrze</string>
     <string name="onb_preview_status">Przeglądanie · 2 pomocników</string>
     <string name="onb_preview_user_msg">Znajdź mi spokojną kawiarnię blisko pracy</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Przytrzymaj, aby zatwierdzić</string>
     <string name="onb_your_colour">TWÓJ KOLOR</string>
     <string name="onb_selected">%1$s, wybrano</string>
-    <string name="onb_your_sidekick">TWÓJ TOWARZYSZ</string>
+    <string name="onb_your_sidekick">TWOJA MASKOTKA</string>
     <string name="onb_power_eyebrow">Zasilanie</string>
     <string name="onb_power_title">Jak chcesz zasilić swojego agenta?</string>
     <string name="onb_power_line">Twój agent myśli dzięki AI, za które już płacisz. Możesz to zmienić w dowolnej chwili.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Nie ustawiono</string>
     <string name="settings_pin_home">Umieść %1$s na ekranie głównym</string>
     <string name="settings_pin_home_sub">Ikona z imieniem i twarzą agenta %1$s</string>
-    <string name="settings_style">Kolor i towarzysz</string>
+    <string name="settings_style">Kolor i maskotka</string>
     <string name="settings_language">Język</string>
     <string name="settings_language_phone">Język telefonu</string>
     <string name="settings_language_machine">Tłumaczenie maszynowe, pomóż je poprawić na GitHubie</string>
@@ -234,7 +234,7 @@
     <string name="rel_calendar_on">Ostrzeżenie przed spotkaniami, zadania po nich</string>
     <string name="rel_calendar_off">Opcjonalnie: dotknij, aby dostawać ostrzeżenia o spotkaniach i zadania</string>
     <string name="rel_quiet_hours">Godziny ciszy</string>
-    <string name="rel_quiet_body">W tych godzinach agent sam nie będzie się odzywał. Przypomnienia ustawione na konkretny czas nadal zadzwonią.</string>
+    <string name="rel_quiet_body">W tych godzinach aplikacja zatrzymuje przypomnienia, pobudki, nawyki, selekcję skrzynek odbiorczych, rutynowe wyniki i powiadomienia dla obserwatorów. W opcji Przepuść pilne pozycje pilne nadal są sygnalizowane; w Wyciszeniu wszystko, także pilne, czekają na zakończenie okna. Android Nie przeszkadzać i Całkowita cisza to osobne ustawienia.</string>
     <string name="rel_off">Wył.</string>
     <string name="rel_quiet_range">od %1$s do %2$s</string>
     <string name="rel_samsung_title">Na Samsungu dodatkowo:</string>

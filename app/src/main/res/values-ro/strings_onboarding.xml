@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Încântat de cunoștință, %1$s. Eu sunt %2$s.</string>
     <string name="onb_nice_to_meet">Încântat de cunoștință, %1$s.</string>
     <string name="onb_style_eyebrow">Fă-l al tău</string>
-    <string name="onb_style_title">Alege culoarea și însoțitorul</string>
+    <string name="onb_style_title">Alege-ți culoarea și mascota</string>
     <string name="onb_looks_good">Arată bine</string>
     <string name="onb_preview_status">Navighează · 2 ajutoare</string>
     <string name="onb_preview_user_msg">Găsește-mi o cafenea liniștită lângă serviciu</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Ține apăsat pentru a aproba</string>
     <string name="onb_your_colour">CULOAREA TA</string>
     <string name="onb_selected">%1$s, selectat</string>
-    <string name="onb_your_sidekick">ÎNSOȚITORUL TĂU</string>
+    <string name="onb_your_sidekick">MASCOTA TA</string>
     <string name="onb_power_eyebrow">Alimentare</string>
     <string name="onb_power_title">Cum vrei să-ți alimentezi agentul?</string>
     <string name="onb_power_line">Agentul tău gândește cu un AI pe care îl plătești deja. Poți schimba oricând.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Nesetat</string>
     <string name="settings_pin_home">Pune %1$s pe ecranul principal</string>
     <string name="settings_pin_home_sub">O pictogramă cu numele și chipul lui %1$s</string>
-    <string name="settings_style">Culoare și însoțitor</string>
+    <string name="settings_style">Culoare și mascota</string>
     <string name="settings_language">Limbă</string>
     <string name="settings_language_phone">Limba telefonului</string>
     <string name="settings_language_machine">Traducere automată, ajută la îmbunătățirea ei pe GitHub</string>
@@ -233,7 +233,7 @@
     <string name="rel_calendar_on">Un avertisment înainte de ședințe, sarcini după ele</string>
     <string name="rel_calendar_off">Opțional: atinge pentru avertismente înainte de ședințe și sarcini</string>
     <string name="rel_quiet_hours">Ore de liniște</string>
-    <string name="rel_quiet_body">Agentul tău nu va aduce nimic singur în aceste ore. Mementourile setate pe o oră tot sună.</string>
+    <string name="rel_quiet_body">În timpul acestor ore, aplicația reține mementouri, treziri, obiceiuri, triaj în căsuța de e-mail, rezultate de rutină și notificări pentru observatori. În Lăsați să treacă urgent, articolele urgente încă mai dispar; în Silence totul, inclusiv urgent, așteaptă să se termine fereastra. Android Nu deranja și Tăcere totală sunt setări separate.</string>
     <string name="rel_off">Oprit</string>
     <string name="rel_quiet_range">de la %1$s la %2$s</string>
     <string name="rel_samsung_title">Pe un Samsung, mai trebuie:</string>

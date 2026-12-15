@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">تشرفت بمعرفتك يا %1$s. أنا %2$s.</string>
     <string name="onb_nice_to_meet">تشرفت بمعرفتك يا %1$s.</string>
     <string name="onb_style_eyebrow">اجعله خاصًا بك</string>
-    <string name="onb_style_title">اختر لونك ورفيقك</string>
+    <string name="onb_style_title">اختيار اللون الخاص بك والتميمة الخاصة بك</string>
     <string name="onb_looks_good">يبدو جيدًا</string>
     <string name="onb_preview_status">يتصفح · مساعدان</string>
     <string name="onb_preview_user_msg">جد لي مقهى هادئًا قرب العمل</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">اضغط مطولًا للموافقة</string>
     <string name="onb_your_colour">لونك</string>
     <string name="onb_selected">%1$s، تم الاختيار</string>
-    <string name="onb_your_sidekick">رفيقك</string>
+    <string name="onb_your_sidekick">التميمة الخاصة بك</string>
     <string name="onb_power_eyebrow">الطاقة</string>
     <string name="onb_power_title">كيف تريد تشغيل وكيلك؟</string>
     <string name="onb_power_line">يفكر وكيلك بذكاء اصطناعي تدفع ثمنه بالفعل. يمكنك التبديل في أي وقت.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">غير محدد</string>
     <string name="settings_pin_home">ضع %1$s على شاشتك الرئيسية</string>
     <string name="settings_pin_home_sub">أيقونة باسم %1$s ووجهه</string>
-    <string name="settings_style">اللون والرفيق</string>
+    <string name="settings_style">اللون والتميمة</string>
     <string name="settings_language">اللغة</string>
     <string name="settings_language_phone">لغة الهاتف</string>
     <string name="settings_language_machine">ترجمة آلية، ساعد في تحسينها على GitHub</string>
@@ -236,7 +236,7 @@
     <string name="rel_calendar_on">تنبيه قبل الاجتماعات وبنود العمل بعدها</string>
     <string name="rel_calendar_off">اختياري: اضغط للتنبيه قبل الاجتماعات وبنود العمل</string>
     <string name="rel_quiet_hours">ساعات الهدوء</string>
-    <string name="rel_quiet_body">لن يفتح وكيلك أي موضوع من تلقاء نفسه في هذه الساعات. التذكيرات التي ضبطتها لوقت محدد تظل ترنّ.</string>
+    <string name="rel_quiet_body">خلال هذه الساعات، يحجب التطبيق التذكيرات والاستيقاظ والعادات وفرز البريد الوارد والنتائج الروتينية وإشعارات المراقب. في دع الأمور العاجلة، لا تزال العناصر العاجلة تنفجر؛ في صمت كل شيء، بما في ذلك العاجل، ينتظرون انتهاء النافذة. يعد Android \"عدم الإزعاج\" و\"الصمت التام\" من الإعدادات المنفصلة.</string>
     <string name="rel_off">متوقف</string>
     <string name="rel_quiet_range">من %1$s إلى %2$s</string>
     <string name="rel_samsung_title">على هاتف سامسونج، أيضًا:</string>

@@ -352,6 +352,11 @@
     <string name="share_play">تشغيل</string>
     <string name="svc_reminder_rings">يرن لمدة %1$s ث</string>
     <string name="svc_reminder_every">كل %1$d دقيقة</string>
-    <string name="svc_reminder_dnd">يتجاوز عدم الإزعاج وساعات الهدوء</string>
+    <string name="svc_reminder_dnd">يخترق ساعات الهدوء والصمت التام (يحتاج إلى الوصول إلى وضع عدم الإزعاج)</string>
     <string name="svc_reminder_stream_full">يُشغَّل على مسار المنبّه بأقصى صوت للهاتف.</string>
+    <string name="svc_reminder_quiet_only">يتيح تطبيق Urgent فقط تجاوز ساعات هدوء التطبيق، عندما يتم السماح بتمرير الأمور العاجلة.</string>
+    <string name="svc_reminder_non_insistent">لا تؤدي التذكيرات اللطيفة والعادية إلى كسر وضع عدم الإزعاج أو الصمت التام.</string>
+    <string name="svc_reminder_dnd_label_quiet">اختراق ساعات الهدوء والصمت التام</string>
+    <string name="svc_reminder_dnd_label_total">اختراق الصمت التام</string>
+    <string name="svc_reminder_dnd_help">يلزم الوصول إلى عدم الإزعاج وتم تعيين إجابة الصمت التام على نعم. يتم استعادة الفلتر الطبيعي عند انتهاء الحلقة.</string>
 </resources>

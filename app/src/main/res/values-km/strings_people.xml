@@ -70,4 +70,14 @@
     <string name="person_gift_hint">សៀវភៅស្តីពីការដាំដុះឱសថ ឬប័ណ្ណសម្រាប់មជ្ឈមណ្ឌលសួនច្បារ</string>
     <string name="person_gift_occasion">សម្រាប់អ្វី</string>
     <string name="person_gift_occasion_hint">ខួបកំណើត, បុណ្យណូអែល, គ្រាន់តែដោយសារតែ</string>
+    <string name="people_channel_name">មនុស្ស</string>
+    <string name="people_reminder_today">%1$s៖ %2$s ថ្ងៃនេះ</string>
+    <string name="people_reminder_on">%1$s៖ %2$s នៅលើ %3$s %4$s</string>
+    <string name="people_reminder_missed">ខណៈពេលដែលទូរស័ព្ទបានបិទ។</string>
+    <string name="people_reminder_upcoming">កាលបរិច្ឆេទដ៏សំខាន់មួយនឹងមកដល់។</string>
+    <string name="people_reminder_today_line">ថ្ងៃនេះ។</string>
+    <string name="people_reminder_tomorrow">ថ្ងៃស្អែកហើយ។</string>
+    <string name="people_reminder_in_days">ក្នុង %1$d ថ្ងៃ។</string>
+    <string name="people_reminder_gifts">គំនិតអំណោយ៖ %1$s</string>
+    <string name="people_reminder_no_gifts">មិនមានគំនិតអំណោយនៅឡើយទេ។ ប៉ះដើម្បីបន្ថែមមួយ។</string>
 </resources>

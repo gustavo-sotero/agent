@@ -307,6 +307,11 @@
     <string name="share_play">Spela upp</string>
     <string name="svc_reminder_rings">Ringer %1$s s</string>
     <string name="svc_reminder_every">var %1$d min</string>
-    <string name="svc_reminder_dnd">Går igenom Stör inte och tysta timmar</string>
+    <string name="svc_reminder_dnd">Bryter igenom tysta timmar och total tystnad (behöver Stör ej-åtkomst)</string>
     <string name="svc_reminder_stream_full">Spelas upp på larmkanalen med telefonens högsta volym.</string>
+    <string name="svc_reminder_quiet_only">Urgent låter den bara passera appens tysta timmar, när brådskande släpps igenom.</string>
+    <string name="svc_reminder_non_insistent">Milda och normala påminnelser bryter aldrig Stör ej eller total tystnad.</string>
+    <string name="svc_reminder_dnd_label_quiet">Bryt igenom tysta timmar och total tystnad</string>
+    <string name="svc_reminder_dnd_label_total">Bryt igenom total tystnad</string>
+    <string name="svc_reminder_dnd_help">Behöver Stör ej-åtkomst och svaret Total tystnad är inställt på Ja. Det normala filtret återställs när ringen tar slut.</string>
 </resources>

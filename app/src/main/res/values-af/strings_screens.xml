@@ -646,4 +646,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">Agtergrond skerm</string>
+    <string name="screen_setup_title">Die agtergrondskerm moet opgestel word</string>
+    <string name="screen_setup_notice_body">%1$s wou \'n toepassing op die agtergrond gebruik. Tik vir die stappe.</string>
+    <string name="screen_default_agent">Jou agent</string>
+    <string name="screen_unknown_app">\'n toepassing</string>
+    <string name="screen_working">Werk</string>
+    <string name="screen_using_title">%1$s gebruik %2$s in die agtergrond</string>
+    <string name="screen_stopped_title">Agtergrondskerm het gestop</string>
+    <string name="screen_taken_over_title">Jy het dit</string>
+    <string name="screen_stopped_text">%1$s kan niks meer daar doen totdat jy dit toelaat nie</string>
+    <string name="screen_tap_watch">Tik om te kyk of oor te neem</string>
+    <string name="screen_action_allow">Laat weer toe</string>
+    <string name="screen_action_stop">Stop</string>
+    <string name="screen_action_give">Gee terug aan die agent</string>
+    <string name="screen_action_take">Neem oor</string>
+    <string name="screen_action_watch">Kyk</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku is nog nie vir hierdie toepassing toegelaat nie</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku is geïnstalleer, maar nie begin nie (dit stop wanneer die telefoon herbegin)</string>
+    <string name="screen_reason_not_set_up">dit is nog nie op hierdie foon opgestel nie</string>
+    <string name="android_intent_open_title">Tik om %1$s oop te maak</string>
+    <string name="android_intent_open_fallback">dit</string>
+    <string name="places_action_help_remind">Stuur slegs \'n kennisgewing wanneer jy aankom of vertrek. Dit skep nie \'n taak of wakker word nie.</string>
+    <string name="places_action_help_task">Skep \'n taak op die oomblik, hoogstens een keer per dag.</string>
+    <string name="places_action_help_wake">Beplan \'n wakkerword op daardie oomblik.</string>
 </resources>

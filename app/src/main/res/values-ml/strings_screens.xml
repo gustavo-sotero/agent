@@ -647,4 +647,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">പശ്ചാത്തല സ്ക്രീൻ</string>
+    <string name="screen_setup_title">പശ്ചാത്തല സ്‌ക്രീൻ സജ്ജീകരിക്കേണ്ടതുണ്ട്</string>
+    <string name="screen_setup_notice_body">%1$s പശ്ചാത്തലത്തിൽ ഒരു ആപ്പ് ഉപയോഗിക്കാൻ ആഗ്രഹിക്കുന്നു. ഘട്ടങ്ങൾക്കായി ടാപ്പ് ചെയ്യുക.</string>
+    <string name="screen_default_agent">നിങ്ങളുടെ ഏജൻ്റ്</string>
+    <string name="screen_unknown_app">ഒരു ആപ്പ്</string>
+    <string name="screen_working">ജോലി ചെയ്യുന്നു</string>
+    <string name="screen_using_title">%1$s പശ്ചാത്തലത്തിൽ %2$s ഉപയോഗിക്കുന്നു</string>
+    <string name="screen_stopped_title">പശ്ചാത്തല സ്‌ക്രീൻ നിർത്തി</string>
+    <string name="screen_taken_over_title">നിങ്ങൾക്കത് ഉണ്ട്</string>
+    <string name="screen_stopped_text">നിങ്ങൾ അനുവദിക്കുന്നതുവരെ %1$s-ന് അവിടെ കൂടുതലൊന്നും ചെയ്യാൻ കഴിയില്ല</string>
+    <string name="screen_tap_watch">കാണാനോ ഏറ്റെടുക്കാനോ ടാപ്പ് ചെയ്യുക</string>
+    <string name="screen_action_allow">വീണ്ടും അനുവദിക്കുക</string>
+    <string name="screen_action_stop">നിർത്തുക</string>
+    <string name="screen_action_give">ഏജൻ്റിന് തിരികെ നൽകുക</string>
+    <string name="screen_action_take">ഏറ്റെടുക്കുക</string>
+    <string name="screen_action_watch">കാണുക</string>
+    <string name="screen_reason_shizuku_not_allowed">ഈ ആപ്പിനായി Shizuku ഇതുവരെ അനുവദിച്ചിട്ടില്ല</string>
+    <string name="screen_reason_shizuku_not_started">ഷിസുകു ഇൻസ്‌റ്റാൾ ചെയ്‌തെങ്കിലും ആരംഭിച്ചിട്ടില്ല (ഫോൺ പുനരാരംഭിക്കുമ്പോൾ അത് നിർത്തുന്നു)</string>
+    <string name="screen_reason_not_set_up">ഈ ഫോണിൽ ഇത് ഇതുവരെ സജ്ജീകരിച്ചിട്ടില്ല</string>
+    <string name="android_intent_open_title">%1$s തുറക്കാൻ ടാപ്പ് ചെയ്യുക</string>
+    <string name="android_intent_open_fallback">അത്</string>
+    <string name="places_action_help_remind">നിങ്ങൾ എത്തുമ്പോഴോ പോകുമ്പോഴോ മാത്രമേ അറിയിപ്പ് അയയ്‌ക്കൂ. ഇത് ഒരു ടാസ്‌ക് അല്ലെങ്കിൽ ഉണർവ് സൃഷ്ടിക്കുന്നില്ല.</string>
+    <string name="places_action_help_task">ദിവസത്തിൽ ഒരിക്കലെങ്കിലും ചെയ്യേണ്ട ഒരു ടാസ്ക് സൃഷ്ടിക്കുന്നു.</string>
+    <string name="places_action_help_wake">ആ നിമിഷത്തിൽ ഒരു ഉണർവ് ഷെഡ്യൂൾ ചെയ്യുന്നു.</string>
 </resources>

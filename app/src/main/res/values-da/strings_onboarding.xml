@@ -17,7 +17,7 @@
     <string name="onb_nice_to_meet_named">Dejligt at møde dig, %1$s. Jeg er %2$s.</string>
     <string name="onb_nice_to_meet">Dejligt at møde dig, %1$s.</string>
     <string name="onb_style_eyebrow">Gør den til din egen</string>
-    <string name="onb_style_title">Vælg din farve og din sidekick</string>
+    <string name="onb_style_title">Vælg din farve og din maskot</string>
     <string name="onb_looks_good">Ser godt ud</string>
     <string name="onb_preview_status">Browser · 2 hjælpere</string>
     <string name="onb_preview_user_msg">Find mig en rolig café tæt på arbejde</string>
@@ -26,7 +26,7 @@
     <string name="onb_hold_to_approve">Hold for at godkende</string>
     <string name="onb_your_colour">DIN FARVE</string>
     <string name="onb_selected">%1$s, valgt</string>
-    <string name="onb_your_sidekick">DIN SIDEKICK</string>
+    <string name="onb_your_sidekick">DIN MASKOT</string>
     <string name="onb_power_eyebrow">Drivkraft</string>
     <string name="onb_power_title">Hvordan vil du drive din agent?</string>
     <string name="onb_power_line">Din agent tænker med en AI, du allerede betaler for. Du kan skifte når som helst.</string>
@@ -155,7 +155,7 @@
     <string name="settings_not_set">Ikke angivet</string>
     <string name="settings_pin_home">Sæt %1$s på din startskærm</string>
     <string name="settings_pin_home_sub">Et ikon med %1$ss navn og ansigt</string>
-    <string name="settings_style">Farve og sidekick</string>
+    <string name="settings_style">Farve og maskot</string>
     <string name="settings_language">Sprog</string>
     <string name="settings_language_phone">Telefonens sprog</string>
     <string name="settings_language_machine">Maskinoversat, hjælp med at forbedre det på GitHub</string>
@@ -231,7 +231,7 @@
     <string name="rel_calendar_on">En påmindelse før møder, handlingspunkter bagefter</string>
     <string name="rel_calendar_off">Valgfrit: tryk for mødepåmindelser og handlingspunkter</string>
     <string name="rel_quiet_hours">Stille timer</string>
-    <string name="rel_quiet_body">Din agent tager ikke noget op af sig selv i disse timer. Påmindelser, du har sat til et bestemt tidspunkt, ringer stadig.</string>
+    <string name="rel_quiet_body">I løbet af disse timer holder appen påmindelser, opvågninger, vaner, indbakketriage, rutineresultater og seermeddelelser tilbage. I Lad hastende igennem går hasteposter stadig af; i Silence alt, inklusive hastende, venter de på, at vinduet slutter. Android Forstyr ikke og Total stilhed er separate indstillinger.</string>
     <string name="rel_off">Fra</string>
     <string name="rel_quiet_range">%1$s til %2$s</string>
     <string name="rel_samsung_title">På en Samsung også:</string>

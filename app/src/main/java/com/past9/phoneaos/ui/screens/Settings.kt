@@ -2,6 +2,7 @@ package com.past9.phoneaos.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -26,6 +27,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.App
 import com.past9.phoneaos.R
+import com.past9.phoneaos.agent.SettingsSectionId
 import com.past9.phoneaos.data.AgentSettings
 import com.past9.phoneaos.data.PowerMode
 import com.past9.phoneaos.data.Provider
@@ -135,6 +137,8 @@ data class SettingsLines(
     val spoken: Boolean? = null,
     /** null = loading; the 07:30 summary is posted only while this is on. */
     val morning: Boolean? = null,
+    /** null = loading; the time the morning summary posts, default 07:30 in storage. */
+    val morningAt: java.time.LocalTime? = null,
     /** null = loading; the assistant row renders off. */
     val assistantHeld: Boolean? = null,
     /** Language tag -> its one-line machine-support note. */
@@ -156,8 +160,6 @@ class SettingsLoaders(
 
 /** Everything the Inbox sheet needs, read once off-main when it opens. */
 data class InboxSettingsSnapshot(val autoTask: Boolean, val days: Int, val muted: Set<String>, val apps: List<String>, val chatDays: Int = com.past9.phoneaos.data.ChatRetention.DEFAULT_DAYS)
-
-enum class SettingsSectionId { YOU, POWER, ROUTING, RUNTIME, VOICE, BACKGROUND, INBOX, PLACES, AUTOMATION, SCREEN, BROWSER, LINKED, DATA }
 
 /**
  * One Settings row. [key] is stable and never localized; Compose tests address `settings-item-<key>`.
@@ -195,6 +197,8 @@ fun SettingsScreen(
     lines: SettingsLines = SettingsLines(),
     loaders: SettingsLoaders = SettingsLoaders(),
     onReload: () -> Unit = {},
+    focusSection: SettingsSectionId? = null,
+    onFocusHandled: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -243,7 +247,22 @@ fun SettingsScreen(
     var weekSheet by remember { mutableStateOf(false) }
     var weekStartNow by remember { mutableStateOf<DayOfWeek?>(null) }
     val weekStartDay = weekStartNow ?: lines.weekStartDay
+    var morningPicker by remember { mutableStateOf(false) }
+    var morningAtNow by remember { mutableStateOf<java.time.LocalTime?>(null) }
+    val morningAt = morningAtNow ?: lines.morningAt
     if (voiceSheet) VoiceSheet(s, actions.voice) { voiceSheet = false }
+    if (morningPicker) com.past9.phoneaos.ui.TimeSheet(
+        morningAt ?: java.time.LocalTime.of(7, 30),
+        stringResource(R.string.settings_morning_summary),
+        stringResource(R.string.settings_morning_time),
+    ) { time ->
+        morningPicker = false
+        if (time != null) {
+            morningAtNow = time
+            App.graph(ctx).settings.setMorningSummaryAt(time)
+            com.past9.phoneaos.triggers.MorningSummary.sync(ctx)
+        }
+    }
     val youName = stringResource(R.string.settings_you)
     val nameYour = stringResource(R.string.settings_your_name)
     val nameAgent = stringResource(R.string.settings_agent_name)
@@ -369,7 +388,7 @@ fun SettingsScreen(
         val spokenOn = spokenNow ?: lines.spoken ?: false
         val spokenReady = spokenNow != null || lines.spoken != null
         val spokenDesc = stringResource(R.string.settings_spoken_alerts)
-        add(SettingsEntry("background-spoken", SettingsSectionId.BACKGROUND, spokenDesc, "", Icons.AutoMirrored.Rounded.VolumeUp,
+        add(SettingsEntry("background-spoken", SettingsSectionId.BACKGROUND, spokenDesc, stringResource(R.string.settings_spoken_sub), Icons.AutoMirrored.Rounded.VolumeUp,
             enabled = spokenReady, trailing = {
                 Switch(spokenOn, { on -> spokenNow = on; App.graph(ctx).settings.setSpeakAlerts(on) }, enabled = spokenReady,
                     modifier = Modifier.semantics { contentDescription = spokenDesc })
@@ -378,13 +397,22 @@ fun SettingsScreen(
         val morningOn = morningNow ?: lines.morning ?: false
         val morningReady = morningNow != null || lines.morning != null
         val morningDesc = stringResource(R.string.settings_morning_summary)
-        add(SettingsEntry("background-morning", SettingsSectionId.BACKGROUND, morningDesc, "", Icons.Rounded.WbSunny,
+        val morningSub = morningAt?.let { stringResource(R.string.settings_morning_sub, com.past9.phoneaos.system.TimeText.clock(it)) }.orEmpty()
+        val morningTimeDesc = stringResource(R.string.settings_morning_time)
+        add(SettingsEntry("background-morning", SettingsSectionId.BACKGROUND, morningDesc, morningSub, Icons.Rounded.WbSunny,
             enabled = morningReady, trailing = {
-                Switch(morningOn, { on ->
-                    morningNow = on
-                    App.graph(ctx).settings.setMorningSummary(on)
-                    com.past9.phoneaos.triggers.MorningSummary.sync(ctx)
-                }, enabled = morningReady, modifier = Modifier.semantics { contentDescription = morningDesc })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = { morningPicker = true },
+                        enabled = morningReady,
+                        modifier = Modifier.testTag("morning-summary-time").semantics { contentDescription = morningTimeDesc },
+                    ) { Text(morningAt?.let { com.past9.phoneaos.system.TimeText.clock(it) } ?: "") }
+                    Switch(morningOn, { on ->
+                        morningNow = on
+                        App.graph(ctx).settings.setMorningSummary(on)
+                        com.past9.phoneaos.triggers.MorningSummary.sync(ctx)
+                    }, enabled = morningReady, modifier = Modifier.semantics { contentDescription = morningDesc })
+                }
             }, rowClickable = false, onClick = {}))
         add(SettingsEntry("background-battery", SettingsSectionId.BACKGROUND, stringResource(R.string.settings_battery), stringResource(R.string.settings_battery_sub), Icons.Rounded.BatteryChargingFull) { actions.onBattery() })
 
@@ -463,9 +491,21 @@ fun SettingsScreen(
     }
 
     val clearSearchDesc = stringResource(R.string.settings_search_clear)
+    val listState = rememberLazyListState()
+    LaunchedEffect(focusSection) {
+        val target = focusSection ?: return@LaunchedEffect
+        search = ""
+        val index = settingsSectionIndex(entries.map { it.section }, target)
+        if (index != null) {
+            withFrameNanos { }
+            listState.scrollToItem(index)
+        }
+        onFocusHandled()
+    }
     SubScreen(stringResource(R.string.settings_title), null, actions.onBack, topLevel = true) { pad ->
         LazyColumn(
             Modifier.padding(pad).fillMaxSize().testTag("settings-list"),
+            state = listState,
             contentPadding = PaddingValues(bottom = 48.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -847,3 +887,13 @@ private fun AutomationSheet(
 private fun weekdayMillis(day: java.time.DayOfWeek): Long =
     java.time.LocalDate.of(2024, 1, 1).plusDays((day.value - 1).toLong())
         .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+/**
+ * The LazyColumn index of a section header: the search item first, then a header and a card for each section its rows
+ * show. Null when the section has no visible rows in the current mode.
+ */
+internal fun settingsSectionIndex(entrySections: List<SettingsSectionId>, target: SettingsSectionId): Int? {
+    val shown = SettingsSectionId.entries.filter { id -> id in entrySections }
+    val pos = shown.indexOf(target)
+    return if (pos < 0) null else 1 + 2 * pos
+}

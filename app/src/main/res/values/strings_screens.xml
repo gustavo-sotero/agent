@@ -590,6 +590,9 @@
     <string name="places_action_remind">Reminder</string>
     <string name="places_action_task">Task</string>
     <string name="places_action_wake">Wake</string>
+    <string name="places_action_help_remind">Only sends a notification when you arrive or leave. It does not create a task or wake-up.</string>
+    <string name="places_action_help_task">Creates a task due right then, at most once a day.</string>
+    <string name="places_action_help_wake">Schedules a wake-up at that moment.</string>
     <string name="places_simulate">Simulate</string>
     <string name="places_remove">Remove</string>
     <string name="settings_places_sub">Geofenced reminders</string>
@@ -758,4 +761,25 @@
     <string name="settings_chat_retention_30">30 days</string>
     <string name="settings_chat_retention_90">90 days</string>
     <string name="settings_chat_retention_180">180 days</string>
+    <string name="screen_channel_name">Background screen</string>
+    <string name="screen_setup_title">The background screen needs setting up</string>
+    <string name="screen_setup_notice_body">%1$s wanted to use an app in the background. Tap for the steps.</string>
+    <string name="screen_default_agent">Your agent</string>
+    <string name="screen_unknown_app">an app</string>
+    <string name="screen_working">Working</string>
+    <string name="screen_using_title">%1$s is using %2$s in the background</string>
+    <string name="screen_stopped_title">Background screen stopped</string>
+    <string name="screen_taken_over_title">You have it</string>
+    <string name="screen_stopped_text">%1$s can do nothing more there until you allow it</string>
+    <string name="screen_tap_watch">Tap to watch or take over</string>
+    <string name="screen_action_allow">Allow again</string>
+    <string name="screen_action_stop">Stop</string>
+    <string name="screen_action_give">Give back to the agent</string>
+    <string name="screen_action_take">Take over</string>
+    <string name="screen_action_watch">Watch</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku has not been allowed for this app yet</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku is installed but not started (it stops when the phone restarts)</string>
+    <string name="screen_reason_not_set_up">it has not been set up on this phone yet</string>
+    <string name="android_intent_open_title">Tap to open %1$s</string>
+    <string name="android_intent_open_fallback">it</string>
 </resources>

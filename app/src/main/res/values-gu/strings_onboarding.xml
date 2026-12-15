@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">તમને મળીને આનંદ થયો, %1$s. હું %2$s છું.</string>
     <string name="onb_nice_to_meet">તમને મળીને આનંદ થયો, %1$s.</string>
     <string name="onb_style_eyebrow">તેને તમારું બનાવો</string>
-    <string name="onb_style_title">તમારો રંગ અને તમારો સાથી પસંદ કરો</string>
+    <string name="onb_style_title">તમારો રંગ અને તમારો માસ્કોટ ચૂંટો</string>
     <string name="onb_looks_good">સરસ લાગે છે</string>
     <string name="onb_preview_status">બ્રાઉઝ કરે છે · 2 મદદનીશ</string>
     <string name="onb_preview_user_msg">મને કામની નજીક એક શાંત કૅફે શોધી આપો</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">મંજૂર કરવા દબાવી રાખો</string>
     <string name="onb_your_colour">તમારો રંગ</string>
     <string name="onb_selected">%1$s, પસંદ કરેલ</string>
-    <string name="onb_your_sidekick">તમારો સાથી</string>
+    <string name="onb_your_sidekick">તમારો માસ્કોટ</string>
     <string name="onb_power_eyebrow">પાવર</string>
     <string name="onb_power_title">તમારા એજન્ટને કેવી રીતે ચલાવવા માંગો છો?</string>
     <string name="onb_power_line">તમારો એજન્ટ તમે પહેલેથી ચૂકવો છો તે Ai થી વિચારે છે. તમે ગમે ત્યારે બદલી શકો છો.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">સેટ નથી</string>
     <string name="settings_pin_home">%1$s ને તમારી હોમ સ્ક્રીન પર મૂકો</string>
     <string name="settings_pin_home_sub">%1$s ના નામ અને ચહેરા સાથેનું આઇકન</string>
-    <string name="settings_style">રંગ અને સાથી</string>
+    <string name="settings_style">રંગ અને માસ્કોટ</string>
     <string name="settings_language">ભાષા</string>
     <string name="settings_language_phone">ફોનની ભાષા</string>
     <string name="settings_language_machine">મશીન અનુવાદ, GitHub પર સુધારવામાં મદદ કરો</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">મીટિંગ પહેલા સૂચના, પછી એક્શન આઇટમ</string>
     <string name="rel_calendar_off">વૈકલ્પિક: મીટિંગની સૂચના અને એક્શન આઇટમ માટે ટૅપ કરો</string>
     <string name="rel_quiet_hours">શાંત કલાકો</string>
-    <string name="rel_quiet_body">આ કલાકોમાં તમારો એજન્ટ જાતે કંઈ ઉઠાવશે નહીં. તમે સમય માટે સેટ કરેલા રિમાઇન્ડર હજી વાગે છે.</string>
+    <string name="rel_quiet_body">આ કલાકો દરમિયાન એપ રીમાઇન્ડર્સ, જાગવાની આદતો, ઇનબોક્સ ટ્રાયજ, નિયમિત પરિણામો અને નિરીક્ષક સૂચનાઓ ધરાવે છે. લેટ અર્જન્ટ થ્રુમાં, અર્જન્ટ આઇટમ્સ હજુ પણ બંધ થાય છે; તાત્કાલિક સહિત બધું મૌન માં, તેઓ વિન્ડો સમાપ્ત થવાની રાહ જુએ છે. એન્ડ્રોઇડ ડુ નોટ ડિસ્ટર્બ અને ટોટલ મૌન અલગ સેટિંગ્સ છે.</string>
     <string name="rel_off">બંધ</string>
     <string name="rel_quiet_range">%1$s થી %2$s</string>
     <string name="rel_samsung_title">Samsung પર, આ પણ:</string>

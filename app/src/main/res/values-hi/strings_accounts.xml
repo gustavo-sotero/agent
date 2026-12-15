@@ -308,6 +308,11 @@
     <string name="share_play">चलाएँ</string>
     <string name="svc_reminder_rings">%1$s सेकंड बजता है</string>
     <string name="svc_reminder_every">हर %1$d मिनट</string>
-    <string name="svc_reminder_dnd">परेशान न करें और शांत घंटों को पार करता है</string>
+    <string name="svc_reminder_dnd">शांत घंटों और पूर्ण मौन को तोड़ता है (परेशान न करें पहुंच की आवश्यकता है)</string>
     <string name="svc_reminder_stream_full">फ़ोन के अधिकतम वॉल्यूम पर अलार्म स्ट्रीम पर बजता है।</string>
+    <string name="svc_reminder_quiet_only">अर्जेंट केवल इसे ऐप के शांत घंटों से गुजरने देता है, जब अर्जेंट की अनुमति होती है।</string>
+    <string name="svc_reminder_non_insistent">सौम्य और सामान्य अनुस्मारक कभी भी परेशान न करें या पूर्ण मौन को नहीं तोड़ते।</string>
+    <string name="svc_reminder_dnd_label_quiet">शांत घंटों और पूर्ण मौन को तोड़ें</string>
+    <string name="svc_reminder_dnd_label_total">संपूर्ण मौन को तोड़ो</string>
+    <string name="svc_reminder_dnd_help">डिस्टर्ब नॉट एक्सेस की आवश्यकता है और टोटल साइलेंस उत्तर हां पर सेट है। रिंग समाप्त होने पर सामान्य फ़िल्टर बहाल हो जाता है।</string>
 </resources>

@@ -307,6 +307,11 @@
     <string name="share_play">Toista</string>
     <string name="svc_reminder_rings">Soi %1$s s</string>
     <string name="svc_reminder_every">%1$d min välein</string>
-    <string name="svc_reminder_dnd">Läpäisee Älä häiritse ja hiljaiset tunnit</string>
+    <string name="svc_reminder_dnd">Murtaa hiljaisten tuntien ja täydellisen hiljaisuuden (tarvitsee Älä häiritse -käyttöoikeuden)</string>
     <string name="svc_reminder_stream_full">Toistetaan herätyskanavalla puhelimen suurimmalla äänenvoimakkuudella.</string>
+    <string name="svc_reminder_quiet_only">Kiireellinen sallii sen vain ohittaa sovelluksen hiljaiset tunnit, kun kiireellinen sallitaan.</string>
+    <string name="svc_reminder_non_insistent">Hellävaraiset ja normaalit muistutukset eivät koskaan riko Älä häiritse -tilaa tai Täydellistä hiljaisuutta.</string>
+    <string name="svc_reminder_dnd_label_quiet">Murtaudu läpi hiljaisista tunteista ja täydellisestä hiljaisuudesta</string>
+    <string name="svc_reminder_dnd_label_total">Murtaudu läpi täydellisen hiljaisuuden</string>
+    <string name="svc_reminder_dnd_help">Tarvitsee Älä häiritse -käyttöoikeuden ja Täydellinen hiljaisuus -vastauksen arvoksi on asetettu Kyllä. Normaali suodatin palautuu, kun rengas loppuu.</string>
 </resources>

@@ -70,4 +70,14 @@
     <string name="person_gift_hint">ספר על גידול עשבי תיבול, או שובר למרכז הגן</string>
     <string name="person_gift_occasion">בשביל מה</string>
     <string name="person_gift_occasion_hint">יום הולדת, חג המולד, רק בגלל</string>
+    <string name="people_channel_name">אנשים</string>
+    <string name="people_reminder_today">%1$s: %2$s היום</string>
+    <string name="people_reminder_on">%1$s: %2$s ב-%3$s %4$s</string>
+    <string name="people_reminder_missed">בזמן שהטלפון היה כבוי.</string>
+    <string name="people_reminder_upcoming">תאריך חשוב בפתח.</string>
+    <string name="people_reminder_today_line">זה היום.</string>
+    <string name="people_reminder_tomorrow">זה מחר.</string>
+    <string name="people_reminder_in_days">בעוד %1$d ימים.</string>
+    <string name="people_reminder_gifts">רעיונות למתנות: %1$s</string>
+    <string name="people_reminder_no_gifts">עדיין אין רעיונות למתנות. הקש כדי להוסיף אחד.</string>
 </resources>

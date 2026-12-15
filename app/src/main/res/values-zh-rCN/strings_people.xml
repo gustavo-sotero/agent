@@ -70,4 +70,14 @@
     <string name="person_gift_hint">一本关于种植药草的书，或者一张花园中心的优惠券</string>
     <string name="person_gift_occasion">为了什么</string>
     <string name="person_gift_occasion_hint">生日、圣诞节，只是因为</string>
+    <string name="people_channel_name">人们</string>
+    <string name="people_reminder_today">%1$s：今天 %2$s</string>
+    <string name="people_reminder_on">%1$s：%3$s %4$s 上的 %2$s</string>
+    <string name="people_reminder_missed">就在电话关机的时候。</string>
+    <string name="people_reminder_upcoming">一个重要的日子即将到来。</string>
+    <string name="people_reminder_today_line">就在今天。</string>
+    <string name="people_reminder_tomorrow">明天了。</string>
+    <string name="people_reminder_in_days">在%1$d的日子里。</string>
+    <string name="people_reminder_gifts">礼物创意：%1$s</string>
+    <string name="people_reminder_no_gifts">还没有礼物创意。点击即可添加一个。</string>
 </resources>

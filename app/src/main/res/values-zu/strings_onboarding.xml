@@ -18,7 +18,7 @@
     <string name="onb_nice_to_meet_named">Ngiyajabula ukukuhlangana, %1$s. Ngingu-%2$s.</string>
     <string name="onb_nice_to_meet">Ngiyajabula ukukuhlangana, %1$s.</string>
     <string name="onb_style_eyebrow">Yenze ibe yakho</string>
-    <string name="onb_style_title">Khetha umbala wakho nomngani wakho</string>
+    <string name="onb_style_title">Khetha umbala wakho kanye ne-mascot yakho</string>
     <string name="onb_looks_good">Kubukeka kahle</string>
     <string name="onb_preview_status">Iyaphequlula · abasizi aba-2</string>
     <string name="onb_preview_user_msg">Ngifunele ikhefi elithulile eduze nomsebenzi</string>
@@ -27,7 +27,7 @@
     <string name="onb_hold_to_approve">Bamba ukuvuma</string>
     <string name="onb_your_colour">UMBALA WAKHO</string>
     <string name="onb_selected">%1$s, ikhethiwe</string>
-    <string name="onb_your_sidekick">UMNGANI WAKHO</string>
+    <string name="onb_your_sidekick">UMASCOT WAKHO</string>
     <string name="onb_power_eyebrow">Amandla</string>
     <string name="onb_power_title">Ufuna ukunika amandla kanjani i-agent yakho?</string>
     <string name="onb_power_line">I-agent yakho icabanga nge-Ai osuvele uyikhokhela. Ungashintsha noma nini.</string>
@@ -156,7 +156,7 @@
     <string name="settings_not_set">Akusethiwe</string>
     <string name="settings_pin_home">Faka i-%1$s esikrinini sakho sasekhaya</string>
     <string name="settings_pin_home_sub">Isithonjana esinegama nobuso be-%1$s</string>
-    <string name="settings_style">Umbala nomngani</string>
+    <string name="settings_style">Umbala kanye nemascot</string>
     <string name="settings_language">Ulimi</string>
     <string name="settings_language_phone">Ulimi lwefoni</string>
     <string name="settings_language_machine">Ihunyushwe umshini, siza ukuyithuthukisa ku-GitHub</string>
@@ -232,7 +232,7 @@
     <string name="rel_calendar_on">Isexwayiso ngaphambi kwemihlangano, izinto ezizokwenziwa ngemva</string>
     <string name="rel_calendar_off">Akuphoqelekile: thepha ukuthola izexwayiso zemihlangano nezinto ezizokwenziwa</string>
     <string name="rel_quiet_hours">Amahora okuthula</string>
-    <string name="rel_quiet_body">I-agent yakho ngeke ilethe lutho yodwa kula mahora. Izikhumbuzo owazibekele isikhathi ziyashaya.</string>
+    <string name="rel_quiet_body">Phakathi nalawa mahora uhlelo lokusebenza lubamba izikhumbuzi, ukuvuka, imikhuba, ukuhlola ibhokisi lokungenayo, imiphumela yomjikelezo nezaziso zombukeli. Ku-Vumela ngokuphuthumayo, izinto eziphuthumayo zisahamba; kuThula konke okuhlanganisa nokuphuthumayo, balinde kuphele iwindi. I-Android Ungaphazamisi kanye nokuthula okuphelele kuyizilungiselelo ezihlukene.</string>
     <string name="rel_off">Kuvaliwe</string>
     <string name="rel_quiet_range">%1$s kuya ku-%2$s</string>
     <string name="rel_samsung_title">Ku-Samsung, nalokhu:</string>

@@ -70,4 +70,14 @@
     <string name="person_gift_hint">En bok om att odla örter, eller en kupong till trädgårdscentret</string>
     <string name="person_gift_occasion">För vad</string>
     <string name="person_gift_occasion_hint">Födelsedag, jul, bara för att</string>
+    <string name="people_channel_name">Människor</string>
+    <string name="people_reminder_today">%1$s: %2$s idag</string>
+    <string name="people_reminder_on">%1$s: %2$s på %3$s %4$s</string>
+    <string name="people_reminder_missed">Medan telefonen var avstängd.</string>
+    <string name="people_reminder_upcoming">Ett viktigt datum är på väg.</string>
+    <string name="people_reminder_today_line">Det är idag.</string>
+    <string name="people_reminder_tomorrow">Det är imorgon.</string>
+    <string name="people_reminder_in_days">Om %1$d dagar.</string>
+    <string name="people_reminder_gifts">Presentidéer: %1$s</string>
+    <string name="people_reminder_no_gifts">Inga presentidéer än. Tryck för att lägga till en.</string>
 </resources>

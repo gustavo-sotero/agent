@@ -19,7 +19,7 @@
     <string name="main_same_as_agent">Samma som din agent</string>
     <string name="main_search_failed">Sökningen misslyckades: %1$s</string>
     <string name="main_signin_not_finished">Inloggningen blev inte klar. Tryck på Logga in för att försöka igen.</string>
-    <string name="main_style_sub">Färg och sidekick</string>
+    <string name="main_style_sub">Färg och maskot</string>
     <string name="main_style_title">Gör den till din</string>
     <string name="main_testnotify_body">Så här ser mina meddelanden ut på din telefon.</string>
     <string name="main_testnotify_title">Hör av mig</string>
@@ -134,10 +134,9 @@
     <string name="tasks_urgent">Brådskande</string>
     <string name="rel_fullscreen">Helskärmspåminnelser</string>
     <string name="rel_dnd">Åtkomst till Stör ej</string>
-    <string name="rel_dnd_lift_on">Ring även vid total tystnad</string>
-    <string name="rel_dnd_lift_off">Endast där systemet tillåter</string>
     <string name="rel_test_reminder">Testa en påminnelse nu</string>
     <string name="rel_test_task">Testpåminnelse</string>
     <string name="date_today">Idag</string>
     <string name="date_yesterday">Igår</string>
+    <string name="svc_plain_title">Agent</string>
 </resources>

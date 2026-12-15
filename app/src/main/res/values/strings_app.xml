@@ -23,7 +23,7 @@
     <string name="main_same_as_agent">Same as your agent</string>
     <string name="main_search_failed">Search failed: %1$s</string>
     <string name="main_signin_not_finished">Sign-in didn\'t finish. Tap Sign in to try again.</string>
-    <string name="main_style_sub">Colour and sidekick</string>
+    <string name="main_style_sub">Colour and mascot</string>
     <string name="main_style_title">Make it yours</string>
     <string name="main_testnotify_body">This is how my messages look on your phone.</string>
     <string name="main_testnotify_title">Checking in</string>
@@ -138,8 +138,7 @@
     <string name="tasks_urgent">Urgent</string>
     <string name="rel_fullscreen">Full-screen reminders</string>
     <string name="rel_dnd">Do Not Disturb access</string>
-    <string name="rel_dnd_lift_on">Also ring in Total silence</string>
-    <string name="rel_dnd_lift_off">Only where the system allows</string>
     <string name="rel_test_reminder">Test a reminder now</string>
     <string name="rel_test_task">Test reminder</string>
+    <string name="svc_plain_title">Agent</string>
 </resources>

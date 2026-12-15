@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Isang libro sa pagtatanim ng mga halamang gamot, o isang voucher para sa sentro ng hardin</string>
     <string name="person_gift_occasion">Para saan</string>
     <string name="person_gift_occasion_hint">Birthday, Pasko, dahil lang</string>
+    <string name="people_channel_name">Mga tao</string>
+    <string name="people_reminder_today">%1$s: %2$s ngayon</string>
+    <string name="people_reminder_on">%1$s: %2$s sa %3$s %4$s</string>
+    <string name="people_reminder_missed">Habang naka off ang phone.</string>
+    <string name="people_reminder_upcoming">Isang mahalagang petsa ang paparating.</string>
+    <string name="people_reminder_today_line">Ngayon na.</string>
+    <string name="people_reminder_tomorrow">Bukas na.</string>
+    <string name="people_reminder_in_days">Sa %1$d araw.</string>
+    <string name="people_reminder_gifts">Mga ideya sa regalo: %1$s</string>
+    <string name="people_reminder_no_gifts">Wala pang ideya sa regalo. I-tap para magdagdag ng isa.</string>
 </resources>

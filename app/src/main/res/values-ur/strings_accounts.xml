@@ -308,6 +308,11 @@
     <string name="share_play">چلائیں</string>
     <string name="svc_reminder_rings">%1$s سیکنڈ بجتا ہے</string>
     <string name="svc_reminder_every">ہر %1$d منٹ</string>
-    <string name="svc_reminder_dnd">پریشان نہ کریں اور خاموش اوقات سے گزرتا ہے</string>
+    <string name="svc_reminder_dnd">خاموشی کے اوقات اور مکمل خاموشی کا وقفہ (ڈسٹرب نہ کریں رسائی کی ضرورت ہے)</string>
     <string name="svc_reminder_stream_full">فون کی زیادہ سے زیادہ آواز پر الارم اسٹریم پر چلتا ہے۔</string>
+    <string name="svc_reminder_quiet_only">ارجنٹ صرف اسے ایپ کے پرسکون اوقات گزارنے دیتا ہے، جب فوری طور پر اجازت دی جاتی ہے۔</string>
+    <string name="svc_reminder_non_insistent">نرم اور عام یاددہانی کبھی بھی ڈسٹرب نہ کریں یا مکمل خاموشی کو نہیں توڑتی ہیں۔</string>
+    <string name="svc_reminder_dnd_label_quiet">خاموش گھنٹوں اور مکمل خاموشی کو توڑیں۔</string>
+    <string name="svc_reminder_dnd_label_total">مکمل خاموشی کو توڑ دو</string>
+    <string name="svc_reminder_dnd_help">ڈسٹرب نہ کریں رسائی کی ضرورت ہے اور مکمل خاموشی کا جواب ہاں پر سیٹ ہے۔ انگوٹھی ختم ہونے پر نارمل فلٹر بحال ہو جاتا ہے۔</string>
 </resources>

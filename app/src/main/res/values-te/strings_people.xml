@@ -70,4 +70,14 @@
     <string name="person_gift_hint">పెరుగుతున్న మూలికలపై పుస్తకం లేదా తోట కేంద్రం కోసం వోచర్</string>
     <string name="person_gift_occasion">దేనికి</string>
     <string name="person_gift_occasion_hint">పుట్టినరోజు, క్రిస్మస్, కేవలం ఎందుకంటే</string>
+    <string name="people_channel_name">ప్రజలు</string>
+    <string name="people_reminder_today">%1$s: %2$s నేడు</string>
+    <string name="people_reminder_on">%1$s: %2$s %3$s %4$sలో</string>
+    <string name="people_reminder_missed">ఫోన్ ఆఫ్‌లో ఉండగా.</string>
+    <string name="people_reminder_upcoming">ఒక ముఖ్యమైన తేదీ రాబోతోంది.</string>
+    <string name="people_reminder_today_line">ఇది ఈరోజు.</string>
+    <string name="people_reminder_tomorrow">ఇది రేపు.</string>
+    <string name="people_reminder_in_days">%1$d రోజుల్లో.</string>
+    <string name="people_reminder_gifts">బహుమతి ఆలోచనలు: %1$s</string>
+    <string name="people_reminder_no_gifts">ఇంకా బహుమతి ఆలోచనలు లేవు. ఒకదాన్ని జోడించడానికి నొక్కండి.</string>
 </resources>

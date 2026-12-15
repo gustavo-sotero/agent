@@ -20,7 +20,7 @@
     <string name="main_same_as_agent">Hetzelfde als je agent</string>
     <string name="main_search_failed">Zoeken mislukt: %1$s</string>
     <string name="main_signin_not_finished">Inloggen is niet voltooid. Tik op Inloggen om het opnieuw te proberen.</string>
-    <string name="main_style_sub">Kleur en maatje</string>
+    <string name="main_style_sub">Kleur en mascotte</string>
     <string name="main_style_title">Maak het jouw eigen</string>
     <string name="main_testnotify_body">Zo zien mijn berichten eruit op je telefoon.</string>
     <string name="main_testnotify_title">Even testen</string>
@@ -135,10 +135,9 @@
     <string name="tasks_urgent">Dringend</string>
     <string name="rel_fullscreen">Herinneringen op volledig scherm</string>
     <string name="rel_dnd">Toegang tot Niet storen</string>
-    <string name="rel_dnd_lift_on">Ook bellen bij volledige stilte</string>
-    <string name="rel_dnd_lift_off">Alleen waar het systeem het toestaat</string>
     <string name="rel_test_reminder">Nu een herinnering testen</string>
     <string name="rel_test_task">Testherinnering</string>
     <string name="date_today">Vandaag</string>
     <string name="date_yesterday">Gisteren</string>
+    <string name="svc_plain_title">Agent</string>
 </resources>

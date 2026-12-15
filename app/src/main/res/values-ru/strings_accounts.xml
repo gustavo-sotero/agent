@@ -330,6 +330,11 @@
     <string name="share_play">Воспроизвести</string>
     <string name="svc_reminder_rings">Звонит %1$s с</string>
     <string name="svc_reminder_every">каждые %1$d мин</string>
-    <string name="svc_reminder_dnd">Пробивается через «Не беспокоить» и тихие часы</string>
+    <string name="svc_reminder_dnd">Нарушает тихие часы и полную тишину (требуется доступ «Не беспокоить»)</string>
     <string name="svc_reminder_stream_full">Звучит в канале будильника на максимальной громкости телефона.</string>
+    <string name="svc_reminder_quiet_only">Срочный режим позволяет пройти только в часы тишины приложения, когда разрешена срочная связь.</string>
+    <string name="svc_reminder_non_insistent">Мягкие и обычные напоминания никогда не нарушают режим «Не беспокоить» или полную тишину.</string>
+    <string name="svc_reminder_dnd_label_quiet">Прорывайтесь сквозь тихие часы и полную тишину</string>
+    <string name="svc_reminder_dnd_label_total">Прорваться сквозь полную тишину</string>
+    <string name="svc_reminder_dnd_help">Требуется доступ к режиму «Не беспокоить», а для ответа «Полная тишина» установлено значение «Да». Нормальный фильтр восстанавливается, когда кольцо заканчивается.</string>
 </resources>

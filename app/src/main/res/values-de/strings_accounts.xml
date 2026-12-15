@@ -308,6 +308,11 @@
     <string name="share_play">Abspielen</string>
     <string name="svc_reminder_rings">Klingelt %1$s s</string>
     <string name="svc_reminder_every">alle %1$d Min.</string>
-    <string name="svc_reminder_dnd">Dringt durch Nicht stören und Ruhezeiten</string>
+    <string name="svc_reminder_dnd">Durchbricht ruhige Stunden und völlige Stille (erfordert „Bitte nicht stören“-Zugang)</string>
     <string name="svc_reminder_stream_full">Wird über den Wecker-Kanal mit der maximalen Lautstärke des Telefons abgespielt.</string>
+    <string name="svc_reminder_quiet_only">„Dringend“ lässt es nur in den Ruhezeiten der App passieren, wenn „Dringend“ durchgelassen wird.</string>
+    <string name="svc_reminder_non_insistent">Sanfte und normale Erinnerungen unterbrechen niemals „Bitte nicht stören“ oder „Völlige Stille“.</string>
+    <string name="svc_reminder_dnd_label_quiet">Durchbrechen Sie ruhige Stunden und völlige Stille</string>
+    <string name="svc_reminder_dnd_label_total">Durchbrechen Sie die völlige Stille</string>
+    <string name="svc_reminder_dnd_help">Benötigt Zugriff auf „Bitte nicht stören“ und die Antwort „Totale Stille“ ist auf „Ja“ eingestellt. Der normale Filter wird wiederhergestellt, wenn der Ring endet.</string>
 </resources>

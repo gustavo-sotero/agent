@@ -19,7 +19,7 @@
     <string name="main_same_as_agent">Samme som din agent</string>
     <string name="main_search_failed">Søgningen mislykkedes: %1$s</string>
     <string name="main_signin_not_finished">Login blev ikke færdigt. Tryk på Log ind for at prøve igen.</string>
-    <string name="main_style_sub">Farve og sidekick</string>
+    <string name="main_style_sub">Farve og maskot</string>
     <string name="main_style_title">Gør den til din egen</string>
     <string name="main_testnotify_body">Sådan ser mine beskeder ud på din telefon.</string>
     <string name="main_testnotify_title">Lige en hilsen</string>
@@ -134,10 +134,9 @@
     <string name="tasks_urgent">Haster</string>
     <string name="rel_fullscreen">Fuldskærms-påmindelser</string>
     <string name="rel_dnd">Adgang til Forstyr ikke</string>
-    <string name="rel_dnd_lift_on">Ring også i total stilhed</string>
-    <string name="rel_dnd_lift_off">Kun hvor systemet tillader det</string>
     <string name="rel_test_reminder">Test en påmindelse nu</string>
     <string name="rel_test_task">Testpåmindelse</string>
     <string name="date_today">I dag</string>
     <string name="date_yesterday">I går</string>
+    <string name="svc_plain_title">Agent</string>
 </resources>

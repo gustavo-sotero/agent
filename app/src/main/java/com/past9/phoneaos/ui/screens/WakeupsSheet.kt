@@ -34,7 +34,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * Settings > Wake-ups: what this phone needs so a wake-up rings through everything (each with the tap that fixes
+ * Settings > Wake-ups: what this phone needs so a wake-up can show as a full-screen notification (each with the tap that fixes
  * it), whether the wake channel to the computer is open, a test per severity that rings this phone for real, and the
  * wake-ups the person set themselves — listed, created and cancelled here on the existing exact-alarm registry
  * (W3: no new permission, no new scheduler).

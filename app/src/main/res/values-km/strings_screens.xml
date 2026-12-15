@@ -628,4 +628,28 @@
     <string name="focus_empty_line">Start a block and it will show up here.</string>
 
     <string name="approval_asked_at">You asked for this at %1$s: \"%2$s\"</string>
+    <string name="screen_channel_name">អេក្រង់ផ្ទៃខាងក្រោយ</string>
+    <string name="screen_setup_title">អេក្រង់ផ្ទៃខាងក្រោយត្រូវការការដំឡើង</string>
+    <string name="screen_setup_notice_body">%1$s ចង់ប្រើកម្មវិធីមួយក្នុងផ្ទៃខាងក្រោយ។ ប៉ះសម្រាប់ជំហាន។</string>
+    <string name="screen_default_agent">ភ្នាក់ងាររបស់អ្នក។</string>
+    <string name="screen_unknown_app">កម្មវិធីមួយ។</string>
+    <string name="screen_working">ធ្វើការ</string>
+    <string name="screen_using_title">%1$s កំពុងប្រើ %2$s នៅផ្ទៃខាងក្រោយ</string>
+    <string name="screen_stopped_title">អេក្រង់ផ្ទៃខាងក្រោយបានឈប់</string>
+    <string name="screen_taken_over_title">អ្នកមានវា។</string>
+    <string name="screen_stopped_text">%1$s មិន​អាច​ធ្វើ​អ្វី​បាន​ទៀត​នៅ​ទីនោះ​រហូត​ទាល់​តែ​អ្នក​អនុញ្ញាត</string>
+    <string name="screen_tap_watch">ប៉ះដើម្បីមើល ឬកាន់កាប់</string>
+    <string name="screen_action_allow">អនុញ្ញាតម្តងទៀត</string>
+    <string name="screen_action_stop">ឈប់</string>
+    <string name="screen_action_give">ប្រគល់ឱ្យភ្នាក់ងារវិញ។</string>
+    <string name="screen_action_take">កាន់កាប់</string>
+    <string name="screen_action_watch">មើល</string>
+    <string name="screen_reason_shizuku_not_allowed">Shizuku មិនទាន់ត្រូវបានអនុញ្ញាតសម្រាប់កម្មវិធីនេះនៅឡើយទេ</string>
+    <string name="screen_reason_shizuku_not_started">Shizuku ត្រូវបានដំឡើងប៉ុន្តែមិនបានចាប់ផ្តើមទេ (វាឈប់នៅពេលទូរស័ព្ទចាប់ផ្តើមឡើងវិញ)</string>
+    <string name="screen_reason_not_set_up">វាមិនទាន់ត្រូវបានដំឡើងនៅលើទូរសព្ទនេះនៅឡើយទេ</string>
+    <string name="android_intent_open_title">ប៉ះដើម្បីបើក %1$s</string>
+    <string name="android_intent_open_fallback">វា។</string>
+    <string name="places_action_help_remind">ផ្ញើតែការជូនដំណឹងនៅពេលដែលអ្នកមកដល់ ឬចាកចេញ។ វា​មិន​បង្កើត​កិច្ចការ ឬ​ការ​ភ្ញាក់​ឡើង​ទេ។</string>
+    <string name="places_action_help_task">បង្កើត​កិច្ចការ​ដែល​ត្រូវ​កំណត់​នៅ​ពេល​នោះ ច្រើន​បំផុត​ម្តង​ក្នុង​មួយ​ថ្ងៃ។</string>
+    <string name="places_action_help_wake">កំណត់ពេលភ្ញាក់នៅពេលនោះ។</string>
 </resources>

@@ -316,6 +316,11 @@
     <string name="share_play">இயக்கு</string>
     <string name="svc_reminder_rings">%1$s விநாடிகள் ஒலிக்கும்</string>
     <string name="svc_reminder_every">ஒவ்வொரு %1$d நிமிடமும்</string>
-    <string name="svc_reminder_dnd">தொந்தரவு செய்யாதே மற்றும் அமைதி நேரங்களைக் கடக்கும்</string>
+    <string name="svc_reminder_dnd">அமைதியான நேரங்கள் மற்றும் முழு மௌனத்தை உடைக்கிறது (அணுகல் தொந்தரவு செய்ய வேண்டாம்)</string>
     <string name="svc_reminder_stream_full">மொபைலின் அதிகபட்ச ஒலியளவில் அலாரம் ஸ்ட்ரீமில் இயங்கும்.</string>
+    <string name="svc_reminder_quiet_only">அவசரமானது, அவசரமானது அனுமதிக்கப்படும்போது, பயன்பாட்டின் அமைதியான நேரத்தை மட்டுமே கடக்க அனுமதிக்கிறது.</string>
+    <string name="svc_reminder_non_insistent">மென்மையான மற்றும் இயல்பான நினைவூட்டல்கள் ஒருபோதும் தொந்தரவு செய்யாதே அல்லது முழு அமைதியை உடைக்காது.</string>
+    <string name="svc_reminder_dnd_label_quiet">அமைதியான நேரங்கள் மற்றும் முழு அமைதியைக் கடந்து செல்லுங்கள்</string>
+    <string name="svc_reminder_dnd_label_total">மொத்த மௌனத்தை உடைக்கவும்</string>
+    <string name="svc_reminder_dnd_help">நீட்ஸ் டோன்ட் டிஸ்டர்ப் அணுகல் மற்றும் மொத்த அமைதிக்கான பதில் ஆம் என அமைக்கப்பட்டது. வளையம் முடிந்ததும் சாதாரண வடிகட்டி மீட்டமைக்கப்படும்.</string>
 </resources>

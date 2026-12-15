@@ -16,7 +16,7 @@ class ProactiveTest {
     private val quiet = QuietHours(LocalTime.of(23, 0), LocalTime.of(7, 0))
 
     /** Fakes for everything the engine touches. */
-    private class Rig(var quiet: QuietHours = QuietHours(LocalTime.of(23, 0), LocalTime.of(7, 0))) {
+    private class Rig(var quiet: QuietState = QuietState(QuietHours(LocalTime.of(23, 0), LocalTime.of(7, 0)))) {
         val wakes = linkedMapOf<Long, Wake>(); var nextId = 1L
         val probeResults = mutableMapOf<String, Probe>()   // by reason
         val agentPrompts = mutableListOf<String>()
@@ -145,6 +145,15 @@ class ProactiveTest {
         assertEquals(ms(at(23, 40)), r.engine.rearm(at(23, 30)))
         assertEquals(listOf("Flight check-in closes"), r.engine.fire(at(23, 40)).ran.map { it.reason })
         assertEquals(1, r.wakes.size)
+        assertEquals(1, r.engine.fire(at(7, 0, 20)).ran.size)
+    }
+
+    @Test fun silenceEverythingModeHoldsBackUrgentWakesToo() = runBlocking {
+        val r = Rig(QuietState(hours = quiet, mode = QuietMode.ALL))
+        r.engine.schedule(wake("Flight check-in closes", at(23, 40), urgent = true), ms(at(20)))
+        assertEquals("urgent waits for the end of the window", ms(at(7, 0, 20)), r.engine.rearm(at(20)))
+        assertTrue(r.engine.fire(at(23, 40)).ran.isEmpty())
+        assertTrue(r.agentPrompts.isEmpty())
         assertEquals(1, r.engine.fire(at(7, 0, 20)).ran.size)
     }
 

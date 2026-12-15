@@ -70,4 +70,14 @@
     <string name="person_gift_hint">Buka e e buang ka go jala ditlhatshana, kgotsa boutšhara ya lefelo la tshingwana</string>
     <string name="person_gift_occasion">Go dira eng</string>
     <string name="person_gift_occasion_hint">Letsatsi la matsalo, Keresemose, fela ka gonne</string>
+    <string name="people_channel_name">Batho</string>
+    <string name="people_reminder_today">%1$s: %2$s gompieno</string>
+    <string name="people_reminder_on">%1$s: %2$s mo %3$s %4$s</string>
+    <string name="people_reminder_missed">Fa mogala o ntse o timilwe.</string>
+    <string name="people_reminder_upcoming">Letlha la botlhokwa le a tla.</string>
+    <string name="people_reminder_today_line">Ke gompieno.</string>
+    <string name="people_reminder_tomorrow">Ke kamoso.</string>
+    <string name="people_reminder_in_days">Mo malatsing a %1$d.</string>
+    <string name="people_reminder_gifts">Dikakanyo tsa dimpho: %1$s</string>
+    <string name="people_reminder_no_gifts">Ga go ise go nne le dikakanyo tsa dimpho. Konya go tsenya e le nngwe.</string>
 </resources>
