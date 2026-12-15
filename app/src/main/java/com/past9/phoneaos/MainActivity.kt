@@ -1437,8 +1437,8 @@ class MainActivity : ComponentActivity() {
                                 com.past9.phoneaos.ui.screens.TaskFocus.open(com.past9.phoneaos.ui.screens.NeedTarget.Task(t.id, t.owner != "user"))
                                 nav.navigate("tasks") { launchSingleTop = true }
                             },
-                            // Habits have no reached row of their own: the screen they live on is the honest target.
-                            onOpenHabit = { nav.navigate(Routes.Habits) { launchSingleTop = true } },
+                            // Opens that habit's own detail sheet; the Habits route falls back to the list if it is gone.
+                            onOpenHabit = { h -> nav.navigate(Routes.habitsWith(h.id)) { launchSingleTop = true } },
                             onNewTask = { d ->
                                 com.past9.phoneaos.capture.CaptureNav.ask(dueAt = d.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
                             },
@@ -1562,12 +1562,19 @@ class MainActivity : ComponentActivity() {
                 }
                 // Habits: small regular things. The drawer row, the Home digest and the reminders are the surfaces;
                 // a target habit counts on its card, so the screen and the notification never drift.
-                composable(Routes.Habits) {
+                composable(Routes.HabitsPattern, arguments = listOf(
+                    androidx.navigation.navArgument("habitId") {
+                        type = androidx.navigation.NavType.LongType
+                        defaultValue = -1L
+                    },
+                )) { habitEntry ->
                     val habitsFlow = remember(dataDb) { dataDb.habits().flow() }
                     var habitsRetry by rememberSaveable { mutableIntStateOf(0) }
                     val habitsLoad = com.past9.phoneaos.ui.rememberFlowLoad(habitsFlow, habitsRetry)
+                    val routeHabits = (habitsLoad as? com.past9.phoneaos.ui.FlowLoad.Ready)?.value ?: habits
                     HabitsScreen(
-                        habits = habits,
+                        habits = routeHabits,
+                        initialHabitId = habitEntry.arguments?.getLong("habitId")?.takeIf { it >= 0L },
                         marks = habitMarks,
                         weekStart = g.settings.habitWeekStart(),
                         quiet = com.past9.phoneaos.triggers.Wakes.state(this@MainActivity),

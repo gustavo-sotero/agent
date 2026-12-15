@@ -4,6 +4,9 @@ package com.past9.phoneaos.ui
 object Routes {
     const val Focus = "focus"
     const val Habits = "habits"
+    /** Habits with an optional detail target: "habits" still resolves with habitId -1. */
+    const val HabitsPattern = "habits?habitId={habitId}"
+    fun habitsWith(id: Long) = "habits?habitId=$id"
     const val Inbox = "inbox"
     const val Tasks = "tasks"
     const val Calendar = "calendar"

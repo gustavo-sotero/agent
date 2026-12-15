@@ -32,7 +32,7 @@ class PlanWiringGuardTest {
 
     /** Step 21: the calendar's habit row opens Habits, and "Plan this day" plans the day it was asked about. */
     @Test fun theCalendarOpensHabitsAndPlansTheChosenDay() {
-        assertTrue(line("onOpenHabit =").contains("Routes.Habits"))
+        assertTrue(line("onOpenHabit =").contains("Routes.habitsWith("))
         val wiring = line("onPlanDay =")
         assertTrue("the day tapped must reach the plan sheet, not today: $wiring", wiring.contains("openPlan(d)"))
     }

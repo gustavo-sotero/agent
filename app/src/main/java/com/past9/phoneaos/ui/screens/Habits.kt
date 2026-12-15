@@ -104,6 +104,8 @@ fun HabitsScreen(
     loading: Boolean = false,
     error: String? = null,
     onRetry: () -> Unit = {},
+    /** A habit opened from another screen (the calendar): its detail sheet opens once the list is ready. */
+    initialHabitId: Long? = null,
 ) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
     // C.12: a rotation used to close every sheet and take the draft with it. Only who was open is kept here — the new
@@ -113,6 +115,14 @@ fun HabitsScreen(
     var templateIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var detailId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var consumedInitial by rememberSaveable { mutableStateOf(false) }
+    // Consume the deep-link argument once: a dismissed detail must not reopen after rotation, and an id that no
+    // longer exists (deleted habit) safely leaves the normal list on screen.
+    LaunchedEffect(initialHabitId, loading, error) {
+        if (initialHabitId == null || consumedInitial || loading || error != null) return@LaunchedEffect
+        consumedInitial = true
+        if (habits.any { it.id == initialHabitId }) detailId = initialHabitId
+    }
     val editing = editingId?.let { id -> habits.firstOrNull { it.id == id } }
     val detail = detailId?.let { id -> habits.firstOrNull { it.id == id } }
     val active = habits.filter { it.active }
