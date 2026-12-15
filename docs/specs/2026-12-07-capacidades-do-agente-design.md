@@ -3,6 +3,11 @@
 > **Status:** proposta consolidada para revisão. **Nada implementado.**
 > **Escopo:** tudo o que foi discutido nas sessões de 2026-12-06/07 — a análise do OpenBot, a comparação com os
 > agentes do mercado, o desenho do servidor pessoal na VPS e o alinhamento com o sistema de casa/família.
+> **Revisão 2 (2026-12-15):** incorpora as 10 capacidades de presença e servidor pessoal analisadas em
+> 2026-12-15 (identidade postal, navegador remoto com takeover, cofre de ação, hub OAuth/MCP, salas de projeto,
+> sentinelas de tópico, biblioteca indexada, guardião de recibos/assinaturas, briefing de reuniões e política de
+> autonomia). O **escopo do app** e a pré-implementação reutilizável ficam aqui; o **contrato e a implementação
+> real** no servidor ficam em `docs/specs/2026-12-07-servidor-pessoal-vps.md` (§17 e fases F7–F12).
 > **Fora de escopo:** implementar qualquer coisa; redefinir o sistema de casa (canônico em
 > `docs/specs/2026-11-28-familia-e-contador-design.md`).
 > **Regra da sessão:** análise e documentação; código, serviço ou artefato executável só com pedido explícito.
@@ -66,6 +71,12 @@ serviço nosso no meio. A VPS não muda o posicionamento: ela o completa.
 | D20 | Offline e controle | Toda capacidade do servidor tem desligamento e equivalente local; o app continua funcionando sem VPS |
 | D21 | Observabilidade | Logs JSON, `/metrics`, `audit` e `usage` desde a primeira fase |
 | D22 | Pontos em aberto | Ficam listados no §14; nada fechado por suposição silenciosa |
+| D23 | Presença e identidade | A VPS pode dar ao agente endereço próprio, navegador persistente e arquivo, sempre opt-in; o celular continua cérebro padrão e raiz de confiança (D2/D3) |
+| D24 | Identidade postal | `agente@seudominio` com aliases; só endereço verificado do dono instrui; mensagem de terceiro é dado não confiável; saída por política/aprovação |
+| D25 | Política de autonomia | Regra de permitir/perguntar/negar, teto de gasto e freio de mão avaliados fora do modelo (no servidor quando a ação é do servidor; no app quando local); o modelo nunca aprova a si mesmo; padrão negar |
+| D26 | Navegador remoto e cofre de ação | Navegador remoto é backend opcional do `BrowserEngine`; segredo entra por formulário privado no celular/TOTP e nunca aparece no prompt, transcript, card ou log; sessão de site é cifrada e revogável |
+| D27 | Dono dos dados novos | Servidor é dono de e-mail, biblioteca/índice, sessões de navegador, estado de sentinelas, recibos/assinaturas/obrigações, salas, transcrições e segredos cifrados; app continua dono de tarefas, memória pessoal, política (fonte) e aprovações; troca só por handoff/comando, sem replicação bidirecional |
+| D28 | Pré-implementação do app | Cada capacidade nova tem escopo, tools, telas, dados e fallback local definidos no §6.1; o app funciona sem VPS (feature desligada/oculta) e atualiza `AppKnowledge`/`SettingsGuide` no mesmo commit da tool/tela nova |
 
 ---
 
@@ -222,6 +233,139 @@ preço depende do celular acordado.
 **O que ela não resolve:** sensores do celular (tela, apps, câmera, localização), latência do dia a dia e o
 julgamento pessoal — por isso o cérebro continua no telefone por padrão.
 
+### 6.1 Capacidades novas (revisão 2) — escopo fechado no app
+
+Cada capacidade abaixo tem **escopo do app fechado** (tools, telas, dados, aceite e fallback local). "Pré-implementação"
+é o que já existe no app e será reaproveitado; a implementação real no app entra na Trilha A6/A7 (§9.1) e a
+implementação no servidor está na spec da VPS (§17, fases F7–F12). Nenhuma ferramenta/tela abaixo existe ainda.
+
+#### 6.1.1 Identidade postal e presença em threads
+- **Tools (app):** `mail_identity_get`, `mail_identity_set`, `mail_thread_list`, `mail_thread_get`, `mail_reply_draft`,
+  além de `mail_send`/`mail_inbox` já propostos no §15.1. Enviar/responder é sempre um rascunho que passa por política/aprovação.
+- **UI/Settings:** tela em Settings → Servidor → Identidade postal (endereço, aliases por contexto, donos verificados,
+  limite diário, ligar/desligar); cards de rascunho/aprovação fora do chat; lista de threads com o agente.
+- **Pré-implementação:** motor de e-mail Composio, `request_approval`, `people/`, `inbox/` e `cards/` atuais.
+- **Regras:** só endereço verificado do dono dá ordem; texto de terceiro é marcado como dado externo; anexo vira
+  `library_save` (#7); linha de divulgação de assistente; tarefa/memória extraídas continuam no `agent.db` (D27).
+- **Aceite do app:** identidade configurada e lida de volta; rascunho → aprovação → envio; mensagem de terceiro não
+  dispara instrução; com VPS ausente a seção aparece desabilitada e o e-mail atual continua.
+- **Contrato VPS:** §17.2 (F8).
+
+#### 6.1.2 Navegador remoto persistente com "assumir o controle"
+- **Tools (app):** `browser_open(where: phone|server)`, `browser_session_list`, `browser_session_forget`,
+  `browser_takeover_start`, `browser_takeover_stop`; o resto do contrato de snapshot/script/diff do `BrowserEngine` vale
+  nos dois backends.
+- **UI/Settings:** sheet "computador do agente" com stream de tela e entrada (modo leitura por padrão; badge de controle
+  humano no takeover); Settings → Navegador remoto (ligar/desligar, sessões por site, esquecer).
+- **Pré-implementação:** `browser/BrowserEngine.kt`, perfis e adaptação de site atuais; WebView segue o backend padrão.
+- **Regras:** segredo digitado só pelo cofre de ação (#3), nunca pelo chat; takeover exige aprovação; resultado vira
+  mídia/handoff e pode alimentar a biblioteca; site quebrado sugere revisão de skill.
+- **Aceite do app:** abrir sessão no servidor, ver frames, assumir e devolver o controle; sessão sobrevive a reinício do
+  app; "esquecer" revoga no servidor; sem VPS cai no WebView.
+- **Contrato VPS:** §17.5 (F9).
+
+#### 6.1.3 Cofre de ação
+- **Tools (app):** `vault_item_list` (só metadados), `vault_fill` (inicia pedido de preenchimento; não recebe o segredo
+  como argumento), `vault_totp` (pedido; o código nasce no celular), `vault_payment_request` (quando houver emissor).
+- **UI/Settings:** `SecureInputSheet` com biometria, consentimento por origem no primeiro uso, card de aprovação de
+  compra separado do modelo, lista de itens sem valor e revogação por item.
+- **Pré-implementação:** protocolo/biometria do `vaultgate/`, `request_approval`, PayPal atual e a aposta 5.4.
+- **Regras:** o segredo nunca passa por prompt, transcript, card, log ou ferramenta; servidor guarda cifra; compra
+  sempre aprova com valor/comerciante; sem parceiro de cartão virtual, só formulário privado + TOTP.
+- **Aceite do app:** segredo digitado no celular chega ao campo do navegador remoto sem aparecer em lugar nenhum;
+  primeiro uso por site pede consentimento; revogar item funciona; modo só-celular continua disponível.
+- **Contrato VPS:** §17.10 (F12).
+
+#### 6.1.4 Hub de conexões e MCP na VPS
+- **Tools (app):** `connection_list`, `connection_begin` (abre URL OAuth), `connection_revoke`, `mcp_client_add`,
+  `mcp_client_remove`, `mcp_client_list`, `mcp_token_create`, `mcp_token_revoke`, `mcp_token_list`.
+- **UI/Settings:** Settings → Servidor → Conexões (contas OAuth, status, revogar) e Clientes MCP (tokens por escopo,
+  último uso, revogar); Activity mostra pedidos externos e aprovações.
+- **Pré-implementação:** `tools/AppCatalog.kt`/Composio, `runtime/LocalMcpServer.kt`, `automation/` e a fila de comandos.
+- **Regras:** entrada somente leitura por padrão; escrita externa vira `command`/aprovação; token de cliente só com
+  escopo e hash; ferramentas de sistema/cofre nunca entram no catálogo remoto.
+- **Aceite do app:** concluir um OAuth pelo link; cliente MCP externo lista ferramentas permitidas e lê memória;
+  escrita enfileira aprovação; revogar token corta acesso em <1 min; MCP local atual continua.
+- **Contrato VPS:** §17.6 (F9).
+
+#### 6.1.5 Salas de projeto com equipe persistente
+- **Tools (app):** `room_create`, `room_list`, `room_get`, `room_agent_add`, `room_agent_update`, `room_message_send`,
+  `room_task_assign`, `room_pause`, `room_resume`, `room_cancel`; reaproveitam `delegate`, `agent_pin`, `ProfileCreate`,
+  `EscalationGate`.
+- **UI/Settings:** Activity → Salas (agentes, papéis, passos, custo, pausar/cancelar/perguntar); teto rígido de 3–4
+  agentes; aprovação para ampliar escopo/custo; arquivos da sala aparecem na biblioteca.
+- **Pré-implementação:** `delegate`, `agent_pin`, pins em arquivo, `EscalationGate` e `ProfileCreate`.
+- **Regras:** especialista não fala direto com o usuário; agente não amplia os próprios poderes; memória separada por
+  sala/agente; cérebro padrão continua no celular.
+- **Aceite do app:** criar sala com 3 agentes; líder delega e revisa; especialista não fala com o usuário; arquivo
+  compartilhado aparece; pausar interrompe; sem VPS, `delegate` atual continua.
+- **Contrato VPS:** §17.9 (F11).
+
+#### 6.1.6 Sentinelas de tópico com dossiê incremental
+- **Tools (app):** `watch_topic_create`, `watch_topic_list`, `watch_topic_pause`, `watch_topic_delete`,
+  `watch_topic_evidence`; `watcher_save` atual continua para o caso script.
+- **UI/Settings:** tela de acompanhamento com fontes, linha do tempo, diff e citações; cards e digest; orçamento,
+  frequência e quiet hours por sentinela.
+- **Pré-implementação:** `triggers/Watchers.kt`, `Wakes.kt`, `cards/`, `needs_you` e `Overnight`.
+- **Regras:** somente leitura; só acorda modelo com mudança relevante; citação/fonte obrigatória; "esquecer tópico"
+  apaga estado e snapshots; sem bypass de captcha/paywall.
+- **Aceite do app:** criar sentinela com 3 fontes; ruído não notifica; mudança relevante chega com evidência; pausar e
+  apagar funcionam; sem VPS, watcher local continua.
+- **Contrato VPS:** §17.7 (F10).
+
+#### 6.1.7 Biblioteca pessoal indexada e arquivista
+- **Tools (app):** `library_save`, `library_search`, `library_get`, `library_share`, `library_delete`; itens aparecem
+  como cards com trecho/fonte; vínculo com memória, `people/` e salas.
+- **UI/Settings:** "Guardar no agente" no share sheet e câmera; busca por texto e semântica; tela de uso, retenção e
+  expurgo por origem; links privados com prazo/revogação.
+- **Pré-implementação:** `run_code`/arquivos atuais, memória wiki, `media_*`, `link_share` proposto.
+- **Regras:** arquivo e índice são do servidor (D27); app guarda referência/cache; conteúdo sensível cifrado/retenção
+  curta; nunca logar conteúdo; apagar remove derivados de OCR/índice.
+- **Aceite do app:** salvar PDF/imagem/áudio do celular; OCR/indexação assíncrona; busca acha trecho; compartilhar com
+  prazo e revogar; apagar; fila offline; sem VPS, memória/arquivos atuais.
+- **Contrato VPS:** §17.3 (F8).
+
+#### 6.1.8 Guardião de recibos, assinaturas e obrigações
+- **Tools (app):** `receipt_list`, `receipt_get`, `subscription_list`, `subscription_update`, `obligation_list`,
+  `obligation_ack`, `obligation_snooze`.
+- **UI/Settings:** cards "Renovações do mês"/"O que precisa de você"; lista de assinaturas e obrigações com fonte;
+  confirmação de extração duvidosa; cancelar/contestar só por aprovação e navegador remoto.
+- **Pré-implementação:** `needs_you`, `triggers/` (lembretes), `mail_*` (#6.1.1), biblioteca (#6.1.7), `request_approval`.
+- **Regras:** sem conexão bancária; leitura por padrão; extração sempre com fonte/confiança; nenhum lançamento silencioso;
+  dados financeiros cifrados e com retenção própria.
+- **Aceite do app:** encaminhar recibo → campos com fonte; ambíguo pergunta; previsão mensal; vencimento vira lembrete;
+  cancelar só com aprovação; sem VPS, cadastro manual de recibo/assinatura.
+- **Contrato VPS:** §17.4 (F8).
+
+#### 6.1.9 Briefing e pós-briefing de reuniões e conversas
+- **Tools (app):** `meeting_brief_prepare`, `meeting_notes_upload`, `meeting_get`, `meeting_followup_draft`; entrada por
+  calendário/Composio e share sheet (áudio/notas); sem bot entrando em chamada.
+- **UI/Settings:** card de preparo antes do evento (pessoas, threads, documentos, tarefas abertas, achados de sentinelas);
+  ata pesquisável depois; sugestões de tarefas/memória (não cria em silêncio); consentimento, indicador e retenção.
+- **Pré-implementação:** `calendar/CalendarPlan`, Composio, `people/`, `tasks/`, memória, `media_*` e fila de jobs.
+- **Regras:** só processa áudio/notas fornecidos pelo usuário com consentimento; transcrição/ata fica no servidor com TTL
+  curto; follow-up só rascunho; redigir tópico sensível antes do modelo; nunca entrar em chamada de vídeo.
+- **Aceite do app:** evento gera card com citações; áudio enviado volta com transcrição/decisões; tarefas sugeridas e não
+  silenciosas; apagar transcrição; sem VPS, transcrição curta local.
+- **Contrato VPS:** §17.8 (F10).
+
+#### 6.1.10 Política de autonomia, aprovações assíncronas e freio de mão
+- **Tools (app):** `policy_get`, `policy_set`, `approval_list`, `approval_respond`, `agent_pause`, `agent_resume`,
+  `activity_report`.
+- **UI/Settings:** Settings → Autonomia e segurança (permitir/perguntar/negar por ferramenta/ação, tetos de dinheiro/
+  tokens/mensagens/jobs, quiet hours, prazo e padrão da aprovação, pausa global/por agente/rotina); cards de aprovação e
+  link assinado de uso único; Activity com ações/custos/saídas; biometria para alto risco.
+- **Pré-implementação:** `request_approval`, `EscalationGate`, `automation/`, `Routines.kt`, `AgentLog`, comandos Fase B.
+- **Regras:** a regra nasce no app e é espelhada na VPS (D25); o modelo nunca aprova a si mesmo; padrão negar; aprovação
+  não carrega segredo; o servidor aplica a política independentemente do prompt; ações locais respeitam a política local
+  offline.
+- **Aceite do app:** prompt malicioso não fura regra; aprovação expirada nega; link funciona uma vez; pausa global para
+  fila/jobs/monitores/saída; relatório lista ações e custos; `request_approval` atual continua sem VPS.
+- **Contrato VPS:** §17.1 (F7).
+
+O mapa de tabelas, endpoints, jobs e aceite de cada uma está na spec da VPS, §17; a ordem de execução é F1 → F2 → F7 →
+F3/F4 → F8 → F9 → F10 → F11 → F12 (com F5/F6 conforme necessidade).
+
 ---
 
 ## 7. Arquitetura alvo
@@ -266,6 +410,17 @@ julgamento pessoal — por isso o cérebro continua no telefone por padrão.
 5. **Monitor** — script/HTTP/Playwright no servidor, estado persistido, só acorda o modelo quando `fire: true`.
 6. **Casa** — chat familiar e contador continuam no `server/`, sem relação com os fluxos acima além do `house_*`.
 
+**Fluxos da revisão 2 (detalhe na spec da VPS, §17):**
+
+7. **Identidade postal** — e-mail do dono ou de terceiro → ingress (provedor/adaptador) → thread + job → política →
+   rascunho/aprovação → envio; anexo vira item da biblioteca.
+8. **Navegador remoto** — app abre sessão no servidor → stream WSS; takeover humano quando o site pede; resultado vira
+   handoff/biblioteca; o WebView local continua o caminho padrão.
+9. **Sentinelas, biblioteca e guardião** — scheduler/upload → job sem modelo (ou `agent` só quando `fire`) → dossiê/
+   card; recibo vira assinatura/obrigação/renovação no ledger do servidor.
+10. **Política e salas** — toda ação de servidor/comando/webhook/saída passa antes pelo gate de política/aprovação (F7);
+    salas de projeto rodam no `agent-host` com orçamento, workspace e supervisão do app (F11).
+
 ---
 
 ## 8. Segurança e privacidade
@@ -282,6 +437,13 @@ julgamento pessoal — por isso o cérebro continua no telefone por padrão.
 | Backup perdido | Backup diário (7) + semanal (4), cifrado, fora da VPS; teste de restore |
 | Confusão com a casa | `server/` e `server-personal/` separados; nenhum dos dois lê o banco do outro |
 | Dependência de Google | FCM é opcional; sem ele o resultado chega ao abrir o app (Fase A) |
+| E-mail forjado/phishing | SPF/DKIM/DMARC no subdomínio; só dono verificado instrui; corpo de terceiro é dado; saída por política; limite de envio |
+| Sessão de site roubada | Perfis/cookies cifrados por site, expiração por inatividade, apagar por site, sem porta pública no host |
+| Segredo vazado no transcript | Formulário privado/TOTP no celular; segredo nunca vai ao modelo, card ou log; servidor guarda cifra |
+| Abuso do hub OAuth/MCP | Token por cliente com hash, escopo mínimo, allowlist de ferramentas, rate limit, auditoria e revogação |
+| Furo no freio de mão | Política avaliada fora do modelo, padrão negar, aprovação de uso único com prazo, kill switch, teste de bypass |
+| Biblioteca/recibos/reuniões sensíveis | Cifra em repouso, retenção curta configurável, consentimento de gravação, redação antes do modelo e expurgo de derivados |
+| Sala de projeto sem limite | Teto de 3–4 agentes, orçamento/tempo máximos, kill switch por sala, agente não amplia o próprio escopo |
 
 ---
 
@@ -296,27 +458,35 @@ julgamento pessoal — por isso o cérebro continua no telefone por padrão.
 | A3 | P1 de aprendizado e verificação (10, 11) | Revisão noturna sugere skill; turno longo se auto-verifica |
 | A4 | Mercado (5.1 e 5.2) | Card "Precisa de você" com até 3 itens; tela de equipe |
 | A5 | Mercado (5.3) e P2 sob demanda | Skill aprendida do usuário; MCP/cofre conforme apetite |
+| A6 | App da revisão 2 — contratos e fallbacks (§6.1): política, identidade postal, biblioteca, sentinelas e guardião | Cada tool/tela/seção com dados, aprovação e fallback local; AppKnowledge/SettingsGuide atualizados; funciona sem VPS |
+| A7 | App da revisão 2 — navegador remoto/takeover, hub OAuth/MCP, briefing de reuniões, salas e cofre de ação | Stream/takeover no celular, tokens e escopos, cards de briefing/salas, formulário privado biométrico; aceite de cada §6.1 |
 
 ### 9.2 Trilha B — VPS
 
-F1 → F2 → F3 → F4 → F5 → F6, como no spec pessoal. F1 e F2 são o mínimo útil; F3 destrava o mundo externo; F4
-substitui o monitor que hoje depende do celular; F5 só depois de F1–F4 estáveis; F6 é um item por vez.
+F1 → F2 → **F7** → F3 → F4 → **F8** → **F9** → **F10** → **F11** → **F12**, com F5/F6 conforme necessidade, como
+no spec pessoal (§14). F7 (política/aprovações/freio) vem antes de qualquer ação externa desassistida; F8 entrega
+identidade postal, biblioteca e guardião; F9 navegador remoto e hub OAuth/MCP; F10 sentinelas e briefing; F11 salas
+de projeto; F12 cofre de ação. F6 continua a fundação (arquivos, páginas, e-mail base, cofre cifrado).
 
 ### 9.3 Trilha C — produto
 
 C1 "Precisa de você" (depende de A1 e do calendário/e-mail já existentes), C2 equipe visível (depende de A1),
-C3 me ensina (depende de A2 para o navegador), C4 cofre (por último).
+C3 me ensina (depende de A2 para o navegador), C4 cofre (por último), **C5 presença e servidor pessoal** (itens
+4.1–4.10, escopo do app em §6.1 e fases F7–F12 na VPS).
 
 ### 9.4 Ordem recomendada
 
 1. **A1 + B1 em paralelo** — P0 melhora o dia a dia; F1 é o alicerce do servidor e não toca no APK.
 2. **B2** — a primeira rotina que roda com o celular desligado é o "uau" do servidor.
-3. **A2** — o navegador é onde o agente mais trabalha; diff e formulário pagam rápido.
-4. **B3** — webhooks; em seguida **C1**.
-5. **A3/A4**, depois **B4**, **C2**, **B5**, **A5**, **C3**, **F6**, **C4**.
+3. **A2 + B7 (freio de mão)** — o navegador é onde o agente mais trabalha; a política fora do modelo é pré-requisito
+   para qualquer ação externa desassistida (envio de e-mail, compra, agente de projeto).
+4. **B3 → A6 → B8** — webhooks; contratos do app e servidor de identidade postal, biblioteca e guardião.
+5. **A3/A4 → B4 → B9/B10** — memória/verificação; depois navegador remoto, hub OAuth/MCP, sentinelas e briefing.
+6. **C1/C2, B5, A5/A7, B11, C3, F6/C4, B12** — produto, salas de projeto, aprendizado e, por último, cofre de ação.
 
-Dependências: C1 precisa de A1; C2 precisa de A1; C3 precisa de A2; B2 não depende de A; B5 depende de B1–B4; C4
-não depende de nada, mas é o maior risco.
+Dependências: C1 precisa de A1; C2 precisa de A1; C3 precisa de A2; B2 não depende de A; B5 depende de B1–B4;
+C5/F8–F12 dependem de D25–D27 e F7; B9/F9 depende de F4/F6; B11/F11 depende de F2/F7; B12/F12 depende de
+F6/F7/F9 e não é pré-requisito de nada, mas é o maior risco.
 
 ---
 
@@ -361,6 +531,9 @@ não depende de nada, mas é o maior risco.
 - **Ruído:** "Precisa de você" com ≤3 itens e taxa de ação do usuário >30%.
 - **Segurança:** zero segredo em log/transcript; restore testado; revogação de dispositivo em <1 min.
 - **Foco:** nenhuma feature P2 entra antes de A1+B2 estarem estáveis.
+- **Presença e autonomia:** nenhuma saída externa sem política; aprovação expirada nunca executa; kill switch em <5 s.
+- **Segredos:** zero segredo em transcript/log/card; restore do cofre cifrado testado.
+- **Biblioteca e sentinelas:** busca responde com fonte; sentinela só acorda com mudança relevante; retenção e expurgo testados.
 - **Documentação:** os seis documentos do §13 consistentes entre si a cada fase.
 
 ---
@@ -373,10 +546,12 @@ não depende de nada, mas é o maior risco.
 | `docs/personal-agents-gap-2026-12-07.md` | Matriz de 20 funções e as 4 apostas | Resume, ordena e liga às trilhas |
 | `docs/vps-capabilities-2026-12-07.md` | Racional das capacidades da VPS | Resume e conecta ao produto |
 | `docs/vps-dokploy-2026-12-07.md` | Passo a passo de deploy no Dokploy | Referencia; não repete |
-| `docs/specs/2026-12-07-servidor-pessoal-vps.md` | Contrato, schema, fases F1–F6, segurança | Usa como fonte da trilha B |
+| `docs/specs/2026-12-07-servidor-pessoal-vps.md` | Contrato, schema, fases F1–F12, segurança | Usa como fonte da trilha B e do contrato de implementação da revisão 2 (§17) |
 | `docs/specs/2026-11-28-familia-e-contador-design.md` | Sistema de casa/contador, `fam.*`, `household.db` | Alinha (§8.1.1) e não duplica |
 
-Regra: se este documento divergir de um específico, o específico vale e este é corrigido.
+Regra: se este documento divergir de um específico, o específico vale e este é corrigido. As 10 capacidades da
+revisão 2 estão incorporadas a este documento (§6.1/§7/§8/§9/§14/§15) e à spec da VPS (§4/§5/§9/§11–§17); não há
+terceira spec.
 
 ---
 
@@ -391,7 +566,11 @@ Regra: se este documento divergir de um específico, o específico vale e este �
 | 5 | Escopo do "Precisa de você" | Começar por tarefas atrasadas, conflito de agenda e e-mail sem resposta |
 | 6 | `web_search` | Provedor com chave quando houver; fallback DuckDuckGo via `web_fetch` |
 | 7 | Cofre | Fase própria, depois de B4 e C2; nunca antes de A2 |
-| 8 | Nome/domínio do serviço pessoal | `agent.` para o pessoal, `casa.` para a casa (exemplo, não obrigação) |
+| 8 | Nome/domínio do serviço pessoal | `agent.` para o pessoal, `casa.` para a casa; e-mail em subdomínio dedicado (`mail.`/`agente.`) para não misturar com a caixa pessoal (exemplo, não obrigação) |
+| 9 | Ingresso/saída de e-mail do agente | Subdomínio com SPF/DKIM/DMARC; ingresso por provedor (webhook assinado) ou MTA isolado no compose; saída por relay do provedor; nada de MTA aberto no `agent-server` |
+| 10 | Emissor do cartão de uso único | Não há parceiro definido; sem emissor, a F12 entrega só formulário privado + TOTP/passkey e a compra continua manual |
+| 11 | Whisper/embeddings no servidor | Modelo local pequeno no `agent-host` quando couber nos limites; fallback API com chave D19 e limite diário |
+| 12 | Esquema de política e escopos MCP | JSON mínimo: permitir/perguntar/negar + orçamento + quiet hours; escopos `read:*`/`write:*`/`run:*`; fechado no aceite da F7 |
 
 ---
 
@@ -410,6 +589,18 @@ Regra: se este documento divergir de um específico, o específico vale e este �
 **App, produto:** `needs_you`, `agent_team_list`, `agent_team_update`, `teach_start`, `teach_stop`,
 `vault_item_list`, `vault_fill`.
 
+**App, revisão 2 (§6.1):** `mail_identity_get`, `mail_identity_set`, `mail_thread_list`, `mail_thread_get`,
+`mail_reply_draft`, `mail_send`, `mail_inbox`; `browser_open`, `browser_session_list`, `browser_session_forget`,
+`browser_takeover_start`, `browser_takeover_stop`; `vault_item_list`, `vault_fill`, `vault_totp`,
+`vault_payment_request`; `connection_list`, `connection_begin`, `connection_revoke`, `mcp_client_add`,
+`mcp_client_remove`, `mcp_client_list`, `mcp_token_create`, `mcp_token_revoke`, `mcp_token_list`; `room_create`,
+`room_list`, `room_get`, `room_agent_add`, `room_agent_update`, `room_message_send`, `room_task_assign`, `room_pause`,
+`room_resume`, `room_cancel`; `watch_topic_create`, `watch_topic_list`, `watch_topic_pause`, `watch_topic_delete`,
+`watch_topic_evidence`; `library_save`, `library_search`, `library_get`, `library_share`, `library_delete`;
+`receipt_list`, `receipt_get`, `subscription_list`, `subscription_update`, `obligation_list`, `obligation_ack`,
+`obligation_snooze`; `meeting_brief_prepare`, `meeting_notes_upload`, `meeting_get`, `meeting_followup_draft`;
+`policy_get`, `policy_set`, `approval_list`, `approval_respond`, `agent_pause`, `agent_resume`, `activity_report`.
+
 Nenhuma dessas ferramentas existe hoje; os nomes são proposta.
 
 ### 15.2 Glossário
@@ -426,3 +617,7 @@ Nenhuma dessas ferramentas existe hoje; os nomes são proposta.
 
 - **Revisão 1 — 2026-12-07** — consolidação da sessão (OpenBot + mercado + VPS + alinhamento com a família).
   Nada implementado.
+- **Revisão 2 — 2026-12-15** — incorpora as 10 capacidades de presença e servidor pessoal analisadas em
+  2026-12-15 (identidade postal, navegador remoto com takeover, cofre de ação, hub OAuth/MCP, salas de projeto,
+  sentinelas de tópico, biblioteca indexada, guardião de recibos/assinaturas, briefing de reuniões e política de
+  autonomia); escopo do app em §6.1, contrato e fases F7–F12 na spec do servidor pessoal (§17). Nada implementado.
