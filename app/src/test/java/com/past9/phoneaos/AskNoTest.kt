@@ -78,9 +78,10 @@ class AskNoTest {
         assertEquals(listOf("Allow"), picked)
     }
 
-    @Test fun aTappedButtonStaysTappable() {
-        // Even with a chat target in scope (the provider the message gives every card), a pick card answers: the
-        // button never latches, so a second option is still one tap away.
+    @Test fun theLegacyOpenUiPickCardStillPicksWithoutRecordingACardTap() {
+        // App question cards now use the native stateful AskUserCard (see AskUserCardTest for selected/disabled,
+        // sending lock, failure retry and locked history). This only pins that the remaining generic OpenUI pick
+        // helper still ignores a chat target and never records a card tap.
         show("Open the browser and sign in?", listOf("Open browser", "Done"), withTarget = true)
         rule.onNodeWithText("Open browser").performClick()
         rule.onNodeWithText("Done").performClick()
