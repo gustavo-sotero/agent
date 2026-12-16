@@ -44,8 +44,24 @@ class AskAnswersTest {
         val model = AskAnswers.write(meta, multi, answer, otherLabel = "Outra")
         assertEquals("A, C, Outra: hello", model)
         assertEquals("A, C, Outra: hello", meta.getString("answer"))
-        assertEquals(listOf("A", "C"), meta.getJSONArray("answers").let { a -> (0 until a.length()).map { a.getString(it) } })
+        assertEquals(listOf("A", "C", "Outra: hello"), meta.getJSONArray("answers").let { a -> (0 until a.length()).map { a.getString(it) } })
         assertEquals("hello", meta.getString("custom"))
+    }
+
+    @Test fun legacyRowWithoutOptionsKeepsTheSingleAnswerString() {
+        val bare = AskQuestion(options = emptyList())
+        val meta = JSONObject()
+        val model = AskAnswers.write(meta, bare, QuestionAnswer(selected = listOf("approve")))
+        assertEquals("approve", model)
+        assertEquals("approve", meta.getString("answer"))
+        assertTrue(meta.getString("answer").isNotBlank())
+    }
+
+    @Test fun matchesOptionOnlyAcceptsOfferedLabels() {
+        assertTrue(AskAnswers.matchesOption(single, "A"))
+        assertTrue(AskAnswers.matchesOption(single, "No"))
+        assertTrue(!AskAnswers.matchesOption(single, "Other"))
+        assertTrue(!AskAnswers.matchesOption(AskQuestion(emptyList()), "A"))
     }
 
     @Test fun multipleRequiresSomethingAndNoIsExclusive() {

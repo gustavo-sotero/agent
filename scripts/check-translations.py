@@ -144,7 +144,10 @@ def load_allow(path=None):
                         raise ValueError("line %d: folder %r has unknown language %r" % (lineno, loc, flang))
                 elif loc != "*" and loc not in KNOWN_LANGS and ALIAS.get(loc, loc) not in KNOWN_LANGS:
                     raise ValueError("line %d: unknown locale token %r (use '*', a language code, or an exact values-* folder)" % (lineno, loc))
-                identical.add((loc, key))
+                # Exact folders and "*" stay literal; a language token is canonicalised the same way as lang_of(folder),
+                # so `tl key` covers values-tl and values-fil alike.
+                token = loc if loc == "*" or loc.startswith("values-") else ALIAS.get(loc, loc)
+                identical.add((token, key))
     return brands, identical
 
 

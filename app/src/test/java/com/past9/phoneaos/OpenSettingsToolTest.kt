@@ -60,6 +60,17 @@ class OpenSettingsToolTest {
         assertTrue(started.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
     }
 
+    @Test
+    @Config(sdk = [34], qualifiers = "pt-rBR")
+    fun brazilianPortugueseRowsUseLocalizedCatalogTitles() = runBlocking {
+        apiKeyMode()
+        val out = OpenSettingsTool(ctx).run(JSONObject().put("section", "data"), toolCtx)
+        assertTrue(out.startsWith("Opened Settings at "))
+        val localized = com.past9.phoneaos.ui.screens.SettingsCatalog.rowTitle(ctx, "data-reset", App.graph(ctx).settings.state.value)!!
+        assertTrue("missing localized row label $localized in $out", out.contains(localized))
+        assertTrue(out.contains("(data-reset)"))
+    }
+
     @Test fun anUnknownSectionOpensNothing() = runBlocking {
         val out = OpenSettingsTool(ctx).run(JSONObject().put("section", "bank"), toolCtx)
         assertTrue(out.startsWith("Not opened: section must be one of "))
@@ -88,6 +99,17 @@ class OpenSettingsToolTest {
         val routing = OpenSettingsTool(ctx).run(JSONObject().put("section", "routing"), toolCtx)
         assertTrue(routing.startsWith("Not opened: "))
         assertTrue(routing.contains("Routing is shown only with an API key"))
+        assertNull(shadowOf(app).nextStartedActivity)
+    }
+
+    @Test fun aHiddenRuntimeSectionIsNotOpenedOrClaimed() = runBlocking {
+        val store = App.graph(ctx).settings
+        store.setMode(com.past9.phoneaos.data.PowerMode.NONE)
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        while (shadowOf(app).nextStartedActivity != null) { /* drain */ }
+        val out = OpenSettingsTool(ctx).run(JSONObject().put("section", "runtime"), toolCtx)
+        assertTrue(out.startsWith("Not opened: "))
+        assertTrue(out.contains("Runtime is shown with a subscription or an installed runtime"))
         assertNull(shadowOf(app).nextStartedActivity)
     }
 

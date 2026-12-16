@@ -48,6 +48,8 @@ data class LiveActions(
     val onTurn: () -> Unit = {},
     val onOpenApp: () -> Unit = {},
     val onAnswer: (Long, String) -> Unit = { _, _ -> },
+    /** Native card submit path; null keeps the legacy string fallback (linked computer/screens without a local runtime). */
+    val onQuestionSubmit: (suspend (Long, com.past9.phoneaos.agent.QuestionAnswer) -> com.past9.phoneaos.agent.AnswerOutcome)? = null,
     /** Shrink the sheet to a floating bubble; the session keeps going. */
     val onMinimise: () -> Unit = {},
     /** He picked which waiting question his words answer (the choice sheet), or closed it. */
@@ -116,7 +118,8 @@ fun LiveSheetBody(view: LiveView, agentName: String, screen: ScreenLine?, action
                 }
                 view.card?.let { card ->
                     Spacer(Modifier.height(12.dp))
-                    if (com.past9.phoneaos.ui.screens.Approval.isApproval(card)) ApprovalInSheet(card, actions.onAnswer) else QuestionCard(card, actions.onAnswer, onBrowser = actions.onOpenApp)
+                    if (com.past9.phoneaos.ui.screens.Approval.isApproval(card)) ApprovalInSheet(card, actions.onAnswer) else QuestionCard(card, actions.onAnswer, onBrowser = actions.onOpenApp,
+                        onSubmit = actions.onQuestionSubmit?.let { submit -> { a -> submit(card.id, a) } })
                 }
                 if (view.routed.isNotBlank()) {
                     Spacer(Modifier.height(12.dp))

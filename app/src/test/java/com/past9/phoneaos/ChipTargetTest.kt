@@ -28,11 +28,15 @@ class ChipTargetTest {
     @get:Rule val rule = createComposeRule()
 
     @Test fun noRawFilterChipCallRemainsInMainSource() {
-        val raw = Regex("""(?<![\w.])FilterChip\(""")
+        val raw = Regex("""(?:\.|(?<![\w.]))FilterChip\(""")
         val offenders = File("src/main/java").walkTopDown().filter { it.extension == "kt" && it.name != "AppFilterChip.kt" && it.name != "ChipTargetTest.kt" }
             .flatMap { f -> f.readLines().mapIndexedNotNull { i, l -> if (raw.containsMatchIn(l)) "${f.path}:${i + 1}: ${l.trim()}" else null } }
             .toList()
         assertTrue("unwrapped FilterChip calls (use AppFilterChip or ChoiceChips):\n${offenders.joinToString("\n")}", offenders.isEmpty())
+        val rawImports = File("src/main/java").walkTopDown().filter { it.extension == "kt" && it.name != "AppFilterChip.kt" }
+            .flatMap { f -> f.readLines().mapIndexedNotNull { i, l -> if (l.trim() == "import androidx.compose.material3.FilterChip") "${f.path}:${i + 1}" else null } }
+            .toList()
+        assertTrue("raw FilterChip imports outside the wrapper:\n${rawImports.joinToString("\n")}", rawImports.isEmpty())
         val wrapper = File("src/main/java/com/past9/phoneaos/ui/AppFilterChip.kt").readText()
         assertTrue(wrapper.contains("heightIn(min = MinTarget)"))
     }
@@ -52,7 +56,5 @@ class ChipTargetTest {
         assertFalse(selected)
         val components = File("src/main/java/com/past9/phoneaos/ui/Components.kt").readText()
         assertTrue(components.contains("val MinTarget: Dp = 48.dp"))
-        selected = true
-        assertTrue(selected)
     }
 }

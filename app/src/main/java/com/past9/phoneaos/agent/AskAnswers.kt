@@ -71,7 +71,11 @@ object AskAnswers {
     }
 
     private fun orderedSelected(q: AskQuestion, selected: List<String>): List<String> =
-        q.options.filter { it in selected }
+        // Legacy rows without an options array still carry the caller's single answer.
+        if (q.options.isEmpty()) selected.distinct() else q.options.filter { it in selected }
+
+    /** True when [option] is one of the card's offered string options (watch/notification/remote validation). */
+    fun matchesOption(question: AskQuestion, option: String): Boolean = question.options.any { it == option }
 
     /** The human-readable string stored in meta.answer and returned to the model. */
     fun format(q: AskQuestion, answer: QuestionAnswer, otherLabel: String = OTHER_LABEL): String {
@@ -91,8 +95,9 @@ object AskAnswers {
         val model = format(q, answer, otherLabel)
         val selected = orderedSelected(q, answer.selected)
         val custom = answer.customText?.trim().takeIf { !it.isNullOrEmpty() }
+        val structured = if (q.multiple) selected + listOfNotNull(custom?.let { "$otherLabel: $it" }) else emptyList()
         meta.put("answer", model)
-        if (q.multiple) meta.put("answers", JSONArray(selected)) else meta.remove("answers")
+        if (q.multiple) meta.put("answers", JSONArray(structured)) else meta.remove("answers")
         if (custom != null) meta.put("custom", custom) else meta.remove("custom")
         return model
     }

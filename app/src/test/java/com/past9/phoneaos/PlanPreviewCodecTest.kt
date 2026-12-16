@@ -8,6 +8,10 @@ import com.past9.phoneaos.plan.PlanPreviewCodec
 import com.past9.phoneaos.ui.cards.PlanSheetState
 import com.past9.phoneaos.ui.cards.restorePlanSheetState
 import com.past9.phoneaos.ui.cards.savePlanSheetState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.createComposeRule
+import org.junit.Rule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -19,6 +23,7 @@ import java.time.LocalTime
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class PlanPreviewCodecTest {
+    @get:Rule val rule = createComposeRule()
     private val task = TaskRow(
         id = 7, goalId = 3, title = "Draft report", notes = "two pages", status = "doing",
         dueAt = 1_765_000_000_000L, owner = "agent", blocker = "waiting on data",
@@ -78,5 +83,29 @@ class PlanPreviewCodecTest {
         assertNull(restorePlanSheetState("{"))
         assertNull(restorePlanSheetState("""{"state":"other"}"""))
         assertNull(restorePlanSheetState("""{"state":"ready","preview":{"bad":true}}"""))
+    }
+
+    @Test fun restoredLoadingStartsTheLoadOnceAndDoesNotRestartOnStateChange() {
+        var state by androidx.compose.runtime.mutableStateOf<PlanSheetState>(
+            restorePlanSheetState(savePlanSheetState(PlanSheetState.Loading))!!
+        )
+        var restarts = 0
+        rule.setContent {
+            com.past9.phoneaos.ui.cards.RestartRestoredPlanLoad(state) { restarts++ }
+        }
+        rule.waitForIdle()
+        assertEquals(1, restarts)
+        rule.runOnIdle { state = PlanSheetState.Failed("x") }
+        rule.waitForIdle()
+        assertEquals(1, restarts)
+    }
+
+    @Test fun nonLoadingRestoredSheetDoesNotStartALoad() {
+        var restarts = 0
+        rule.setContent {
+            com.past9.phoneaos.ui.cards.RestartRestoredPlanLoad(PlanSheetState.Failed("x")) { restarts++ }
+        }
+        rule.waitForIdle()
+        assertEquals(0, restarts)
     }
 }

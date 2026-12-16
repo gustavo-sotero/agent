@@ -61,6 +61,8 @@ class SettingsGuideTest {
             s.settings.forEach { assertTrue("${it.label} missing", it.label in block) }
         }
         assertTrue(block.length < 6_000)
+        assertTrue("the guide tells the model about Settings search", "search" in block.lowercase())
+        assertTrue("section details mention Settings search", "search field" in SettingsGuide.details(SettingsSectionId.POWER).lowercase())
     }
 
     @Test fun detailsListEveryRow() {

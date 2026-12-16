@@ -80,6 +80,12 @@ object SettingsCatalog {
         else -> null
     }
 
+    /** The canonical English label for [key] (from SettingsGuide, the single prompt source). */
+    fun canonicalLabel(key: String): String? =
+        com.past9.phoneaos.agent.SettingsGuide.sections.asSequence()
+            .flatMap { it.settings.asSequence() }
+            .firstOrNull { it.key == key }?.label
+
     /** The localized row title the user reads in Settings, or null for an unknown key. */
     fun rowTitle(context: Context, key: String, s: AgentSettings, subKind: SubKind = s.subKind): String? {
         val c = AppLocale.wrap(context)

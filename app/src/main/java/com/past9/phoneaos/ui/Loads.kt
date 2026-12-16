@@ -95,11 +95,15 @@ sealed interface FlowLoad<out T> {
 
 @Composable
 fun <T> rememberFlowLoad(flow: Flow<T>, retryKey: Any? = null): FlowLoad<T> {
-    val state = remember(flow, retryKey) { androidx.compose.runtime.mutableStateOf<FlowLoad<T>>(FlowLoad.Loading) }
-    LaunchedEffect(flow, retryKey) {
+    // Capture the flow for this retry key. A caller that rebuilds `flow` as a new object on recomposition must
+    // not restart collection or loop Loading/Ready forever; flow-changing callers include the change in retryKey
+    // (see MainActivity's inbox/routines/habits routes).
+    val activeFlow = remember(retryKey) { flow }
+    val state = remember(retryKey) { androidx.compose.runtime.mutableStateOf<FlowLoad<T>>(FlowLoad.Loading) }
+    LaunchedEffect(retryKey) {
         state.value = FlowLoad.Loading
         try {
-            flow.collect { state.value = FlowLoad.Ready(it) }
+            activeFlow.collect { state.value = FlowLoad.Ready(it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {

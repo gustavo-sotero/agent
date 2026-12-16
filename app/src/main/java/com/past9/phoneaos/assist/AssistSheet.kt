@@ -66,6 +66,8 @@ data class AssistActions(
     val onSendTyped: (String) -> Unit = {},
     val onOpenApp: () -> Unit = {},
     val onAnswer: (Long, String) -> Unit = { _, _ -> },
+    /** Native card submit path; null keeps the legacy string fallback (linked computer/screens without a local runtime). */
+    val onQuestionSubmit: (suspend (Long, com.past9.phoneaos.agent.QuestionAnswer) -> com.past9.phoneaos.agent.AnswerOutcome)? = null,
     val onUnlock: () -> Unit = {},
     /** He picked which waiting question his words answer (the choice sheet), or closed it without picking. */
     val onPickAsk: (CtxAsk, String) -> Unit = { _, _ -> },
@@ -174,7 +176,10 @@ fun AssistSheetBody(view: AssistView, agentName: String, screen: ScreenLine?, ac
                     Markdown(com.past9.phoneaos.voice.Tts.stripEmoji(view.answer), style = MaterialTheme.typography.bodyLarge)
                 }
                 AssistPhase.APPROVAL -> { Heard(view.heard); Spacer(Modifier.height(10.dp)); view.card?.let { ApprovalInSheet(it, actions.onAnswer, agentName) } }
-                AssistPhase.ASKING -> { Heard(view.heard); Spacer(Modifier.height(10.dp)); view.card?.let { QuestionCard(it, actions.onAnswer, onBrowser = actions.onOpenApp) } }
+                AssistPhase.ASKING -> { Heard(view.heard); Spacer(Modifier.height(10.dp)); view.card?.let { card ->
+                    QuestionCard(card, actions.onAnswer, onBrowser = actions.onOpenApp,
+                        onSubmit = actions.onQuestionSubmit?.let { submit -> { a -> submit(card.id, a) } })
+                } }
                 AssistPhase.ERROR -> {
                     Heard(view.heard)
                     Spacer(Modifier.height(10.dp))

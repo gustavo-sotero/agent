@@ -105,6 +105,34 @@ class PromptCoverageTest {
         }
     }
 
+    @Test fun allowlistReasonsOnlyClaimPromptNamingThatExists() = runBlocking {
+        val rt = runtime()
+        val prompts = listOf(
+            rt.systemPrompt("x"),
+            rt.systemPrompt("x", role = PromptRole.HELPER),
+            rt.systemPrompt("x", background = true),
+        ).joinToString("\n")
+        val namingClaim = Regex("(?i)\\b(prompt|bullets?|paragraph|instructions?)\\b[^.]*?\\bnames?\\b")
+        AppKnowledge.elsewhere.forEach { (key, reason) ->
+            if (namingClaim.containsMatchIn(reason)) {
+                val named = Regex("\\b[a-z][a-z0-9]*_[a-z0-9_]+\\b").findAll(reason).map { it.value }.toList()
+                if (named.isNotEmpty()) {
+                    named.forEach { name ->
+                        assertTrue("elsewhere[$key] claims '$name' is named by the prompt, but it is absent: $reason", name in prompts)
+                        assertTrue("elsewhere[$key] names a tool the catalogue does not cover: $name", AppKnowledge.covers(name))
+                    }
+                } else {
+                    val found = if (key.endsWith("_")) {
+                        Regex("\\b${Regex.escape(key)}[a-z0-9_]+").containsMatchIn(prompts)
+                    } else {
+                        key in prompts
+                    }
+                    assertTrue("elsewhere[$key] claims the prompt names it, but no such tool name appears: $reason", found)
+                }
+            }
+        }
+    }
+
     @Test fun allowlistPrefixesAreCurrentOrDocumentedDynamic() {
         val all = scanned()
         val stale = AppKnowledge.elsewhere.keys.filter { it.endsWith("_") && it !in AppKnowledge.dynamicPrefixes && all.none { t -> t.startsWith(it) } }

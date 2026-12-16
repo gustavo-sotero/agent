@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.past9.phoneaos.data.HabitRow
 import com.past9.phoneaos.ui.Routes
@@ -54,7 +55,9 @@ class HabitDeepLinkTest {
         }
         rule.waitForIdle()
         rule.onNodeWithText(app.getString(R.string.habits_edit)).assertIsDisplayed()
-        rule.onNodeWithText(app.getString(R.string.habits_history)).assertIsDisplayed()
+        // The detail sheet is scrollable; the history section (drawn uppercase by SectionHeader) sits below the fold.
+        rule.onNodeWithText(app.getString(R.string.habits_history).uppercase(), useUnmergedTree = true)
+            .performScrollTo().assertIsDisplayed()
     }
 
     @Test fun missingHabitIdFallsBackToList() {

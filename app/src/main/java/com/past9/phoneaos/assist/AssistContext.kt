@@ -1,5 +1,6 @@
 package com.past9.phoneaos.assist
 
+import com.past9.phoneaos.agent.AskQuestion
 import com.past9.phoneaos.data.ChatItem
 import com.past9.phoneaos.remote.LiveCard
 import com.past9.phoneaos.remote.LiveCards
@@ -31,7 +32,7 @@ data class CtxAgent(
  * Something an agent waits on: a question (with its options when it has them) or an approval. [ref] is the short handle
  * Live voice names it by ("A1"); it stays the same for as long as the session lives. [by] is who asks, blank for the main agent.
  */
-data class CtxAsk(val id: Long, val ref: String, val approval: Boolean, val text: String, val options: List<String>, val by: String, val why: String = "")
+data class CtxAsk(val id: Long, val ref: String, val approval: Boolean, val text: String, val options: List<String>, val by: String, val why: String = "", val structured: Boolean = false)
 
 /** A notification the agent sent recently. */
 data class CtxNote(val title: String, val body: String, val at: Long)
@@ -64,7 +65,7 @@ data class AssistContext(
                 a.forEach { k ->
                     val who = if (k.by.isBlank()) "your main chat" else k.by
                     if (k.approval) out.append("\n- [${k.ref}] Approval, from $who: ${k.text}. They hold the approve button on the screen; never approve for them.")
-                    else out.append("\n- [${k.ref}] Question, from $who: ${k.text}" + (if (k.options.isNotEmpty()) " Options: ${k.options.joinToString(", ")}." else ""))
+                    else out.append("\n- [${k.ref}] Question, from $who: ${k.text}" + (if (k.structured) " (Multiple-choice/custom answers: only on the phone card; do not read options or take an answer aloud.)" else if (k.options.isNotEmpty()) " Options: ${k.options.joinToString(", ")}." else ""))
                 }
             }
             if (g.isNotEmpty()) {
@@ -158,9 +159,11 @@ object AssistContextBuilder {
             val a = Approval.of(r)
             CtxAsk(r.id, refs.of(r.id), true, clip(a.summary, 240), emptyList(), a.askedBy)
         } else {
-            val opts = meta.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty().filter { it.isNotBlank() && it != "Open browser" }.take(6)
+            val askMeta = meta
+            val structured = AskQuestion.from(askMeta).let { f -> f.multiple || f.allowCustom }
+            val opts = if (structured) emptyList() else meta.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty().filter { it.isNotBlank() && it != "Open browser" }.take(6)
             val q = com.past9.phoneaos.tools.ConnectRequest.parse(r.text)?.summary ?: r.text
-            CtxAsk(r.id, refs.of(r.id), false, clip(OpenUiLang.plainText(q), 260), opts.map { clip(it, 40) }, meta.optString("whyBy"), clip(meta.optString("why"), 160))
+            CtxAsk(r.id, refs.of(r.id), false, clip(OpenUiLang.plainText(q), 260), opts.map { clip(it, 40) }, meta.optString("whyBy"), clip(meta.optString("why"), 160), structured)
         }
     }
 

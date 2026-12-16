@@ -34,9 +34,10 @@ import org.robolectric.annotation.Config
 
 /**
  * Room-backed proof of the older-history wiring: `ChatDao.olderCount(window)` drives `olderHidden` and the tap on
- * "Show older" widens the window, exactly as `MainActivity.Root` wires it (MainActivity.kt:268-270, 1268). Rows are
- * seeded in a real in-memory Room DB and `ChatScreen` collects the two Room flows itself, so a wrong count or a missing
- * `olderHidden`/`onShowOlder` wiring fails this test instead of passing an injected flag through.
+ * "Show older" widens the window, mirroring `MainActivity.Root`'s chat wiring (MainActivity.kt:268-270, 1268).
+ * Rows are seeded in a real in-memory Room DB and the test's own composable collects the two Room flows, so a
+ * wrong `olderCount(window)` or a broken `olderHidden`/`onShowOlder` path fails here instead of passing an
+ * injected flag through.
  *
  * Proof boundary: this is a Robolectric JVM integration of Room + the chat composable, not the real app `NavHost`,
  * MainActivity route or a device. End-to-end wiring stays device-only (reliability batch 3 manual check "show older at

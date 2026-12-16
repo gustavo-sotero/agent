@@ -258,6 +258,14 @@ class MainActivity : ComponentActivity() {
         // Linked to a computer: the same screens show the computer's data, and edits and messages go there.
         val remote by com.past9.phoneaos.remote.RemoteHub.session.collectAsStateWithLifecycle()
         val dataDb = remote?.db ?: g.db
+        // The phone's own structured card submit, or the linked session's (lent phone cards and mirrored computer cards).
+        val linkedSession = remote
+        val questionSubmit: suspend (Long, com.past9.phoneaos.agent.QuestionAnswer) -> com.past9.phoneaos.agent.AnswerOutcome =
+            if (linkedSession != null) {
+                { id, a -> linkedSession.submitQuestionAnswer(id, a) }
+            } else {
+                { id, a -> g.runtime.submitQuestionAnswer(id, a) }
+            }
 
         // Once: if the phone would hold back reminders (battery optimisation, a sleeping Samsung app), say so with the fix.
         var offerReliability by remember { mutableStateOf(false) }
@@ -832,9 +840,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         // A sheet restored mid-load (rotation during the preview) restarts that load exactly once.
-        androidx.compose.runtime.LaunchedEffect(Unit) {
-            if (planState is com.past9.phoneaos.ui.cards.PlanSheetState.Loading) loadPlan(useCalendar = true)
-        }
+        com.past9.phoneaos.ui.cards.RestartRestoredPlanLoad(planState) { loadPlan(useCalendar = true) }
         // Nothing floats over the content: the sidebar is the way around, so a list only needs a breath below its last
         // row. Pages built on SubScreen already get the system inset from their scaffold; Home draws to the screen
         // edge, and a screen with a FAB passes the inset down too, because the button's padding is what lifts it off a
@@ -994,7 +1000,7 @@ class MainActivity : ComponentActivity() {
                         HomeScreen(home, HomeActions(
                             onProfile = { nav.navigate("profile") }, onChat = { nav.openChat() },
                             onAnswer = { id, o -> g.runtime.answer(id, o) },
-                            onQuestionSubmit = { id, a -> g.runtime.submitQuestionAnswer(id, a) },
+                            onQuestionSubmit = questionSubmit,
                             onToggleTask = { t -> setStatus(t, if (t.status == "done") "todo" else "done") },
                             onTasks = { go(Routes.Tasks) },
                             // The strip names a goal, so it opens that goal: the agent tab, scoped to it.
@@ -1111,7 +1117,7 @@ class MainActivity : ComponentActivity() {
                     com.past9.phoneaos.ui.screens.InboxScreen(
                         items = inboxRows,
                         hasMore = inboxRows.size >= inboxLimit,
-                        onMore = { inboxLimit += 50 },
+                        onMore = { inboxLimit += 50; inboxRetry++ },
                         loading = inboxLoad is com.past9.phoneaos.ui.FlowLoad.Loading,
                         error = (inboxLoad as? com.past9.phoneaos.ui.FlowLoad.Failed)?.let { it.message ?: "" },
                         onRetry = { inboxRetry++ },
@@ -1317,7 +1323,7 @@ class MainActivity : ComponentActivity() {
                             onPasteImage = { uri -> composerTools.pasteImage(mainBox, uri) },
                             onRemoveAttachment = { attachments.remove(it) }, onModel = { openModels() }, onCall = { startCall() }, callReady = settings.let { g.call.unavailableReason(remote != null) == null },onStopSpeaking = if (speakingNow) ({ g.stopSpeaking() }) else null,
                             onAnswer = { id, o -> g.runtime.answer(id, o) },
-                            onQuestionSubmit = { id, a -> g.runtime.submitQuestionAnswer(id, a) },
+                            onQuestionSubmit = questionSubmit,
                             onReport = { path -> nav.navigate("report?path=" + Uri.encode(path)) },
                             onOpenChat = { chat, name -> nav.navigate("pchat/" + Uri.encode(chat) + "?name=" + Uri.encode(name)) },
                             onMenu = { scope.launch { drawer.open() } }, onBrowser = { nav.navigate("browser") }, onProfile = { nav.navigate("profile") },
@@ -1442,7 +1448,7 @@ class MainActivity : ComponentActivity() {
                                 nav.navigate("tasks") { launchSingleTop = true }
                             },
                             // Opens that habit's own detail sheet; the Habits route falls back to the list if it is gone.
-                            onOpenHabit = { h -> nav.navigate(Routes.habitsWith(h.id)) { launchSingleTop = true } },
+                            onOpenHabit = { id -> nav.navigate(Routes.habitsWith(id)) { launchSingleTop = true } },
                             onNewTask = { d ->
                                 com.past9.phoneaos.capture.CaptureNav.ask(dueAt = d.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
                             },
@@ -1574,7 +1580,7 @@ class MainActivity : ComponentActivity() {
                 )) { habitEntry ->
                     val habitsFlow = remember(dataDb) { dataDb.habits().flow() }
                     var habitsRetry by rememberSaveable { mutableIntStateOf(0) }
-                    val habitsLoad = com.past9.phoneaos.ui.rememberFlowLoad(habitsFlow, habitsRetry)
+                    val habitsLoad = com.past9.phoneaos.ui.rememberFlowLoad(habitsFlow, habitsRetry to dataDb)
                     val routeHabits = (habitsLoad as? com.past9.phoneaos.ui.FlowLoad.Ready)?.value ?: habits
                     HabitsScreen(
                         habits = routeHabits,
@@ -1885,8 +1891,12 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(Unit) { com.past9.phoneaos.remote.RemoteHub.session.value?.need("trigger") }
                     val routinesFlow = remember(dataDb) { dataDb.triggers().all() }
                     var routinesRetry by rememberSaveable { mutableIntStateOf(0) }
-                    val routinesLoad = com.past9.phoneaos.ui.rememberFlowLoad(routinesFlow, routinesRetry)
-                    RoutinesScreen(routines, bottomPadding = listPad + navInset,
+                    val routinesLoad = com.past9.phoneaos.ui.rememberFlowLoad(routinesFlow, routinesRetry to dataDb)
+                    // The route's own Ready value is the list it draws: a failed read or retry is visible here, not
+                    // only in the Loading/Failed flags while an unrelated outer flow feeds the rows.
+                    val routeRoutines = ((routinesLoad as? com.past9.phoneaos.ui.FlowLoad.Ready)?.value ?: routines)
+                        .filter { it.kind != com.past9.phoneaos.cards.CardScripts.KIND && it.kind != com.past9.phoneaos.triggers.Wakes.KIND }
+                    RoutinesScreen(routeRoutines, bottomPadding = listPad + navInset,
                         loading = routinesLoad is com.past9.phoneaos.ui.FlowLoad.Loading,
                         error = (routinesLoad as? com.past9.phoneaos.ui.FlowLoad.Failed)?.let { it.message ?: "" },
                         onRetry = { routinesRetry++ }, actions = RoutineActions(
@@ -2278,7 +2288,9 @@ class MainActivity : ComponentActivity() {
                         actions = items.filter { it.kind == "activity" && it.createdAt >= g.call.callStart && g.call.callStart > 0 }.map { it.text },
                         // Any card waiting on him (a question or an approval, from the agent or a helper), linked or not.
                         question = com.past9.phoneaos.voice.CallController.openQuestion(items),
-                        onAnswer = { id, o -> g.runtime.answer(id, o) }, onBrowser = { nav.navigate("browser") { launchSingleTop = true } })
+                        onAnswer = { id, o -> g.runtime.answer(id, o) },
+                        onQuestionSubmit = questionSubmit,
+                        onBrowser = { nav.navigate("browser") { launchSingleTop = true } })
                 }
                 composable("style") {
                     com.past9.phoneaos.ui.SubScreen(androidx.compose.ui.res.stringResource(R.string.main_style_title), androidx.compose.ui.res.stringResource(R.string.main_style_sub), { nav.popBackStack() }) { pad ->

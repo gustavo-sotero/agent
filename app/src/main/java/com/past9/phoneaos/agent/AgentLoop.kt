@@ -32,6 +32,9 @@ interface ToolContext {
     suspend fun propose(title: String, steps: List<com.past9.phoneaos.tools.breakdown.ProposedStep>, goalId: Long? = null): Boolean = false
     /** App-stamped inner tool call, independent of the model arguments. */
     suspend fun askWithOrigin(question: String, options: List<String>, origin: JSONObject): String? = ask(question, options)
+    /** Same with the additive multiple/custom flags; old contexts keep single choice or route to their flagged ask. */
+    suspend fun askWithOrigin(question: String, options: List<String>, origin: JSONObject, multiple: Boolean, allowCustom: Boolean): String? =
+        if (multiple || allowCustom) ask(question, options, multiple, allowCustom) else askWithOrigin(question, options, origin)
     /** Post a phone notification. */
     suspend fun notify(title: String, body: String)
     /** Same, callable from non-suspending callbacks. */

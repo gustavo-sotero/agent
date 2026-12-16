@@ -132,7 +132,7 @@ class RemoteAnswerTest {
      * Drives the real `RemoteSession.answer` over a real `RpcClient` and MockWebServer socket, with the computer
      * refusing the call with [error]. Posts the card's shade notification first so its removal can be observed.
      */
-    private suspend fun refuseAnswer(item: ChatItem, option: String, error: String): Sent {
+    private suspend fun refuseAnswer(item: ChatItem, option: String, error: String, probeSecondClaim: Boolean = false): Sent {
         val db = AppDb.inMemory(app)
         val server = MockWebServer()
         val calls = CopyOnWriteArrayList<JSONObject>()
@@ -180,7 +180,9 @@ class RemoteAnswerTest {
             }
             val current = db.chat().get(id)!!
             val notices = db.chat().items().filter { it.kind == "notice" }
-            val secondClaim = session.claimAnswer(id, "Another")
+            // Probe only settled winners: a failure or a winner-less conflict has no answer to lock, and probing
+            // would write a second answer into the row under assertion.
+            val secondClaim = if (probeSecondClaim) session.claimAnswer(id, "Another") else null
             Sent(JSONObject(current.meta), calls.toList(), notices,
                 notificationCleared = shadowOf(nm).getNotification(id.toInt()) == null,
                 secondClaimRefused = secondClaim == null)
@@ -220,7 +222,7 @@ class RemoteAnswerTest {
 
     @Test
     fun conflictingApprovalAlreadyApprovedElsewhereKeepsTheWinnerAndRpcShape() = runBlocking {
-        val sent = refuseAnswer(approvalItem(), "Decline", "already decided: approve by Pixel 9")
+        val sent = refuseAnswer(approvalItem(), "Decline", "already decided: approve by Pixel 9", probeSecondClaim = true)
         assertConflict(sent)
         assertEquals("chat.decide", sent.calls.single().getString("method"))
         val args = sent.calls.single().getJSONArray("args")
@@ -232,7 +234,7 @@ class RemoteAnswerTest {
 
     @Test
     fun conflictingApprovalAlreadyDeclinedElsewhereKeepsTheWinner() = runBlocking {
-        val sent = refuseAnswer(approvalItem(), "Approve", "already decided: decline by desktop")
+        val sent = refuseAnswer(approvalItem(), "Approve", "already decided: decline by desktop", probeSecondClaim = true)
         assertConflict(sent)
         assertEquals("chat.decide", sent.calls.single().getString("method"))
         assertEquals("approve", sent.calls.single().getJSONArray("args").getString(1))
@@ -242,7 +244,7 @@ class RemoteAnswerTest {
 
     @Test
     fun conflictingQuestionAlreadyAnsweredElsewhereKeepsTheWinner() = runBlocking {
-        val sent = refuseAnswer(questionItem(), "Monday", "Already answered: Tuesday by desktop")
+        val sent = refuseAnswer(questionItem(), "Monday", "Already answered: Tuesday by desktop", probeSecondClaim = true)
         assertConflict(sent)
         assertEquals("chat.answer", sent.calls.single().getString("method"))
         val args = sent.calls.single().getJSONArray("args")
@@ -255,7 +257,7 @@ class RemoteAnswerTest {
     @Test
     fun rpcWrappedConflictStillKeepsTheWinningAnswer() = runBlocking {
         val sent = refuseAnswer(approvalItem(), "Decline",
-            "Error invoking remote method 'agent:chat.decide': Error: already decided: approve by Pixel 9")
+            "Error invoking remote method 'agent:chat.decide': Error: already decided: approve by Pixel 9", probeSecondClaim = true)
         assertConflict(sent)
         assertEquals("chat.decide", sent.calls.single().getString("method"))
         assertEquals("Approve", sent.meta.getString("answer"))

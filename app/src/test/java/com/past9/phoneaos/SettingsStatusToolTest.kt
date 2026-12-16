@@ -119,6 +119,31 @@ class SettingsStatusToolTest {
         assertTrue(routes.has("WATCHER"))
     }
 
+    @Test fun apiKeyPowerReportsExactProviderModelsAndIdentityShape() {
+        store.setModel("api-main-model")
+        store.setHelperModel("api-helper-model")
+        val j = json()
+        val power = j.getJSONObject("power")
+        assertEquals("ANTHROPIC", power.getString("provider"))
+        assertEquals("api-main-model", power.getString("model"))
+        assertEquals("api-helper-model", power.getString("helper_model"))
+        assertEquals(JSONObject.NULL, power.get("subscription"))
+        val id = j.getJSONObject("identity")
+        listOf("user_name", "agent_name", "accent", "mascot", "language").forEach { assertTrue("identity.$it missing", id.has(it)) }
+        assertEquals(store.state.value.agentName, id.getString("agent_name"))
+        assertEquals(store.state.value.accent, id.getString("accent"))
+        assertEquals(store.state.value.mascot, id.getString("mascot"))
+        assertEquals(com.past9.phoneaos.system.AppLocale.current(ctx), id.getString("language"))
+        val runtime = j.getJSONObject("runtime")
+        assertTrue(runtime.getLong("installed_bytes") >= 0L)
+        assertEquals(runtime.getLong("installed_bytes") > 0L, runtime.getBoolean("installed"))
+        assertTrue(j.getJSONObject("assistant").getBoolean("is_default") == com.past9.phoneaos.assist.AssistRole.held(ctx))
+        assertTrue(j.getJSONObject("watch").getBoolean("paired") == (com.past9.phoneaos.wear.WatchPairing.bound(App.graph(ctx)) != null))
+        assertEquals(App.graph(ctx).automation.running, j.getJSONObject("automation").getBoolean("running"))
+        assertFalse(j.getJSONObject("background_screen").getBoolean("enabled"))
+        assertEquals("off", j.getJSONObject("screen").getString("state"))
+    }
+
     @Test fun reportsEveryFixedGroup() {
         val j = json()
         listOf("power", "routes", "identity", "work_hours", "prep_minutes", "travel_minutes", "wake_word",
@@ -191,10 +216,18 @@ class SettingsStatusToolTest {
         assertEquals("SUBSCRIPTION", j.getJSONObject("power").getString("mode"))
         assertEquals("sub-main-model", j.getJSONObject("power").getString("model"))
         assertEquals("sub-helper-model", j.getJSONObject("power").getString("helper_model"))
-        assertEquals("CLAUDE", j.getJSONObject("power").getString("subscription"))
+        assertEquals("Claude", j.getJSONObject("power").getString("subscription"))
+        assertEquals("Claude", j.getJSONObject("runtime").getString("kind"))
         assertEquals(JSONObject.NULL, j.get("routes"))
         store.setMode(PowerMode.NONE)
-        assertEquals(JSONObject.NULL, json().get("routes"))
+        val none = json()
+        assertEquals(JSONObject.NULL, none.get("routes"))
+        val nonePower = none.getJSONObject("power")
+        assertEquals("NONE", nonePower.getString("mode"))
+        assertEquals(JSONObject.NULL, nonePower.get("provider"))
+        assertEquals(JSONObject.NULL, nonePower.get("model"))
+        assertEquals(JSONObject.NULL, nonePower.get("helper_model"))
+        assertEquals(JSONObject.NULL, nonePower.get("subscription"))
     }
 
     @Test fun reportsNewLiveFieldsAndNeverLeaksSecretSentinels() {

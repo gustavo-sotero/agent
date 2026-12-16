@@ -1,8 +1,19 @@
 package com.past9.phoneaos.ui.cards
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.Saver
 import com.past9.phoneaos.plan.PlanPreviewCodec
 import org.json.JSONObject
+
+/**
+ * A sheet restored mid-load (rotation during the preview) restarts that load exactly once, on the
+ * first composition only. A later Failed -> Loading retry is driven by the user's action, not this effect.
+ */
+@Composable
+fun RestartRestoredPlanLoad(state: PlanSheetState, onRestart: () -> Unit) {
+    LaunchedEffect(Unit) { if (state is PlanSheetState.Loading) onRestart() }
+}
 
 /**
  * Saves the plan sheet across configuration changes. Closed is saved as null (the initial value on

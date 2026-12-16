@@ -69,7 +69,8 @@ class PlanWiringGuardTest {
 
     /** Step 14: each Home block opens its own screen instead of a blank route or the wrong one. */
     @Test fun everyHomeBlockOpensItsOwnScreen() {
-        val home = main.substringAfter("HomeActions(").take(2500)
+        // Bound the slice by the end of the HomeActions call rather than a brittle character count.
+        val home = main.substringAfter("HomeActions(").substringBefore("), bottomPadding = listPad + navInset")
         assertTrue("inbox: $home", home.contains("Routes.Inbox"))
         assertTrue("next commitment: $home", home.contains("Routes.Calendar"))
         assertTrue("plan my day: $home", home.contains("openPlan()"))

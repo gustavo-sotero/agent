@@ -124,9 +124,9 @@ fun InboxScreen(
                     { filter = it },
                 )
             }
-            if (!loading) {
-                // A count drawn over a read that has not returned is a guess, and "0 items" over a spinner was the
-                // first frame of this screen (C.11).
+            if (!loading && error == null) {
+                // A count drawn over a read that has not returned, or over a failure, is a guess; "0 items" above
+                // the error state was not the screen's answer.
                 item {
                     Text(
                         stringResource(R.string.inbox_count, shown.size),

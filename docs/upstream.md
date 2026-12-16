@@ -118,6 +118,6 @@ Three things the merge needed beyond the six hunks, all found by running the gat
 
 ## Line endings, drift check and the gitleaks hook
 
-- \.gitattributes\ pins \* text=auto eol=lf\; the line-ending renormalisation (\git add --renormalize .\) is its own commit so functional diffs stay reviewable.
-- \.github/workflows/upstream-drift.yml\ runs \	ools/upstream-sync.sh status --quiet\ weekly (Monday 06:17 UTC) and on manual dispatch. Exit 0 is quiet; exit 10/11 opens or updates one open issue titled "Upstream drift detected" with the \upstream-drift\ label; any other exit code fails the job visibly. The workflow never merges, pushes or closes the issue.
-- \	ools/hooks/pre-commit\ and \.gitleaks.toml\ stay opt-in. The workflow \.github/workflows/secret-scan.yml\ runs gitleaks on pull requests and non-main pushes. To enable the same scan before commits on a clone: \git config core.hooksPath tools/hooks\ (needs \gitleaks\ on PATH). Nothing installs the hook automatically.
+- `.gitattributes` pins `* text=auto eol=lf`; the line-ending renormalisation (`git add --renormalize .`) is its own commit so functional diffs stay reviewable.
+- `.github/workflows/upstream-drift.yml` runs `tools/upstream-sync.sh status --quiet` weekly (Monday 06:17 UTC) and on manual dispatch. Exit 0 is quiet; exit 10/11 opens or updates one open issue titled "Upstream drift detected" with the `upstream-drift` label; any other exit code fails the job visibly. The workflow never merges, pushes or closes the issue.
+- `tools/hooks/pre-commit` and `.gitleaks.toml` stay opt-in. The workflow `.github/workflows/secret-scan.yml` runs gitleaks on pull requests and non-main pushes. To enable the same scan before commits on a clone: `git config core.hooksPath tools/hooks` (needs `gitleaks` on PATH). Nothing installs the hook automatically.

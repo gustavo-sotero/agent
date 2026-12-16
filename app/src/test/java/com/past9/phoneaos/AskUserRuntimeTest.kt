@@ -77,7 +77,7 @@ class AskUserRuntimeTest {
         withTimeout(15_000) { rt.awaitIdle() }
         val after = JSONObject(db.chat().get(q.id)!!.meta)
         assertEquals("First, Second, Other: mine", after.getString("answer"))
-        assertEquals(listOf("First", "Second"), after.getJSONArray("answers").let { a -> (0 until a.length()).map { a.getString(it) } })
+        assertEquals(listOf("First", "Second", "Other: mine"), after.getJSONArray("answers").let { a -> (0 until a.length()).map { a.getString(it) } })
         assertEquals("mine", after.getString("custom"))
         assertEquals(1, toolResults(p).size)
         assertTrue(toolResults(p).single().content.contains("First, Second, Other: mine"))
@@ -111,6 +111,32 @@ class AskUserRuntimeTest {
         assertEquals("First", JSONObject(db.chat().get(q.id)!!.meta).getString("answer"))
         assertTrue(rt.submitQuestionAnswer(q.id, QuestionAnswer(listOf("Second"))) is AnswerOutcome.Conflict)
         withTimeout(15_000) { rt.awaitIdle() }
+        assertEquals(1, toolResults(p).size)
+    }
+
+    @Test fun writeFailureRestoresTheWaitingQuestionSoTheAnswerCanBeRetried() = runBlocking {
+        val p = asking()
+        val rt = runtime(p)
+        rt.send("pick")
+        val q = awaitQuestion()
+        // A rejected UPDATE from the store is the failure path: the card must stay pending, while the accepted
+        // retry still completes the single deferred exactly once.
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER fail_question_update BEFORE UPDATE ON chat_items WHEN OLD.id = ${q.id} " +
+                "BEGIN SELECT RAISE(ABORT, 'write failed'); END")
+        try {
+            val failed = rt.submitQuestionAnswer(q.id, QuestionAnswer(listOf("First")))
+            assertTrue(failed is AnswerOutcome.WriteFailed)
+            assertEquals(q.id, rt.pendingQuestionId())
+            assertFalse(JSONObject(db.chat().get(q.id)!!.meta).has("answer"))
+            assertEquals(0, toolResults(p).size)
+        } finally {
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_question_update")
+        }
+        val retried = rt.submitQuestionAnswer(q.id, QuestionAnswer(listOf("First")))
+        assertTrue(retried is AnswerOutcome.Accepted)
+        withTimeout(15_000) { rt.awaitIdle() }
+        assertEquals("First", JSONObject(db.chat().get(q.id)!!.meta).getString("answer"))
         assertEquals(1, toolResults(p).size)
     }
 

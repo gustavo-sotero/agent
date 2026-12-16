@@ -151,11 +151,11 @@ class CalendarAgendaTest {
     }
 
     @Test fun aHabitRowOpensTheHabit() {
-        val opened = mutableListOf<HabitRow>()
         val row = habit("Stretch")
+        val opened = mutableListOf<Long>()
         show(habits = listOf(row), actions = CalendarActions(onBack = {}, onOpenTask = {}, onOpenHabit = { opened += it }, onNewTask = {}, onPlanDay = {}))
         rule.onAllNodesWithText("Stretch")[0].performScrollTo().performClick()
-        assertEquals(listOf(row), opened)
+        assertEquals(listOf(row.id), opened)
     }
 
     /** The mark reaches the row: a done habit is not drawn as a debt. */

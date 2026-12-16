@@ -223,6 +223,17 @@ class Checker(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("identical to English", out)
 
+    def test_language_alias_token_covers_the_canonical_folder_language(self):
+        # values-tl checks as the canonical Filipino language (fil); a `tl key` exemption must reach it.
+        text = self.PT_OK.replace('<item quantity="many">%d itens</item>', '').replace(
+            '<string name="tap">Toque em <b>Permitir</b> para continuar</string>',
+            '<string name="tap">Tap <b>Allow</b> to continue</string>')
+        code, out = run({"values-tl": text}, allow="tl tap\n")
+        self.assertEqual(code, 0, out)
+        code, out = run({"values-tl": text})
+        self.assertEqual(code, 1, out)
+        self.assertIn("identical to English", out)
+
     def test_malformed_and_unknown_allowlist_entries_fail_validation(self):
         cases = [
             ("values-pt-rBR places extra\n", "2 tokens"),

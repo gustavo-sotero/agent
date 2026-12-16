@@ -30,9 +30,11 @@ class SettingsTruthTest {
     @Test fun everyGuideKeyHasALocalizedTitleInEnglishAndPortuguese() {
         val s = AgentSettings(mode = PowerMode.API_KEY, agentName = "Nova", subKind = SubKind.OPENCODE)
         val pt = ctx.createConfigurationContext(Configuration(ctx.resources.configuration).apply { setLocale(Locale.forLanguageTag("pt-BR")) })
+        val guideLabels = SettingsGuide.sections.flatMap { s -> s.settings.map { it.key to it.label } }.toMap()
         allKeys.forEach { key ->
             val res = SettingsCatalog.rowTitleRes(key)
             assertNotNull("no title resource for $key", res)
+            assertEquals("canonical label for $key", guideLabels[key], SettingsCatalog.canonicalLabel(key))
             val enTitle = SettingsCatalog.rowTitle(ctx, key, s)
             assertTrue("blank English title for $key", !enTitle.isNullOrBlank())
             val ptTitle = SettingsCatalog.rowTitle(pt, key, s)
@@ -72,13 +74,20 @@ class SettingsTruthTest {
         assertTrue(SettingsCatalog.rowVisible("data-reset", none, 0, false))
     }
 
-    @Test fun everyGuideRowIsVisibleInAFullModeAndAllSectionsCovered() {
-        val full = AgentSettings(mode = PowerMode.API_KEY)
+    @Test fun everyGuideRowIsVisibleInSomeSupportedSetupAndAllSectionsCovered() {
+        val api = AgentSettings(mode = PowerMode.API_KEY)
+        val sub = AgentSettings(mode = PowerMode.SUBSCRIPTION)
         assertEquals(13, SettingsSectionId.entries.size)
         assertEquals(43, allKeys.size)
-        allKeys.forEach { key ->
-            assertTrue("$key hidden in API_KEY/full mode", SettingsCatalog.rowVisible(key, full, 100, true))
+        val unreachable = allKeys.filter { key ->
+            !SettingsCatalog.rowVisible(key, api, 100, true) && !SettingsCatalog.rowVisible(key, sub, 100, true)
         }
+        assertTrue("rows hidden in every supported setup: $unreachable", unreachable.isEmpty())
+        // Mode-specific rows really are complementary: API-key model rows vs subscription runtime model rows.
+        assertTrue(SettingsCatalog.rowVisible("power-model", api, 100, true))
+        assertFalse(SettingsCatalog.rowVisible("power-model", sub, 100, true))
+        assertTrue(SettingsCatalog.rowVisible("runtime-model", sub, 100, true))
+        assertFalse(SettingsCatalog.rowVisible("runtime-model", api, 100, true))
     }
 
     @Test fun powerGuideDerivesEverySubKindLabel() {
@@ -101,9 +110,18 @@ class SettingsTruthTest {
             assertTrue("$it missing from the prompt mutability sentence", it in text.substringAfter("Your tools can change only").substringBefore("; never say"))
         }
         val docs = listOf(File("../docs/features.md"), File("docs/features.md")).first { it.exists() }.readText()
+        val mainBlock = com.past9.phoneaos.agent.AppKnowledge.block(com.past9.phoneaos.agent.Surface.MAIN)
+        val guide = SettingsGuide.block() + "\n" + SettingsSectionId.entries.joinToString("\n") { SettingsGuide.details(it) }
         listOf("work_hours", "commitment_defaults", "quiet_hours", "inbox_mute").forEach {
             assertTrue("$it missing from docs/features.md", it in docs)
+            assertTrue("$it missing from AppKnowledge main capabilities", it in mainBlock)
         }
+        assertTrue("inbox_mute missing from SettingsGuide", "inbox_mute" in guide)
+        // Only the four documented mutators are named by the mutability sentence; no stale three-tool wording remains.
+        val runtimeText = File("src/main/java/com/past9/phoneaos/agent/AgentRuntime.kt").readText()
+        assertFalse("stale three-tool mutability sentence remains", runtimeText.contains("work_hours, commitment_defaults and quiet_hours"))
+        val appKnowledgeText = File("src/main/java/com/past9/phoneaos/agent/AppKnowledge.kt").readText()
+        assertTrue("AppKnowledge must say inbox_mute is a tool", appKnowledgeText.contains("inbox_mute (under inbox)"))
         // Static scan: every settings mutation call in tools/ must be one of the four tools or a documented internal flow.
         val toolsDir = File("src/main/java/com/past9/phoneaos/tools")
         val call = Regex("""(?:settings|store|s)\.(set[A-Z]\w*)\(""")

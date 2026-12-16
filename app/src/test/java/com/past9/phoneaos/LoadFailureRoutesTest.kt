@@ -65,6 +65,7 @@ class LoadFailureRoutesTest {
         assertEquals("disk unavailable", (seen as FlowLoad.Failed).message)
         assertEquals(1, attempts)
         key = 1
+        rule.waitForIdle()
         rule.waitUntil(5_000) { seen is FlowLoad.Ready }
         assertEquals("ok", (seen as FlowLoad.Ready).value)
         assertEquals(2, attempts)
@@ -75,6 +76,46 @@ class LoadFailureRoutesTest {
         rule.setContent { seen = rememberFlowLoad(flow { emit(emptyList()) }) }
         rule.waitUntil(5_000) { seen is FlowLoad.Ready }
         assertTrue((seen as FlowLoad.Ready).value.isEmpty())
+    }
+
+    @Test fun aScreenRetryRestartsTheRealOneShotLoader() {
+        var attempts = 0
+        var key by mutableIntStateOf(0)
+        var retried = 0
+        rule.setContent {
+            val load = com.past9.phoneaos.ui.rememberLoad(key) {
+                attempts++
+                if (attempts == 1) error("db locked")
+                listOf(com.past9.phoneaos.data.FocusSessionRow(label = "kept", plannedMin = 25, startedAt = 1, state = "running"))
+            }
+            FocusScreen(
+                s = FocusUi(null, (load as? com.past9.phoneaos.ui.Loaded.Ready)?.value.orEmpty()),
+                actions = FocusActionsUi(onBack = {}, onStart = { _, _ -> }, onPause = {}, onResume = {}, onExtend = {}, onStop = { _, _ -> }),
+                loading = load is com.past9.phoneaos.ui.Loaded.Loading,
+                error = (load as? com.past9.phoneaos.ui.Loaded.Failed)?.message,
+                onRetry = { retried++; key++ },
+            )
+        }
+        rule.waitUntil(5_000) { attempts == 1 }
+        assertRetry()
+        rule.waitUntil(5_000) { attempts == 2 }
+        rule.waitForIdle()
+        assertEquals(1, retried)
+        assertTrue(rule.onAllNodesWithText(app.getString(R.string.ui_action_failed)).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun placesFailureIsVisibleEvenWhileTheEnvironmentIsStillLoading() {
+        var retried = 0
+        show {
+            PlacesScreen(
+                places = emptyList(), triggers = emptyList(),
+                environment = PlaceEnvironment(loading = true),
+                actions = PlaceActions(), error = "no location", onRetry = { retried++ },
+            )
+        }
+        assertRetry()
+        assertEquals(1, retried)
+        assertEquals(0, rule.onAllNodesWithText(app.getString(R.string.places_empty)).fetchSemanticsNodes().size)
     }
 
     private fun show(content: @Composable () -> Unit) {

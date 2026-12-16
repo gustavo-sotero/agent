@@ -13,7 +13,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,13 +61,16 @@ fun AskUserCard(
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var selected by remember(question.id) { mutableStateOf(setOf<String>()) }
-    var custom by remember(question.id) { mutableStateOf("") }
+    // Draft selections, the custom text and a shown error survive rotation; an in-flight send does not.
+    var selected by rememberSaveable(question.id) { mutableStateOf(listOf<String>()) }
+    var custom by rememberSaveable(question.id) { mutableStateOf("") }
     var sending by remember(question.id) { mutableStateOf(false) }
-    var failure by remember(question.id) { mutableStateOf<String?>(null) }
-    var accepted by remember(question.id) { mutableStateOf<String?>(null) }
+    var failure by rememberSaveable(question.id) { mutableStateOf<String?>(null) }
+    var accepted by rememberSaveable(question.id) { mutableStateOf<String?>(null) }
+    var notWaiting by rememberSaveable(question.id) { mutableStateOf(false) }
 
-    val locked = accepted != null || q.answered
+    val answered = accepted != null || q.answered
+    val locked = answered || notWaiting
     val lockedSelection = if (accepted != null) selected else AskAnswers.displaySelection(q)
     val lockedCustom = if (accepted != null) custom.trim() else q.custom.orEmpty()
     val single = !q.multiple
@@ -84,7 +87,13 @@ fun AskUserCard(
         failure = null
         scope.launch {
             val outcome: AnswerOutcome = if (onSubmit != null) {
-                runCatching { onSubmit(answer) }.getOrElse { AnswerOutcome.WriteFailed(it.message ?: context.getString(R.string.ui_action_failed)) }
+                try {
+                    onSubmit(answer)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    AnswerOutcome.WriteFailed(e.message ?: context.getString(R.string.ui_action_failed))
+                }
             } else {
                 val fallback = if (q.options.isNotEmpty() && !q.multiple && !q.allowCustom) answer.selected.firstOrNull().orEmpty()
                 else AskAnswers.format(q, answer, otherLabel)
@@ -95,7 +104,11 @@ fun AskUserCard(
                 is AnswerOutcome.Accepted -> accepted = outcome.model
                 is AnswerOutcome.Invalid -> failure = outcome.message
                 is AnswerOutcome.WriteFailed -> failure = outcome.message.ifBlank { context.getString(R.string.chat_answer_failed) }
-                AnswerOutcome.Conflict -> failure = context.getString(R.string.question_no_longer_waiting)
+                AnswerOutcome.Conflict -> {
+                    // Answered elsewhere or the wait ended: this card must not invite a retry that can never succeed.
+                    failure = context.getString(R.string.question_no_longer_waiting)
+                    notWaiting = true
+                }
             }
             sending = false
         }
@@ -103,21 +116,22 @@ fun AskUserCard(
 
     fun optionTap(option: String) {
         if (locked || sending) return
-        if (option == "Open browser" && onBrowser != null) { onBrowser(); return }
+        if (option == "Open browser" && onBrowser != null && !q.multiple && !q.allowCustom) { onBrowser(); return }
         if (q.multiple) {
             if (AskOptions.refuses(option)) {
-                selected = if (selected == setOf(option)) emptySet() else setOf(option)
+                selected = if (selected == listOf(option)) emptyList() else listOf(option)
                 custom = ""
             } else {
-                val base = selected.filterNot { AskOptions.refuses(it) }.toSet()
+                val base = selected.filterNot { AskOptions.refuses(it) }
                 selected = if (option in base) base - option else base + option
             }
         } else {
             if (q.allowCustom) {
-                selected = if (selected == setOf(option)) emptySet() else setOf(option)
+                selected = if (selected == listOf(option)) emptyList() else listOf(option)
                 custom = ""
             } else {
-                selected = setOf(option)
+                // Keep the tap as the card's selection so a failed write leaves it marked and Retry sends it.
+                selected = listOf(option)
                 submit(QuestionAnswer(selected = listOf(option)))
             }
         }
@@ -126,7 +140,7 @@ fun AskUserCard(
     AppCard(modifier.testTag("ask-card"), container = if (locked) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surface) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (locked) stringResource(R.string.chat_you_answered) else title,
+                if (answered) stringResource(R.string.chat_you_answered) else title,
                 style = Eyebrow,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
@@ -163,7 +177,7 @@ fun AskUserCard(
             }
         }
 
-        if (locked && lockedSelection.isEmpty() && q.answer != null) {
+        if (locked && lockedSelection.isEmpty() && q.answer != null && lockedCustom.isEmpty()) {
             // Legacy or free-form answer that is not one of the options: keep it visible instead of losing it.
             Text(q.answer, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         }
@@ -175,11 +189,14 @@ fun AskUserCard(
                     Text("$otherLabel: $lockedCustom", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 }
             } else {
-                OutlinedTextField(
+                AppTextField(
                     value = custom,
                     onValueChange = { text ->
                         custom = text
-                        if (!q.multiple && text.isNotBlank()) selected = emptySet()
+                        // A typed custom answer is a pick; it clears No (exclusive) and, in single mode, any option.
+                        if (text.isNotBlank()) {
+                            selected = if (!q.multiple) emptyList() else selected.filterNot { AskOptions.refuses(it) }
+                        }
                     },
                     enabled = !sending && !locked,
                     singleLine = false,
@@ -190,12 +207,14 @@ fun AskUserCard(
             }
         }
 
-        if (failure != null && !locked) {
+        if (failure != null && !answered) {
             Spacer(Modifier.height(8.dp))
             Text(failure.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("ask-error"))
-            Spacer(Modifier.height(6.dp))
-            TextButton(onClick = { submit() }, enabled = !sending, modifier = Modifier.heightIn(min = MinTarget).testTag("ask-retry")) {
-                Text(stringResource(R.string.ui_retry))
+            if (!notWaiting) {
+                Spacer(Modifier.height(6.dp))
+                TextButton(onClick = { submit() }, enabled = !sending, modifier = Modifier.heightIn(min = MinTarget).testTag("ask-retry")) {
+                    Text(stringResource(R.string.ui_retry))
+                }
             }
         }
 

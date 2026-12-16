@@ -1716,7 +1716,7 @@ fun QuestionCard(
     onBrowser: () -> Unit,
     onSubmit: (suspend (com.past9.phoneaos.agent.QuestionAnswer) -> com.past9.phoneaos.agent.AnswerOutcome)? = null,
 ) {
-    val meta = JSONObject(item.meta)
+    val meta = runCatching { JSONObject(item.meta) }.getOrDefault(JSONObject())
     val why = meta.optString("why").takeIf { it.isNotBlank() }?.let { "${meta.optString("whyBy").ifBlank { stringResource(R.string.chat_your_agent) }}: $it" }
     // The native stateful card: selected/disabled/sending/retry/locked and multi/custom live here, not in OpenUI.
     com.past9.phoneaos.ui.AskUserCard(

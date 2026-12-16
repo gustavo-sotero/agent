@@ -72,12 +72,6 @@ val LocalOpenUiSend = compositionLocalOf<(String) -> Unit> { {} }
 val LocalOpenUiAct = compositionLocalOf<((String) -> Unit)?> { null }
 
 /**
- * Set where a button is an answer rather than a message (a question the agent is waiting on): a tap hands the button's
- * own words to this and nothing is sent to the chat.
- */
-val LocalOpenUiPick = compositionLocalOf<((String) -> Unit)?> { null }
-
-/**
  * The chat item a drawn block belongs to, with the meta it has already recorded: a button that acts in the user's
  * name reads its tap state from here and reports the tap with the item's identity. Null outside a chat message
  * (a screen, the card sheet, a test), where a button keeps the old behaviour.
@@ -438,8 +432,7 @@ private fun ActionButton(n: Node, path: String, modifier: Modifier) {
     // A button that both opens a link and asks the agent: with a target the ask goes through it, so the link part runs here alone.
     val runLinks = runner(n.props["action"], assistant = false)
     val instruction = instructionOf(n.props["action"])
-    val picking = LocalOpenUiPick.current != null
-    val tellsAgent = !picking && n.props["action"].let { a -> a is Action.ToAssistant || (a is List<*> && a.any { it is Action.ToAssistant }) }
+    val tellsAgent = n.props["action"].let { a -> a is Action.ToAssistant || (a is List<*> && a.any { it is Action.ToAssistant }) }
     val target = LocalOpenUiTarget.current
     val actKey = remember(path, label) { ChatAct.key(path, label) }
     val recorded = remember(target?.meta, actKey) { target?.let { ChatAct.state(it.meta, actKey) } }
@@ -496,11 +489,11 @@ private fun Picture(url: String, alt: String?, modifier: Modifier) {
 
 @Composable
 private fun runner(action: Any?, item: String? = null, assistant: Boolean = true): () -> Unit {
-    val send = LocalOpenUiAct.current ?: LocalOpenUiSend.current; val pick = LocalOpenUiPick.current; val uri = LocalUriHandler.current
+    val send = LocalOpenUiAct.current ?: LocalOpenUiSend.current; val uri = LocalUriHandler.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = LocalOpenUiScope.current.let { if (item != null) it.copy(item = item) else it }
     val list = when (action) { is Action -> listOf(action); is List<*> -> action.filterIsInstance<Action>(); else -> emptyList() }
-    return { list.forEach { a -> when (a) { is Action.ToAssistant -> if (assistant) { if (pick != null) pick(a.text) else send(OpenUiLang.messageFor(a, scope)) }; is Action.OpenUrl -> runCatching { uri.openUri(a.url) }.onFailure { com.past9.phoneaos.ui.AppNotice.say(ctx.getString(com.past9.phoneaos.R.string.open_link_failed)) } } } }
+    return { list.forEach { a -> when (a) { is Action.ToAssistant -> if (assistant) { send(OpenUiLang.messageFor(a, scope)) }; is Action.OpenUrl -> runCatching { uri.openUri(a.url) }.onFailure { com.past9.phoneaos.ui.AppNotice.say(ctx.getString(com.past9.phoneaos.R.string.open_link_failed)) } } } }
 }
 
 /** A tap whose record never landed (no local row to write to) must not leave the control dead forever. */
@@ -543,15 +536,14 @@ private fun FollowUpBlock(n: Node, path: String) {
     val cs = MaterialTheme.colorScheme
     val send = LocalOpenUiSend.current
     val target = LocalOpenUiTarget.current
-    // A follow-up always asks the agent, so inside an ask card (a pick) it fills the answer instead of sending.
-    val pick = LocalOpenUiPick.current
+    // A follow-up always asks the agent; the question card does not draw OpenUI buttons.
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         n.nodes("items").forEachIndexed { i, f ->
             val t = f.str("text") ?: ""
             val actKey = remember("$path/$i", t) { ChatAct.key("$path/$i", t) }
             val recorded = remember(target?.meta, actKey) { target?.let { ChatAct.state(it.meta, actKey) } }
             val state = ChatAct.effective(recorded, System.currentTimeMillis())
-            val latched = pick == null && target != null && (state == ChatAct.SENT || state == ChatAct.SENDING)
+            val latched = target != null && (state == ChatAct.SENT || state == ChatAct.SENDING)
             var inFlight by remember(actKey) { androidx.compose.runtime.mutableStateOf(false) }
             androidx.compose.runtime.LaunchedEffect(state) { if (state != null) inFlight = false }
             val refusal = rememberTapRefusal(target?.id, actKey)
@@ -559,7 +551,6 @@ private fun FollowUpBlock(n: Node, path: String) {
             releaseAfterAWhile(inFlight) { inFlight = false }
             Surface(onClick = {
                 if (latched || inFlight) Unit
-                else if (pick != null) pick(t)
                 else if (target != null) { inFlight = true; target.onTap(ActSource(target.id, actKey, t, "$path/$i", t)) }
                 else send(t)
             }, enabled = !latched, shape = RoundedCornerShape(50), color = cs.surfaceContainerHighest, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget)) {
@@ -582,8 +573,7 @@ private fun ListRow(i: Int, path: String, it: Node, numbered: Boolean, connectBe
     // A row that both opens a link and asks the agent: with a target the ask goes through it, so the link part runs here alone.
     val runLinks = runner(action, item = title, assistant = false)
     val instruction = instructionOf(action, item = title)
-    val picking = LocalOpenUiPick.current != null
-    val tellsAgent = !picking && action.let { a -> a is Action.ToAssistant || (a is List<*> && a.any { it is Action.ToAssistant }) }
+    val tellsAgent = action.let { a -> a is Action.ToAssistant || (a is List<*> && a.any { it is Action.ToAssistant }) }
     val clickable = action != null
     val target = LocalOpenUiTarget.current
     val actKey = remember(path, title) { ChatAct.key(path, title) }

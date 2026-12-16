@@ -43,27 +43,35 @@ class SettingsStatusTool(private val context: Context) : Tool {
                 put(r.name, s.routes[r]?.let { "${it.provider.name}/${it.model}" } ?: JSONObject.NULL)
             }
         } else JSONObject.NULL
-        val screenOn = runCatching { Screens.on(context) }.getOrDefault(false)
-        val stopped = if (screenOn) runCatching { Screens.session(context).state.value?.stopped }.getOrNull() else null
+        val screenOn = runCatching { Screens.on(context) }.onFailure { android.util.Log.w("SettingsStatus", "screen enabled unavailable", it) }.getOrDefault(false)
+        val stopped = if (screenOn) runCatching { Screens.session(context).state.value?.stopped }.onFailure { android.util.Log.w("SettingsStatus", "screen session unavailable", it) }.getOrNull() else null
         val screenState = when {
             !screenOn -> "off"
             stopped == true -> "stopped"
             else -> "on"
         }
-        val runtimeInfo = runCatching { g.subRuntime().info() }.getOrNull()
+        val runtimeInfo = runCatching { g.subRuntime().info() }.onFailure { android.util.Log.w("SettingsStatus", "runtime info unavailable", it) }.getOrNull()
         val installedBytes = runtimeInfo?.installedBytes ?: 0L
         val installed = installedBytes > 0L
-        val assistantDefault = runCatching { AssistRole.held(context) }.getOrDefault(false)
-        val watchPaired = runCatching { WatchPairing.bound(g) != null }.getOrDefault(false)
-        val automationRunning = runCatching { g.automation.running }.getOrDefault(false)
+        val assistantDefault = runCatching { AssistRole.held(context) }.onFailure { android.util.Log.w("SettingsStatus", "assistant role unavailable", it) }.getOrDefault(false)
+        val watchPaired = runCatching { WatchPairing.bound(g) != null }.onFailure { android.util.Log.w("SettingsStatus", "watch pairing unavailable", it) }.getOrDefault(false)
+        val automationRunning = runCatching { g.automation.running }.onFailure { android.util.Log.w("SettingsStatus", "automation state unavailable", it) }.getOrDefault(false)
         return JSONObject()
             .put("power", JSONObject()
                 .put("mode", s.mode.name)
-                .put("provider", s.provider.name)
-                .put("model", if (subMode) s.subModel else s.model)
-                .put("helper_model", if (subMode) s.subHelperModel else s.helperModel)
+                .put("provider", if (apiKeyMode) s.provider.name else JSONObject.NULL)
+                .put("model", when {
+                    subMode -> s.subModel
+                    apiKeyMode -> s.model
+                    else -> JSONObject.NULL
+                })
+                .put("helper_model", when {
+                    subMode -> s.subHelperModel
+                    apiKeyMode -> s.helperModel
+                    else -> JSONObject.NULL
+                })
                 .put("has_key", s.hasKey)
-                .put("subscription", if (subMode) s.subKind.name else JSONObject.NULL))
+                .put("subscription", if (subMode) s.subKind.label else JSONObject.NULL))
             .put("routes", routes)
             .put("identity", JSONObject()
                 .put("user_name", s.userName)
@@ -98,7 +106,7 @@ class SettingsStatusTool(private val context: Context) : Tool {
             .put("runtime", JSONObject()
                 .put("installed", installed)
                 .put("installed_bytes", installedBytes)
-                .put("kind", if (subMode || installed) s.subKind.name else JSONObject.NULL))
+                .put("kind", if (subMode || installed) s.subKind.label else JSONObject.NULL))
             .put("inbox_retention_days", store.inboxRetentionDays())
             .put("inbox_auto_task", store.inboxAutoTask())
             .put("inbox_muted", JSONArray(store.inboxMuted().sorted()))

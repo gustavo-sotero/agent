@@ -273,14 +273,18 @@ class AssistActivity : ComponentActivity() {
 
     private fun deliverAnswer(ask: CtxAsk, answer: String) {
         val final = AssistRouter.finalAnswer(ask, answer)
-        runCatching { g.runtime.answer(ask.id, final) }
-            .onSuccess {
+        lifecycleScope.launch {
+            val outcome = if (ask.structured) com.past9.phoneaos.agent.AnswerOutcome.Invalid("This card needs its multiple or custom answers on the phone card.")
+            else runCatching { g.runtime.submitStringOption(ask.id, final) }.getOrElse { com.past9.phoneaos.agent.AnswerOutcome.WriteFailed(it.message ?: "It did not go") }
+            if (outcome is com.past9.phoneaos.agent.AnswerOutcome.Accepted) {
                 val to = ask.by.ifBlank { g.settings.state.value.agentName.takeIf { it.isNotBlank() && it != "Your agent" } ?: getString(R.string.svc_your_agent) }
                 core.routed(getString(R.string.assist_ctx_sent_to, to, final.take(80)))
+            } else {
+                send(pendingWords.ifBlank { final })
             }
-            .onFailure { send(pendingWords.ifBlank { final }) }
-        pendingWords = ""
-        refresh()
+            pendingWords = ""
+            refresh()
+        }
     }
 
     private fun unlock() {
@@ -316,6 +320,9 @@ class AssistActivity : ComponentActivity() {
         val visible = remember { MutableTransitionState(false).apply { targetState = true } }
         var dragY by remember { mutableFloatStateOf(0f) }
         val screen by AssistHub.screen.collectAsState()
+        val linked by RemoteHub.session.collectAsState()
+        val submitQuestion: (suspend (Long, com.past9.phoneaos.agent.QuestionAnswer) -> com.past9.phoneaos.agent.AnswerOutcome)? =
+            if (linked == null) { id, a -> g.runtime.submitQuestionAnswer(id, a) } else null
         val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
         fun dismiss() { closing = true; finish() }
         BackHandler { dismiss() }
@@ -346,6 +353,7 @@ class AssistActivity : ComponentActivity() {
                             onMinimise = { minimise() },
                             onOpenApp = { openApp() },
                             onAnswer = { id, option -> g.runtime.answer(id, option) },
+                            onQuestionSubmit = submitQuestion,
                             onPickAsk = { k, a -> LiveHost.pickAsk(k, a) },
                             onDismissChoice = { LiveHost.dismissChoice() },
                         ))
@@ -357,6 +365,7 @@ class AssistActivity : ComponentActivity() {
                             onSendTyped = { t -> heard(t, byKeyboard = true) },
                             onOpenApp = { openApp() },
                             onAnswer = { id, option -> g.runtime.answer(id, option) },
+                            onQuestionSubmit = submitQuestion,
                             onUnlock = { unlock() },
                             onPickAsk = { k, a -> choice = null; deliverAnswer(k, a) },
                             onDismissChoice = { choice = null; if (pendingWords.isNotBlank()) { val w = pendingWords; pendingWords = ""; send(w) } },

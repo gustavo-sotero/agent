@@ -26,12 +26,12 @@ class AskUserTool : Tool {
     override val spec = ToolSpec("ask_user", "Ask the user a question with tappable answer controls and wait for the reply. Use for real choices only; the rest yourself.",
         schema(listOf("question", "options"),
             "question" to str("The question, one short line"),
-            "options" to strList("2 to 4 short button labels"),
+            "options" to strList("2 to 4 short button labels").put("minItems", 2).put("maxItems", 4),
             "multiple" to bool("Allow several options to be selected together (default false)"),
             "allow_custom" to bool("Offer an Other field for a custom answer (default false)")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val arr = input.optJSONArray("options")
-        val opts = (0 until (arr?.length() ?: 0)).map { arr!!.getString(it) }.ifEmpty { listOf("Yes", "No") }
+        val opts = (0 until (arr?.length() ?: 0)).map { arr!!.getString(it) }.filter { it.isNotBlank() }.take(4).ifEmpty { listOf("Yes", "No") }
         val multiple = input.optBoolean("multiple", false)
         val allowCustom = input.optBoolean("allow_custom", false)
         return ctx.ask(input.optString("question"), opts, multiple, allowCustom)?.let {

@@ -73,6 +73,12 @@ data class ActSource(val itemId: Long, val key: String, val label: String, val p
 /** Hooks into the phone that the runtime needs but should not own (so tests can fake them). */
 interface PhoneBridge {
     fun notify(title: String, body: String, questionItemId: Long? = null, options: List<String> = emptyList())
+    /**
+     * A question notification with its flags stated explicitly, so a single-choice card is never mistaken for
+     * phone-first multi/custom just because its option list is empty.
+     */
+    fun notifyQuestion(title: String, body: String, questionItemId: Long?, options: List<String>, multiple: Boolean, allowCustom: Boolean) =
+        notify(title, body, questionItemId, options)
     fun openLink(url: String)
     fun workStarted()
     fun workFinished()
@@ -1280,23 +1286,30 @@ class AgentRuntime(
      * through [submitQuestionAnswer]; multi/custom cards refuse a bare string option (they are phone-first).
      */
     fun answer(itemId: Long, option: String) {
-        // The shade's copy is answered whether the turn is local or on the paired computer.
         com.past9.phoneaos.system.AndroidPhone.clear(context, itemId)
         remote?.let { it.answer(itemId, option); return }
         scope.launch {
-            val row = runCatching { db.chat().get(itemId) }.getOrNull()
-            val q = row?.let { runCatching { AskQuestion.from(JSONObject(it.meta)) }.getOrDefault(AskQuestion(emptyList())) } ?: AskQuestion(emptyList())
-            if ((q.multiple || q.allowCustom) && q.options.isNotEmpty()) {
-                com.past9.phoneaos.ui.AppNotice.sayOnce(context.getString(com.past9.phoneaos.R.string.question_no_longer_waiting))
-                return@launch
-            }
-            when (val outcome = submitQuestionAnswer(itemId, QuestionAnswer(selected = listOf(option)))) {
+            when (val outcome = submitStringOption(itemId, option)) {
                 is AnswerOutcome.Conflict -> com.past9.phoneaos.ui.AppNotice.sayOnce(context.getString(com.past9.phoneaos.R.string.question_no_longer_waiting))
                 is AnswerOutcome.Invalid -> com.past9.phoneaos.ui.AppNotice.say(outcome.message)
                 is AnswerOutcome.WriteFailed -> com.past9.phoneaos.ui.AppNotice.say(outcome.message)
                 is AnswerOutcome.Accepted -> Unit
             }
         }
+    }
+
+    /**
+     * The single-string answer path for notifications, the watch, remote cards and voice callers that need a real
+     * outcome. Multi/custom cards refuse a bare option (they are answered on the phone card), never pretending success.
+     */
+    suspend fun submitStringOption(itemId: Long, option: String): AnswerOutcome {
+        // The shade's copy is answered whether the turn is local or on the paired computer.
+        com.past9.phoneaos.system.AndroidPhone.clear(context, itemId)
+        remote?.let { it.answer(itemId, option); return AnswerOutcome.Accepted(option) }
+        val row = runCatching { db.chat().get(itemId) }.getOrNull() ?: return AnswerOutcome.Conflict
+        val q = runCatching { AskQuestion.from(JSONObject(row.meta)) }.getOrDefault(AskQuestion(emptyList()))
+        if ((q.multiple || q.allowCustom) && q.options.isNotEmpty()) return AnswerOutcome.Invalid("This card needs its answers chosen on the phone card.")
+        return submitQuestionAnswer(itemId, QuestionAnswer(selected = listOf(option)))
     }
 
     /**
@@ -1348,6 +1361,7 @@ class AgentRuntime(
                 waiting?.complete(accepted.model)
                 // Focus bookkeeping failure never reopens a card whose answer was accepted.
                 runCatching { focusFollowUp(focusMeta ?: JSONObject(), answer.selected.firstOrNull() ?: accepted.model) }
+                    .onFailure { android.util.Log.w("AgentRuntime", "focus follow-up failed after answered question $itemId", it) }
             }
         }
         return outcome
@@ -2266,10 +2280,10 @@ class AgentRuntime(
             // Multi/custom cards are phone-first: push no inline options; the notification opens the card on the phone.
             val notifyOptions = if (multiple || allowCustom) emptyList() else options
             when {
-                connect != null -> phone.notify(context.getString(com.past9.phoneaos.R.string.rt_notify_connect, connect.name), connect.summary, id, notifyOptions)
-                isApproval -> phone.notify(context.getString(com.past9.phoneaos.R.string.rt_notify_approve), question.split("|").getOrElse(1) { "" }, id, notifyOptions)
-                why != null -> phone.notify(context.getString(com.past9.phoneaos.R.string.rt_notify_needs_you, agentName()), "$why\n$question", id, notifyOptions)
-                else -> phone.notify(context.getString(com.past9.phoneaos.R.string.rt_notify_question), question, id, notifyOptions)
+                connect != null -> phone.notifyQuestion(context.getString(com.past9.phoneaos.R.string.rt_notify_connect, connect.name), connect.summary, id, notifyOptions, multiple, allowCustom)
+                isApproval -> phone.notifyQuestion(context.getString(com.past9.phoneaos.R.string.rt_notify_approve), question.split("|").getOrElse(1) { "" }, id, notifyOptions, multiple, allowCustom)
+                why != null -> phone.notifyQuestion(context.getString(com.past9.phoneaos.R.string.rt_notify_needs_you, agentName()), "$why\n$question", id, notifyOptions, multiple, allowCustom)
+                else -> phone.notifyQuestion(context.getString(com.past9.phoneaos.R.string.rt_notify_question), question, id, notifyOptions, multiple, allowCustom)
             }
             return try { d.await() } finally { mainQuestions.remove(id); if (helperItem == null) _status.value = prev.copy(helpers = helpers.size) }
         }

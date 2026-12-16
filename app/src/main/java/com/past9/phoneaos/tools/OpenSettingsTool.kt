@@ -48,10 +48,13 @@ class OpenSettingsTool(private val context: Context) : Tool {
         return runCatching { context.startActivity(intent) }.fold(
             onSuccess = {
                 val guide = SettingsGuide.section(id)
-                val rows = guide.settings.joinToString("\n") { note ->
-                    val label = SettingsCatalog.rowTitle(context, note.key, s) ?: note.label
-                    "- $label (${note.key}): ${note.effect}"
-                }
+                val screensOn = runCatching { com.past9.phoneaos.screen.Screens.on(context) }.getOrDefault(false)
+                val rows = guide.settings
+                    .filter { note -> SettingsCatalog.rowVisible(note.key, s, installedBytes, screensOn) }
+                    .joinToString("\n") { note ->
+                        val label = SettingsCatalog.rowTitle(context, note.key, s) ?: note.label
+                        "- $label (${note.key}): ${note.effect}"
+                    }
                 "Opened Settings at $title (${id.wire}), scrolled to the section header. Use the search field to find a row; the agent cannot change this setting.\n${guide.summary}\n$rows\nLabels may differ by language; the key in parentheses is stable."
             },
             onFailure = { "Could not open Settings: ${it.message ?: "could not start the screen"}" },
