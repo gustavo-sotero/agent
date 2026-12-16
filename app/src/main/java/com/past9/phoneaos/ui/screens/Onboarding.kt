@@ -568,7 +568,7 @@ internal fun KeyStep(draft: ProviderDraft, actions: OnboardingActions, next: () 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Provider.entries.forEach { p ->
                 val sel = p == provider
-                FilterChip(selected = sel, onClick = { if (p != provider) { draft.provider = p; picked = null } },
+                com.past9.phoneaos.ui.AppFilterChip(selected = sel, onClick = { if (p != provider) { draft.provider = p; picked = null } },
                     label = { Text(if (p == Provider.CUSTOM) stringResource(R.string.onb_other) else p.label.removePrefix("Google ")) },
                     leadingIcon = if (sel) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp).testTag("onb-provider-${p.name}"))
             }

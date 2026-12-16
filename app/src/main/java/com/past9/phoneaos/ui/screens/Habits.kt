@@ -37,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -640,7 +641,7 @@ fun HabitEditor(existing: HabitRow?, onSave: (HabitRow) -> Unit, onDismiss: () -
             Text(stringResource(R.string.habits_days), style = MaterialTheme.typography.labelLarge)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 DayOfWeek.entries.forEach { day ->
-                    FilterChip(
+                    com.past9.phoneaos.ui.AppFilterChip(
                         selected = day.value in chosen,
                         onClick = {
                             days = (if (day.value in chosen) chosen - day.value else chosen + day.value).sorted().joinToString(",")

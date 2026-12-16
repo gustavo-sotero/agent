@@ -114,7 +114,7 @@ fun ActivityScreen(
  */
 @Composable
 private fun ActChip(selected: Boolean, onClick: () -> Unit, label: String) {
-    FilterChip(
+    com.past9.phoneaos.ui.AppFilterChip(
         selected = selected,
         onClick = onClick,
         label = { Text(label) },

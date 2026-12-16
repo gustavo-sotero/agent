@@ -204,7 +204,7 @@ internal fun LiveTurnTaking(enabled: Boolean, disabledReason: String? = null) {
             com.past9.phoneaos.voice.LiveTuning.Patience.PATIENT to stringResource(R.string.assist_patience_patient),
             com.past9.phoneaos.voice.LiveTuning.Patience.VERY to stringResource(R.string.assist_patience_very),
         ).forEach { (p, label) ->
-            FilterChip(selected = patience == p.key && !waitOn, enabled = enabled && !waitOn, onClick = { patienceNow = p.key; AssistPrefs.setLivePatience(context, p.key) }, label = { Text(label) }, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget))
+            com.past9.phoneaos.ui.AppFilterChip(selected = patience == p.key && !waitOn, enabled = enabled && !waitOn, onClick = { patienceNow = p.key; AssistPrefs.setLivePatience(context, p.key) }, label = { Text(label) }, modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget))
         }
     }
     SwitchRow(Icons.Rounded.GraphicEq, stringResource(R.string.assist_wait_for_me_title), stringResource(R.string.assist_wait_for_me_line),

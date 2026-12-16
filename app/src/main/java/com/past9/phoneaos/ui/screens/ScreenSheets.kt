@@ -233,7 +233,7 @@ internal fun ScreenRulesEditor(text: String, installed: Set<String>?, onChange: 
                         listOf(com.past9.phoneaos.screen.ScreenRules.Rule.ALLOW to R.string.screen_rule_allow,
                             com.past9.phoneaos.screen.ScreenRules.Rule.ASK to R.string.screen_rule_ask,
                             com.past9.phoneaos.screen.ScreenRules.Rule.NEVER to R.string.screen_rule_never).forEach { (r, label) ->
-                            FilterChip(selected = rule == r, onClick = { onChange(com.past9.phoneaos.screen.ScreenRules.withRule(text, pkg, r)) },
+                            com.past9.phoneaos.ui.AppFilterChip(selected = rule == r, onClick = { onChange(com.past9.phoneaos.screen.ScreenRules.withRule(text, pkg, r)) },
                                 label = { Text(stringResource(label), style = MaterialTheme.typography.labelLarge) }, shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
                                 modifier = Modifier.heightIn(min = MinTarget).testTag("screen-rule-$pkg-${r.name.lowercase()}"))
                         }

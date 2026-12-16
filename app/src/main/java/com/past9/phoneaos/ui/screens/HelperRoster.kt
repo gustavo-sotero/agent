@@ -203,7 +203,7 @@ private fun RosterRow(m: ModelInfo, picked: HelperModel?, index: Int, full: Bool
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         (HelperModel.PresetTags + tags.filter { it !in HelperModel.PresetTags }).forEach { t ->
                             val sel = t in tags
-                            FilterChip(sel, onClick = { onTags(if (sel) tags - t else tags + t) }, label = { Text(helperPresetLabel(androidx.compose.ui.platform.LocalContext.current, t)) },
+                            com.past9.phoneaos.ui.AppFilterChip(sel, onClick = { onTags(if (sel) tags - t else tags + t) }, label = { Text(helperPresetLabel(androidx.compose.ui.platform.LocalContext.current, t)) },
                                 leadingIcon = if (sel) ({ Icon(Icons.Rounded.Check, null, Modifier.size(16.dp)) }) else null,
                                 modifier = Modifier.heightIn(min = 48.dp))
                         }

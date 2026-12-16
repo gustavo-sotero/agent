@@ -140,7 +140,7 @@ fun ProfileScreen(home: HomeState, memories: List<MemoryRow>, actions: ProfileAc
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(ProfileRange.DAY, ProfileRange.WEEK, ProfileRange.MONTH, ProfileRange.ALL).forEach { r ->
-                            FilterChip(selected = range == r, onClick = { onRange(r) }, shape = androidx.compose.foundation.shape.RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp),
+                            com.past9.phoneaos.ui.AppFilterChip(selected = range == r, onClick = { onRange(r) }, shape = androidx.compose.foundation.shape.RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp),
                                 label = {
                                     Text(when (r) {
                                         ProfileRange.DAY -> stringResource(R.string.profile_range_1d)

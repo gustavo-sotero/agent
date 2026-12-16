@@ -82,7 +82,7 @@ fun VoiceSheet(s: AgentSettings, actions: VoiceActions, onDismiss: () -> Unit) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Tts.voices[s.ttsProvider].orEmpty().forEachIndexed { i, v ->
                         val sel = s.ttsVoice == v.id || (s.ttsVoice.isBlank() && i == 0)
-                        FilterChip(sel, { actions.setTts(s.ttsProvider, v.id) }, label = { Text(v.label) }, shape = RoundedCornerShape(50))
+                        com.past9.phoneaos.ui.AppFilterChip(sel, { actions.setTts(s.ttsProvider, v.id) }, label = { Text(v.label) }, shape = RoundedCornerShape(50))
                     }
                 }
                 Spacer(Modifier.height(8.dp))

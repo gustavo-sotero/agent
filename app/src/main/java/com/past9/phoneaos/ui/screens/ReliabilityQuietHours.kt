@@ -153,7 +153,7 @@ internal fun QuietHoursEditor(
             color = cs.onSurfaceVariant.copy(alpha = modeAlpha),
         )
         Column(Modifier.fillMaxWidth().alpha(modeAlpha)) {
-            FilterChip(
+            com.past9.phoneaos.ui.AppFilterChip(
                 selected = draft.mode == QuietMode.URGENT,
                 onClick = { mode = QuietMode.URGENT; result = null },
                 enabled = enabled,
@@ -162,7 +162,7 @@ internal fun QuietHoursEditor(
                     .semantics { role = Role.RadioButton }
                     .testTag("quiet-mode-urgent"),
             )
-            FilterChip(
+            com.past9.phoneaos.ui.AppFilterChip(
                 selected = draft.mode == QuietMode.ALL,
                 onClick = { mode = QuietMode.ALL; result = null },
                 enabled = enabled,

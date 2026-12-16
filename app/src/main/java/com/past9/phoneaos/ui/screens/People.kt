@@ -185,15 +185,15 @@ fun PeopleScreen(
             item(key = "people-controls") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
-                        FilterChip(selected = !favoritesOnly, onClick = { favoritesOnly = false; visible = PEOPLE_PAGE }, label = { Text(stringResource(R.string.people_all_chip)) },
+                        com.past9.phoneaos.ui.AppFilterChip(selected = !favoritesOnly, onClick = { favoritesOnly = false; visible = PEOPLE_PAGE }, label = { Text(stringResource(R.string.people_all_chip)) },
                             shape = androidx.compose.foundation.shape.RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp))
                     }
                     item {
-                        FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = true; visible = PEOPLE_PAGE }, label = { Text(stringResource(R.string.people_favorites_chip)) },
+                        com.past9.phoneaos.ui.AppFilterChip(selected = favoritesOnly, onClick = { favoritesOnly = true; visible = PEOPLE_PAGE }, label = { Text(stringResource(R.string.people_favorites_chip)) },
                             leadingIcon = { Icon(Icons.Rounded.Star, null, Modifier.size(16.dp)) }, shape = androidx.compose.foundation.shape.RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp))
                     }
                     items(listOf(PeopleSort.NAME, PeopleSort.RECENT, PeopleSort.QUIET), key = { "s${it.name}" }) { s ->
-                        FilterChip(selected = sort == s.name, onClick = { sort = s.name; visible = PEOPLE_PAGE }, shape = androidx.compose.foundation.shape.RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp),
+                        com.past9.phoneaos.ui.AppFilterChip(selected = sort == s.name, onClick = { sort = s.name; visible = PEOPLE_PAGE }, shape = androidx.compose.foundation.shape.RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp),
                             label = {
                                 Text(when (s) {
                                     PeopleSort.NAME -> stringResource(R.string.people_sort_name)

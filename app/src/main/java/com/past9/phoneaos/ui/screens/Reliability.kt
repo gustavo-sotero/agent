@@ -216,7 +216,7 @@ internal fun DndLiftChooser(dndOk: Boolean, lift: String, onPick: (String) -> Un
             "on" to stringResource(R.string.rel_dnd_lift_yes),
             "off" to stringResource(R.string.rel_dnd_lift_no),
         ).forEach { (v, label) ->
-            FilterChip(
+            com.past9.phoneaos.ui.AppFilterChip(
                 selected = lift == v,
                 enabled = dndOk,
                 onClick = { if (dndOk) onPick(v) },

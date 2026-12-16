@@ -174,11 +174,11 @@ internal fun MediaAppsSheet(actions: MediaAppsActions, onDismiss: () -> Unit) {
                         Text(r.abilities(LocalContext.current).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = music == r.pkg, enabled = r.music, onClick = { musicNow = if (music == r.pkg) "" else r.pkg; actions.setMusic(musicNow!!) },
+                            com.past9.phoneaos.ui.AppFilterChip(selected = music == r.pkg, enabled = r.music, onClick = { musicNow = if (music == r.pkg) "" else r.pkg; actions.setMusic(musicNow!!) },
                                 label = { Text(stringResource(R.string.media_music_app), style = MaterialTheme.typography.labelLarge) }, shape = RoundedCornerShape(50),
                                 leadingIcon = { Icon(Icons.Rounded.MusicNote, null, Modifier.size(18.dp)) },
                                 modifier = Modifier.heightIn(min = MinTarget).testTag("music-${r.pkg}"))
-                            FilterChip(selected = video == r.pkg, enabled = r.video, onClick = { videoNow = if (video == r.pkg) "" else r.pkg; actions.setVideo(videoNow!!) },
+                            com.past9.phoneaos.ui.AppFilterChip(selected = video == r.pkg, enabled = r.video, onClick = { videoNow = if (video == r.pkg) "" else r.pkg; actions.setVideo(videoNow!!) },
                                 label = { Text(stringResource(R.string.media_video_app), style = MaterialTheme.typography.labelLarge) }, shape = RoundedCornerShape(50),
                                 leadingIcon = { Icon(Icons.Rounded.PlayCircle, null, Modifier.size(18.dp)) },
                                 modifier = Modifier.heightIn(min = MinTarget).testTag("video-${r.pkg}"))

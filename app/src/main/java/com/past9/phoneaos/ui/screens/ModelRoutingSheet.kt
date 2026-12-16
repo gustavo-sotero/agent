@@ -83,7 +83,7 @@ internal fun ModelRoutingSheet(route: ModelRoute, current: RouteChoice?, actions
                 Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     accounts.forEach { p ->
-                        FilterChip(selected = p == provider, onClick = { provider = p }, label = { Text(p.label, style = MaterialTheme.typography.labelLarge) },
+                        com.past9.phoneaos.ui.AppFilterChip(selected = p == provider, onClick = { provider = p }, label = { Text(p.label, style = MaterialTheme.typography.labelLarge) },
                             shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp).testTag("routing-provider-${p.name}"))
                     }
                 }

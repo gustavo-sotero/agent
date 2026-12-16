@@ -168,7 +168,7 @@ fun ReportScreen(path: String, onBack: () -> Unit, onRegenerate: (String) -> Uni
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     d.sections.forEachIndexed { i, s ->
-                                        FilterChip(
+                                        com.past9.phoneaos.ui.AppFilterChip(
                                             selected = false,
                                             onClick = { scope.launch { listState.animateScrollToItem(sectionItem(i)) } },
                                             label = { Text(s.heading, maxLines = 1) },
