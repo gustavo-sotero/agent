@@ -203,6 +203,11 @@ object DeviceTools {
         override suspend fun activity(text: String, meta: JSONObject): Long = 0
         override suspend fun updateActivity(id: Long, text: String, meta: JSONObject) {}
         override suspend fun ask(question: String, options: List<String>): String? = questions.ask(question, options)
+        override suspend fun ask(question: String, options: List<String>, multiple: Boolean, allowCustom: Boolean): String? {
+            // Multi/custom is phone-first: skip device.ask and fall straight to the phone card (no new protocol).
+            if (multiple || allowCustom) return RemoteAsk.ask(context, question, options, session = session, request = verifiedRequest, multiple = multiple, allowCustom = allowCustom)
+            return questions.ask(question, options)
+        }
         override suspend fun askWithOrigin(question: String, options: List<String>, origin: JSONObject): String? = questions.ask(question, options, origin)
         override suspend fun notify(title: String, body: String) = App.graph(context).phone.notify(title, body)
     }
@@ -223,19 +228,22 @@ object RemoteAsk {
         answer(id, option); return true
     }
 
-    suspend fun ask(context: Context, question: String, options: List<String>, timeoutMs: Long = 600_000, session: RemoteSession? = null, request: JSONObject? = null): String? {
+    suspend fun ask(context: Context, question: String, options: List<String>, timeoutMs: Long = 600_000, session: RemoteSession? = null, request: JSONObject? = null, multiple: Boolean = false, allowCustom: Boolean = false): String? {
         val id = next.incrementAndGet()
         val d = CompletableDeferred<String>()
         waiting[id] = d
-        val opts = options.ifEmpty { listOf("Yes", "No") }.take(3)
+        val opts = if (multiple || allowCustom) options else options.ifEmpty { listOf("Yes", "No") }.take(3)
         // The same question as a card in the chat (the question and approval cards the app already draws).
         var row: Long? = null
         if (session != null) runCatching {
             val now = System.currentTimeMillis()
+            val askMeta = JSONObject().put("options", JSONArray(opts)).put("whyBy", "Your agent").apply {
+                if (multiple) put("multiple", true)
+                if (allowCustom) put("allowCustom", true)
+                if (request != null && request.optString("id").isNotBlank() && request.optLong("at") > 0 && request.optString("text").isNotBlank()) put("request", JSONObject(request.toString()))
+            }
             val item = com.past9.phoneaos.data.ChatItem(session.ids.local("lent-ask-$id-$now", now), "question", question,
-                JSONObject().put("options", JSONArray(opts)).put("whyBy", "Your agent").apply {
-                    if (request != null && request.optString("id").isNotBlank() && request.optLong("at") > 0 && request.optString("text").isNotBlank()) put("request", JSONObject(request.toString()))
-                }.toString(), now)
+                askMeta.toString(), now)
             session.db.chat().insert(item); row = item.id; rows[item.id] = id
         }
         // request_approval asks "APPROVAL|<action>|<details>".
@@ -246,7 +254,7 @@ object RemoteAsk {
         val b = NotificationCompat.Builder(context, AndroidPhone.CH_MESSAGES).setSmallIcon(com.past9.phoneaos.system.Identity.statIcon(context, App.graph(context).settings.state.value.mascot))
             .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE).setAutoCancel(true)
-        opts.forEachIndexed { i, o ->
+        if (!multiple && !allowCustom) opts.forEachIndexed { i, o ->
             val pi = PendingIntent.getBroadcast(context, id * 10 + i, Intent(context, RemoteAnswerReceiver::class.java).putExtra("id", id).putExtra("option", o),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             b.addAction(0, o, pi)

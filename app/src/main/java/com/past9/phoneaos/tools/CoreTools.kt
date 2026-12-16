@@ -4,6 +4,7 @@ import com.past9.phoneaos.agent.AskOptions
 import com.past9.phoneaos.agent.Tool
 import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.agent.ToolSpec
+import com.past9.phoneaos.agent.bool
 import com.past9.phoneaos.agent.schema
 import com.past9.phoneaos.agent.sharedHttp
 import com.past9.phoneaos.agent.str
@@ -22,13 +23,20 @@ class NowTool : Tool {
 }
 
 class AskUserTool : Tool {
-    override val spec = ToolSpec("ask_user", "Ask the user a question with tappable answer buttons and wait for the reply. Use for real choices only; do the rest yourself.",
-        schema(listOf("question", "options"), "question" to str("The question, one short line"), "options" to strList("2 to 4 short button labels")))
+    override val spec = ToolSpec("ask_user", "Ask the user a question with tappable answer controls and wait for the reply. Use for real choices only; the rest yourself.",
+        schema(listOf("question", "options"),
+            "question" to str("The question, one short line"),
+            "options" to strList("2 to 4 short button labels"),
+            "multiple" to bool("Allow several options to be selected together (default false)"),
+            "allow_custom" to bool("Offer an Other field for a custom answer (default false)")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val arr = input.optJSONArray("options")
         val opts = (0 until (arr?.length() ?: 0)).map { arr!!.getString(it) }.ifEmpty { listOf("Yes", "No") }
-        return ctx.ask(input.optString("question"), opts)?.let { if (it == AskOptions.NO && !AskOptions.hasRefusal(opts)) AskOptions.TURNED_DOWN else "The user answered: $it" }
-            ?: "Nobody could answer right now (this is a background run). Make the safe choice or leave it for the user."
+        val multiple = input.optBoolean("multiple", false)
+        val allowCustom = input.optBoolean("allow_custom", false)
+        return ctx.ask(input.optString("question"), opts, multiple, allowCustom)?.let {
+            if (it == AskOptions.NO && !AskOptions.hasRefusal(opts)) AskOptions.TURNED_DOWN else "The user answered: $it"
+        } ?: "Nobody could answer right now (this is a background run). Make the safe choice or leave it for the user."
     }
 }
 

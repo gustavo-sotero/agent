@@ -196,6 +196,8 @@ class MainActivity : ComponentActivity() {
         i.data?.takeIf { it.scheme == "agent" && it.host == "pair" }?.let { com.past9.phoneaos.remote.RemoteHub.pendingOffer.value = it.toString(); return }
         // The focus notification opens the session screen.
         if (i.getStringExtra("open") == "focus") com.past9.phoneaos.ui.screens.FocusNav.open.value = true
+        // A multi/custom question notification opens the chat at that card instead of offering impossible inline options.
+        i.getStringExtra("chat_item")?.toLongOrNull()?.let { id -> com.past9.phoneaos.ui.screens.ChatFocus.id.value = id }
         // A mini-app card in the chat, or the computer opening one here (miniapp_open): agent://miniapp/<id>.
         com.past9.phoneaos.miniapps.MiniAppRules.idFromLink(i.data?.toString())?.let { com.past9.phoneaos.miniapps.MiniAppsHub.pendingOpen.value = it; return }
         // adb hook for checking how notifications look: am start -n <pkg>/.MainActivity --es open testnotify
@@ -992,6 +994,7 @@ class MainActivity : ComponentActivity() {
                         HomeScreen(home, HomeActions(
                             onProfile = { nav.navigate("profile") }, onChat = { nav.openChat() },
                             onAnswer = { id, o -> g.runtime.answer(id, o) },
+                            onQuestionSubmit = { id, a -> g.runtime.submitQuestionAnswer(id, a) },
                             onToggleTask = { t -> setStatus(t, if (t.status == "done") "todo" else "done") },
                             onTasks = { go(Routes.Tasks) },
                             // The strip names a goal, so it opens that goal: the agent tab, scoped to it.
@@ -1314,6 +1317,7 @@ class MainActivity : ComponentActivity() {
                             onPasteImage = { uri -> composerTools.pasteImage(mainBox, uri) },
                             onRemoveAttachment = { attachments.remove(it) }, onModel = { openModels() }, onCall = { startCall() }, callReady = settings.let { g.call.unavailableReason(remote != null) == null },onStopSpeaking = if (speakingNow) ({ g.stopSpeaking() }) else null,
                             onAnswer = { id, o -> g.runtime.answer(id, o) },
+                            onQuestionSubmit = { id, a -> g.runtime.submitQuestionAnswer(id, a) },
                             onReport = { path -> nav.navigate("report?path=" + Uri.encode(path)) },
                             onOpenChat = { chat, name -> nav.navigate("pchat/" + Uri.encode(chat) + "?name=" + Uri.encode(name)) },
                             onMenu = { scope.launch { drawer.open() } }, onBrowser = { nav.navigate("browser") }, onProfile = { nav.navigate("profile") },

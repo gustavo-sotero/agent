@@ -80,6 +80,15 @@ class WatchStateBuilderTest {
         assertFalse(WatchStateBuilder.turn(before, false, follow)!!.answer == "old answer")
     }
 
+    @Test fun multiOrCustomQuestionsArePhoneFirstAndOfferNoInlineOptionsOnTheWatch() {
+        val multiple = row(8, "question", "Which?", JSONObject().put("options", JSONArray(listOf("A", "B"))).put("multiple", true))
+        val custom = row(9, "question", "Which?", JSONObject().put("options", JSONArray(listOf("A", "B"))).put("allowCustom", true))
+        val p = WatchStateBuilder.pending(listOf(multiple, custom))
+        assertTrue(p.all { it.options.isEmpty() })
+        assertFalse(WatchStateBuilder.checkAnswer(listOf(multiple), 8, "A").ok)
+        assertFalse(WatchStateBuilder.checkAnswer(listOf(custom), 9, "A").ok)
+    }
+
     @Test fun aCardThatWaitsComesBeforeEverythingElse() {
         val rows = listOf(row(1, "user", "x"), approval(2))
         val t = WatchStateBuilder.turn(rows, true, WatchStateBuilder.Follow(0, "x"))!!

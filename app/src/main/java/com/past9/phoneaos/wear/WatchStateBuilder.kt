@@ -44,7 +44,10 @@ object WatchStateBuilder {
             val a = Approval.of(r)
             Pending(r.id, Pending.KIND_APPROVAL, Limits.clip(a.summary, 200), Limits.clip(a.details, Limits.DETAILS_MAX), Pending.APPROVAL_OPTIONS, a.askedBy)
         } else {
-            val opts = meta.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+            // Multi-choice/custom questions are phone-first: no inline options on the watch (old protocol unchanged),
+            // so checkAnswer rejects a bare option and the phone card is the only place to answer.
+            val phoneFirst = meta.optBoolean("multiple", false) || meta.optBoolean("allowCustom", false)
+            val opts = if (phoneFirst) emptyList() else meta.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
                 .filter { it.isNotBlank() && it != "Open browser" }.take(Limits.OPTIONS_MAX).map { Limits.clip(it, Limits.OPTION_MAX) }
             val why = meta.optString("why").takeIf { it.isNotBlank() }.orEmpty()
             Pending(r.id, Pending.KIND_QUESTION, Limits.clip(OpenUiLang.plainText(r.text), 400), Limits.clip(why, Limits.DETAILS_MAX), opts, meta.optString("whyBy"))
