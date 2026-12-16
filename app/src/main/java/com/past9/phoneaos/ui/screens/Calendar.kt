@@ -84,7 +84,7 @@ import java.time.ZoneId
 data class CalendarActions(
     val onBack: () -> Unit,
     val onOpenTask: (TaskRow) -> Unit,
-    val onOpenHabit: (HabitRow) -> Unit,
+    val onOpenHabit: (Long) -> Unit,
     val onNewTask: (LocalDate) -> Unit,
     val onPlanDay: (LocalDate) -> Unit,
 )
@@ -314,7 +314,7 @@ fun CalendarScreen(
                                 // `answered` is the paused/not-applicable flag, not "done": a day he ticked must read as
                                 // done, and a paused day must not read as ticked (HabitPlan.reached is the only rule).
                                 done = com.past9.phoneaos.habits.HabitPlan.reached(entry.habit, habitMarks[entry.habit.id]?.get(cell.date)),
-                                onOpen = { actions.onOpenHabit(entry.habit) },
+                                onOpen = { actions.onOpenHabit(entry.habit.id) },
                             )
                         }
                     }

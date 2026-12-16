@@ -88,6 +88,8 @@ fun InboxScreen(
     onMore: () -> Unit = {},
     /** Still reading the first page: say so instead of "nothing waiting". */
     loading: Boolean = false,
+    error: String? = null,
+    onRetry: () -> Unit = {},
 ) {
     var filter by rememberSaveable { mutableStateOf(startFilter) }
     // The card's sheets live at screen level, outside the list: a sheet inside a lazy item would be
@@ -122,9 +124,9 @@ fun InboxScreen(
                     { filter = it },
                 )
             }
-            if (!loading) {
-                // A count drawn over a read that has not returned is a guess, and "0 items" over a spinner was the
-                // first frame of this screen (C.11).
+            if (!loading && error == null) {
+                // A count drawn over a read that has not returned, or over a failure, is a guess; "0 items" above
+                // the error state was not the screen's answer.
                 item {
                     Text(
                         stringResource(R.string.inbox_count, shown.size),
@@ -134,16 +136,27 @@ fun InboxScreen(
                     )
                 }
             }
-            if (loading) {
+            if (error != null) {
+                item {
+                    com.past9.phoneaos.ui.ErrorState(
+                        title = stringResource(R.string.inbox_title),
+                        line = stringResource(R.string.ui_action_failed),
+                        detail = error.ifBlank { null },
+                        onRetry = onRetry,
+                    )
+                }
+            } else if (loading) {
                 // Nothing has been read yet, so "nothing waiting" would be a guess.
                 item { LoadingState() }
             } else if (shown.isEmpty()) {
                 item { EmptyState(stringResource(R.string.inbox_empty), stringResource(R.string.inbox_sub)) }
             }
-            items(shown, key = { it.id }) { item -> InboxCard(item, actions) { sheetFor = item.id } }
-            // Composed only when the reader reaches the end, which is when more rows are due.
-            if (hasMore) {
-                item(key = "more") { LaunchedEffect(shown.size) { onMore() } }
+            if (error == null) {
+                items(shown, key = { it.id }) { item -> InboxCard(item, actions) { sheetFor = item.id } }
+                // Composed only when the reader reaches the end, which is when more rows are due.
+                if (hasMore) {
+                    item(key = "more") { LaunchedEffect(shown.size) { onMore() } }
+                }
             }
         }
     }

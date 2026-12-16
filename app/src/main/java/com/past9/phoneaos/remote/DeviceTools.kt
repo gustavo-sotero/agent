@@ -203,6 +203,11 @@ object DeviceTools {
         override suspend fun activity(text: String, meta: JSONObject): Long = 0
         override suspend fun updateActivity(id: Long, text: String, meta: JSONObject) {}
         override suspend fun ask(question: String, options: List<String>): String? = questions.ask(question, options)
+        override suspend fun ask(question: String, options: List<String>, multiple: Boolean, allowCustom: Boolean): String? {
+            // Multi/custom is phone-first: skip device.ask and fall straight to the phone card (no new protocol).
+            if (multiple || allowCustom) return RemoteAsk.ask(context, question, options, session = session, request = verifiedRequest, multiple = multiple, allowCustom = allowCustom)
+            return questions.ask(question, options)
+        }
         override suspend fun askWithOrigin(question: String, options: List<String>, origin: JSONObject): String? = questions.ask(question, options, origin)
         override suspend fun notify(title: String, body: String) = App.graph(context).phone.notify(title, body)
     }
@@ -217,25 +222,54 @@ object RemoteAsk {
 
     fun itemIds(): Set<Long> = rows.keys.toSet()
 
+    /** True while [itemId] is a chat card owned by a lent question on this phone. */
+    fun owns(itemId: Long): Boolean = rows.containsKey(itemId)
+
     /** Answered by tapping the card in the chat. False when the row isn't one of these questions. */
     fun answerItem(itemId: Long, option: String): Boolean {
         val id = rows[itemId] ?: return false
         answer(id, option); return true
     }
 
-    suspend fun ask(context: Context, question: String, options: List<String>, timeoutMs: Long = 600_000, session: RemoteSession? = null, request: JSONObject? = null): String? {
+    /** Structured answer from the native card: validates, writes answers/custom, then wakes the lent tool. */
+    suspend fun submitItem(itemId: Long, answer: com.past9.phoneaos.agent.QuestionAnswer, db: com.past9.phoneaos.data.AppDb, otherLabel: String): com.past9.phoneaos.agent.AnswerOutcome {
+        val id = rows[itemId] ?: return com.past9.phoneaos.agent.AnswerOutcome.Conflict
+        val row = db.chat().get(itemId) ?: return com.past9.phoneaos.agent.AnswerOutcome.Conflict
+        val q = com.past9.phoneaos.agent.AskQuestion.from(JSONObject(row.meta))
+        if (q.answered) return com.past9.phoneaos.agent.AnswerOutcome.Conflict
+        com.past9.phoneaos.agent.AskAnswers.validate(q, answer)?.let { return com.past9.phoneaos.agent.AnswerOutcome.Invalid(it) }
+        val deferred = waiting[id] ?: return com.past9.phoneaos.agent.AnswerOutcome.Conflict
+        if (!rows.remove(itemId, id)) return com.past9.phoneaos.agent.AnswerOutcome.Conflict
+        val model = com.past9.phoneaos.agent.AskAnswers.format(q, answer, otherLabel)
+        val meta = JSONObject(row.meta)
+        com.past9.phoneaos.agent.AskAnswers.write(meta, q, answer, otherLabel)
+        val wrote = runCatching { db.chat().update(row.copy(meta = meta.toString())) }.isSuccess
+        if (!wrote) {
+            rows[itemId] = id
+            return com.past9.phoneaos.agent.AnswerOutcome.WriteFailed("Could not save the answer.")
+        }
+        deferred.complete(model)
+        return com.past9.phoneaos.agent.AnswerOutcome.Accepted(model)
+    }
+
+    suspend fun ask(context: Context, question: String, options: List<String>, timeoutMs: Long = 600_000, session: RemoteSession? = null, request: JSONObject? = null, multiple: Boolean = false, allowCustom: Boolean = false): String? {
         val id = next.incrementAndGet()
         val d = CompletableDeferred<String>()
         waiting[id] = d
-        val opts = options.ifEmpty { listOf("Yes", "No") }.take(3)
+        // Multi/custom cards inject the same exclusive last No the phone's own ask_user cards get.
+        val opts = if (multiple || allowCustom) com.past9.phoneaos.agent.AskOptions.withNo(options)
+            else options.ifEmpty { listOf("Yes", "No") }.take(3)
         // The same question as a card in the chat (the question and approval cards the app already draws).
         var row: Long? = null
         if (session != null) runCatching {
             val now = System.currentTimeMillis()
+            val askMeta = JSONObject().put("options", JSONArray(opts)).put("whyBy", "Your agent").apply {
+                if (multiple) put("multiple", true)
+                if (allowCustom) put("allowCustom", true)
+                if (request != null && request.optString("id").isNotBlank() && request.optLong("at") > 0 && request.optString("text").isNotBlank()) put("request", JSONObject(request.toString()))
+            }
             val item = com.past9.phoneaos.data.ChatItem(session.ids.local("lent-ask-$id-$now", now), "question", question,
-                JSONObject().put("options", JSONArray(opts)).put("whyBy", "Your agent").apply {
-                    if (request != null && request.optString("id").isNotBlank() && request.optLong("at") > 0 && request.optString("text").isNotBlank()) put("request", JSONObject(request.toString()))
-                }.toString(), now)
+                askMeta.toString(), now)
             session.db.chat().insert(item); row = item.id; rows[item.id] = id
         }
         // request_approval asks "APPROVAL|<action>|<details>".
@@ -246,16 +280,29 @@ object RemoteAsk {
         val b = NotificationCompat.Builder(context, AndroidPhone.CH_MESSAGES).setSmallIcon(com.past9.phoneaos.system.Identity.statIcon(context, App.graph(context).settings.state.value.mascot))
             .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE).setAutoCancel(true)
-        opts.forEachIndexed { i, o ->
+        if (!multiple && !allowCustom) opts.forEachIndexed { i, o ->
             val pi = PendingIntent.getBroadcast(context, id * 10 + i, Intent(context, RemoteAnswerReceiver::class.java).putExtra("id", id).putExtra("option", o),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             b.addAction(0, o, pi)
+        } else {
+            // Phone-first: no inline options; tapping opens the native card in the chat on the phone.
+            val open = Intent(context, com.past9.phoneaos.MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("open", "chat")
+                .apply { row?.let { putExtra("chat_item", it) } }
+            val pi = PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            b.setContentIntent(pi)
+            b.addAction(0, context.getString(com.past9.phoneaos.R.string.share_open_app), pi)
         }
         runCatching { NotificationManagerCompat.from(context).notify(id, b.build()) }
         val answer = try { withTimeoutOrNull(timeoutMs) { d.await() } } finally { waiting.remove(id) }
         row?.let { r ->
             rows.remove(r)
-            runCatching { session!!.db.chat().get(r)?.let { session.db.chat().update(it.copy(meta = JSONObject(it.meta).put("answer", answer ?: "No answer").toString())) } }
+            runCatching {
+                session!!.db.chat().get(r)?.let { old ->
+                    session.db.chat().update(old.copy(meta = JSONObject(old.meta).put("answer", answer ?: "No answer").toString()))
+                }
+            }
         }
         runCatching { NotificationManagerCompat.from(context).cancel(id) }
         return answer

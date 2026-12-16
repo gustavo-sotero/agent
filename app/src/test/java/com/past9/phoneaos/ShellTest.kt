@@ -47,6 +47,10 @@ import org.robolectric.annotation.Config
  * The shell's contract, exercised over a real nav graph built from the same routes: the chat opens the app, the back
  * key from a screen lands on the chat, a screen switch keeps what it leaves intact, and the notice host is mounted
  * once, outside the graph.
+ *
+ * Proof boundary: a UI proof over a three-route nav graph that mirrors the app's, not the app's real `NavHost` or
+ * `MainActivity` routes. `ShellWiringGuardTest` is only a source-grep guard on MainActivity; end-to-end wiring is
+ * device-only (reliability batch 3 manual checks).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w390dp-h844dp-xxhdpi")

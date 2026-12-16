@@ -311,7 +311,7 @@ fun ScreenRunPlayerSheet(info: RunInfo, steps: List<RunStep>, picture: @Composab
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.screen_speed), style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
                 listOf(0.5f to "0.5×", 1f to "1×", 2f to "2×").forEach { (v, label) ->
-                    FilterChip(selected = speed == v, onClick = { speed = v }, label = { Text(label, style = MaterialTheme.typography.labelLarge) },
+                    com.past9.phoneaos.ui.AppFilterChip(selected = speed == v, onClick = { speed = v }, label = { Text(label, style = MaterialTheme.typography.labelLarge) },
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp).testTag("screen-speed-$label"))
                 }
             }

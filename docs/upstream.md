@@ -115,3 +115,9 @@ Three things the merge needed beyond the six hunks, all found by running the gat
 - **The answering line.** The fork removed `MeshDevice.line` in 24 Nov's localization pass; upstream now fills it with the answer-order sentence and the node's availability warning (both written from resources). It came back as an optional field, set only for the answering device, so the banner works and the rows keep their localized text.
 - **The seven `answer_order_*` strings.** Upstream shipped them in `values-es` only. The other 53 locales got `strings_answer_order.xml`; without it the translation gate and `ProductRowTest` fail.
 - **A coroutine guard.** `RemoteSession`'s first read ran unguarded, so a link that dropped mid-read threw out of a scope with no exception handler: it surfaced as an unrelated test failure and would crash at runtime. `connectSync`/`readRunState`/`pushDictations` are now `runCatching`, like the resend beside them.
+
+## Line endings, drift check and the gitleaks hook
+
+- `.gitattributes` pins `* text=auto eol=lf`; the line-ending renormalisation (`git add --renormalize .`) is its own commit so functional diffs stay reviewable.
+- `.github/workflows/upstream-drift.yml` runs `tools/upstream-sync.sh status --quiet` weekly (Monday 06:17 UTC) and on manual dispatch. Exit 0 is quiet; exit 10/11 opens or updates one open issue titled "Upstream drift detected" with the `upstream-drift` label; any other exit code fails the job visibly. The workflow never merges, pushes or closes the issue.
+- `tools/hooks/pre-commit` and `.gitleaks.toml` stay opt-in. The workflow `.github/workflows/secret-scan.yml` runs gitleaks on pull requests and non-main pushes. To enable the same scan before commits on a clone: `git config core.hooksPath tools/hooks` (needs `gitleaks` on PATH). Nothing installs the hook automatically.

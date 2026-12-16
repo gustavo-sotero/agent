@@ -271,6 +271,7 @@ fun SettingsScreen(
     val subscriptionTitle = stringResource(R.string.settings_subscription)
 
     // The same rows as before, now with a stable key each and grouped by section.
+    val installedBytes = runtime?.installedBytes ?: 0L
     val entries = buildList {
         add(SettingsEntry("you-name", SettingsSectionId.YOU, nameYour,
             s.userName.ifBlank { stringResource(R.string.settings_not_set) }, Icons.Rounded.Person) { nameField = NameField.USER_NAME; nameDraft = s.userName })
@@ -301,26 +302,27 @@ fun SettingsScreen(
                     modifier = Modifier.semantics { contentDescription = subscriptionTitle })
             }, rowClickable = false, onClick = {}))
 
-        if (s.mode == PowerMode.API_KEY) {
+        if (SettingsCatalog.rowVisible("power-provider", s, installedBytes, screenOn)) {
             add(SettingsEntry("power-provider", SettingsSectionId.POWER, stringResource(R.string.settings_provider), s.provider.label, Icons.Rounded.Hub) { actions.onChangeKey() })
             add(SettingsEntry("power-model", SettingsSectionId.POWER, stringResource(R.string.settings_model), stringResource(R.string.settings_tap_to_switch, s.model), Icons.Rounded.Psychology) { actions.onModel() })
             add(SettingsEntry("power-helpers", SettingsSectionId.POWER, stringResource(R.string.settings_helpers),
                 helpersLine(s.helperRoster, s.helperModel.substringAfterLast('/').ifBlank { stringResource(R.string.settings_same_as_agent) }), Icons.Rounded.Groups) { actions.onHelperModel() })
             add(SettingsEntry("power-change-key", SettingsSectionId.POWER, stringResource(R.string.settings_change_key), stringResource(R.string.settings_change_key_sub), Icons.Rounded.Password) { actions.onChangeKey() })
+        }
+        if (SettingsCatalog.sectionVisible(SettingsSectionId.ROUTING, s, installedBytes)) {
             com.past9.phoneaos.data.ModelRoute.entries.forEach { r ->
                 add(SettingsEntry("routing-${r.name.lowercase()}", SettingsSectionId.ROUTING, routeName(r),
                     routeSummary(s.routes[r]) ?: stringResource(R.string.routing_default), routeIcon(r)) { routeSheet = r })
             }
         }
 
-        val installedBytes = runtime?.installedBytes ?: 0L
-        if (s.mode == PowerMode.SUBSCRIPTION || installedBytes > 0) {
+        if (SettingsCatalog.rowVisible("runtime-open", s, installedBytes, screenOn)) {
             add(SettingsEntry("runtime-open", SettingsSectionId.RUNTIME, stringResource(R.string.settings_runtime, s.subKind.label), runtime?.note.orEmpty(), Icons.Rounded.Terminal) { actions.onClaudeSetup() })
-            if (s.mode == PowerMode.SUBSCRIPTION) add(SettingsEntry("runtime-model", SettingsSectionId.RUNTIME, stringResource(R.string.settings_model),
+            if (SettingsCatalog.rowVisible("runtime-model", s, installedBytes, screenOn)) add(SettingsEntry("runtime-model", SettingsSectionId.RUNTIME, stringResource(R.string.settings_model),
                 stringResource(R.string.settings_tap_to_switch, s.subModel.ifBlank { stringResource(R.string.settings_default) }.replaceFirstChar { it.titlecase(Locale.getDefault()) }), Icons.Rounded.Psychology) { actions.onModel() })
-            if (s.mode == PowerMode.SUBSCRIPTION) add(SettingsEntry("runtime-helpers", SettingsSectionId.RUNTIME, stringResource(R.string.settings_helpers),
+            if (SettingsCatalog.rowVisible("runtime-helpers", s, installedBytes, screenOn)) add(SettingsEntry("runtime-helpers", SettingsSectionId.RUNTIME, stringResource(R.string.settings_helpers),
                 helpersLine(s.helperRoster, s.subHelperModel.ifBlank { stringResource(R.string.settings_same_as_agent) }.replaceFirstChar { it.titlecase(Locale.getDefault()) }), Icons.Rounded.Groups) { actions.onHelperModel() })
-            if (installedBytes > 0) add(SettingsEntry("runtime-delete", SettingsSectionId.RUNTIME, stringResource(R.string.settings_delete_runtime),
+            if (SettingsCatalog.rowVisible("runtime-delete", s, installedBytes, screenOn)) add(SettingsEntry("runtime-delete", SettingsSectionId.RUNTIME, stringResource(R.string.settings_delete_runtime),
                 stringResource(R.string.settings_delete_runtime_sub, installedBytes / 1_000_000), Icons.Rounded.DeleteSweep, danger = true) {
                 deleteFailed = false
                 confirmDeleteRuntime = true
@@ -439,7 +441,7 @@ fun SettingsScreen(
             if (screenState?.stopped == true) { com.past9.phoneaos.screen.Screens.session(ctx).userAllow(); com.past9.phoneaos.ui.AppNotice.say(ctx.getString(R.string.settings_bg_screen_allowed)) }
             else if (screenOn) com.past9.phoneaos.screen.ScreenUi.show.value = com.past9.phoneaos.screen.ScreenUi.SETUP
         })
-        if (screenOn) add(SettingsEntry("screen-runs", SettingsSectionId.SCREEN, stringResource(R.string.settings_bg_screen_runs), stringResource(R.string.settings_bg_screen_runs_sub), Icons.Rounded.Movie) {
+        if (SettingsCatalog.rowVisible("screen-runs", s, installedBytes, screenOn)) add(SettingsEntry("screen-runs", SettingsSectionId.SCREEN, stringResource(R.string.settings_bg_screen_runs), stringResource(R.string.settings_bg_screen_runs_sub), Icons.Rounded.Movie) {
             com.past9.phoneaos.screen.ScreenUi.show.value = com.past9.phoneaos.screen.ScreenUi.RUNS
         })
 

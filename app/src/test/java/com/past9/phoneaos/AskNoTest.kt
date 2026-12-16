@@ -2,17 +2,20 @@ package com.past9.phoneaos
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.past9.phoneaos.agent.AnswerOutcome
 import com.past9.phoneaos.agent.AskOptions
-import com.past9.phoneaos.ui.openui.AskCard
-import com.past9.phoneaos.ui.openui.AskProgram
-import com.past9.phoneaos.ui.openui.LocalOpenUiSend
-import com.past9.phoneaos.ui.openui.OpenUiLang
+import com.past9.phoneaos.data.ChatItem
+import com.past9.phoneaos.ui.AskUserCard
 import com.past9.phoneaos.ui.theme.AppTheme
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -20,24 +23,20 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Whatever an agent asks of the user has a No, last, drawn as an OpenUI card; a tap answers the question and sends no chat message. */
+/** Question cards offer a last No and a tap answers without sending a chat message; native card locks after answering. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w390dp-h2000dp-port-night-xxhdpi")
 class AskNoTest {
     @get:Rule val rule = createComposeRule()
 
-    private val picked = mutableListOf<String>(); private val sent = mutableListOf<String>()
-    private val taps = mutableListOf<String>()
-    private fun show(question: String, options: List<String>, why: String? = null, withTarget: Boolean = false) {
+    private val picked = mutableListOf<String>()
+    private val sent = mutableListOf<String>()
+
+    private fun item(meta: JSONObject) = ChatItem(kind = "question", text = "Needs you", meta = meta.toString())
+
+    private fun show(meta: JSONObject, onSubmit: (com.past9.phoneaos.agent.QuestionAnswer) -> AnswerOutcome = { AnswerOutcome.Accepted("ok") }) {
         rule.setContent { AppTheme(dark = true) { Surface(color = MaterialTheme.colorScheme.surface) {
-            if (withTarget) CompositionLocalProvider(
-                LocalOpenUiSend provides { sent += it },
-                // A target is what the chat provides: the pick card must ignore it, or a tapped option would be
-                // recorded as a card button and latched.
-                com.past9.phoneaos.ui.openui.LocalOpenUiTarget provides
-                    com.past9.phoneaos.ui.openui.OpenUiTarget(9L, "{}") { src -> taps += src.key },
-            ) { AskCard("Needs you", why, question, options, { picked += it }) }
-            else CompositionLocalProvider(LocalOpenUiSend provides { sent += it }) { AskCard("Needs you", why, question, options, { picked += it }) }
+            AskUserCard(question = item(meta), title = "Needs you", why = "why", onSubmit = { a -> onSubmit(a) })
         } } }
     }
 
@@ -57,34 +56,36 @@ class AskNoTest {
         assertEquals(listOf("Allow", "Not now"), AskOptions.fit(listOf("Allow", "Not now"), 3))
     }
 
-    @Test fun theProgramParsesEvenWithQuotesAndNewlines() {
-        val src = AskProgram.build("Needs you", "Nova: needs a \"code\"", "Can I read your \"Gmail\"?\nSecond line \\ here", listOf("Open browser", "Done"))
-        val r = OpenUiLang.render(OpenUiLang.parse(src))
-        assertTrue(r.errors.toString(), r.errors.isEmpty()); assertTrue(r.unresolved.isEmpty()); assertNotNull(r.root)
-    }
-
     @Test fun everyButtonShowsAndNoAnswersTheQuestion() {
-        show("Open the browser and sign in to Bank?", listOf("Open browser", "Done", "Skip"), "Nova: needs your sign-in")
-        listOf("Open browser", "Done", "Skip", "No").forEach { rule.onAllNodesWithText(it)[0].assertExists() }
+        val options = AskOptions.withNo(listOf("Open browser", "Done", "Skip"))
+        val meta = JSONObject().put("options", JSONArray(options))
+        show(meta) { a -> picked += a.selected; AnswerOutcome.Accepted("No") }
+        options.forEach { rule.onAllNodesWithText(it)[0].assertExists() }
         rule.onNodeWithText("No").performClick()
         assertEquals(listOf("No"), picked)
         assertTrue("an answer is not a chat message: $sent", sent.isEmpty())
     }
 
     @Test fun aQuestionWithItsOwnNoDoesNotGetASecond() {
-        show("Can I look at your latest photos?", listOf("Allow", "No"))
+        val meta = JSONObject().put("options", JSONArray(listOf("Allow", "No")))
+        show(meta) { a -> picked += a.selected; AnswerOutcome.Accepted("Allow") }
         assertEquals(1, rule.onAllNodesWithText("No").fetchSemanticsNodes().size)
         rule.onNodeWithText("Allow").performClick()
         assertEquals(listOf("Allow"), picked)
     }
 
-    @Test fun aTappedButtonStaysTappable() {
-        // Even with a chat target in scope (the provider the message gives every card), a pick card answers: the
-        // button never latches, so a second option is still one tap away.
-        show("Open the browser and sign in?", listOf("Open browser", "Done"), withTarget = true)
-        rule.onNodeWithText("Open browser").performClick()
-        rule.onNodeWithText("Done").performClick()
-        assertEquals(listOf("Open browser", "Done"), picked)
-        assertTrue("a pick card never records a card tap: $taps", taps.isEmpty())
+    @Test fun aTappedOptionLocksAfterAnswerInsteadOfStayingTappable() {
+        var submits = 0
+        val meta = JSONObject().put("options", JSONArray(listOf("Done", "Skip", "No")))
+        show(meta) { a -> submits++; picked += a.selected; AnswerOutcome.Accepted("Done") }
+        rule.onNodeWithTag("ask-option-Done").performClick()
+        rule.waitForIdle()
+        assertEquals(1, submits)
+        rule.onNodeWithTag("ask-option-Done").assertIsNotEnabled()
+        rule.onNodeWithTag("ask-option-Skip").performClick()
+        rule.waitForIdle()
+        assertEquals(1, submits)
+        assertEquals(listOf("Done"), picked)
+        assertTrue(rule.onAllNodesWithTag("ask-retry").fetchSemanticsNodes().isEmpty())
     }
 }

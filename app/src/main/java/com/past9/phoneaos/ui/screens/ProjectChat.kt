@@ -181,6 +181,32 @@ fun ProjectChatScreen(chat: String, name: String, onBack: () -> Unit,
         }
     }
 
+    /** Suspend card submit for the native stateful card: the project UI shows the real outcome and can retry. */
+    suspend fun submitCardAnswer(message: ProjectChatMessage, answer: com.past9.phoneaos.agent.QuestionAnswer): com.past9.phoneaos.agent.AnswerOutcome {
+        val s = session ?: return com.past9.phoneaos.agent.AnswerOutcome.Conflict
+        val meta = runCatching { JSONObject(message.item.meta) }.getOrDefault(JSONObject())
+        val rid = meta.optString("rid").ifBlank { "" }
+        if (rid.isBlank()) return com.past9.phoneaos.agent.AnswerOutcome.Conflict
+        val q = com.past9.phoneaos.agent.AskQuestion.from(meta)
+        val kind = meta.optString("remoteKind").ifBlank { if (Approval.isApproval(message.item)) "approval" else "question" }
+        val model = com.past9.phoneaos.agent.AskAnswers.format(q, answer, ctx.getString(R.string.person_date_other))
+        replyingId = rid
+        return when (val r = s.replyToChatCard(rid, kind, model)) {
+            CardReplyResult.Sent -> { replyingId = null; load(s); com.past9.phoneaos.agent.AnswerOutcome.Accepted(model) }
+            is CardReplyResult.Conflict -> {
+                replyingId = null
+                problem = ProjectChatProblem(ProjectChatProblemKind.CARD_REPLY, r.text, rid, summaryRes = R.string.proj_reply_failed_title, retry = { scope.launch { load(s) } })
+                load(s)
+                com.past9.phoneaos.agent.AnswerOutcome.Conflict
+            }
+            is CardReplyResult.Failed -> {
+                replyingId = null
+                problem = ProjectChatProblem(ProjectChatProblemKind.CARD_REPLY, r.detail, rid, summaryRes = R.string.proj_reply_failed_title, retry = { scope.launch { submitCardAnswer(message, answer) } })
+                com.past9.phoneaos.agent.AnswerOutcome.WriteFailed(r.detail ?: ctx.getString(R.string.ui_action_failed))
+            }
+        }
+    }
+
     val atTop by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.layoutInfo.totalItemsCount > 0 } }
     var settled by remember(chat) { mutableStateOf(false) }
     LaunchedEffect(atTop, hasOlder, session, settled) { if (atTop && hasOlder && loaded && settled) session?.let { loadOlder(it) } }
@@ -324,7 +350,7 @@ fun ProjectChatScreen(chat: String, name: String, onBack: () -> Unit,
                     "question" -> when {
                         Approval.isApproval(r.item) -> ApprovalCard(r.item) { _, option -> answer(r, option) }
                         r.item.text.startsWith(com.past9.phoneaos.tools.ConnectRequest.PREFIX) -> ConnectCard(r.item) { _, option -> answer(r, option) }
-                        else -> QuestionCard(r.item, { _, option -> answer(r, option) }, onBrowser = {})
+                        else -> QuestionCard(r.item, { _, option -> answer(r, option) }, onBrowser = {}, onSubmit = { a -> submitCardAnswer(r, a) })
                     }
                     "approval" -> ApprovalCard(r.item) { _, option -> answer(r, option) }
                     "notice" -> Text(r.item.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())

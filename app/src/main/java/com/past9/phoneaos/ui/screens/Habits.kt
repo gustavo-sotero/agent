@@ -30,13 +30,13 @@ import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,6 +102,10 @@ fun HabitsScreen(
     quiet: QuietState = QuietState(),
     /** Still reading the first page: say so instead of "no habits" or "nothing today". */
     loading: Boolean = false,
+    error: String? = null,
+    onRetry: () -> Unit = {},
+    /** A habit opened from another screen (the calendar): its detail sheet opens once the list is ready. */
+    initialHabitId: Long? = null,
 ) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
     // C.12: a rotation used to close every sheet and take the draft with it. Only who was open is kept here — the new
@@ -111,6 +115,14 @@ fun HabitsScreen(
     var templateIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var detailId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var consumedInitial by rememberSaveable { mutableStateOf(false) }
+    // Consume the deep-link argument once: a dismissed detail must not reopen after rotation, and an id that no
+    // longer exists (deleted habit) safely leaves the normal list on screen.
+    LaunchedEffect(initialHabitId, loading, error) {
+        if (initialHabitId == null || consumedInitial || loading || error != null) return@LaunchedEffect
+        consumedInitial = true
+        if (habits.any { it.id == initialHabitId }) detailId = initialHabitId
+    }
     val editing = editingId?.let { id -> habits.firstOrNull { it.id == id } }
     val detail = detailId?.let { id -> habits.firstOrNull { it.id == id } }
     val active = habits.filter { it.active }
@@ -167,7 +179,16 @@ fun HabitsScreen(
                     { tab = it.toIntOrNull() ?: 0 },
                 )
             }
-            if (loading) {
+            if (error != null) {
+                item {
+                    com.past9.phoneaos.ui.ErrorState(
+                        title = stringResource(R.string.habits_title),
+                        line = stringResource(R.string.ui_action_failed),
+                        detail = error.ifBlank { null },
+                        onRetry = onRetry,
+                    )
+                }
+            } else if (loading) {
                 // Nothing has been read yet: an empty list here would be a guess, not a fact.
                 item { com.past9.phoneaos.ui.LoadingState() }
             } else if (active.isEmpty()) {
@@ -619,7 +640,7 @@ fun HabitEditor(existing: HabitRow?, onSave: (HabitRow) -> Unit, onDismiss: () -
             Text(stringResource(R.string.habits_days), style = MaterialTheme.typography.labelLarge)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 DayOfWeek.entries.forEach { day ->
-                    FilterChip(
+                    com.past9.phoneaos.ui.AppFilterChip(
                         selected = day.value in chosen,
                         onClick = {
                             days = (if (day.value in chosen) chosen - day.value else chosen + day.value).sorted().joinToString(",")

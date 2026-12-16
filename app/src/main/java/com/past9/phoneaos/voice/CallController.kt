@@ -166,12 +166,16 @@ class CallController(
 
         /** What the voice is told when the agent needs the user, so it says it out loud. */
         fun cardPrompt(i: com.past9.phoneaos.data.ChatItem): String {
-            val opts = runCatching { JSONObject(i.meta).optJSONArray("options") }.getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+            val q = runCatching { com.past9.phoneaos.agent.AskQuestion.from(JSONObject(i.meta)) }.getOrDefault(com.past9.phoneaos.agent.AskQuestion(emptyList()))
+            val phoneFirst = (q.multiple || q.allowCustom) && q.options.isNotEmpty()
+            val opts = if (phoneFirst) emptyList() else q.options
             val by = runCatching { JSONObject(i.meta).optString("whyBy") }.getOrDefault("")
             val who = if (by.isNotBlank()) "Your helper $by needs" else "You need"
             return if (isApproval(i)) "[$who the user's OK to: ${approvalWhat(i).take(400)}. Ask them now, out loud, in one short line, e.g. 'I need your OK to ${approvalWhat(i).take(80)}. Approve?'. Yes: call answer_question with Approve and their words in user_said. No: Decline. The card is also on the call screen.]"
             else { val q = com.past9.phoneaos.tools.ConnectRequest.parse(i.text)?.summary ?: i.text
-                "[$who the user's answer to this. Ask them, then call answer_question] ${q.take(600)}" + if (opts.isNotEmpty()) " Options: ${opts.joinToString(", ")}." else "" }
+                "[$who the user's answer to this. Ask them, then call answer_question] ${q.take(600)}" +
+                    if (phoneFirst) " This card takes multiple or custom answers on the phone card; do not read options or take an answer here, tell the user to answer on the phone card."
+                    else if (opts.isNotEmpty()) " Options: ${opts.joinToString(", ")}." else "" }
         }
     }
 
@@ -478,16 +482,25 @@ class CallController(
                         isApproval(item) && !isNo(answer) && !saidYes(heard) ->
                             JSONObject().put("error", "Not approved: the user hasn't clearly said yes to this on the call. Ask them ('${approvalWhat(item).take(80)}. Approve?') and wait for a clear yes, or they can tap Approve on the card.")
                         else -> {
-                            val opts = JSONObject(item.meta).optJSONArray("options")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
-                            // Match a spoken answer to an option where it clearly is one; otherwise pass the words on.
-                            val picked = opts.firstOrNull { it.equals(answer, true) } ?: opts.firstOrNull { answer.contains(it, true) || it.contains(answer, true) }
-                            val final = when {
-                                isApproval(item) -> if (isNo(answer)) "Decline" else "Approve"
-                                picked != null && extra.isBlank() -> picked
-                                else -> (picked ?: answer) + if (extra.isNotBlank()) " (from our voice call: $extra)" else ""
+                            val askCard = runCatching { com.past9.phoneaos.agent.AskQuestion.from(JSONObject(item.meta)) }.getOrDefault(com.past9.phoneaos.agent.AskQuestion(emptyList()))
+                            if (askCard.multiple || askCard.allowCustom) {
+                                JSONObject().put("error", "This card takes multiple or custom answers on the phone card; it was not answered by voice. Tell the user to answer it on the phone card.")
+                            } else {
+                                val opts = askCard.options
+                                // Match a spoken answer to an option where it clearly is one; otherwise pass the words on.
+                                val picked = opts.firstOrNull { it.equals(answer, true) } ?: opts.firstOrNull { answer.contains(it, true) || it.contains(answer, true) }
+                                val final = when {
+                                    isApproval(item) -> if (isNo(answer)) "Decline" else "Approve"
+                                    picked != null && extra.isBlank() -> picked
+                                    else -> (picked ?: answer) + if (extra.isNotBlank()) " (from our voice call: $extra)" else ""
+                                }
+                                when (val outcome = runtime.submitStringOption(item.id, final)) {
+                                    is com.past9.phoneaos.agent.AnswerOutcome.Accepted -> JSONObject().put("status", "answered").put("answer", final)
+                                    is com.past9.phoneaos.agent.AnswerOutcome.Conflict -> JSONObject().put("error", "That question is no longer waiting for an answer.")
+                                    is com.past9.phoneaos.agent.AnswerOutcome.Invalid -> JSONObject().put("error", outcome.message)
+                                    is com.past9.phoneaos.agent.AnswerOutcome.WriteFailed -> JSONObject().put("error", outcome.message)
+                                }
                             }
-                            runtime.answer(item.id, final)
-                            JSONObject().put("status", "answered").put("answer", final)
                         }
                     }
                     toolResult(e.id, e.name, res)

@@ -5,7 +5,8 @@ package com.past9.phoneaos.agent
  * capability is described once and cannot drift between the three. No Android imports: the catalogue is a unit test.
  *
  * [elsewhere] is the allowlist for everything a capability does not name, because an existing prompt line already
- * describes it. A key is an exact tool name or a family prefix ending in '_'. Prefixes skip the staleness check.
+ * describes it. A key is an exact tool name or a family prefix ending in '_'. Prefixes are checked against current
+ * tool specs unless they are runtime-created prefixes listed in [dynamicPrefixes].
  */
 enum class Surface { MAIN, VOICE, CALL }
 
@@ -32,9 +33,9 @@ object AppKnowledge {
         Capability("focus", listOf("focus_start", "focus_status", "focus_stop", "focus_extend"),
             "One block on the phone, 5 to 120 minutes, no break; starting on a task moves that task to doing, focus_extend adds five minutes, focus_stop ends it with advanced, stuck or partial. When the timer ends the phone asks the user advanced/stuck/partial and a 'stuck' sends the session back to you as a background job for one concrete next step. Offer it when someone is about to start work; never start one unasked.", handover),
         Capability("plan", listOf("plan_day", "plan_apply", "plan_show"),
-            "plan_day proposes blocks around the phone's calendar, inside the work window and with a buffer, and writes nothing; plan_apply writes the blocks (the same rows the user's Apply button writes; applying a day again replaces it) and plan_show reads what was applied. Show the proposal and let the user apply it unless they already told you to.", handover),
+            "A day plan: plan_day proposes blocks around the phone's calendar, inside the work window and with a buffer, and writes nothing; plan_apply writes the blocks (the same rows the user's Apply button writes; applying a day again replaces it) and plan_show reads what was applied. Show the proposal and let the user apply it unless they already told you to.", handover),
         Capability("inbox", listOf("inbox_list", "inbox_triage", "inbox_mute"),
-            "What arrived in the app's notification inbox from the apps the user allowed, newest first and already triaged locally; inbox_triage gives up to twenty new items a priority, a reason and a suggested task, and inbox_mute stops an app reaching the inbox. It holds notifications the user did not deal with, not the chat.", handover),
+            "What arrived in the app's notification inbox from the apps the user allowed, newest first and already triaged locally; inbox_triage gives up to twenty new items a priority, a reason and a suggested task, and inbox_mute stops an app reaching the inbox; auto-task, retention and allowed apps stay UI-only in Settings. It holds notifications the user did not deal with, not the chat.", handover),
         Capability("places", listOf("place_add", "place_list", "geofence_add", "geofence_list", "geofence_remove"),
             "A saved place uses the phone's current position (150 m by default, 100 to 500) and never shows coordinates; a fence on it acts on enter or exit: remind, create a task, or wake you, with a cooldown of 30 minutes by default. Fences only work while location is allowed all the time.", handover),
         Capability("commitments", listOf("commitment_plan", "time_until"),
@@ -45,10 +46,10 @@ object AppKnowledge {
             "The app's own calendar (Calendário) is a view of tasks by due date and habits by the days they ask for, with a count per day and an agenda of at most 30 entries over 14 days; routines never appear there and nothing is stored in it. The phone's (device) calendar is the other one: commitments, time_until and its marks read it, and a meeting lives there. Say which one you mean when you send the user to look.",
             setOf(Surface.MAIN, Surface.VOICE)),
         Capability("screens", emptyList(),
-            "Screens you cannot open but can send them to by name: Hoje, Inbox, Focus, Places, People, Notifications, Approvals, Tasks, Calendar, Lists, Habits, Memory, Routines, Activity, Browser, Connections and Settings. Capture (the home-screen widget, the launcher shortcut and the capture button on Hoje) creates a task with source capture; Paste image is in the composer's paperclip; Explain is on the task sheet and Settings > Background has Stuck work to repair a stuck job.",
+            "Screens you cannot open but can send them to by name: Chat, Hoje (Home), Inbox, Focus, Places, People, Notifications, Approvals, Tasks, Calendar, Lists, Habits, Memory, Routines, Activity, Browser, Connections, Settings, Report, Recordings, Mini-apps, project chats and the call screen. Capture (the home-screen widget, the launcher shortcut and the capture button on Hoje) creates a task with source capture; Paste image is in the composer's paperclip; Explain is on the task sheet and Settings > Background has Stuck work to repair a stuck job. The background screen's tools are present only while it is on.",
             setOf(Surface.MAIN)),
-        Capability("settings", listOf("open_settings", "settings_status", "work_hours", "commitment_defaults"),
-            "The Settings screen has 13 sections; the Settings map below names what each one changes. open_settings(section) opens one and scrolls to its header; settings_status reports the live configuration; work_hours reads or sets the day planner's work window; commitment_defaults reads or sets the default get-ready and travel minutes; quiet_hours reads or sets the app's quiet window and urgent mode. You cannot change keys, provider, model, subscription, routing, voice, wake word, retention, browser profiles, automation allowlists, pairing, permissions or reset: explain where each lives, open its section when useful, and never claim you changed it.",
+        Capability("settings", listOf("open_settings", "settings_status", "work_hours", "commitment_defaults", "quiet_hours"),
+            "The Settings screen has 13 sections and a search field; the Settings map below names what each one changes, and labels may be localized in the app. open_settings(section) opens a visible section and scrolls to its header; settings_status reports the live non-secret configuration; work_hours reads or sets the day planner's work window; commitment_defaults reads or sets the default get-ready and travel minutes; quiet_hours reads or sets the app's quiet window and urgent mode; inbox_mute (under inbox) mutes an app's notifications from the inbox. You cannot change keys, provider, model, subscription, routing, voice, wake word, retention, browser profiles, automation allowlists, pairing, permissions or reset: explain where each lives, open its section when useful, and never claim you changed it.",
             setOf(Surface.MAIN)),
         Capability("vault", emptyList(),
             "The Vault is on a paired computer, not on this phone: when it unlocks, this phone shows the user a fingerprint prompt. You have no Vault tool; point them to the computer.",
@@ -60,62 +61,64 @@ object AppKnowledge {
      * or it acts on the user's device or computer and names itself in its own spec.
      */
     val elsewhere: Map<String, String> = mapOf(
-        "android_" to "Platform intents and apps; each spec names itself and the prompt covers connected apps.",
-        "app_" to "Learned app tools written at runtime from a taught app; the prompt covers teaching one.",
-        "app_share" to "Shares a file into another app; its spec names itself.",
+        "android_" to "Platform intents and apps; each tool spec names itself.",
+        "app_" to "Learned app tools written at runtime by the background screen's teaching tools (screen_skill_*); their tool specs name themselves.",
+        "app_share" to "Shares a file into another app; its tool spec names itself.",
         "agent_pin" to "Pinned helpers, described in the main agent's own instructions.",
         "agent_unpin" to "Pinned helpers, described in the main agent's own instructions.",
         "agents_pinned" to "Pinned helpers, described in the main agent's own instructions.",
         "apps_" to "Connected non-Composio apps; the prompt describes the apps_* route.",
         "ask_user" to "Asking the user, described in the main agent's instructions.",
         "browser_" to "The background browser; the shared prompt bullets describe it.",
-        "browser_call_voice" to "Starts a voice call from the agent's browser; the browser bullets cover it.",
-        "card_" to "Live cards; the main prompts' card bullets describe them.",
+        "browser_call_voice" to "Starts a voice call from the agent's browser; its tool spec names itself.",
+        "card_" to "Live cards; the prompt's card instructions describe them.",
         "COMPOSIO_" to "Toolkit tools loaded at runtime; the prompt describes the Composio route in prose.",
         "delegate" to "Handing work to helpers, described in the main agent's instructions.",
         "escalation_triage" to "A helper's escalation to the main agent, described there.",
-        "files_pick" to "Phone permissions are off until needed; the shared bullet names it.",
+        "files_pick" to "Phone permissions are off until needed; the shared permission bullet names it.",
         "goal_" to "Goals that back the user's tasks; the main instructions describe them.",
         "helper_" to "Steering and stopping helpers, described in the main agent's instructions.",
         "helpers_status" to "Asking what helpers are doing, described in the main agent's instructions.",
-        "location_get" to "Phone permission for position; the shared bullet names it.",
+        "location_get" to "Phone permission for position; the shared permission bullet names it.",
         "machine_" to "A computer the user linked over SSH; the prompt describes machines.",
-        "macrodroid_run" to "Automation from other apps; its allowlist lives in Settings > Automation.",
-        "media_" to "Media playback and transcription; the main prompts' media bullets name them.",
-        "media_control" to "Pause, play and skip on the phone; the live voice prompt names it.",
+        "macrodroid_run" to "Automation from another app; its tool spec names itself and the allowlist lives in Settings > Automation.",
+        "media_" to "Media transcription and video frames; the prompt's shared media bullet names media_transcribe and media_frames; other media_* tools name themselves in their specs.",
+        "media_control" to "Pause, play and skip on the phone; its tool spec names itself (also available to live voice and calls).",
         "memory_" to "The user's wiki memory; the main agent's memory instruction describes it.",
-        "notification_act" to "Acting on a notification; the prompts' notification bullets name it.",
-        "notifications_" to "Reading and waiting on phone notifications; the prompts' bullets name them.",
-        "notify_user" to "A notification for something that needs attention.",
+        "notification_act" to "Acting on a notification; its tool spec names itself.",
+        "notifications_" to "Reading and waiting on phone notifications; the shared notification bullet names them.",
+        "notify_user" to "A notification for something that needs attention; its tool spec names itself.",
         "now" to "The clock; the prompt already states the current time.",
         "paypal_" to "PayPal, rendered only while the user connected it; the prompt describes it then.",
-        "phone_files" to "Files on the phone; the shared bullet names it.",
-        "phone_location" to "The phone's position; the shared bullet names location_get.",
+        "phone_files" to "Files on the phone; the shared file bullet names it.",
+        "phone_location" to "The phone's position; the shared permission bullet names location_get.",
         "phone_logs" to "Platform tool that names itself in its spec.",
-        "photos_recent" to "The phone's latest photos; the shared bullet names it.",
-        "place_whatsapp_call" to "Starts a WhatsApp call from a saved place; the specs name themselves.",
-        "play_media" to "Playback on the phone; the live voice prompt names it.",
+        "photos_recent" to "The phone's latest photos; the shared file bullet names it.",
+        "place_whatsapp_call" to "Starts a WhatsApp call from a saved place; its tool spec names itself.",
+        "play_media" to "Playback on the phone; its tool spec names itself (also available to live voice and calls).",
         "profile_create" to "A new account profile for helpers, described in the main agent's instructions.",
-        "quiet_hours" to "Quiet hours and their urgent mode; the prompts' wake bullets and the quiet_hours tool name them, and Settings > Background opens the control.",
-        "receive_file" to "Moving a file in from a computer; the prompts' file bullet names it.",
+        "receive_file" to "Moving a file in from a computer; its tool spec names itself.",
         "report" to "A long answer in the full-screen reader; the prompt's style bullet names it.",
         "request_approval" to "Approval before anything goes out; the helper instructions name it.",
-        "routine_" to "Routines; the prompts' routine bullets name them and helpers create them.",
+        "routine_" to "Routines; the prompt's routine bullet and the helpers' tool specs name them.",
         "run_code" to "JavaScript on the phone; the shared bullet names it.",
-        "screen_" to "The background screen's tools, present only while it is on; the screens bullet names the feature.",
+        "screen_" to "The background screen's tools, present only while it is on; their tool specs name themselves, and the screens capability notes their presence.",
         "selfcheck_ping" to "Platform tool that names itself in its spec.",
-        "send_file" to "Showing a file to the user or sending it; the prompts' file bullet names it.",
-        "site_" to "Site probing in the agent's browser; the browser bullets cover it.",
-        "skill_" to "Saved skills; the prompts' skill route covers them.",
-        "vault_confirm" to "Vault on a paired computer only; the vault bullet explains the prompt.",
-        "vault_enrol" to "Vault on a paired computer only; the vault bullet explains the prompt.",
+        "send_file" to "Showing a file to the user or sending it; the shared file bullet names it.",
+        "site_" to "Site probing in the agent's browser; its tool specs name themselves.",
+        "skill_" to "Saved skills; the prompt's skill route covers them.",
+        "vault_confirm" to "Vault on a paired computer only; the vault capability explains the prompt.",
+        "vault_enrol" to "Vault on a paired computer only; the vault capability explains the prompt.",
         "voice_note" to "A spoken reply; the main prompt's voice_note rule names it.",
-        "wake_" to "Wake-ups; the prompts' wake bullets name them.",
-        "watcher_save" to "Watching a page for a change; the prompts' watcher bullet names it.",
-        "web_" to "Learned tools written at runtime; the prompt covers teaching a site once.",
-        "web_fetch" to "One page fetch; the shared bullet names it.",
-        "webapp_" to "Taught web apps; the prompts' webapp bullets name them.",
+        "wake_" to "Wake-ups; the wake bullet explains wake_schedule and wake_list; their tool specs name themselves.",
+        "watcher_save" to "Watching a page for a change; the prompt's watcher bullet names it.",
+        "web_" to "Learned tools written at runtime; the prompt's web app teaching paragraph covers the route.",
+        "web_fetch" to "One page fetch; its tool spec names itself.",
+        "webapp_" to "Taught web apps; the helper/routine web app teaching paragraph names webapp_list, webapp_guide and webapp_save.",
     )
+
+    /** Prefixes whose tools are created at runtime (not literal ToolSpec names in source) and have a documented owner. */
+    val dynamicPrefixes: Set<String> = setOf("COMPOSIO_", "app_", "web_")
 
     private val documented: Set<String> = capabilities.flatMap { it.tools }.toSet()
     private val prefixes: List<String> = elsewhere.keys.filter { it.endsWith("_") }
@@ -124,18 +127,20 @@ object AppKnowledge {
     fun covers(tool: String): Boolean =
         tool in documented || tool in elsewhere || prefixes.any { tool.startsWith(it) }
 
-    /** The bullets for one surface: the capability list for MAIN, a short hand-over list for speech. */
+    /**
+     * The bullets for one surface. MAIN lists capabilities with tool names; VOICE and CALL derive every bullet from
+     * the capability texts enabled for that surface, then append the fixed safety sentence so a capability edit
+     * propagates to all three prompts.
+     */
     fun block(surface: Surface): String = when (surface) {
         Surface.MAIN -> capabilities.filter { Surface.MAIN in it.surfaces }.joinToString("\n") { c ->
             if (c.tools.isEmpty()) "- ${c.text}" else "- ${c.text} Tools: ${c.tools.joinToString(", ")}."
         }
-        Surface.VOICE -> listOf(
-            "Once a job is handed over, the phone's agent can: run a focus session, propose and apply the day plan, read and triage the notification inbox, save places and geofenced reminders, keep checklists, habits, tasks and reminders, give the get-ready and leave times of a meeting, keep people and their dates and gifts, and see the app's own calendar of tasks and habits.",
-            "You cannot do any of it in this session: hand the job over and say one short line.",
-        ).joinToString("\n") { "- $it" }
-        Surface.CALL -> listOf(
-            "Once a job starts, it can do everything the phone's agent does: focus sessions, the day plan, the inbox, places and geofences, lists, habits, tasks and reminders, commitment times, people and their dates, files, cards, machines, the connected apps, and their computer when one is linked.",
-            "Never claim a result; start_work and work_status are the only truth.",
-        ).joinToString("\n") { "- $it" }
+        Surface.VOICE -> (capabilities.filter { Surface.VOICE in it.surfaces }.map { it.text } +
+            "You cannot do any of it in this session: hand the job over and say one short line.")
+            .joinToString("\n") { "- $it" }
+        Surface.CALL -> (capabilities.filter { Surface.CALL in it.surfaces }.map { it.text } +
+            "Never claim a result; start_work and work_status are the only truth.")
+            .joinToString("\n") { "- $it" }
     }
 }

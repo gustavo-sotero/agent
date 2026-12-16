@@ -327,7 +327,7 @@ fun ProfileSheet(profile: AgentProfile?, accounts: List<AccountRef>, logos: Map<
             Spacer(Modifier.height(10.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 (listOf("") + browserProfiles).forEach { b ->
-                    FilterChip(selected = browser == b, onClick = { browser = b }, label = { Text(b.ifBlank { stringResource(R.string.profiles_any) }, style = MaterialTheme.typography.labelLarge) },
+                    com.past9.phoneaos.ui.AppFilterChip(selected = browser == b, onClick = { browser = b }, label = { Text(b.ifBlank { stringResource(R.string.profiles_any) }, style = MaterialTheme.typography.labelLarge) },
                         leadingIcon = if (browser == b) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp))
                 }
             }
@@ -367,7 +367,7 @@ private fun ProfileChips(account: AccountRef, profiles: List<AgentProfile>, acti
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         profiles.forEach { p ->
             val on = p.has(account.id)
-            FilterChip(selected = on, onClick = { actions.onMember(p.id, account, !on) }, label = { Text(p.name, style = MaterialTheme.typography.labelLarge) },
+            com.past9.phoneaos.ui.AppFilterChip(selected = on, onClick = { actions.onMember(p.id, account, !on) }, label = { Text(p.name, style = MaterialTheme.typography.labelLarge) },
                 leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 48.dp))
         }
         if (!adding) AssistChip(onClick = { adding = true }, label = { Text(stringResource(R.string.profiles_new), style = MaterialTheme.typography.labelLarge) },

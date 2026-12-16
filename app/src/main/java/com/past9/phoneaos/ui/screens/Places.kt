@@ -21,7 +21,6 @@ import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -92,6 +91,8 @@ fun PlacesScreen(
     onRetrySync: () -> Unit = {},
     placesLoading: Boolean = false,
     triggersLoading: Boolean = false,
+    error: String? = null,
+    onRetry: () -> Unit = {},
 ) {
     // C.12: a rotation used to close every sheet and drop the half-filled place. Only identities are kept here; the
     // editor's own fields are saved, so the sheet reopens on what the user had typed.
@@ -131,7 +132,17 @@ fun PlacesScreen(
                     }
                 }
             }
-            if (!waiting && (!environment.playServices || !environment.fineLocation || !environment.backgroundLocation)) {
+            if (error != null) {
+                item {
+                    com.past9.phoneaos.ui.ErrorState(
+                        title = stringResource(R.string.places_title),
+                        line = stringResource(R.string.ui_action_failed),
+                        detail = error.ifBlank { null },
+                        onRetry = onRetry,
+                    )
+                }
+            }
+            if (error == null && !waiting && (!environment.playServices || !environment.fineLocation || !environment.backgroundLocation)) {
                 item {
                     AppCard(container = MaterialTheme.colorScheme.tertiaryContainer) {
                         Text(stringResource(if (!environment.playServices) R.string.places_no_play else R.string.places_no_background), style = MaterialTheme.typography.bodyMedium)
@@ -141,7 +152,9 @@ fun PlacesScreen(
                 }
             }
             if (places.size >= GeofencePlan.MAX_PLACES) item { Text(stringResource(R.string.places_cap_places, GeofencePlan.MAX_PLACES), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            if (waiting) {
+            if (error != null) {
+                // The failure state above is the whole answer; never claim there are no places.
+            } else if (waiting) {
                 // The capabilities and the places are still being read: an empty list here is not "no places".
                 item { LoadingState() }
             } else if (places.isEmpty()) {

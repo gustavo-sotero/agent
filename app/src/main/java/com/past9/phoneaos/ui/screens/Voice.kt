@@ -82,7 +82,7 @@ fun VoiceSheet(s: AgentSettings, actions: VoiceActions, onDismiss: () -> Unit) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Tts.voices[s.ttsProvider].orEmpty().forEachIndexed { i, v ->
                         val sel = s.ttsVoice == v.id || (s.ttsVoice.isBlank() && i == 0)
-                        FilterChip(sel, { actions.setTts(s.ttsProvider, v.id) }, label = { Text(v.label) }, shape = RoundedCornerShape(50))
+                        com.past9.phoneaos.ui.AppFilterChip(sel, { actions.setTts(s.ttsProvider, v.id) }, label = { Text(v.label) }, shape = RoundedCornerShape(50))
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -170,7 +170,9 @@ private fun routeLabel(route: String): String = when (route) {
 @Composable
 fun CallScreen(name: String, st: CallState, onMute: () -> Unit, onEnd: () -> Unit, onStart: () -> Unit, actions: List<String> = emptyList(),
                /** What the main agent is waiting on: shown right here so the call never hides it. */
-               question: com.past9.phoneaos.data.ChatItem? = null, onAnswer: (Long, String) -> Unit = { _, _ -> }, onBrowser: () -> Unit = {},
+               question: com.past9.phoneaos.data.ChatItem? = null, onAnswer: (Long, String) -> Unit = { _, _ -> },
+               onQuestionSubmit: (suspend (Long, com.past9.phoneaos.agent.QuestionAnswer) -> com.past9.phoneaos.agent.AnswerOutcome)? = null,
+               onBrowser: () -> Unit = {},
                /** Moves the sound to the next place it can go (earphones, loudspeaker, earpiece). */
                onRoute: () -> Unit = {},
                /** Stops the agent's current reply without ending the call. */
@@ -261,7 +263,8 @@ fun CallScreen(name: String, st: CallState, onMute: () -> Unit, onEnd: () -> Uni
                 when {
                     Approval.isApproval(question) -> CallApprovalCard(question, onAnswer)
                     question.text.startsWith(com.past9.phoneaos.tools.ConnectRequest.PREFIX) -> ConnectCard(question, onAnswer)
-                    else -> QuestionCard(question, onAnswer, onBrowser)
+                    else -> QuestionCard(question, onAnswer, onBrowser,
+                        onSubmit = onQuestionSubmit?.let { submit -> { a -> submit(question.id, a) } })
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(stringResource(R.string.voice_or_say_it), style = MaterialTheme.typography.labelMedium, color = cs.onPrimaryContainer.copy(alpha = 0.7f))

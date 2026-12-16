@@ -196,6 +196,8 @@ class MainActivity : ComponentActivity() {
         i.data?.takeIf { it.scheme == "agent" && it.host == "pair" }?.let { com.past9.phoneaos.remote.RemoteHub.pendingOffer.value = it.toString(); return }
         // The focus notification opens the session screen.
         if (i.getStringExtra("open") == "focus") com.past9.phoneaos.ui.screens.FocusNav.open.value = true
+        // A multi/custom question notification opens the chat at that card instead of offering impossible inline options.
+        i.getStringExtra("chat_item")?.toLongOrNull()?.let { id -> com.past9.phoneaos.ui.screens.ChatFocus.id.value = id }
         // A mini-app card in the chat, or the computer opening one here (miniapp_open): agent://miniapp/<id>.
         com.past9.phoneaos.miniapps.MiniAppRules.idFromLink(i.data?.toString())?.let { com.past9.phoneaos.miniapps.MiniAppsHub.pendingOpen.value = it; return }
         // adb hook for checking how notifications look: am start -n <pkg>/.MainActivity --es open testnotify
@@ -256,6 +258,14 @@ class MainActivity : ComponentActivity() {
         // Linked to a computer: the same screens show the computer's data, and edits and messages go there.
         val remote by com.past9.phoneaos.remote.RemoteHub.session.collectAsStateWithLifecycle()
         val dataDb = remote?.db ?: g.db
+        // The phone's own structured card submit, or the linked session's (lent phone cards and mirrored computer cards).
+        val linkedSession = remote
+        val questionSubmit: suspend (Long, com.past9.phoneaos.agent.QuestionAnswer) -> com.past9.phoneaos.agent.AnswerOutcome =
+            if (linkedSession != null) {
+                { id, a -> linkedSession.submitQuestionAnswer(id, a) }
+            } else {
+                { id, a -> g.runtime.submitQuestionAnswer(id, a) }
+            }
 
         // Once: if the phone would hold back reminders (battery optimisation, a sleeping Samsung app), say so with the fix.
         var offerReliability by remember { mutableStateOf(false) }
@@ -757,7 +767,9 @@ class MainActivity : ComponentActivity() {
         // An apply that happens outside this composition (the replan notice, the watcher) still has to move the card.
         val planChange by com.past9.phoneaos.plan.PlanSignals.changes.collectAsStateWithLifecycle()
         // One state machine, never a boolean: loading, a day to apply, a failure with Retry, or why not here (D2).
-        var planState by remember { mutableStateOf<com.past9.phoneaos.ui.cards.PlanSheetState>(com.past9.phoneaos.ui.cards.PlanSheetState.Closed) }
+        var planState by androidx.compose.runtime.saveable.rememberSaveable(
+            stateSaver = com.past9.phoneaos.ui.cards.PlanSheetStateSaver,
+        ) { mutableStateOf<com.past9.phoneaos.ui.cards.PlanSheetState>(com.past9.phoneaos.ui.cards.PlanSheetState.Closed) }
         // Which day the plan sheet is planning: the calendar opens it on the day he tapped, everything else on today.
         // Saved as an epoch day: a rotation between "Plan this day" and Retry must not fall back to today.
         var planEpochDay by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(java.time.LocalDate.now().toEpochDay()) }
@@ -779,12 +791,14 @@ class MainActivity : ComponentActivity() {
         fun loadPlan(useCalendar: Boolean) {
             planState = com.past9.phoneaos.ui.cards.PlanSheetState.Loading
             scope.launch {
-                planState = runCatching {
+                val outcome = runCatching {
                     com.past9.phoneaos.tools.PlanTools(applicationContext, dataDb).preview(date = planDay(), useCalendar = useCalendar)
                 }.fold(
                     { preview -> com.past9.phoneaos.ui.cards.PlanSheetState.Ready(preview) },
                     { e -> com.past9.phoneaos.ui.cards.PlanSheetState.Failed(e.message ?: getString(R.string.plan_failed_line)) },
                 )
+                // A sheet dismissed while the preview was loading must not pop back open when it lands.
+                if (planState is com.past9.phoneaos.ui.cards.PlanSheetState.Loading) planState = outcome
             }
         }
         fun openPlan(date: java.time.LocalDate = java.time.LocalDate.now()) {
@@ -825,6 +839,8 @@ class MainActivity : ComponentActivity() {
                 }.onFailure { planState = com.past9.phoneaos.ui.cards.PlanSheetState.Failed(it.message ?: getString(R.string.plan_failed_line)) }
             }
         }
+        // A sheet restored mid-load (rotation during the preview) restarts that load exactly once.
+        com.past9.phoneaos.ui.cards.RestartRestoredPlanLoad(planState) { loadPlan(useCalendar = true) }
         // Nothing floats over the content: the sidebar is the way around, so a list only needs a breath below its last
         // row. Pages built on SubScreen already get the system inset from their scaffold; Home draws to the screen
         // edge, and a screen with a FAB passes the inset down too, because the button's padding is what lifts it off a
@@ -984,6 +1000,7 @@ class MainActivity : ComponentActivity() {
                         HomeScreen(home, HomeActions(
                             onProfile = { nav.navigate("profile") }, onChat = { nav.openChat() },
                             onAnswer = { id, o -> g.runtime.answer(id, o) },
+                            onQuestionSubmit = questionSubmit,
                             onToggleTask = { t -> setStatus(t, if (t.status == "done") "todo" else "done") },
                             onTasks = { go(Routes.Tasks) },
                             // The strip names a goal, so it opens that goal: the agent tab, scoped to it.
@@ -1026,10 +1043,12 @@ class MainActivity : ComponentActivity() {
                     val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
                     // Calendar day boundaries, not +24h: a DST day is 23 or 25 hours long.
                     val until = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-                    val focusUi = com.past9.phoneaos.ui.rememberLoaded(focusReload) {
+                    val focusLoad = com.past9.phoneaos.ui.rememberLoad(focusReload) {
                         val db = g.db
                         com.past9.phoneaos.ui.screens.FocusUi(com.past9.phoneaos.triggers.FocusAlarms.current(this@MainActivity), db.focus().day(from, until))
                     }
+                    val focusUi = (focusLoad as? com.past9.phoneaos.ui.Loaded.Ready)?.value
+                    val focusError = (focusLoad as? com.past9.phoneaos.ui.Loaded.Failed)?.let { it.message ?: "" }
                     androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surface) {
                         com.past9.phoneaos.ui.screens.FocusScreen(
                             focusUi ?: com.past9.phoneaos.ui.screens.FocusUi(null, emptyList()),
@@ -1050,7 +1069,9 @@ class MainActivity : ComponentActivity() {
                                 onStop = { outcome, note -> scope.launch { com.past9.phoneaos.triggers.FocusActions(this@MainActivity).stop(outcome, note); focusReload++ } },
                             ),
                             bottomPadding = listPad + navInset,
-                            loading = focusUi == null,
+                            loading = focusLoad is com.past9.phoneaos.ui.Loaded.Loading,
+                            error = focusError,
+                            onRetry = { focusReload++ },
                         )
                     }
                 }
@@ -1089,13 +1110,17 @@ class MainActivity : ComponentActivity() {
                     // asks for 50 more when the reader reaches the end, so hundreds of items cost
                     // hundreds only if the user actually scrolls that far.
                     var inboxLimit by rememberSaveable { mutableIntStateOf(50) }
+                    var inboxRetry by rememberSaveable { mutableIntStateOf(0) }
                     val inboxFlow = remember(g.db, inboxLimit) { g.db.inbox().flow(inboxLimit) }
-                    val inboxRows by inboxFlow.collectAsStateWithLifecycle(emptyList())
+                    val inboxLoad = com.past9.phoneaos.ui.rememberFlowLoad(inboxFlow, inboxRetry)
+                    val inboxRows = (inboxLoad as? com.past9.phoneaos.ui.FlowLoad.Ready)?.value.orEmpty()
                     com.past9.phoneaos.ui.screens.InboxScreen(
                         items = inboxRows,
                         hasMore = inboxRows.size >= inboxLimit,
-                        onMore = { inboxLimit += 50 },
-                        loading = !com.past9.phoneaos.ui.flowArrived(inboxFlow),
+                        onMore = { inboxLimit += 50; inboxRetry++ },
+                        loading = inboxLoad is com.past9.phoneaos.ui.FlowLoad.Loading,
+                        error = (inboxLoad as? com.past9.phoneaos.ui.FlowLoad.Failed)?.let { it.message ?: "" },
+                        onRetry = { inboxRetry++ },
                         actions = com.past9.phoneaos.ui.screens.InboxActions(
                             onBack = { nav.popBackStack() },
                             onToTask = { item -> scope.launch { com.past9.phoneaos.inbox.InboxActions(applicationContext, g.db).toTask(item.id) } },
@@ -1117,15 +1142,24 @@ class MainActivity : ComponentActivity() {
                 composable(Routes.Places) {
                     var placeBump by remember { mutableIntStateOf(0) }
                     val placesFlow = remember(g.db) { g.db.places().placesFlow() }
-                    val places by placesFlow.collectAsStateWithLifecycle(emptyList())
+                    val placesLoad = com.past9.phoneaos.ui.rememberFlowLoad(placesFlow, placeBump)
+                    val places = (placesLoad as? com.past9.phoneaos.ui.FlowLoad.Ready)?.value.orEmpty()
                     // C.11: the collected list starts empty; only a first emission means "no places".
-                    val placesArrived = com.past9.phoneaos.ui.flowArrived(placesFlow)
-                    val triggers = com.past9.phoneaos.ui.rememberLoaded(placeBump) { g.db.places().triggers() }
+                    val triggersLoad = com.past9.phoneaos.ui.rememberLoad(placeBump) { g.db.places().triggers() }
+                    val triggers = (triggersLoad as? com.past9.phoneaos.ui.Loaded.Ready)?.value
                     // Re-read on every return: the user may have just allowed location all the time.
                     val placeLife = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle().value
-                    val environment = com.past9.phoneaos.ui.rememberLoaded(placeBump, placeLife) {
+                    val envLoad = com.past9.phoneaos.ui.rememberLoad(placeBump, placeLife) {
                         com.past9.phoneaos.places.PlaceLocation.environment(applicationContext)
-                    } ?: com.past9.phoneaos.places.PlaceEnvironment(loading = true)
+                    }
+                    val environment = (envLoad as? com.past9.phoneaos.ui.Loaded.Ready)?.value
+                        ?: com.past9.phoneaos.places.PlaceEnvironment(loading = true)
+                    val placeError: String? = when {
+                        placesLoad is com.past9.phoneaos.ui.FlowLoad.Failed -> placesLoad.message ?: ""
+                        triggersLoad is com.past9.phoneaos.ui.Loaded.Failed -> triggersLoad.message ?: ""
+                        envLoad is com.past9.phoneaos.ui.Loaded.Failed -> envLoad.message ?: ""
+                        else -> null
+                    }
                     val placeStore = remember(g.db) { com.past9.phoneaos.places.PlaceStore(applicationContext, g.db) }
                     var syncMessage by remember { mutableStateOf<String?>(null) }
                     fun reportFence(r: com.past9.phoneaos.places.Geofences.SyncResult) {
@@ -1139,8 +1173,10 @@ class MainActivity : ComponentActivity() {
                         places = places,
                         triggers = triggers ?: emptyList(),
                         environment = environment,
-                        placesLoading = !placesArrived,
-                        triggersLoading = triggers == null,
+                        placesLoading = placesLoad is com.past9.phoneaos.ui.FlowLoad.Loading,
+                        triggersLoading = triggersLoad is com.past9.phoneaos.ui.Loaded.Loading,
+                        error = placeError,
+                        onRetry = { placeBump++ },
                         actions = com.past9.phoneaos.ui.screens.PlaceActions(
                             onBack = { nav.popBackStack() },
                             onAdd = { draft, done -> scope.launch {
@@ -1287,6 +1323,7 @@ class MainActivity : ComponentActivity() {
                             onPasteImage = { uri -> composerTools.pasteImage(mainBox, uri) },
                             onRemoveAttachment = { attachments.remove(it) }, onModel = { openModels() }, onCall = { startCall() }, callReady = settings.let { g.call.unavailableReason(remote != null) == null },onStopSpeaking = if (speakingNow) ({ g.stopSpeaking() }) else null,
                             onAnswer = { id, o -> g.runtime.answer(id, o) },
+                            onQuestionSubmit = questionSubmit,
                             onReport = { path -> nav.navigate("report?path=" + Uri.encode(path)) },
                             onOpenChat = { chat, name -> nav.navigate("pchat/" + Uri.encode(chat) + "?name=" + Uri.encode(name)) },
                             onMenu = { scope.launch { drawer.open() } }, onBrowser = { nav.navigate("browser") }, onProfile = { nav.navigate("profile") },
@@ -1410,8 +1447,8 @@ class MainActivity : ComponentActivity() {
                                 com.past9.phoneaos.ui.screens.TaskFocus.open(com.past9.phoneaos.ui.screens.NeedTarget.Task(t.id, t.owner != "user"))
                                 nav.navigate("tasks") { launchSingleTop = true }
                             },
-                            // Habits have no reached row of their own: the screen they live on is the honest target.
-                            onOpenHabit = { nav.navigate(Routes.Habits) { launchSingleTop = true } },
+                            // Opens that habit's own detail sheet; the Habits route falls back to the list if it is gone.
+                            onOpenHabit = { id -> nav.navigate(Routes.habitsWith(id)) { launchSingleTop = true } },
                             onNewTask = { d ->
                                 com.past9.phoneaos.capture.CaptureNav.ask(dueAt = d.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
                             },
@@ -1535,15 +1572,26 @@ class MainActivity : ComponentActivity() {
                 }
                 // Habits: small regular things. The drawer row, the Home digest and the reminders are the surfaces;
                 // a target habit counts on its card, so the screen and the notification never drift.
-                composable(Routes.Habits) {
+                composable(Routes.HabitsPattern, arguments = listOf(
+                    androidx.navigation.navArgument("habitId") {
+                        type = androidx.navigation.NavType.LongType
+                        defaultValue = -1L
+                    },
+                )) { habitEntry ->
                     val habitsFlow = remember(dataDb) { dataDb.habits().flow() }
+                    var habitsRetry by rememberSaveable { mutableIntStateOf(0) }
+                    val habitsLoad = com.past9.phoneaos.ui.rememberFlowLoad(habitsFlow, habitsRetry to dataDb)
+                    val routeHabits = (habitsLoad as? com.past9.phoneaos.ui.FlowLoad.Ready)?.value ?: habits
                     HabitsScreen(
-                        habits = habits,
+                        habits = routeHabits,
+                        initialHabitId = habitEntry.arguments?.getLong("habitId")?.takeIf { it >= 0L },
                         marks = habitMarks,
                         weekStart = g.settings.habitWeekStart(),
                         quiet = com.past9.phoneaos.triggers.Wakes.state(this@MainActivity),
                         bottomPadding = listPad + navInset,
-                        loading = !com.past9.phoneaos.ui.flowArrived(habitsFlow),
+                        loading = habitsLoad is com.past9.phoneaos.ui.FlowLoad.Loading,
+                        error = (habitsLoad as? com.past9.phoneaos.ui.FlowLoad.Failed)?.let { it.message ?: "" },
+                        onRetry = { habitsRetry++ },
                         actions = HabitActions(
                             onBack = { nav.popBackStack() },
                             onCheck = { habit, date, state ->
@@ -1842,7 +1890,16 @@ class MainActivity : ComponentActivity() {
                 composable("routines") {
                     LaunchedEffect(Unit) { com.past9.phoneaos.remote.RemoteHub.session.value?.need("trigger") }
                     val routinesFlow = remember(dataDb) { dataDb.triggers().all() }
-                    RoutinesScreen(routines, bottomPadding = listPad + navInset, loading = !com.past9.phoneaos.ui.flowArrived(routinesFlow), actions = RoutineActions(
+                    var routinesRetry by rememberSaveable { mutableIntStateOf(0) }
+                    val routinesLoad = com.past9.phoneaos.ui.rememberFlowLoad(routinesFlow, routinesRetry to dataDb)
+                    // The route's own Ready value is the list it draws: a failed read or retry is visible here, not
+                    // only in the Loading/Failed flags while an unrelated outer flow feeds the rows.
+                    val routeRoutines = ((routinesLoad as? com.past9.phoneaos.ui.FlowLoad.Ready)?.value ?: routines)
+                        .filter { it.kind != com.past9.phoneaos.cards.CardScripts.KIND && it.kind != com.past9.phoneaos.triggers.Wakes.KIND }
+                    RoutinesScreen(routeRoutines, bottomPadding = listPad + navInset,
+                        loading = routinesLoad is com.past9.phoneaos.ui.FlowLoad.Loading,
+                        error = (routinesLoad as? com.past9.phoneaos.ui.FlowLoad.Failed)?.let { it.message ?: "" },
+                        onRetry = { routinesRetry++ }, actions = RoutineActions(
                         onBack = { nav.popBackStack() },
                         onToggle = { r -> ops.saveRoutine(r.copy(enabled = !r.enabled)) },
                         onRunNow = { r -> ops.runRoutine(r.id) },
@@ -2231,7 +2288,9 @@ class MainActivity : ComponentActivity() {
                         actions = items.filter { it.kind == "activity" && it.createdAt >= g.call.callStart && g.call.callStart > 0 }.map { it.text },
                         // Any card waiting on him (a question or an approval, from the agent or a helper), linked or not.
                         question = com.past9.phoneaos.voice.CallController.openQuestion(items),
-                        onAnswer = { id, o -> g.runtime.answer(id, o) }, onBrowser = { nav.navigate("browser") { launchSingleTop = true } })
+                        onAnswer = { id, o -> g.runtime.answer(id, o) },
+                        onQuestionSubmit = questionSubmit,
+                        onBrowser = { nav.navigate("browser") { launchSingleTop = true } })
                 }
                 composable("style") {
                     com.past9.phoneaos.ui.SubScreen(androidx.compose.ui.res.stringResource(R.string.main_style_title), androidx.compose.ui.res.stringResource(R.string.main_style_sub), { nav.popBackStack() }) { pad ->

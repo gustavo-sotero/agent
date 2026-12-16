@@ -32,15 +32,24 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
     }
 
     override fun notify(title: String, body: String, questionItemId: Long?, options: List<String>) {
+        // Legacy callers that only pass an empty option list still get the phone-first treatment.
+        val multiOrCustom = questionItemId != null && options.isEmpty()
+        notifyQuestion(title, body, questionItemId, options, multiple = multiOrCustom, allowCustom = false)
+    }
+
+    override fun notifyQuestion(title: String, body: String, questionItemId: Long?, options: List<String>, multiple: Boolean, allowCustom: Boolean) {
         // A notification can't draw cards: show what they are about instead of their code.
         val shown = com.past9.phoneaos.ui.plainForCopy(body)
         // A note the agent sent (not a question: those are asks): kept a few hours so the assistant can say what it just told him.
         if (questionItemId == null) com.past9.phoneaos.assist.NotifyLog.record(context, title, shown)
-        // A question opens the approvals queue: answering it there is the same write as answering it in the chat.
+        // Single-choice questions open the approvals queue; multi/custom questions carry no inline options and open
+        // their card on the phone chat instead (phone-first), with one "Open on phone" action.
+        val multiOrCustom = questionItemId != null && (multiple || allowCustom)
         val open = PendingIntent.getActivity(
             context, 0,
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra("open", if (questionItemId != null) "approvals" else "chat"),
+                .putExtra("open", if (questionItemId != null && !multiOrCustom) "approvals" else "chat")
+                .apply { if (multiOrCustom) putExtra("chat_item", questionItemId) },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val st = App.graph(context).settings.state.value
@@ -52,7 +61,15 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
             .setContentText(shown).setStyle(style).setShortcutId("agent").setLargeIcon(Identity.avatar(context, st.mascot, st.accent, 192))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE).setAutoCancel(true).setContentIntent(open)
         val nid = questionItemId?.toInt() ?: (System.currentTimeMillis() % 100000).toInt()
-        if (questionItemId != null) com.past9.phoneaos.agent.AskOptions.fit(options, 3).forEachIndexed { i, opt ->
+        if (multiOrCustom) {
+            val pi = PendingIntent.getActivity(
+                context, nid,
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra("open", "chat").putExtra("chat_item", questionItemId),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            b.addAction(0, context.getString(R.string.share_open_app), pi)
+        } else if (questionItemId != null) com.past9.phoneaos.agent.AskOptions.fit(options, 3).forEachIndexed { i, opt ->
             val pi = PendingIntent.getBroadcast(context, nid * 10 + i,
                 Intent(context, AnswerReceiver::class.java).putExtra("item", questionItemId).putExtra("option", opt).putExtra("nid", nid), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             b.addAction(0, opt, pi)

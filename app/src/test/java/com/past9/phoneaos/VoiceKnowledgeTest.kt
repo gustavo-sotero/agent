@@ -29,25 +29,17 @@ class VoiceKnowledgeTest {
         assertTrue("voice must hand the job over", "hand the job over" in voice)
     }
 
-    @Test fun everyCapabilityOnVoiceOrCallIsNamedInThatBlock() {
-        val words = mapOf(
-            Surface.VOICE to mapOf(
-                "tasks" to "tasks", "reminders" to "reminders", "lists" to "checklists", "habits" to "habits",
-                "focus" to "focus", "plan" to "day plan", "inbox" to "inbox", "places" to "geofenced",
-                "commitments" to "leave times", "people" to "people", "calendar_app" to "app's own calendar",
-            ),
-            Surface.CALL to mapOf(
-                "tasks" to "tasks", "reminders" to "reminders", "lists" to "lists", "habits" to "habits",
-                "focus" to "focus sessions", "plan" to "day plan", "inbox" to "inbox", "places" to "geofences",
-                "commitments" to "commitment times", "people" to "people",
-            ),
-        )
-        words.forEach { (surface, named) ->
-            val block = AppKnowledge.block(surface).lowercase()
-            AppKnowledge.capabilities.filter { surface in it.surfaces }.forEach { c ->
-                val phrase = named[c.id] ?: error("${c.id} has $surface but no expectation in this test")
-                assertTrue("$surface block does not name ${c.id} ('$phrase')", phrase.lowercase() in block)
+    @Test fun everyCapabilityOnVoiceOrCallIsGeneratedFromItsCapabilityText() {
+        listOf(Surface.VOICE, Surface.CALL).forEach { surface ->
+            val block = AppKnowledge.block(surface)
+            val expected = AppKnowledge.capabilities.filter { surface in it.surfaces }.map { it.text }
+            expected.forEach { text ->
+                assertTrue("$surface block must carry the capability text verbatim: ${text.take(40)}", block.contains("- $text"))
             }
+            val safety = if (surface == Surface.VOICE) "You cannot do any of it in this session: hand the job over and say one short line."
+            else "Never claim a result; start_work and work_status are the only truth."
+            assertTrue("$surface block lacks its safety sentence", block.contains(safety))
+            assertTrue("$surface block has more bullets than capabilities plus safety", block.lines().size == expected.size + 1)
         }
         val live = LiveAssistCore.systemPrompt("Nova", "Sam", linked = true)
         val call = CallController.systemPrompt("Hina", "Ayanda", linked = true)

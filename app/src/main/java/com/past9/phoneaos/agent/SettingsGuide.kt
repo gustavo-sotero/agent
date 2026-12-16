@@ -1,5 +1,7 @@
 package com.past9.phoneaos.agent
 
+import com.past9.phoneaos.data.SubKind
+
 /**
  * The Settings screen as the agent knows it: one guide line per section and one note per row. The prompt carries
  * [SettingsGuide.block]; [SettingsGuide.details] is what open_settings returns. No Android imports, no resources:
@@ -48,7 +50,7 @@ object SettingsGuide {
             "What the agent thinks with: API key, subscription, provider, model, helper model, change key; UI-only.",
             listOf(
                 SettingNote("power-api-key", "API key", "Switch the agent to an API key; UI-only."),
-                SettingNote("power-subscription", "Subscription", "Switch the agent to a ChatGPT or Claude subscription; UI-only."),
+                SettingNote("power-subscription", "Subscription", "Switch the agent to a ${SubKind.entries.joinToString { it.label }} subscription; UI-only."),
                 SettingNote("power-provider", "Provider", "Tap to pick the provider behind the key; UI-only."),
                 SettingNote("power-model", "Model", "Tap the Model row to pick a different model; this is UI-only."),
                 SettingNote("power-helpers", "Helpers", "Tap to pick the models helpers and routines run on; UI-only."),
@@ -91,9 +93,9 @@ object SettingsGuide {
                 SettingNote("background-battery", "Battery: unrestricted", "Opens the battery setting; UI-only."),
             )),
         SettingsSectionGuide(SettingsSectionId.INBOX, "Inbox",
-            "Notification inbox settings: auto-task, inbox retention days, muted apps, allowed apps; opens the Inbox section sheet.",
+            "Notification inbox settings: auto-task, inbox retention days, muted apps, allowed apps; opens the Inbox section sheet. The inbox_mute tool can mute an app's notifications; auto-task, retention and allowed apps are UI-only.",
             listOf(
-                SettingNote("inbox-open", "Inbox", "Opens the inbox sheet: auto-task, retention, muted and allowed apps; UI-only."),
+                SettingNote("inbox-open", "Inbox", "Opens the inbox sheet: auto-task, retention, muted and allowed apps; UI-only except that the inbox_mute tool can mute an app."),
             )),
         SettingsSectionGuide(SettingsSectionId.PLACES, "Places",
             "Saved places and geofenced reminders; opens the Places screen.",
@@ -137,14 +139,15 @@ object SettingsGuide {
     /** One compact bullet per section: wire name, title, summary and the row labels. */
     fun block(): String = sections.joinToString("\n") { s ->
         "- ${s.id.wire} (${s.title}): ${s.summary} Rows: ${s.settings.joinToString { it.label }}."
-    }
+    } + "\nSettings has a search field to find a row; labels may be localized in the app."
 
-    /** The opened section in full: its summary and one line per row. */
+    /** The opened section in full: its summary, one line per row and the search hint. */
     fun details(id: SettingsSectionId): String {
         val s = section(id)
         return buildString {
             append(s.summary)
             s.settings.forEach { append("\n- ${it.label} (${it.key}): ${it.effect}") }
+            append("\nUse the search field in Settings to find a row; labels may be localized in the app.")
         }
     }
 }

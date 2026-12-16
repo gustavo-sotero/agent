@@ -10,7 +10,7 @@ object AskOptions {
 
     private val REFUSALS = setOf("no", "no thanks", "not now", "decline", "cancel", "never mind")
 
-    private fun refuses(option: String) = option.trim().trimEnd('.', '!').lowercase() in REFUSALS
+    fun refuses(option: String) = option.trim().trimEnd('.', '!').lowercase() in REFUSALS
 
     /** True when the agent already offered its own way to say no. */
     fun hasRefusal(options: List<String>) = options.any(::refuses)

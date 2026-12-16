@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.room.withTransaction
 import com.past9.phoneaos.App
 import com.past9.phoneaos.BuildConfig
+import com.past9.phoneaos.R
 import com.past9.phoneaos.agent.AgentStatus
 import com.past9.phoneaos.agent.sharedHttp
 import com.past9.phoneaos.data.AppDb
@@ -760,6 +761,53 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
     }
 
     /**
+     * Structured answer from the native card when this phone is linked: a lent ask_user row in this phone's chat OR a
+     * card mirrored from the computer. Returns the real outcome so the card only locks once the answer was accepted.
+     */
+    suspend fun submitQuestionAnswer(itemId: Long, answer: com.past9.phoneaos.agent.QuestionAnswer): com.past9.phoneaos.agent.AnswerOutcome {
+        val otherLabel = app.getString(R.string.person_date_other)
+        if (RemoteAsk.owns(itemId)) {
+            val outcome = RemoteAsk.submitItem(itemId, answer, db, otherLabel)
+            if (outcome is com.past9.phoneaos.agent.AnswerOutcome.Accepted) com.past9.phoneaos.system.AndroidPhone.clear(app, itemId)
+            return outcome
+        }
+        val rid = ids.remote(itemId) ?: return com.past9.phoneaos.agent.AnswerOutcome.Conflict
+        val row = db.chat().get(itemId) ?: return com.past9.phoneaos.agent.AnswerOutcome.Conflict
+        val originalMeta = JSONObject(row.meta)
+        val q = com.past9.phoneaos.agent.AskQuestion.from(originalMeta)
+        if (q.answered) return com.past9.phoneaos.agent.AnswerOutcome.Conflict
+        if (q.options.isNotEmpty()) com.past9.phoneaos.agent.AskAnswers.validate(q, answer)?.let { return com.past9.phoneaos.agent.AnswerOutcome.Invalid(it) }
+        else if (answer.selected.size != 1 || answer.customText != null) return com.past9.phoneaos.agent.AnswerOutcome.Invalid("Choose one option.")
+        val model = com.past9.phoneaos.agent.AskAnswers.format(q, answer, otherLabel)
+        val kind = originalMeta.optString("remoteKind").ifBlank { row.kind }
+        val reply = RemoteRows.replyCall(if (kind == "approval") "approval" else "question", model)
+        answerLock.withLock { claimAnswer(itemId, model) } ?: return com.past9.phoneaos.agent.AnswerOutcome.Conflict
+        com.past9.phoneaos.system.AndroidPhone.clear(app, itemId)
+        return try {
+            call(reply.method, listOf(rid, reply.value), 15_000)
+            db.chat().get(itemId)?.let { cur ->
+                val m = JSONObject(cur.meta)
+                com.past9.phoneaos.agent.AskAnswers.write(m, q, answer, otherLabel)
+                db.chat().update(cur.copy(meta = m.toString()))
+            }
+            com.past9.phoneaos.agent.AnswerOutcome.Accepted(model)
+        } catch (e: Exception) {
+            var conflict = false
+            db.chat().get(itemId)?.let { cur ->
+                val m = JSONObject(cur.meta)
+                conflict = com.past9.phoneaos.ui.screens.CardConflict.applyTo(m, e)
+                if (!conflict) m.apply { remove("answer"); put("decideFailed", true) }
+                db.chat().update(cur.copy(meta = m.toString()))
+            }
+            if (conflict) com.past9.phoneaos.agent.AnswerOutcome.Conflict
+            else {
+                notice("Couldn't answer on ${brainName()}: ${e.message}")
+                com.past9.phoneaos.agent.AnswerOutcome.WriteFailed(e.message ?: "Couldn't answer")
+            }
+        }
+    }
+
+    /**
      * Records [option] on the card and returns the row, or null when the card already carries an answer: a settled
      * card is never answered twice. Callers hold [answerLock], so two taps cannot both read an empty answer.
      */
@@ -797,7 +845,10 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         }
         val body = if (approval) item.text.split("|").getOrElse(1) { item.text } else item.text
         val opts = meta.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty()
-        runCatching { App.graph(app).phone.notify(title, body, lid, if (approval) listOf("Approve", "Decline") else opts) }
+        val multiple = meta.optBoolean("multiple", false)
+        val allowCustom = meta.optBoolean("allowCustom", false)
+        val actions = if (approval) listOf("Approve", "Decline") else if (multiple || allowCustom) emptyList() else opts
+        runCatching { App.graph(app).phone.notifyQuestion(title, body, lid, actions, multiple, allowCustom) }
     }
 
     private fun isYes(o: String): Boolean = RemoteRows.isYes(o)

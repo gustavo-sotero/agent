@@ -25,6 +25,9 @@ import org.robolectric.annotation.Config
 /**
  * The two Home cards that promise a destination (audit C.8): the "working on" strip opens the goal it names, and the
  * commitment opens the calendar it was read from. A calendar read that failed says so instead of "nothing today".
+ *
+ * Proof boundary: a direct-composable UI proof over injected state and callbacks; it does not exercise the real
+ * `MainActivity` route or navigation graph. End-to-end wiring is device-only (reliability batch 3 manual checks).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w390dp-h1400dp-xxhdpi")

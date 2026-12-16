@@ -482,7 +482,7 @@ internal fun RecordingPlayerView(controller: RecordingPlayerController, title: S
                     PlaybackSpeed.ONE_AND_HALF -> stringResource(R.string.rec_speed_half)
                     PlaybackSpeed.DOUBLE -> stringResource(R.string.rec_speed_double)
                 }
-                androidx.compose.material3.FilterChip(
+                com.past9.phoneaos.ui.AppFilterChip(
                     selected = state.speed == speed,
                     onClick = { controller.setSpeed(speed) },
                     label = { Text(label) },

@@ -1,5 +1,6 @@
 ﻿# Brand, product and technical names that stay as they are in every language (one token per line, any case).
-# "<locale-folder-language> <key>" lines let one value stay identical to English in one language, "* <key>" in all.
+# "<locale> <key>" lines let one value stay identical to English: a language code ("pt"), an exact
+# resource folder ("values-pt-rBR"), or "*" for every language.
 Agent
 WhatsApp
 Google
@@ -7326,7 +7327,7 @@ pt tasks_priority_normal
 pt ui_span_h
 pt ui_span_h_min
 pt ui_span_min
-pt vg_site
+values-pt-rBR vg_site
 pt macro_count.many
 pt macro_count.other
 pt memory_links.many

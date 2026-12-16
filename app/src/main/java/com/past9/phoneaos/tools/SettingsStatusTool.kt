@@ -6,18 +6,23 @@ import com.past9.phoneaos.agent.Tool
 import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.agent.ToolSpec
 import com.past9.phoneaos.agent.schema
+import com.past9.phoneaos.assist.AssistRole
 import com.past9.phoneaos.data.ModelRoute
+import com.past9.phoneaos.data.PowerMode
 import com.past9.phoneaos.screen.Screens
 import com.past9.phoneaos.system.AppLocale
 import com.past9.phoneaos.system.TimeText
 import com.past9.phoneaos.triggers.Wakes
 import com.past9.phoneaos.wakeword.WakePhrase
 import com.past9.phoneaos.wakeword.WakeWord
+import com.past9.phoneaos.wear.WatchPairing
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * The app's live configuration as one JSON snapshot, so a state question is answered from the phone instead of a
- * guess. Read-only, and nothing secret is in it: no API key, no auth token, no automation token.
+ * guess. Read-only, and nothing secret is in it: no API key, no auth token, no automation token, no macro webhook id
+ * or tokenised URL.
  */
 class SettingsStatusTool(private val context: Context) : Tool {
     override val spec = ToolSpec("settings_status",
@@ -25,22 +30,49 @@ class SettingsStatusTool(private val context: Context) : Tool {
         schema(emptyList()))
 
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-        val store = App.graph(context).settings
+        val g = App.graph(context)
+        val store = g.settings
         val s = store.state.value
         val wake = WakeWord.store(context).state.value
         val quietState = Wakes.state(context)
         val (start, end) = store.workHours()
+        val apiKeyMode = s.mode == PowerMode.API_KEY
+        val subMode = s.mode == PowerMode.SUBSCRIPTION
+        val routes: Any = if (apiKeyMode) JSONObject().apply {
+            ModelRoute.entries.forEach { r ->
+                put(r.name, s.routes[r]?.let { "${it.provider.name}/${it.model}" } ?: JSONObject.NULL)
+            }
+        } else JSONObject.NULL
+        val screenOn = runCatching { Screens.on(context) }.onFailure { android.util.Log.w("SettingsStatus", "screen enabled unavailable", it) }.getOrDefault(false)
+        val stopped = if (screenOn) runCatching { Screens.session(context).state.value?.stopped }.onFailure { android.util.Log.w("SettingsStatus", "screen session unavailable", it) }.getOrNull() else null
+        val screenState = when {
+            !screenOn -> "off"
+            stopped == true -> "stopped"
+            else -> "on"
+        }
+        val runtimeInfo = runCatching { g.subRuntime().info() }.onFailure { android.util.Log.w("SettingsStatus", "runtime info unavailable", it) }.getOrNull()
+        val installedBytes = runtimeInfo?.installedBytes ?: 0L
+        val installed = installedBytes > 0L
+        val assistantDefault = runCatching { AssistRole.held(context) }.onFailure { android.util.Log.w("SettingsStatus", "assistant role unavailable", it) }.getOrDefault(false)
+        val watchPaired = runCatching { WatchPairing.bound(g) != null }.onFailure { android.util.Log.w("SettingsStatus", "watch pairing unavailable", it) }.getOrDefault(false)
+        val automationRunning = runCatching { g.automation.running }.onFailure { android.util.Log.w("SettingsStatus", "automation state unavailable", it) }.getOrDefault(false)
         return JSONObject()
             .put("power", JSONObject()
                 .put("mode", s.mode.name)
-                .put("provider", s.provider.name)
-                .put("model", s.model)
-                .put("helper_model", s.helperModel)
+                .put("provider", if (apiKeyMode) s.provider.name else JSONObject.NULL)
+                .put("model", when {
+                    subMode -> s.subModel
+                    apiKeyMode -> s.model
+                    else -> JSONObject.NULL
+                })
+                .put("helper_model", when {
+                    subMode -> s.subHelperModel
+                    apiKeyMode -> s.helperModel
+                    else -> JSONObject.NULL
+                })
                 .put("has_key", s.hasKey)
-                .put("subscription", if (s.mode == com.past9.phoneaos.data.PowerMode.SUBSCRIPTION) s.subKind.name else JSONObject.NULL))
-            .put("routes", JSONObject().apply {
-                ModelRoute.entries.forEach { r -> put(r.name, store.state.value.routes[r]?.let { "${it.provider.name}/${it.model}" } ?: JSONObject.NULL) }
-            })
+                .put("subscription", if (subMode) s.subKind.label else JSONObject.NULL))
+            .put("routes", routes)
             .put("identity", JSONObject()
                 .put("user_name", s.userName)
                 .put("agent_name", s.agentName)
@@ -50,26 +82,54 @@ class SettingsStatusTool(private val context: Context) : Tool {
             .put("work_hours", TimeText.range(start, end))
             .put("prep_minutes", store.prepMinutes())
             .put("travel_minutes", store.travelMinutes())
+            .put("spoken_alerts", store.speakAlerts())
+            .put("morning_summary", store.morningSummary())
+            .put("morning_summary_at", TimeText.clock(store.morningSummaryAt()))
+            .put("next_only", store.focusNextOnly())
+            .put("habit_week_start", store.habitWeekStart().value)
             .put("wake_word", JSONObject()
                 .put("enabled", wake.enabled)
                 .put("phrase", WakePhrase.current(wake.customPhrase, s.agentName))
                 .put("paused", wake.userPaused))
-            .put("background_screen", JSONObject().put("enabled", Screens.on(context)))
+            .put("background_screen", JSONObject().put("enabled", screenOn))
             .put("quiet_hours", quietState.hours.toString())
             .put("quiet_mode", quietState.mode.wire)
             .put("after_meeting", Wakes.afterMeeting(context))
+            .put("voice", JSONObject()
+                .put("tts_provider", s.ttsProvider)
+                .put("tts_voice", s.ttsVoice)
+                .put("live_enabled", s.liveEnabled)
+                .put("auto_play_earphones", s.autoPlayEarphones)
+                .put("speak_replies", s.speakReplies))
+            .put("assistant", JSONObject().put("is_default", assistantDefault))
+            .put("watch", JSONObject().put("paired", watchPaired))
+            .put("runtime", JSONObject()
+                .put("installed", installed)
+                .put("installed_bytes", installedBytes)
+                .put("kind", if (subMode || installed) s.subKind.label else JSONObject.NULL))
             .put("inbox_retention_days", store.inboxRetentionDays())
+            .put("inbox_auto_task", store.inboxAutoTask())
+            .put("inbox_muted", JSONArray(store.inboxMuted().sorted()))
+            .put("inbox_allowed_apps", JSONArray(s.notifApps.sorted()))
             .put("chat_retention_days", store.chatRetentionDays())
-            .put("browser_profiles", org.json.JSONArray(s.browserProfiles))
-            .put("isolated_origins", org.json.JSONArray(store.isolatedOrigins()))
             .put("automation", JSONObject()
                 .put("allowed", store.automationAllowed())
-                .put("allowed_macros", org.json.JSONArray(store.macroAllowlist()))
-                .put("allowed_intents", org.json.JSONArray().apply {
+                .put("allowed_macros", JSONArray(store.macroAllowlist()))
+                .put("allowed_intents", JSONArray().apply {
                     store.intentSettings.intentAllowlist().forEach { p ->
                         put(JSONObject().put("action", p.action).put("pkg", p.pkg))
                     }
-                }))
+                })
+                .put("running", automationRunning)
+                .put("webhook_on", store.macroWebhookOn()))
+            .put("media_apps", JSONObject()
+                .put("video", store.mediaDefault(true) ?: JSONObject.NULL)
+                .put("music", store.mediaDefault(false) ?: JSONObject.NULL))
+            .put("browser_profiles", JSONArray(s.browserProfiles))
+            .put("isolated_origins", JSONArray(store.isolatedOrigins()))
+            .put("screen", JSONObject()
+                .put("enabled", screenOn)
+                .put("state", screenState))
             .toString()
     }
 }

@@ -165,7 +165,7 @@ fun MiniAppsScreen(apps: List<MiniAppInfo>, onBack: () -> Unit, onOpen: (String)
                             Text(app.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         IconButton(onClick = { pinShortcut(context, app) }) { Icon(Icons.AutoMirrored.Rounded.AddToHomeScreen, stringResource(R.string.mini_add_home)) }
-                        FilterChip(selected = app.pinned > 0, onClick = { onPin(app.id, app.pinned == 0) }, label = { Text(if (app.pinned > 0) stringResource(R.string.memory_pinned) else stringResource(R.string.memory_pin)) }, leadingIcon = { Icon(Icons.Rounded.PushPin, null, Modifier.size(18.dp)) })
+                        com.past9.phoneaos.ui.AppFilterChip(selected = app.pinned > 0, onClick = { onPin(app.id, app.pinned == 0) }, label = { Text(if (app.pinned > 0) stringResource(R.string.memory_pinned) else stringResource(R.string.memory_pin)) }, leadingIcon = { Icon(Icons.Rounded.PushPin, null, Modifier.size(18.dp)) })
                     }
                 }
             }

@@ -92,6 +92,41 @@ class NotificationReplyTest {
         assertEquals(listOf("One", "Two"), n.actions.orEmpty().map { it.title.toString() })
     }
 
+    @Test fun aMultiOrCustomQuestionOffersOnlyOpenOnPhoneAndTargetsTheCard() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        phone.notify("Agent", "which ones?", 42L, emptyList())
+        val n = shadowOf(nm).allNotifications.single()
+        assertNull(replyAction(n))
+        val action = n.actions.single()
+        assertEquals(app.getString(R.string.share_open_app), action.title.toString())
+        val saved = shadowOf(action.actionIntent).savedIntent
+        assertEquals(com.past9.phoneaos.MainActivity::class.java.name, saved.component?.className)
+        assertEquals("chat", saved.getStringExtra("open"))
+        assertEquals(42L, saved.getLongExtra("chat_item", -1L))
+        assertTrue(shadowOf(action.actionIntent).flags and PendingIntent.FLAG_MUTABLE == 0)
+        val content = shadowOf(n.contentIntent).savedIntent
+        assertEquals("chat", content.getStringExtra("open"))
+        assertEquals(42L, content.getLongExtra("chat_item", -1L))
+    }
+
+    @Test fun explicitFlagsKeepASingleChoiceQuestionWithOptionsInlineEvenWhenOptionsIsEmpty() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        phone.notifyQuestion("Agent", "which?", 42L, emptyList(), multiple = false, allowCustom = false)
+        val n = shadowOf(nm).allNotifications.single()
+        assertTrue("single-choice does not get the phone-first action", n.actions.orEmpty().none { it.title.toString() == app.getString(R.string.share_open_app) })
+    }
+
+    @Test fun explicitCustomFlagGetsThePhoneFirstActionEvenIfTheCallerPassedOptions() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        phone.notifyQuestion("Agent", "which?", 42L, listOf("One", "Two"), multiple = false, allowCustom = true)
+        val n = shadowOf(nm).allNotifications.single()
+        val action = n.actions.single()
+        assertEquals(app.getString(R.string.share_open_app), action.title.toString())
+        val saved = shadowOf(action.actionIntent).savedIntent
+        assertEquals("chat", saved.getStringExtra("open"))
+        assertEquals(42L, saved.getLongExtra("chat_item", -1L))
+    }
+
     @Test fun textIsReadFromTheRemoteInputResults() {
         val intent = Intent()
         val results = Bundle().apply { putCharSequence(AndroidPhone.EXTRA_REPLY, "  hello  ") }

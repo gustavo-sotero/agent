@@ -147,12 +147,12 @@ internal fun BrowserUi(
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         profiles.forEach { p ->
                             val key = "main/$p"
-                            FilterChip(selectedKey == key, { if (selectedKey == key) Unit else onSelect(key) }, label = { Text(p) },
+                            com.past9.phoneaos.ui.AppFilterChip(selectedKey == key, { if (selectedKey == key) Unit else onSelect(key) }, label = { Text(p) },
                                 leadingIcon = { Icon(Icons.Rounded.Person, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = MinTarget))
                         }
                         // A helper's browser keeps its full owner name; never a raw substring as the label.
                         listOfNotNull(selectedKey).filter { !it.startsWith("main/") }.forEach { k ->
-                            FilterChip(true, {}, label = { Text(stringResource(R.string.browser_helper, k.substringBefore('/'))) }, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = MinTarget))
+                            com.past9.phoneaos.ui.AppFilterChip(true, {}, label = { Text(stringResource(R.string.browser_helper, k.substringBefore('/'))) }, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = MinTarget))
                         }
                         AssistChip({ onAddProfile(); adding = true }, label = { Text(stringResource(R.string.browser_profile)) }, leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = MinTarget))
                     }

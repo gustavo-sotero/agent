@@ -394,7 +394,7 @@ fun ChoiceChips(options: List<Triple<String, String, ImageVector?>>, selected: S
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { (id, text, icon) ->
                 val on = id == selected
-                FilterChip(selected = on, onClick = { onSelect(id) }, label = { Text(text, style = MaterialTheme.typography.labelLarge) },
+                com.past9.phoneaos.ui.AppFilterChip(selected = on, onClick = { onSelect(id) }, label = { Text(text, style = MaterialTheme.typography.labelLarge) },
                     leadingIcon = icon?.let { { Icon(it, null, Modifier.size(18.dp)) } }, shape = RoundedCornerShape(50),
                     modifier = Modifier.heightIn(min = 48.dp))
             }

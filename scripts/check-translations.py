@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks every app/src/main/res/values-<locale>/ folder against values/.
 
-Usage: scripts/check-translations.py [--res DIR] [--only values-xx ...] [--quiet]
+Usage: scripts/check-translations.py [--res DIR] [--allowlist FILE] [--only values-xx ...] [--quiet]
 Exit 0 when clean, 1 when any problem is found.
 
 Per folder it checks:
@@ -13,7 +13,8 @@ Per folder it checks:
   * plural categories: the CLDR set for the language (see PLURALS)
   * no English left: values identical to English, or long runs of English words
 Brand and product names live in scripts/translation-allowlist.txt (one token per line).
-Values that may stay identical to English in one language: "<locale> <key>" lines in the same file.
+Values that may stay identical to English: "<locale> <key>" lines in the same file, where
+<locale> is a language token ("pt"), an exact resource folder ("values-pt-rBR"), or "*" (all).
 """
 import os
 import re
@@ -50,6 +51,10 @@ PLURALS = {
     "he": ({"one", "two", "other"}, {"one", "two", "many", "other"}),
 }
 ALIAS = {"iw": "he", "in": "id", "ji": "yi", "tl": "fil"}
+KNOWN_LANGS = set(PLURALS) | set(ALIAS) | set(ALIAS.values())
+# Locale resource folder names an allowlist line may name exactly: values-pt, values-pt-rBR,
+# values-b+sr+Latn, ...
+FOLDER_TOKEN = re.compile(r"^values-(?:([a-z]{2,3})(?:-r[A-Z]{2})?|b\+([A-Za-z0-9]+)(?:\+[A-Za-z0-9]+)*)$")
 
 # Scripts that are not Latin: any run of Latin words there is English left over.
 NON_LATIN = set("ja zh ko th km ne hi mr bn ta te gu kn ml pa ar he fa ur am ru uk el".split())
@@ -111,18 +116,38 @@ def lang_of(folder):
     return ALIAS.get(lang, lang)
 
 
-def load_allow():
+def load_allow(path=None):
     brands, identical = set(), set()
-    path = os.path.join(HERE, "translation-allowlist.txt")
+    path = path or os.path.join(HERE, "translation-allowlist.txt")
     if os.path.exists(path):
-        for line in open(path, encoding="utf-8"):
-            line = line.split("#")[0].strip()
-            if not line:
-                continue
-            if " " in line:
-                identical.add(tuple(line.split(None, 1)))
-            else:
-                brands.add(line.lower())
+        with open(path, encoding="utf-8-sig") as fh:
+            for lineno, raw in enumerate(fh, 1):
+                line = raw.split("#")[0].strip()
+                if not line:
+                    continue
+                parts = line.split()
+                if len(parts) == 1:
+                    tok = parts[0]
+                    if tok.startswith("values-") or tok == "*" or tok in KNOWN_LANGS:
+                        raise ValueError("line %d: expected '<locale> <key>', got %r" % (lineno, line))
+                    brands.add(tok.lower())
+                    continue
+                if len(parts) != 2:
+                    raise ValueError("line %d: expected '<locale> <key>' (2 tokens), got %d: %r" % (lineno, len(parts), line))
+                loc, key = parts
+                if loc.startswith("values-"):
+                    m = FOLDER_TOKEN.match(loc)
+                    if not m:
+                        raise ValueError("line %d: invalid resource folder %r (expected values-<lang>[-r<REGION>] or values-b+<tag>)" % (lineno, loc))
+                    flang = m.group(1) or m.group(2)
+                    if ALIAS.get(flang, flang) not in KNOWN_LANGS:
+                        raise ValueError("line %d: folder %r has unknown language %r" % (lineno, loc, flang))
+                elif loc != "*" and loc not in KNOWN_LANGS and ALIAS.get(loc, loc) not in KNOWN_LANGS:
+                    raise ValueError("line %d: unknown locale token %r (use '*', a language code, or an exact values-* folder)" % (lineno, loc))
+                # Exact folders and "*" stay literal; a language token is canonicalised the same way as lang_of(folder),
+                # so `tl key` covers values-tl and values-fil alike.
+                token = loc if loc == "*" or loc.startswith("values-") else ALIAS.get(loc, loc)
+                identical.add((token, key))
     return brands, identical
 
 
@@ -241,17 +266,21 @@ ARMOR = re.compile(r"-----+\s*(?:BEGIN|END)[^-]*-----+", re.I)
 STRICT = ("values-pt-rBR", "values-pt-rPT")
 
 
-def english_leak(lang, en, tr, key, brands, identical, strict=False):
+def english_leak(lang, en, tr, key, brands, identical, strict=False, folder=None):
     """Return a message or None.
 
     [strict] is for the locales a person here actually reads: there an identical value is a
     translation that never happened, whatever its length, so one word is enough to report it.
     Everywhere else the three-word floor stays, because a short machine-filled value ("Normal",
     "Retry") is often the same in English and in the target language.
+
+    Allowlist lookup: exact folder -> language token -> "*".
     """
     ws = wrong_script(lang, tr)
     if ws:
         return "wrong script (%s)" % ws
+    if folder is not None and (folder, key) in identical:
+        return None
     if (lang, key) in identical or ("*", key) in identical:
         return None
     en_w = [w for w in words(en) if w.lower() not in brands]
@@ -343,7 +372,7 @@ def check_folder(res, folder, source, brands, identical):
                 tags_s, tags_t = sorted(TAG.findall(src_other)), sorted(TAG.findall(text))
                 if tags_s != tags_t:
                     problems.append("%s[%s]: HTML tags differ %s vs %s" % (where, q, tags_t, tags_s))
-                leak = english_leak(lang, src_other, text, "%s.%s" % (name, q), brands, identical, strict)
+                leak = english_leak(lang, src_other, text, "%s.%s" % (name, q), brands, identical, strict, folder)
                 if leak:
                     problems.append("%s[%s]: %s: %r" % (where, q, leak, text[:80]))
             continue
@@ -361,7 +390,7 @@ def check_folder(res, folder, source, brands, identical):
             check_escape(b, w, problems)
             if not b.strip():
                 problems.append("%s: empty" % w)
-            leak = english_leak(lang, a, b, key, brands, identical, strict)
+            leak = english_leak(lang, a, b, key, brands, identical, strict, folder)
             if leak:
                 problems.append("%s: %s: %r" % (w, leak, b[:80]))
     return problems
@@ -369,12 +398,16 @@ def check_folder(res, folder, source, brands, identical):
 
 def main(argv):
     res = DEFAULT_RES
+    allow_path = None
     only, quiet = [], False
     i = 0
     while i < len(argv):
         a = argv[i]
         if a == "--res":
             res = argv[i + 1]
+            i += 1
+        elif a == "--allowlist":
+            allow_path = argv[i + 1]
             i += 1
         elif a == "--only":
             only = argv[i + 1:]
@@ -383,7 +416,11 @@ def main(argv):
             quiet = True
         i += 1
     res = os.path.abspath(res)
-    brands, identical = load_allow()
+    try:
+        brands, identical = load_allow(allow_path)
+    except ValueError as e:
+        print("allowlist: %s" % e)
+        return 1
     src_problems = []
     source = read_folder(res, "values", src_problems)
     # source: only escaping, so a bad English string is caught too

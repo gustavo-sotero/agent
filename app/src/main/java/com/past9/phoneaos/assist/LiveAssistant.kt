@@ -216,8 +216,14 @@ class LiveAssistant(
     }
 
     /** Sends an answer to the agent that waits, by the same path the cards use (this phone's agent, or the computer's), and says where it went. */
-    private fun sendAnswer(ask: CtxAsk, answer: String) {
-        g.runtime.answer(ask.id, answer)
+    private suspend fun sendAnswer(ask: CtxAsk, answer: String) {
+        if (ask.structured) throw IllegalStateException("This card needs its multiple or custom answers on the phone card; it was not sent.")
+        when (val outcome = g.runtime.submitStringOption(ask.id, answer)) {
+            is com.past9.phoneaos.agent.AnswerOutcome.Accepted -> Unit
+            is com.past9.phoneaos.agent.AnswerOutcome.Conflict -> throw IllegalStateException("That question is no longer waiting for an answer.")
+            is com.past9.phoneaos.agent.AnswerOutcome.Invalid -> throw IllegalStateException(outcome.message)
+            is com.past9.phoneaos.agent.AnswerOutcome.WriteFailed -> throw IllegalStateException(outcome.message)
+        }
         core.answeredHere(ask.id)
         val to = ask.by.ifBlank { g.settings.state.value.agentName.takeIf { it.isNotBlank() && it != "Your agent" } ?: context.getString(com.past9.phoneaos.R.string.svc_your_agent) }
         core.routed(context.getString(com.past9.phoneaos.R.string.assist_ctx_sent_to, to, answer.take(80)))

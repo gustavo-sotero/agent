@@ -1,0 +1,67 @@
+name: Upstream drift
+
+on:
+  schedule:
+    # Weekly, Monday 06:17 UTC.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check upstream drift
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_URL: https://github.com/Past-da-king/agent
+        run: |
+          set +e
+          out=$(bash tools/upstream-sync.sh status --quiet 2>&1)
+          rc=$?
+          set -e
+          printf '%s\n' "$out"
+          echo "Exit code: $rc"
+
+          case "$rc" in
+            0)
+              echo "Upstream is up to date."
+              ;;
+            10|11)
+              title="Upstream drift detected"
+              body=$(cat <<EOF
+          The scheduled upstream check found changes behind upstream (exit code $rc).
+
+          Commit: ${{ github.sha }}
+          Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          Status output:
+          \`\`\`
+          $out
+          \`\`\`
+
+          Merging upstream is manual: see \`docs/upstream.md\`. This issue is updated by the weekly workflow and is not closed automatically.
+          EOF
+              )
+              existing=$(gh issue list --label upstream-drift --state open --json number,title \
+                --jq '[.[] | select(.title == "Upstream drift detected")][0].number // empty')
+              if [ -n "$existing" ]; then
+                gh issue edit "$existing" --body "$body"
+                echo "Updated issue #$existing"
+              else
+                gh label create upstream-drift --color FBCA04 --description "Automatic upstream drift notice" 2>/dev/null || true
+                gh issue create --title "$title" --label upstream-drift --body "$body"
+              fi
+              ;;
+            *)
+              echo "upstream-sync status failed unexpectedly with exit code $rc" >&2
+              exit "$rc"
+              ;;
+          esac

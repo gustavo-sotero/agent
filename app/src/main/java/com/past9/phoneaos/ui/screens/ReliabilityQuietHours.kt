@@ -13,7 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -153,7 +152,7 @@ internal fun QuietHoursEditor(
             color = cs.onSurfaceVariant.copy(alpha = modeAlpha),
         )
         Column(Modifier.fillMaxWidth().alpha(modeAlpha)) {
-            FilterChip(
+            com.past9.phoneaos.ui.AppFilterChip(
                 selected = draft.mode == QuietMode.URGENT,
                 onClick = { mode = QuietMode.URGENT; result = null },
                 enabled = enabled,
@@ -162,7 +161,7 @@ internal fun QuietHoursEditor(
                     .semantics { role = Role.RadioButton }
                     .testTag("quiet-mode-urgent"),
             )
-            FilterChip(
+            com.past9.phoneaos.ui.AppFilterChip(
                 selected = draft.mode == QuietMode.ALL,
                 onClick = { mode = QuietMode.ALL; result = null },
                 enabled = enabled,

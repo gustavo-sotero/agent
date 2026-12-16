@@ -21,7 +21,6 @@ import com.past9.phoneaos.data.SettingsStore
 import com.past9.phoneaos.ui.AppNotice
 import com.past9.phoneaos.ui.MdPart
 import com.past9.phoneaos.ui.MdTable
-import com.past9.phoneaos.ui.openui.LocalOpenUiPick
 import com.past9.phoneaos.ui.openui.LocalOpenUiSend
 import com.past9.phoneaos.ui.openui.LocalOpenUiTarget
 import com.past9.phoneaos.ui.openui.OpenUiBlock
@@ -184,26 +183,6 @@ class OpenUiButtonsAndPromptTest {
         assertTrue(sent.isEmpty())
     }
 
-    /** Inside an ask card a follow-up row fills the answer: it picks, it never asks or records. */
-    @Test fun aFollowUpRowInsideAnAskCardPicksTheAnswer() {
-        val log = TapLog(record = true); val picked = mutableListOf<String>()
-        rule.setContent { AppTheme(dark = true) { Surface(color = MaterialTheme.colorScheme.surface) {
-            CompositionLocalProvider(
-                LocalOpenUiSend provides { sent += it },
-                LocalOpenUiPick provides { picked += it },
-                LocalOpenUiTarget provides OpenUiTarget(id = 7L, meta = log.meta, onTap = { src -> log.taps += src }),
-            ) {
-                androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                    OpenUiBlock("root = Card([f])\nf = FollowUpBlock([u1])\nu1 = FollowUpItem(\"Ask about parking\")")
-                }
-            }
-        } } }
-        rule.onAllNodesWithText("Ask about parking")[0].performClick()
-        assertEquals(listOf("Ask about parking"), picked)
-        assertTrue(log.taps.isEmpty())
-        assertTrue(sent.isEmpty())
-    }
-
     /** That same row is a full target, not a caption: its surface is at least 48 dp tall (step 3, §8). */
     @Test fun aFollowUpRowIsAtLeast48Dp() {
         rule.setContent { AppTheme(dark = true) { Surface(color = MaterialTheme.colorScheme.surface) {
@@ -224,25 +203,6 @@ class OpenUiButtonsAndPromptTest {
         rule.onAllNodesWithText(ctx.getString(com.past9.phoneaos.R.string.openui_sent_failed))[0].assertExists()
         rule.onAllNodesWithText("Send")[0].performClick()
         assertEquals(2, log.taps.size)
-        assertTrue(sent.isEmpty())
-    }
-
-    /** An ask card only collects the answer: a card button inside it picks the label, it never asks or records. */
-    @Test fun aCardButtonInsideAnAskCardPicksTheAnswerInsteadOfAsking() {
-        val log = TapLog(record = true); val picked = mutableListOf<String>()
-        rule.setContent { AppTheme(dark = true) { Surface(color = MaterialTheme.colorScheme.surface) {
-            CompositionLocalProvider(
-                LocalOpenUiSend provides { sent += it },
-                LocalOpenUiPick provides { picked += it },
-                LocalOpenUiTarget provides OpenUiTarget(id = 7L, meta = log.meta, onTap = { src -> log.taps += src }),
-            ) {
-                androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { OpenUiBlock(block("approval")) }
-            }
-        } } }
-        rule.onAllNodesWithText("Send")[0].performClick()
-        assertEquals(1, picked.size)
-        assertTrue(picked.single(), picked.single().startsWith("Send the invoice email to Lerato"))
-        assertTrue(log.taps.isEmpty())
         assertTrue(sent.isEmpty())
     }
 

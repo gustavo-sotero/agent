@@ -117,6 +117,8 @@ data class ChatActions(
     val onSendVoice: (String) -> Unit = {},
     val onStop: () -> Unit = {},
     val onAnswer: (Long, String) -> Unit = { _, _ -> },
+    /** Native question card submit with full answer validation/outcome; falls back to onAnswer when null. */
+    val onQuestionSubmit: (suspend (Long, com.past9.phoneaos.agent.QuestionAnswer) -> com.past9.phoneaos.agent.AnswerOutcome)? = null,
     val onMenu: () -> Unit = {},
     /** Start a new conversation (the overflow's only item); null hides the overflow. */
     val onNewConversation: (() -> Unit)? = null,
@@ -605,7 +607,7 @@ fun ChatScreen(
                         "question" -> when {
                             Approval.isApproval(r.item) -> ApprovalCard(r.item, actions.onAnswer, agentName)
                             r.item.text.startsWith(com.past9.phoneaos.tools.ConnectRequest.PREFIX) -> ConnectCard(r.item, actions.onAnswer)
-                            else -> QuestionCard(r.item, actions.onAnswer, actions.onBrowser)
+                            else -> QuestionCard(r.item, actions.onAnswer, actions.onBrowser, actions.onQuestionSubmit?.let { submit -> { a -> submit(r.item.id, a) } })
                         }
                         "proposal" -> {
                             val meta = JSONObject(r.item.meta)
@@ -1708,22 +1710,23 @@ val LocalStopHelper = androidx.compose.runtime.staticCompositionLocalOf<((Long) 
 val LocalDismissHelper = androidx.compose.runtime.staticCompositionLocalOf<((Long) -> Unit)?> { null }
 
 @Composable
-fun QuestionCard(item: ChatItem, onAnswer: (Long, String) -> Unit, onBrowser: () -> Unit) {
-    val meta = JSONObject(item.meta); val answer = meta.optString("answer")
-    val opts = meta.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
-    if (answer.isEmpty()) {
-        // Waiting on you: an OpenUI card with one button per answer, and always a No.
-        val why = meta.optString("why").takeIf { it.isNotBlank() }?.let { "${meta.optString("whyBy").ifBlank { stringResource(R.string.chat_your_agent) }}: $it" }
-        com.past9.phoneaos.ui.openui.AskCard(stringResource(R.string.chat_needs_you_title), why, item.text, opts, { o -> if (o == "Open browser") onBrowser() else onAnswer(item.id, o) })
-        return
-    }
-    AppCard(container = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Text(stringResource(R.string.chat_you_answered), style = Eyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(6.dp))
-        Text(item.text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.height(14.dp))
-        StatusChip(answer)
-    }
+fun QuestionCard(
+    item: ChatItem,
+    onAnswer: (Long, String) -> Unit,
+    onBrowser: () -> Unit,
+    onSubmit: (suspend (com.past9.phoneaos.agent.QuestionAnswer) -> com.past9.phoneaos.agent.AnswerOutcome)? = null,
+) {
+    val meta = runCatching { JSONObject(item.meta) }.getOrDefault(JSONObject())
+    val why = meta.optString("why").takeIf { it.isNotBlank() }?.let { "${meta.optString("whyBy").ifBlank { stringResource(R.string.chat_your_agent) }}: $it" }
+    // The native stateful card: selected/disabled/sending/retry/locked and multi/custom live here, not in OpenUI.
+    com.past9.phoneaos.ui.AskUserCard(
+        question = item,
+        title = stringResource(R.string.chat_needs_you_title),
+        why = why,
+        onBrowser = onBrowser,
+        onSubmit = onSubmit?.let { submit -> { answer -> submit(answer) } },
+        onFallbackAnswer = { option -> onAnswer(item.id, option) },
+    )
 }
 
 /**

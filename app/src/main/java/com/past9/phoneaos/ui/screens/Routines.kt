@@ -70,7 +70,7 @@ internal fun kindIcon(kind: String): ImageVector = when (kind) { "at" -> Icons.R
 private val routineShapes = listOf(MaterialShapes.Cookie6Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Pill, MaterialShapes.Cookie9Sided)
 
 @Composable
-fun RoutinesScreen(routines: List<TriggerRow>, actions: RoutineActions, now: Long = System.currentTimeMillis(), bottomPadding: androidx.compose.ui.unit.Dp = 120.dp, loading: Boolean = false) {
+fun RoutinesScreen(routines: List<TriggerRow>, actions: RoutineActions, now: Long = System.currentTimeMillis(), bottomPadding: androidx.compose.ui.unit.Dp = 120.dp, loading: Boolean = false, error: String? = null, onRetry: () -> Unit = {}) {
     // C.12: a rotation used to close the editor and take the draft with it. Only the identity of the open routine is
     // kept here (0 = a new one); the values the user typed are saved by RoutineEditor itself, so the sheet reopens on
     // them instead of on the row it started from.
@@ -82,6 +82,17 @@ fun RoutinesScreen(routines: List<TriggerRow>, actions: RoutineActions, now: Lon
     val next = running.filter { it.kind in clock }.mapNotNull { r -> Routines.nextRunIn(r, zNow)?.let { r to it } }.minByOrNull { it.second }
     SubScreen(stringResource(R.string.routines_title), if (running.isEmpty()) stringResource(R.string.routines_sub_empty) else pluralStringResource(R.plurals.routines_running, running.size, running.size), actions.onBack, topLevel = true,
         fab = { ExtendedFloatingActionButton(onClick = { editingId = 0L }, icon = { Icon(Icons.Rounded.Add, null) }, text = { Text(stringResource(R.string.routines_new)) }, modifier = Modifier.padding(bottom = (bottomPadding - 40.dp).coerceAtLeast(0.dp))) }) { pad ->
+        if (error != null) {
+            Box(Modifier.padding(pad)) {
+                com.past9.phoneaos.ui.ErrorState(
+                    title = stringResource(R.string.routines_title),
+                    line = stringResource(R.string.ui_action_failed),
+                    detail = error.ifBlank { null },
+                    onRetry = onRetry,
+                )
+            }
+            return@SubScreen
+        }
         if (loading) { Box(Modifier.padding(pad)) { com.past9.phoneaos.ui.LoadingState() }; return@SubScreen }
         if (routines.isEmpty()) { Box(Modifier.padding(pad)) { EmptyState(stringResource(R.string.routines_empty), stringResource(R.string.routines_empty_body), shape = MaterialShapes.Sunny) }; return@SubScreen }
         val groups = listOf(

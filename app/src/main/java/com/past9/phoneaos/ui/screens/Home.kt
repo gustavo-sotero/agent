@@ -111,6 +111,7 @@ data class HomeActions(
     val onProfile: () -> Unit = {},
     val onChat: () -> Unit = {},
     val onAnswer: (Long, String) -> Unit = { _, _ -> },
+    val onQuestionSubmit: (suspend (Long, com.past9.phoneaos.agent.QuestionAnswer) -> com.past9.phoneaos.agent.AnswerOutcome)? = null,
     val onToggleTask: (TaskRow) -> Unit = {},
     val onTasks: () -> Unit = {},
     val onGoal: (GoalRow) -> Unit = {},
@@ -610,7 +611,13 @@ internal fun NeedsYouCard(q: ChatItem, actions: HomeActions, onMore: () -> Unit 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 IconButton(onClick = onMore) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.home_more_label), tint = cs.onSurfaceVariant) }
             }
-            com.past9.phoneaos.ui.openui.AskCard(stringResource(R.string.home_needs_you), why, q.text, opts, onPick = { o -> actions.onAnswer(q.id, o) })
+            com.past9.phoneaos.ui.AskUserCard(
+                question = q,
+                title = stringResource(R.string.home_needs_you),
+                why = why,
+                onSubmit = actions.onQuestionSubmit?.let { submit -> { a -> submit(q.id, a) } },
+                onFallbackAnswer = { o -> actions.onAnswer(q.id, o) },
+            )
         }
         return
     }
