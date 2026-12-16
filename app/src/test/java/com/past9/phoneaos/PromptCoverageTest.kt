@@ -62,7 +62,7 @@ class PromptCoverageTest {
         val names = rt.tools().map { it.spec.name }
         val orphan = names.filter { !AppKnowledge.covers(it) }
         assertTrue("Registry tools with no catalogue entry: $orphan. Add each to a capability in AppKnowledge or excuse it in AppKnowledge.elsewhere with a reason.", orphan.isEmpty())
-        listOf("open_settings", "settings_status", "work_hours", "commitment_defaults").forEach {
+        listOf("open_settings", "settings_status", "work_hours", "commitment_defaults", "quiet_hours", "inbox_mute").forEach {
             assertTrue("$it is not registered", it in names)
         }
     }
@@ -101,7 +101,27 @@ class PromptCoverageTest {
             assertFalse("$who prompt carries SETTINGS: WHERE EVERYTHING LIVES", p.contains("SETTINGS: WHERE EVERYTHING LIVES"))
             assertFalse("$who prompt carries the capability block", p.contains(AppKnowledge.block(Surface.MAIN)))
             assertFalse("$who prompt carries the settings map", p.contains(SettingsGuide.block()))
+            assertTrue("$who prompt lacks the Settings/screens handoff", p.contains("For Settings or app-screen questions: the main chat answers them"))
         }
+    }
+
+    @Test fun allowlistPrefixesAreCurrentOrDocumentedDynamic() {
+        val all = scanned()
+        val stale = AppKnowledge.elsewhere.keys.filter { it.endsWith("_") && it !in AppKnowledge.dynamicPrefixes && all.none { t -> t.startsWith(it) } }
+        assertTrue("Elsewhere prefixes match no current tool: $stale", stale.isEmpty())
+        AppKnowledge.dynamicPrefixes.forEach { p ->
+            assertTrue("dynamic prefix $p is not in elsewhere", p in AppKnowledge.elsewhere)
+        }
+    }
+
+    @Test fun screensCapabilityIsCompleteAndSettingsNamesQuietHours() {
+        val main = AppKnowledge.block(Surface.MAIN)
+        listOf("Chat", "Report", "Recordings", "Mini-apps", "project chats", "call screen").forEach {
+            assertTrue("screens capability misses $it", it in main)
+        }
+        val settings = AppKnowledge.capabilities.first { it.id == "settings" }
+        assertTrue("quiet_hours" in settings.tools)
+        assertTrue("Settings search mentioned", settings.text.contains("search field"))
     }
 
     @Test fun theMeetingSentenceIsTheThreeMarksAndNotTheOldHeadsUp() = runBlocking {

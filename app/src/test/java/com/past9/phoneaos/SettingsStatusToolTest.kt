@@ -59,6 +59,27 @@ class SettingsStatusToolTest {
         store.setExtra(Screens.ON, "0")
         store.setExtra("quiet_hours", null)
         store.setExtra("quiet_mode", null)
+        store.setExtra("morning_summary", null)
+        store.setExtra("morning_summary_at", null)
+        store.setExtra("focus_next_only", null)
+        store.setExtra("speak_countdown", null)
+        store.setExtra("speak_focus", null)
+        store.setExtra("habit_week_start", null)
+        store.setExtra("inbox_auto_task", null)
+        store.setExtra("inbox_muted", null)
+        store.setExtra("macro_webhook_on", null)
+        store.setExtra("media_default_video", null)
+        store.setExtra("media_default_music", null)
+        store.setExtra("macro_webhook_id", null)
+        store.setInboxMuted(emptySet())
+        store.setMode(PowerMode.API_KEY)
+        store.setSubModel("")
+        store.setSubHelperModel("")
+        store.setTts("system", "")
+        store.setLive(false)
+        store.setAutoPlayEarphones(true)
+        store.setSpeakReplies(false)
+        store.setNotifApp("com.chat", false)
         val wake = WakeWord.store(ctx)
         wake.setEnabled(false)
         wake.setPhrase("")
@@ -157,5 +178,98 @@ class SettingsStatusToolTest {
         val next = json()
         assertEquals("09:00-17:00", next.getString("work_hours"))
         assertEquals("Morgan", next.getJSONObject("identity").getString("user_name"))
+    }
+
+    @Test fun subscriptionUsesSubModelsAndDoesNotReportRoutes() {
+        store.setModel("api-main-model")
+        store.setHelperModel("api-helper-model")
+        store.setSubKind(com.past9.phoneaos.data.SubKind.CLAUDE)
+        store.setSubModel("sub-main-model")
+        store.setSubHelperModel("sub-helper-model")
+        store.setMode(PowerMode.SUBSCRIPTION)
+        val j = json()
+        assertEquals("SUBSCRIPTION", j.getJSONObject("power").getString("mode"))
+        assertEquals("sub-main-model", j.getJSONObject("power").getString("model"))
+        assertEquals("sub-helper-model", j.getJSONObject("power").getString("helper_model"))
+        assertEquals("CLAUDE", j.getJSONObject("power").getString("subscription"))
+        assertEquals(JSONObject.NULL, j.get("routes"))
+        store.setMode(PowerMode.NONE)
+        assertEquals(JSONObject.NULL, json().get("routes"))
+    }
+
+    @Test fun reportsNewLiveFieldsAndNeverLeaksSecretSentinels() {
+        store.setSpeakAlerts(true)
+        store.setMorningSummary(true)
+        store.setMorningSummaryAt(LocalTime.of(6, 45))
+        store.setFocusNextOnly(true)
+        store.setHabitWeekStart(java.time.DayOfWeek.FRIDAY)
+        store.setTts("gemini", "Puck")
+        store.setLive(true)
+        store.setAutoPlayEarphones(false)
+        store.setSpeakReplies(true)
+        store.setInboxAutoTask(true)
+        store.setInboxMuted(setOf("com.bank"))
+        store.setNotifApp("com.chat", true)
+        store.setMacroWebhookOn(true)
+        store.setMacroWebhookId("webhook-secret-id")
+        store.setMediaDefault(true, "com.video")
+        store.setMediaDefault(false, "com.music")
+        val out = runBlocking { SettingsStatusTool(ctx).run(JSONObject(), toolCtx) }
+        val j = JSONObject(out)
+        assertTrue(j.getBoolean("spoken_alerts"))
+        assertTrue(j.getBoolean("morning_summary"))
+        assertEquals("06:45", j.getString("morning_summary_at"))
+        assertTrue(j.getBoolean("next_only"))
+        assertEquals(5, j.getInt("habit_week_start"))
+        val voice = j.getJSONObject("voice")
+        assertEquals("gemini", voice.getString("tts_provider"))
+        assertEquals("Puck", voice.getString("tts_voice"))
+        assertTrue(voice.getBoolean("live_enabled"))
+        assertFalse(voice.getBoolean("auto_play_earphones"))
+        assertTrue(voice.getBoolean("speak_replies"))
+        assertTrue(j.has("assistant"))
+        assertTrue(j.has("watch"))
+        assertTrue(j.getJSONObject("runtime").has("installed"))
+        assertTrue(j.getJSONObject("runtime").has("installed_bytes"))
+        assertTrue(j.has("runtime"))
+        assertTrue(j.getBoolean("inbox_auto_task"))
+        assertTrue("com.bank" in j.getJSONArray("inbox_muted").strings())
+        assertTrue("com.chat" in j.getJSONArray("inbox_allowed_apps").strings())
+        assertTrue(j.getJSONObject("automation").getBoolean("webhook_on"))
+        assertTrue(j.getJSONObject("automation").has("running"))
+        assertEquals("com.video", j.getJSONObject("media_apps").getString("video"))
+        assertEquals("com.music", j.getJSONObject("media_apps").getString("music"))
+        assertTrue(j.getJSONObject("screen").has("state"))
+        listOf("sk-status-secret", store.automationToken(), "webhook-secret-id").forEach { secret ->
+            assertFalse("secret leaked: $secret", secret.isNotEmpty() && secret in out)
+        }
+        assertFalse("token field or value leaked", out.lowercase().contains("token"))
+        assertFalse("webhook id field leaked", out.contains("webhook_id"))
+    }
+
+    @Test fun everySettingsRowIsMappedToStatusOrDocumentedAsActionOnly() {
+        val actionOnly = setOf(
+            "you-pin-home", "you-style", "power-api-key", "power-subscription", "power-provider", "power-model",
+            "power-helpers", "power-change-key", "routing-chat", "routing-routine", "routing-watcher",
+            "runtime-open", "runtime-model", "runtime-helpers", "runtime-delete", "voice-open", "voice-assistant",
+            "voice-watch", "background-reliability", "background-stuck", "background-handoffs", "background-wakeups",
+            "background-battery", "inbox-open", "places-open", "automation-open", "macro-open", "media-open",
+            "screen-open", "browser-open", "linked-open", "data-recordings", "data-clear-chat", "data-reset",
+        )
+        // Every row is either represented by a status field or is genuinely an action-only/navigation row.
+        val statused = mapOf(
+            "you-name" to "identity.user_name", "you-agent-name" to "identity.agent_name", "you-language" to "identity.language",
+            "background-next-only" to "next_only", "background-wake-word" to "wake_word", "background-week-start" to "habit_week_start",
+            "background-spoken" to "spoken_alerts", "background-morning" to "morning_summary", "screen-runs" to "screen",
+        )
+        val j = json()
+        statused.forEach { (key, path) ->
+            val root = path.substringBefore('.')
+            assertTrue("status field for $key missing", j.has(root))
+            if (path.contains('.')) assertTrue("nested status field for $key missing", j.getJSONObject(root).has(path.substringAfter('.')))
+        }
+        val guideKeys = com.past9.phoneaos.agent.SettingsGuide.sections.flatMap { s -> s.settings.map { it.key } }
+        val unmapped = guideKeys.filter { it !in statused && it !in actionOnly }
+        assertTrue("Settings rows neither in status nor listed action-only: $unmapped", unmapped.isEmpty())
     }
 }

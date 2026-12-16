@@ -143,6 +143,8 @@ class AgentRuntime(
     private val tapsQueued = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     private fun tapId(source: ActSource): String = "${source.itemId}:${source.key}"
     private val pending = ConcurrentHashMap<Long, CompletableDeferred<String>>()
+    /** Serialises question answer validation, claim and meta write so one question can be answered once. */
+    private val answerLock = Mutex()
     private val _pendingIds = MutableStateFlow<Set<Long>>(emptySet())
     /** The question cards a live waiter is still waiting on, so the approvals screen can tell live rows from orphans. */
     val pendingIds: StateFlow<Set<Long>> = _pendingIds.asStateFlow()
@@ -606,9 +608,11 @@ class AgentRuntime(
                 appendLine("WHAT THE APP CAN DO (yours; a helper gets its own tools and its brief names them)")
                 appendLine(AppKnowledge.block(Surface.MAIN))
                 appendLine()
-                appendLine("SETTINGS: WHERE EVERYTHING LIVES (answer from this map; call open_settings(section) to open one and settings_status for live state. Your tools can change only work_hours, commitment_defaults and quiet_hours here; never say you changed another setting.)")
+                appendLine("SETTINGS: WHERE EVERYTHING LIVES (answer from this map; call open_settings(section) to open one and settings_status for live state. Your tools can change only work_hours, commitment_defaults, quiet_hours and inbox_mute here; never say you changed another setting.)")
                 appendLine(SettingsGuide.block())
                 appendLine()
+            } else {
+                appendLine("- For Settings or app-screen questions: the main chat answers them; hand the user there; you cannot see or change settings here.")
             }
             appendLine("- Phone permissions are OFF until needed. Their location (delivery, 'near me'): location_get. A document from the phone: files_pick. Their latest photo or screenshot: photos_recent. A one-time code during sign-in: notifications_wait_code. Watching an app's notifications: notifications_allow, a 'notification' routine, then notifications_stop when done.")
             appendLine("- run_code runs JavaScript (Node) on the phone: maths, data crunching, building files (CSV, HTML, SVG, images).")
@@ -1271,41 +1275,87 @@ class AgentRuntime(
     /** The question card the agent is waiting on right now, if any (newest first). */
     fun pendingQuestionId(): Long? = pending.keys.maxOrNull()
 
-    /** The user tapped an option on a question card (in the app or on a notification). */
+    /**
+     * The string-option path used by notifications, the watch, remote cards and old UI callers. Sends the answer
+     * through [submitQuestionAnswer]; multi/custom cards refuse a bare string option (they are phone-first).
+     */
     fun answer(itemId: Long, option: String) {
         // The shade's copy is answered whether the turn is local or on the paired computer.
         com.past9.phoneaos.system.AndroidPhone.clear(context, itemId)
         remote?.let { it.answer(itemId, option); return }
-        // Taking the deferred out first is what makes one tap one answer: `pending` is the only proof the agent
-        // is still waiting, and it lives in memory, so a second tap, a replay from the shade or the watch, or a
-        // tap after the app was killed finds nothing. The card then stays unanswered instead of showing a chip
-        // the agent never received.
-        val waiting = pending.remove(itemId)
-        if (waiting == null) {
-            mainQuestions.remove(itemId); publishPending()
-            com.past9.phoneaos.ui.AppNotice.sayOnce(context.getString(com.past9.phoneaos.R.string.question_no_longer_waiting))
-            return
-        }
         scope.launch {
-            // The agent is answered even if the row cannot be written: a hung turn is worse than a lost chip.
-            try { recordAnswer(itemId, option) } finally {
-                mainQuestions.remove(itemId); publishPending(); waiting.complete(option)
+            val row = runCatching { db.chat().get(itemId) }.getOrNull()
+            val q = row?.let { runCatching { AskQuestion.from(JSONObject(it.meta)) }.getOrDefault(AskQuestion(emptyList())) } ?: AskQuestion(emptyList())
+            if ((q.multiple || q.allowCustom) && q.options.isNotEmpty()) {
+                com.past9.phoneaos.ui.AppNotice.sayOnce(context.getString(com.past9.phoneaos.R.string.question_no_longer_waiting))
+                return@launch
+            }
+            when (val outcome = submitQuestionAnswer(itemId, QuestionAnswer(selected = listOf(option)))) {
+                is AnswerOutcome.Conflict -> com.past9.phoneaos.ui.AppNotice.sayOnce(context.getString(com.past9.phoneaos.R.string.question_no_longer_waiting))
+                is AnswerOutcome.Invalid -> com.past9.phoneaos.ui.AppNotice.say(outcome.message)
+                is AnswerOutcome.WriteFailed -> com.past9.phoneaos.ui.AppNotice.say(outcome.message)
+                is AnswerOutcome.Accepted -> Unit
             }
         }
     }
 
-    /** Writes the chip and follows a focus check-in; only called when the question was still open. */
-    private suspend fun recordAnswer(itemId: Long, option: String) {
-        val row = db.chat().get(itemId) ?: return
-        val meta = JSONObject(row.meta)
-        // A focus check-in carries its session: the answer is the outcome the history records, and
-        // "stuck" asks the agent for a real next step instead of leaving the person with the question.
-        val focusId = meta.optLong("focus", 0L)
-        // The agent is answered either way (see `answer`), but a card that cannot record the chip would keep
-        // showing the buttons: say so instead of leaving the screen claiming nothing happened.
-        if (!setMeta(itemId) { it.put("answer", option) }) {
-            com.past9.phoneaos.ui.AppNotice.say(context.getString(com.past9.phoneaos.R.string.chat_answer_failed))
+    /**
+     * Validates and atomically records a card answer, then completes the deferred and runs focus follow-up.
+     *
+     * Write-then-complete: the meta row is written before `pending` completes; a write failure restores the pending
+     * deferred so the card can retry with its selection intact, and only one caller can claim a waiting question.
+     */
+    suspend fun submitQuestionAnswer(itemId: Long, answer: QuestionAnswer): AnswerOutcome {
+        val otherLabel = context.getString(com.past9.phoneaos.R.string.person_date_other)
+        var waiting: CompletableDeferred<String>? = null
+        var model = ""
+        var focusMeta: JSONObject? = null
+        val outcome: AnswerOutcome = answerLock.withLock {
+            val row = runCatching { db.chat().get(itemId) }.getOrNull()
+                ?: return@withLock AnswerOutcome.Conflict
+            val meta = runCatching { JSONObject(row.meta) }.getOrDefault(JSONObject())
+            val q = AskQuestion.from(meta)
+            if (q.answered) return@withLock AnswerOutcome.Conflict
+            val deferred = pending[itemId] ?: return@withLock AnswerOutcome.Conflict
+            // Legacy rows without an options array (old approvals/connects) accept the single option string.
+            if (q.options.isNotEmpty()) {
+                AskAnswers.validate(q, answer)?.let { return@withLock AnswerOutcome.Invalid(it) }
+            } else if (answer.selected.size != 1 || answer.customText != null) {
+                return@withLock AnswerOutcome.Invalid("Choose one option.")
+            }
+            val computed = AskAnswers.format(q, answer, otherLabel)
+            val claimed = pending.remove(itemId, deferred)
+            if (!claimed) return@withLock AnswerOutcome.Conflict
+            publishPending()
+            val written = runCatching {
+                setMeta(itemId) { m -> AskAnswers.write(m, q, answer, otherLabel) }
+            }.getOrElse { false }
+            if (!written) {
+                // Roll back the claim: the question is still waiting and can be retried.
+                pending[itemId] = deferred
+                publishPending()
+                return@withLock AnswerOutcome.WriteFailed(context.getString(com.past9.phoneaos.R.string.chat_answer_failed))
+            }
+            waiting = deferred
+            model = computed
+            focusMeta = meta
+            AnswerOutcome.Accepted(computed)
         }
+        if (outcome is AnswerOutcome.Accepted) {
+            (outcome as AnswerOutcome.Accepted).let { accepted ->
+                mainQuestions.remove(itemId)
+                publishPending()
+                waiting?.complete(accepted.model)
+                // Focus bookkeeping failure never reopens a card whose answer was accepted.
+                runCatching { focusFollowUp(focusMeta ?: JSONObject(), answer.selected.firstOrNull() ?: accepted.model) }
+            }
+        }
+        return outcome
+    }
+
+    /** Follows a focus check-in after the answer was written; failure is logged, never thrown to reopen the card. */
+    private suspend fun focusFollowUp(meta: JSONObject, option: String) {
+        val focusId = meta.optLong("focus", 0L)
         if (focusId <= 0L) return
         val outcome = when (option) {
             context.getString(com.past9.phoneaos.R.string.focus_advanced) -> "advanced"
@@ -2171,11 +2221,14 @@ class AgentRuntime(
         override suspend fun updateActivity(id: Long, text: String, meta: JSONObject) {
             db.chat().get(id)?.let { old -> db.chat().update(old.copy(text = text, meta = JSONObject(old.meta).also { m -> meta.keys().forEach { k -> m.put(k, meta.get(k)) } }.toString())) }
         }
-        override suspend fun ask(question: String, options: List<String>): String? {
-            if (!interactive) return parentAsk?.ask(question, options)
-            // Helpers never reach the user directly: the main agent triages first.
-            if (helperItem != null) return gatedAsk(helperItem, display, question, options, this)
-            return askUser(question, options, null)
+        override suspend fun ask(question: String, options: List<String>): String? =
+            ask(question, options, multiple = false, allowCustom = false)
+
+        override suspend fun ask(question: String, options: List<String>, multiple: Boolean, allowCustom: Boolean): String? {
+            if (!interactive) return parentAsk?.ask(question, options, multiple, allowCustom)
+            // Helpers never reach the user directly: the main agent triages first (single choice only).
+            if (helperItem != null && !multiple && !allowCustom) return gatedAsk(helperItem, display, question, options, this)
+            return askUser(question, options, null, multiple, allowCustom)
         }
 
         // Any open question counts, including one a helper forwarded to the user: the turn is waiting, not stalled.
@@ -2194,20 +2247,29 @@ class AgentRuntime(
         }
 
         /** Put the question to the user (a card and a notification) and wait. @param why the main agent's reason, on a forwarded request. */
-        suspend fun askUser(question: String, asked: List<String>, why: String?): String? {
+        suspend fun askUser(question: String, asked: List<String>, why: String?, multiple: Boolean = false, allowCustom: Boolean = false): String? {
             val options = AskOptions.withNo(asked)
-            val id = db.chat().insert(ChatItem(kind = "question", text = question, meta = JSONObject().put("options", org.json.JSONArray(options))
-                .apply { helperItem?.let { put("helper", it).put("by", display) }; why?.let { put("why", it).put("whyBy", agentName()) }; branchItem?.let { put("branch", it) } }.toString()))
+            val askMeta = JSONObject().put("options", org.json.JSONArray(options))
+                .apply {
+                    if (multiple) put("multiple", true)
+                    if (allowCustom) put("allowCustom", true)
+                    helperItem?.let { put("helper", it).put("by", display) }
+                    why?.let { put("why", it).put("whyBy", agentName()) }
+                    branchItem?.let { put("branch", it) }
+                }
+            val id = db.chat().insert(ChatItem(kind = "question", text = question, meta = askMeta.toString()))
             val d = CompletableDeferred<String>(); pending[id] = d; publishPending()
             if (helperItem == null) mainQuestions += id
             val prev = _status.value; if (helperItem == null) _status.value = prev.copy(label = "Waiting for you")
             val isApproval = question.startsWith("APPROVAL|")
             val connect = com.past9.phoneaos.tools.ConnectRequest.parse(question)
+            // Multi/custom cards are phone-first: push no inline options; the notification opens the card on the phone.
+            val notifyOptions = if (multiple || allowCustom) emptyList() else options
             when {
-                connect != null -> phone.notify(context.getString(com.past9.phoneaos.R.string.rt_notify_connect, connect.name), connect.summary, id, options)
-                isApproval -> phone.notify(context.getString(com.past9.phoneaos.R.string.rt_notify_approve), question.split("|").getOrElse(1) { "" }, id, options)
-                why != null -> phone.notify(context.getString(com.past9.phoneaos.R.string.rt_notify_needs_you, agentName()), "$why\n$question", id, options)
-                else -> phone.notify(context.getString(com.past9.phoneaos.R.string.rt_notify_question), question, id, options)
+                connect != null -> phone.notify(context.getString(com.past9.phoneaos.R.string.rt_notify_connect, connect.name), connect.summary, id, notifyOptions)
+                isApproval -> phone.notify(context.getString(com.past9.phoneaos.R.string.rt_notify_approve), question.split("|").getOrElse(1) { "" }, id, notifyOptions)
+                why != null -> phone.notify(context.getString(com.past9.phoneaos.R.string.rt_notify_needs_you, agentName()), "$why\n$question", id, notifyOptions)
+                else -> phone.notify(context.getString(com.past9.phoneaos.R.string.rt_notify_question), question, id, notifyOptions)
             }
             return try { d.await() } finally { mainQuestions.remove(id); if (helperItem == null) _status.value = prev.copy(helpers = helpers.size) }
         }
