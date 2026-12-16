@@ -6,8 +6,9 @@ import org.junit.Test
 import java.io.File
 
 /**
- * The wiring that only a device can exercise end to end. Each assertion names the one line in `MainActivity` whose
- * absence would silently break a promise the plan made; the behaviour on both sides of the wire is tested elsewhere.
+ * Proof boundary: a source-grep guard over `MainActivity.kt`, not an executed route test. Each assertion names the one
+ * line in `MainActivity` whose absence would silently break a promise the plan made; the behaviour on both sides of the
+ * wire is tested elsewhere. End-to-end wiring is device-only (reliability batch 3 manual checks).
  */
 class PlanWiringGuardTest {
     private val java = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }

@@ -36,6 +36,11 @@ import org.robolectric.annotation.Config
 /**
  * Search over the loaded history: opened from the top bar, stopped by a short pause, capped at 50 matches with the
  * cap said out loud, and a tapped result lands on the page that holds it - never on an unbounded list.
+ *
+ * Proof boundary: this is a UI-only proof that injects `olderHidden`, items and `ChatActions` directly into
+ * `ChatScreen` to pin its edge cases. It does not prove the Room `olderCount` wiring or the app route; that
+ * count-to-screen wiring is covered by [ChatSearchOlderTest] against an in-memory Room DB, and end-to-end wiring is
+ * device-only (reliability batch 3 manual checks).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w390dp-h844dp-xxhdpi")

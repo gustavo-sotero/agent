@@ -9,6 +9,9 @@ import java.io.File
  * (plan step 9). The existing tests prove the DAO can put a row back and the screens offer the affordance; this one
  * proves the app's own callbacks still wire the two together — a deletion whose notice lost its Undo is silent data
  * loss and no screen-level test would see it.
+ *
+ * Proof boundary: a source-grep guard over `MainActivity.kt`, not an executed interaction; end-to-end wiring is
+ * device-only (reliability batch 3 manual checks).
  */
 class DestructiveUndoWiringTest {
     private val main by lazy {

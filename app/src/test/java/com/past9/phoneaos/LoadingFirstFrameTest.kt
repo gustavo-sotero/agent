@@ -42,6 +42,9 @@ import java.time.DayOfWeek
  * The first frame of a list screen says it is reading, not that there is nothing (audit C.11). Before this, Focus
  * offered "start a block", Places said the phone cannot do places, and Habits claimed nothing was due — all while the
  * query was still running.
+ *
+ * Proof boundary: a direct-composable UI proof with injected loading state; it does not mount the real route or
+ * loaders. End-to-end wiring is device-only (reliability batch 3 manual checks).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

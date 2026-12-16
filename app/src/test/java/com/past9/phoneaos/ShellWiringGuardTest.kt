@@ -6,6 +6,9 @@ import org.junit.Test
 import java.io.File
 
 /**
+ * Proof boundary: a source-grep guard over `MainActivity.kt`, not an executed UI/route test. It proves the NavHost
+ * and overlay stay composed in source; end-to-end wiring is device-only (reliability batch 3 manual checks).
+ *
  * Step 23's regression was structural: the empty-stack branch used to live in an `else` that replaced the whole graph
  * (and later a `key(epoch)` that remounted it), so a recovery threw away every screen's state. `EmptyStackTest` proves
  * the screen and `ShellTest` proves the navigation, but neither can fail if `MainActivity` goes back to swapping the
