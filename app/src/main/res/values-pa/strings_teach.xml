@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_note_toggle">ਇੱਕ ਤੱਤ ਦਾ ਨੋਟ ਲਓ</string>
+    <string name="browser_note_hint">ਪੰਨੇ ਉੱਤੇ ਇੱਕ ਤੱਤ \'ਤੇ ਟੈਪ ਕਰੋ। ਪਾਸਵਰਡ, ਕੋਡ ਅਤੇ ਭੁਗਤਾਨ ਖੇਤਰ ਛੱਡ ਦਿੱਤੇ ਜਾਂਦੇ ਹਨ।</string>
+    <string name="browser_note_field">ਤੁਹਾਡਾ ਨੋਟ</string>
+    <string name="browser_note_add_chat">ਚੈਟ ਵਿੱਚ ਸ਼ਾਮਲ ਕਰੋ</string>
+    <string name="browser_note_secret">ਗੁਪਤ ਖੇਤਰ ਕੈਪਚਰ ਨਹੀਂ ਹੁੰਦੇ।</string>
+    <string name="browser_teach_start">ਮੈਨੂੰ ਸਿਖਾਓ</string>
+    <string name="browser_teach_body">ਤੁਸੀਂ ਜਿਨ੍ਹਾਂ ਪੰਨਿਆਂ ਅਤੇ ਤੱਤਾਂ \'ਤੇ ਟੈਪ ਕਰਦੇ ਹੋ, ਉਹਨਾਂ ਨੂੰ ਟੈਕਸਟ ਕਦਮਾਂ ਵਜੋਂ ਰਿਕਾਰਡ ਕਰਦਾ ਹੈ। ਸਕ੍ਰੀਨ ਦੀਆਂ ਕੋਈ ਤਸਵੀਰਾਂ ਨਹੀਂ ਰੱਖੀਆਂ ਜਾਂਦੀਆਂ। ਪਾਸਵਰਡ, ਕੋਡ ਅਤੇ ਭੁਗਤਾਨ ਖੇਤਰ ਛੱਡ ਦਿੱਤੇ ਜਾਂਦੇ ਹਨ। ਕੁਝ ਵੀ ਸੰਭਾਲਣ ਤੋਂ ਪਹਿਲਾਂ ਤੁਸੀਂ ਹੁਨਰ ਨੂੰ ਮਨਜ਼ੂਰੀ ਦਿੰਦੇ ਹੋ।</string>
+    <string name="browser_teach_confirm">ਰਿਕਾਰਡਿੰਗ ਸ਼ੁਰੂ ਕਰੋ</string>
+    <string name="browser_teach_recording">ਰਿਕਾਰਡਿੰਗ: %1$d ਕਦਮ</string>
+</resources>

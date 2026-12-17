@@ -15,6 +15,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
 import com.past9.phoneaos.R
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -248,6 +249,26 @@ object TaskFocus {
     fun consumeGoal(goalId: Long) { if (goal.value == goalId) goal.value = null }
     fun takeGoal(): Long? = goal.value?.also { goal.value = null }
     fun take(): NeedTarget.Task? = id.value?.let { taskId -> id.value = null; NeedTarget.Task(taskId, agentTab) }
+}
+
+/** One proactive "Precisa de você" item from the daily audit: view, snooze or resolve it in place. */
+@Composable
+fun NeedsYouAuditCard(row: com.past9.phoneaos.data.NeedsYouRow, onOpen: () -> Unit, onSnooze: () -> Unit, onResolve: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    androidx.compose.material3.Surface(
+        shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth().testTag("needs-you-${row.key}"),
+    ) {
+        Column(Modifier.padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 6.dp)) {
+            androidx.compose.material3.Text(row.title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (row.why.isNotBlank()) androidx.compose.material3.Text(row.why, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.TextButton(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp)) { androidx.compose.material3.Text(stringResource(R.string.ui_open)) }
+                androidx.compose.material3.TextButton(onClick = onSnooze, modifier = Modifier.heightIn(min = 48.dp)) { androidx.compose.material3.Text(stringResource(R.string.inbox_snooze)) }
+                androidx.compose.material3.TextButton(onClick = onResolve, modifier = Modifier.heightIn(min = 48.dp)) { androidx.compose.material3.Text(stringResource(R.string.tasks_done)) }
+            }
+        }
+    }
 }
 
 /** A Home card that swipes one way, with what the swipe will do named behind it. */

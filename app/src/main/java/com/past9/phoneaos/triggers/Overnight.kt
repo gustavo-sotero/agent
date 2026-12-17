@@ -17,8 +17,8 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /**
- * The night shift. While the phone charges overnight the agent reads back over the day, files what
- * it learned into memory, folds the old conversation into a short running story (so the model starts
+ * The night shift. While the phone charges overnight the agent reads back over the day, proposes what
+ * it learned as an approval card, folds the old conversation into a short running story (so the model starts
  * each day clean), and writes the morning screen: a greeting, one thought, and four things to try,
  * grounded in what it knows. First open after 4am shows that screen; the rest of the day is the chat.
  */
@@ -64,15 +64,15 @@ object Overnight {
         if (g.settings.extra("overnight_created") != null) return
         val existing = g.db.triggers().list().firstOrNull { it.kind == KIND }
         val t = existing ?: TriggerRow(name = NAME, kind = KIND, spec = "02:00",
-            prompt = "While your phone charges: go over the day, save what I learned to memory, tidy the chat, and get your morning screen ready.")
+            prompt = "While your phone charges: go over the day, review what I learned, tidy the chat, and get your morning screen ready.")
         val id = existing?.id ?: g.db.triggers().upsert(t)
         g.settings.setExtra("overnight_created", "1")
         g.db.triggers().get(id)?.let { Routines.schedule(g.app, it) }
     }
 
     /**
-     * @param full the real night run: also saves memories and folds the conversation into the story.
-     *   The morning fallback (full = false) only writes the brief, fast.
+     * @param full the real night run: also proposes memories/skills as an approval card and folds the
+     *   conversation into the story. The morning fallback (full = false) only writes the brief, fast.
      */
     suspend fun run(g: Graph, full: Boolean): String = lock.withLock {
         _working.value = true
@@ -93,30 +93,9 @@ object Overnight {
             val story = g.settings.extra("story").orEmpty()
             val name = s.userName.ifBlank { "there" }
 
-            val prompt = buildString {
-                appendLine(if (full) "OVERNIGHT RUN. ${s.userName.ifBlank { "The user" }} is asleep and the phone is charging. Nobody is watching."
-                    else "MORNING PREP. ${s.userName.ifBlank { "The user" }} just opened the app. Be quick.")
-                if (full) appendLine("1) Read what happened since last time (below). For anything durable that memory doesn't have yet (people, plans, preferences, projects, decisions), save or update a memory page now. Fix pages that are wrong. Don't save trivia.")
-                appendLine("${if (full) "2" else "1"}) Then reply with ONLY one JSON object, no other text:")
-                appendLine("""{"story": "...", "greeting": "...", "line": "...", "body": "...", "ideas": [{"icon": "...", "text": "..."}]}""")
-                appendLine("- story: tomorrow you start with NO chat, only these notes, so write the final high-level report you will need to carry on without asking $name anything you already knew. Merge with your previous notes below. Plain text, max 3000 characters, in four parts with these exact headings:")
-                appendLine("  WHO $name IS: the essentials (people, work, places, how they like things done).")
-                appendLine("  WHAT WE WERE DOING: the threads of the last days, newest first, one line each.")
-                appendLine("  WHERE THINGS STAND: for each open thread, where it got to and what's next (waiting on them, on a helper, or on something outside).")
-                appendLine("  WHERE TO FIND THINGS: which memory pages, goals and routines hold the details, by name.")
-                appendLine("- greeting: e.g. \"Morning $name.\" Short.")
-                appendLine("- line: one thought in your own voice, under 70 characters: a question, an \"I wonder...\", or a nudge about something real from what you know (an open task, a plan, a person). If you know almost nothing yet, use \"What should I take off your plate?\"")
-                appendLine("- body: one sentence, under 170 characters, on what you could do for them today.")
-                appendLine("- ideas: exactly 4. Each is something $name could tap to ask you, written as their request to you, under 70 characters, specific to what you know about them. Mix kinds: something to look up, something to plan, a routine to set up, something to remember or finish. If you know little yet, make them useful but general.")
-                appendLine("- icon: one of browse, plan, routine, memory, task, mail, idea, call.")
-                appendLine("No emoji. No em dashes.")
-                appendLine("\nYOUR PREVIOUS NOTES\n${story.ifBlank { "(none yet)" }}")
-                appendLine("\nTHE CONVERSATION SINCE LAST TIME\n${recent.ifBlank { "(nothing new)" }}")
-                appendLine("\nMEMORY PAGES\n${memories.ifBlank { "(none yet)" }}")
-                appendLine("\nOPEN TASKS\n${tasks.ifBlank { "(none)" }}")
-                appendLine("\nROUTINES\n${routines.ifBlank { "(none)" }}")
-            }
-            val out = g.runtime.quietRun(prompt, withMemoryTools = full) ?: run {
+            val prompt = buildPrompt(full, name, story, recent, memories, tasks, routines)
+            // Proposal-only: no memory/skill/task tools; durable changes come back as JSON and need approval.
+            val out = g.runtime.quietRun(prompt, withMemoryTools = false) ?: run {
                 AgentLog.record(g.db, "night", 0, "Overnight", "no answer", "failed", g.app)
                 return g.app.getString(com.past9.phoneaos.R.string.svc_overnight_no_ai)
             }
@@ -131,6 +110,15 @@ object Overnight {
                     .map { Idea(it.optString("icon", "idea"), it.optString("text")) }.filter { it.text.isNotBlank() }.take(4))
             if (b.ideas.isNotEmpty()) { g.settings.setExtra("morning_brief", toJson(b)); _brief.value = b }
             json.optString("story").takeIf { it.isNotBlank() }?.let { g.settings.setExtra("story", it.take(3500)) }
+            // Review suggestions are proposal-only: an approval card, never saved here.
+            if (full) {
+                runCatching { postReview(g.db.chat(), json) }
+                // Today's proactive needs audit (quiet hours respected; no chat message or notification).
+                runCatching {
+                    val quiet = Wakes.state(g.app).hours.isQuiet(java.time.ZonedDateTime.now())
+                    com.past9.phoneaos.agent.NeedsYouAudit.auditFor(g.app, g.db, g.settings, g.runtime, day, System.currentTimeMillis(), quiet)
+                }
+            }
 
             // Fold the old conversation into the story: tomorrow the model starts clean, with the notes.
             // Only when nobody has chatted for two hours, so a late-night conversation is never cut.
@@ -141,6 +129,38 @@ object Overnight {
             AgentLog.record(g.db, "night", 0, "Overnight", b.line.ifBlank { b.greeting }, "ok", g.app)
             g.app.getString(com.past9.phoneaos.R.string.svc_overnight_ready, b.line.ifBlank { b.greeting })
         } finally { _working.value = false }
+    }
+
+    /** Parses the review fields of the brief JSON and posts one approval card when anything valid was proposed. */
+    internal suspend fun postReview(chat: com.past9.phoneaos.data.ChatDao, json: JSONObject): Long? {
+        val draft = com.past9.phoneaos.agent.SkillReview.fromObject(json)
+        if (draft.isEmpty) return null
+        return com.past9.phoneaos.agent.SkillReview.post(chat, draft)
+    }
+
+    internal fun buildPrompt(full: Boolean, name: String, story: String, recent: String, memories: String, tasks: String, routines: String): String = buildString {
+        appendLine(if (full) "OVERNIGHT RUN. ${name.ifBlank { "The user" }} is asleep and the phone is charging. Nobody is watching."
+            else "MORNING PREP. ${name.ifBlank { "The user" }} just opened the app. Be quick.")
+        if (full) appendLine("1) Read what happened since last time (below). For anything durable that memory doesn't have yet (people, plans, preferences, projects, decisions), propose a memory suggestion in the memories field below; do not try to save or edit memory yourself. Don't suggest trivia.")
+        appendLine("${if (full) "2" else "1"}) Then reply with ONLY one JSON object, no other text:")
+        appendLine("""{"story": "...", "greeting": "...", "line": "...", "body": "...", "ideas": [{"icon": "...", "text": "..."}], "memories": [], "skills": []}""")
+        appendLine("- story: tomorrow you start with NO chat, only these notes, so write the final high-level report you will need to carry on without asking $name anything you already knew. Merge with your previous notes below. Plain text, max 3000 characters, in four parts with these exact headings:")
+        appendLine("  WHO $name IS: the essentials (people, work, places, how they like things done).")
+        appendLine("  WHAT WE WERE DOING: the threads of the last days, newest first, one line each.")
+        appendLine("  WHERE THINGS STAND: for each open thread, where it got to and what's next (waiting on them, on a helper, or on something outside).")
+        appendLine("  WHERE TO FIND THINGS: which memory pages, goals and routines hold the details, by name.")
+        appendLine("- greeting: e.g. \"Morning $name.\" Short.")
+        appendLine("- line: one thought in your own voice, under 70 characters: a question, an \"I wonder...\", or a nudge about something real from what you know (an open task, a plan, a person). If you know almost nothing yet, use \"What should I take off your plate?\"")
+        appendLine("- body: one sentence, under 170 characters, on what you could do for them today.")
+        appendLine("- ideas: exactly 4. Each is something $name could tap to ask you, written as their request to you, under 70 characters, specific to what you know about them. Mix kinds: something to look up, something to plan, a routine to set up, something to remember or finish. If you know little yet, make them useful but general.")
+        appendLine("- icon: one of browse, plan, routine, memory, task, mail, idea, call.")
+        appendLine(com.past9.phoneaos.agent.SkillReview.requestSection())
+        appendLine("No emoji. No em dashes.")
+        appendLine("\nYOUR PREVIOUS NOTES\n${story.ifBlank { "(none yet)" }}")
+        appendLine("\nTHE CONVERSATION SINCE LAST TIME\n${recent.ifBlank { "(nothing new)" }}")
+        appendLine("\nMEMORY PAGES\n${memories.ifBlank { "(none yet)" }}")
+        appendLine("\nOPEN TASKS\n${tasks.ifBlank { "(none)" }}")
+        appendLine("\nROUTINES\n${routines.ifBlank { "(none)" }}")
     }
 
     private fun toJson(b: Brief) = JSONObject().put("day", b.day).put("greeting", b.greeting).put("line", b.line).put("body", b.body)

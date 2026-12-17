@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_note_toggle">Nota ya elemente</string>
+    <string name="browser_note_hint">Tobetsa elemente leqepheng. Masimo a password, khoutu le ho lefa a tlodiswa.</string>
+    <string name="browser_note_field">Nota ya hao</string>
+    <string name="browser_note_add_chat">Ekeletso ho chat</string>
+    <string name="browser_note_secret">Masimo a lekunutu ha a tshwawe.</string>
+    <string name="browser_teach_start">Nthute</string>
+    <string name="browser_teach_body">E ngola maqephe le di-elemente tseo o di tobetsang e le mehato ya mongolo. Ha ho ditshwantsho tsa skrine tse bolokwang. Masimo a password, khoutu le ho lefa a tlodiswa. O dumella bokgoni pele ho bolokwa letho.</string>
+    <string name="browser_teach_confirm">Qala ho ngola</string>
+    <string name="browser_teach_recording">Ho ngolwa: %1$d mehato</string>
+</resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_note_toggle">Notează un element</string>
+    <string name="browser_note_hint">Atinge un element de pe pagină. Câmpurile de parolă, cod și plată sunt ocolite.</string>
+    <string name="browser_note_field">Nota ta</string>
+    <string name="browser_note_add_chat">Adaugă în chat</string>
+    <string name="browser_note_secret">Câmpurile secrete nu sunt capturate.</string>
+    <string name="browser_teach_start">Învață-mă</string>
+    <string name="browser_teach_body">Înregistrează paginile și elementele pe care le atingi ca pași text. Nu se păstrează imagini ale ecranului. Câmpurile de parolă, cod și plată sunt ocolite. Aprobi abilitatea înainte ca ceva să fie salvat.</string>
+    <string name="browser_teach_confirm">Începe înregistrarea</string>
+    <string name="browser_teach_recording">Se înregistrează: %1$d pași</string>
+</resources>

@@ -56,6 +56,10 @@ class SettingsStatusTool(private val context: Context) : Tool {
         val assistantDefault = runCatching { AssistRole.held(context) }.onFailure { android.util.Log.w("SettingsStatus", "assistant role unavailable", it) }.getOrDefault(false)
         val watchPaired = runCatching { WatchPairing.bound(g) != null }.onFailure { android.util.Log.w("SettingsStatus", "watch pairing unavailable", it) }.getOrDefault(false)
         val automationRunning = runCatching { g.automation.running }.onFailure { android.util.Log.w("SettingsStatus", "automation state unavailable", it) }.getOrDefault(false)
+        val serverLink = runCatching { com.past9.phoneaos.server.ServerLink(store) }.getOrNull()
+        val policyStore = runCatching { com.past9.phoneaos.policy.PolicyStore(store) }.getOrNull()
+        val policyDoc = policyStore?.document()
+        val pendingApprovals = runCatching { com.past9.phoneaos.policy.ApprovalStore(store).list("pending").size }.getOrDefault(0)
         return JSONObject()
             .put("power", JSONObject()
                 .put("mode", s.mode.name)
@@ -130,6 +134,17 @@ class SettingsStatusTool(private val context: Context) : Tool {
             .put("screen", JSONObject()
                 .put("enabled", screenOn)
                 .put("state", screenState))
+            .put("server", JSONObject()
+                .put("configured", serverLink?.configured == true)
+                .put("address", serverLink?.url ?: JSONObject.NULL)
+                .put("flags", JSONObject().apply {
+                    listOf("remote_browser", "connections", "meetings", "rooms").forEach { name -> put(name, serverLink?.flag(name) == true) }
+                }))
+            .put("autonomy", JSONObject()
+                .put("paused", policyStore?.paused("global") == true)
+                .put("policy_version", policyDoc?.version ?: 0)
+                .put("rules", policyDoc?.rules?.size ?: 0)
+                .put("pending_approvals", pendingApprovals))
             .toString()
     }
 }

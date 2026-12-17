@@ -1,0 +1,11 @@
+<resources>
+    <string name="agents_title">Agents</string>
+    <string name="agents_sub">Named helpers with their own role, memory and model</string>
+    <string name="agents_role">Role</string>
+    <string name="agents_instructions">Instructions</string>
+    <string name="agents_memory_scope">Memory scope</string>
+    <string name="agents_avatar">Avatar</string>
+    <string name="agents_new">New agent</string>
+    <string name="agents_on">On</string>
+    <string name="agents_off">Off</string>
+</resources>

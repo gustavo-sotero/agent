@@ -8,7 +8,7 @@ import com.past9.phoneaos.data.SubKind
  * English canonical labels, with the localized header resolved by the UI helper.
  */
 enum class SettingsSectionId {
-    YOU, POWER, ROUTING, RUNTIME, VOICE, BACKGROUND, INBOX, PLACES, AUTOMATION, SCREEN, BROWSER, LINKED, DATA;
+    YOU, POWER, ROUTING, RUNTIME, VOICE, BACKGROUND, INBOX, PLACES, AUTOMATION, SCREEN, BROWSER, LINKED, SERVER, AUTONOMY, DATA;
 
     /** The value the tool, the launch extra and the prompt use. */
     val wire: String get() = name.lowercase()
@@ -124,6 +124,27 @@ object SettingsGuide {
             "Linked computers and servers; pairing and Agent Host.",
             listOf(
                 SettingNote("linked-open", "Linked devices", "Opens pairing and the linked computers and servers; UI-only."),
+            )),
+        SettingsSectionGuide(SettingsSectionId.SERVER, "Server",
+            "Optional personal server: connection, postal mail, library, sentinels, guardian, accounts/MCP, meetings, rooms, remote browser and vault. Server rows stay disabled until connected; local equivalents keep working; UI-only.",
+            listOf(
+                SettingNote("server-open", "Personal server", "Opens the server connection: sign in, create an account, devices, sign out and feature flags; UI-only."),
+                SettingNote("server-mail", "Postal identity and mail", "Opens the agent's postal identity and mail threads on the personal server; disabled until a server is connected; UI-only."),
+                SettingNote("server-library", "Personal library", "Opens library search, share and delete on the personal server; disabled until a server is connected; UI-only."),
+                SettingNote("server-sentinels", "Topic sentinels", "Opens topic sentinels and cited evidence on the personal server; disabled until a server is connected; UI-only."),
+                SettingNote("server-guardian", "Receipts and obligations", "Opens receipts, subscriptions and obligations; manual entries stay encrypted on this phone; server lists need a connected server."),
+                SettingNote("server-connections", "Accounts and MCP", "Opens OAuth connections and MCP clients and tokens on the personal server; disabled until a server is connected; UI-only."),
+                SettingNote("server-meetings", "Meetings", "Opens meeting briefs, citations, minutes and approval-only suggestions on the personal server; never joins or records calls; disabled until a server is connected; UI-only."),
+                SettingNote("server-rooms", "Project rooms", "Opens project rooms with agents, roles, cost, pause/resume and cancel controls on the personal server; disabled until a server is connected; UI-only."),
+                SettingNote("server-remote-browser", "Remote browser", "Opens persistent remote browser sessions with per-site forget/revoke on the personal server; disabled until a server is connected; UI-only."),
+                SettingNote("server-vault", "Action vault", "Opens vault metadata and phone-only secure entries; secrets never appear in chat; local items work without a server."),
+            )),
+        SettingsSectionGuide(SettingsSectionId.AUTONOMY, "Autonomy and safety",
+            "Policy rules, approvals and the kill switch stored on this phone and enforced offline; changes need the user.",
+            listOf(
+                SettingNote("autonomy-policy", "Autonomy policy", "Opens policy rules, caps, quiet hours, approval TTL and local approvals; stored on this phone; UI-only."),
+                SettingNote("autonomy-approvals", "Local approvals", "Opens the local approvals list to approve or deny waiting actions; UI-only."),
+                SettingNote("autonomy-pause", "Pause the agent", "Kill switch: stops new turns, routines and background work immediately; works offline; UI-only."),
             )),
         SettingsSectionGuide(SettingsSectionId.DATA, "Your data",
             "Recordings, clear chat, reset the app; destructive, UI-only.",

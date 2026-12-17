@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_note_toggle">Noter et element</string>
+    <string name="browser_note_hint">Trykk på et element på siden. Passord-, kode- og betalingsfelt hoppes over.</string>
+    <string name="browser_note_field">Din notat</string>
+    <string name="browser_note_add_chat">Legg til i chatten</string>
+    <string name="browser_note_secret">Hemmelige felt fanges ikke opp.</string>
+    <string name="browser_teach_start">Lær meg</string>
+    <string name="browser_teach_body">Registrerer sidene og elementene du trykker på, som teksttrinn. Ingen skjermbilder lagres. Passord-, kode- og betalingsfelt hoppes over. Du godkjenner ferdigheten før noe lagres.</string>
+    <string name="browser_teach_confirm">Start opptak</string>
+    <string name="browser_teach_recording">Tar opp: %1$d trinn</string>
+</resources>

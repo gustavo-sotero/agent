@@ -282,7 +282,7 @@ class AuditShotsTest(private val width: Int, private val height: Int, private va
     }
     @Test fun settingsResetSheet() {
         preview { SettingsScreen(keySettings, RuntimeInfo(false, 0, false, "Not set up"), "0.15.28", SettingsActions()) }
-        scrollDown(); scrollDown(); scrollDown(); rule.onNodeWithText("Reset everything").performClick(); tick()
+        scrollDown(); scrollDown(); scrollDown(); scrollDown(); scrollDown(); scrollDown(); rule.onNodeWithText("Reset everything").performClick(); tick()
         cap("a36-settings-sheet-reset")
     }
     @Test fun voiceSheet() { sheet("a37-sheet-voice-phone") { VoiceSheet(keySettings, VoiceActions()) {} } }

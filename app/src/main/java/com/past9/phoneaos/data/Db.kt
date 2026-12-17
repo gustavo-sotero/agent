@@ -1,6 +1,7 @@
 package com.past9.phoneaos.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -41,7 +42,7 @@ data class TurnRow(
     val chatId: Long = 0,
 )
 
-@Entity(tableName = "memories")
+@Entity(tableName = "memories", indices = [Index("site")])
 data class MemoryRow(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
@@ -54,6 +55,14 @@ data class MemoryRow(
     val source: String = "agent",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
+    /** Part of the small always-injected <agent_memories> block (capped 8 KB). */
+    @ColumnInfo(defaultValue = "0") val essential: Boolean = false,
+    /** Normalized host+parent domain for a site fact; null for ordinary memories. */
+    val site: String? = null,
+    /** Optimistic concurrency check; bumped on every update. */
+    @ColumnInfo(defaultValue = "0") val revision: Int = 0,
+    /** Owned by the user: agent tools may not modify or delete it. */
+    @ColumnInfo(name = "user_controlled", defaultValue = "0") val userControlled: Boolean = false,
 )
 
 @Entity(tableName = "goals")
@@ -169,6 +178,12 @@ data class TriggerRow(
     val reminderRingMs: Int = DEFAULT_RING_MS,
     /** Passes the app's quiet hours only in Let urgent through mode; an insistent urgent reminder can break Do Not Disturb with access and the Total silence answer on. */
     val urgent: Boolean = false,
+    /** Optional pre-check script: last stdout JSON {"wakeAgent":false} skips the model run silently. */
+    val predicate: String = "",
+    /** P2.6 routine flow: JSON array of 2+ steps ({prompt|routineId}); empty = the single prompt run. */
+    val flowJson: String = "",
+    /** Where this routine runs when a personal server is linked: phone (default), server, or auto. */
+    val location: String = "phone",
 )
 
 /** A phone notification from an app the user allowed the agent to read. */
@@ -449,6 +464,8 @@ interface MemoryDao {
     @Insert suspend fun insert(m: MemoryRow): Long
     @Update suspend fun update(m: MemoryRow)
     @Query("DELETE FROM memories WHERE id = :id") suspend fun delete(id: Long)
+    @Query("SELECT * FROM memories WHERE essential = 1 ORDER BY updatedAt DESC, id") suspend fun essential(): List<MemoryRow>
+    @Query("SELECT * FROM memories WHERE site = :site ORDER BY updatedAt DESC LIMIT :limit") suspend fun bySite(site: String, limit: Int = 5): List<MemoryRow>
 
     /** The whole table's size, for the Memory header and Profile totals: never the rows themselves. */
     @Query("SELECT COUNT(*) FROM memories") fun countFlow(): Flow<Int>
@@ -571,6 +588,7 @@ interface InboxDao {
     @Query("SELECT * FROM inbox_items WHERE state = :state AND (:after = 0 OR id < :after) ORDER BY receivedAt DESC LIMIT :limit")
     suspend fun page(state: String, limit: Int, after: Long = 0): List<InboxItemRow>
     @Query("SELECT * FROM inbox_items WHERE state = 'new' ORDER BY receivedAt DESC LIMIT :limit") fun needsFlow(limit: Int = 3): Flow<List<InboxItemRow>>
+    @Query("SELECT COUNT(*) FROM inbox_items WHERE state = 'new'") fun newCountFlow(): Flow<Int>
     @Query("SELECT * FROM inbox_items WHERE state = 'new' AND triagedAt = 0 ORDER BY receivedAt DESC LIMIT :limit") suspend fun untriaged(limit: Int): List<InboxItemRow>
     @Query("SELECT * FROM inbox_items ORDER BY receivedAt DESC LIMIT :limit") fun flow(limit: Int = 300): Flow<List<InboxItemRow>>
     @Query("SELECT * FROM inbox_items ORDER BY receivedAt DESC LIMIT :limit") suspend fun recent(limit: Int): List<InboxItemRow>
@@ -659,6 +677,226 @@ interface ListDao {
     }
 }
 
+/**
+ * "Precisa de você": one proactive thing the daily audit thinks needs the person (overdue task, calendar conflict,
+ * unanswered email). Unique (day,key) dedupes within the day; [status] is new | snoozed | resolved | dropped.
+ */
+@Entity(tableName = "needs_you", indices = [Index(value = ["day", "key"], unique = true)])
+data class NeedsYouRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val day: String,
+    val key: String,
+    val kind: String,
+    val title: String,
+    @ColumnInfo(defaultValue = "''") val why: String = "",
+    @ColumnInfo(defaultValue = "'{}'") val targetJson: String = "{}",
+    @ColumnInfo(defaultValue = "'new'") val status: String = "new",
+    val createdAt: Long,
+    val resolvedAt: Long? = null,
+    val snoozedUntil: Long? = null,
+)
+
+@Dao
+interface NeedsYouDao {
+    @Query("SELECT * FROM needs_you WHERE day = :day ORDER BY id") fun flowForDay(day: String): Flow<List<NeedsYouRow>>
+    @Query("SELECT * FROM needs_you WHERE day = :day ORDER BY id") suspend fun forDay(day: String): List<NeedsYouRow>
+    @Query("SELECT * FROM needs_you WHERE id = :id") suspend fun byId(id: Long): NeedsYouRow?
+    @Query("SELECT * FROM needs_you WHERE day = :day AND key = :key") suspend fun byKey(day: String, key: String): NeedsYouRow?
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(row: NeedsYouRow): Long
+    @Update suspend fun update(row: NeedsYouRow)
+    @Query("UPDATE needs_you SET status = :status, resolvedAt = :resolvedAt, snoozedUntil = :snoozedUntil WHERE id = :id") suspend fun setStatus(id: Long, status: String, resolvedAt: Long? = null, snoozedUntil: Long? = null)
+    @Query("DELETE FROM needs_you WHERE day < :before") suspend fun prune(before: String)
+}
+
+/** One line about work the agent did on its own. Append-only, pruned by age and count. */
+/** P2.5 lightweight CRM deal: explicit user data only, no external sync, no automatic email. */
+@Entity(tableName = "deals", indices = [Index("contactId"), Index("stage")])
+data class DealRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    /** Links people.id when the deal belongs to a person; null for an unlinked deal. */
+    val contactId: Long? = null,
+    /** lead | qualified | proposal | negotiation | won | lost */
+    val stage: String = "lead",
+    val valueCents: Long = 0,
+    val currency: String = "USD",
+    /** Epoch millis of the next follow-up; null when there is none. */
+    val nextStepAt: Long? = null,
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+@Dao
+interface DealDao {
+    @Query("SELECT * FROM deals ORDER BY updatedAt DESC, id DESC LIMIT :limit") suspend fun list(limit: Int = 200): List<DealRow>
+    @Query("SELECT * FROM deals ORDER BY updatedAt DESC, id DESC") suspend fun all(): List<DealRow>
+    @Query("SELECT * FROM deals WHERE stage = :stage ORDER BY updatedAt DESC, id DESC") suspend fun byStage(stage: String): List<DealRow>
+    @Query("SELECT * FROM deals WHERE id = :id") suspend fun get(id: Long): DealRow?
+    @Insert suspend fun insert(row: DealRow): Long
+    @Update suspend fun update(row: DealRow)
+    @Query("DELETE FROM deals WHERE id = :id") suspend fun delete(id: Long)
+}
+
+/** P2.7 DAG workflow definition: validated nodes JSON, fail policy and timestamps. */
+@Entity(tableName = "workflows", indices = [Index(value = ["name"], unique = true)])
+data class WorkflowRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val definitionJson: String,
+    /** fail | continue */
+    val failPolicy: String = "fail",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+/** One persisted execution of a workflow with per-node statuses JSON. */
+@Entity(tableName = "workflow_runs", indices = [Index("workflowId"), Index("status")])
+data class WorkflowRunRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val workflowId: Long,
+    /** running | succeeded | failed | cancelled */
+    val status: String = "running",
+    val nodeStatusesJson: String = "[]",
+    val output: String = "",
+    val error: String = "",
+    val startedAt: Long = System.currentTimeMillis(),
+    val finishedAt: Long? = null,
+)
+
+@Dao
+interface WorkflowDao {
+    @Query("SELECT * FROM workflows ORDER BY updatedAt DESC, id DESC") suspend fun list(): List<WorkflowRow>
+    @Query("SELECT * FROM workflows WHERE id = :id") suspend fun get(id: Long): WorkflowRow?
+    @Query("SELECT * FROM workflows WHERE name = :name") suspend fun byName(name: String): WorkflowRow?
+    @Insert suspend fun insert(row: WorkflowRow): Long
+    @Update suspend fun update(row: WorkflowRow)
+    @Query("DELETE FROM workflows WHERE id = :id") suspend fun delete(id: Long)
+    @Insert suspend fun insertRun(row: WorkflowRunRow): Long
+    @Query("SELECT * FROM workflow_runs WHERE id = :id") suspend fun runById(id: Long): WorkflowRunRow?
+    @Query("SELECT * FROM workflow_runs WHERE workflowId = :workflowId ORDER BY id DESC LIMIT :limit") suspend fun runs(workflowId: Long, limit: Int = 20): List<WorkflowRunRow>
+    @Query("SELECT * FROM workflow_runs WHERE workflowId = :workflowId ORDER BY id DESC LIMIT 1") suspend fun latestRun(workflowId: Long): WorkflowRunRow?
+    @Query("SELECT * FROM workflow_runs WHERE status = 'running' ORDER BY id") suspend fun running(): List<WorkflowRunRow>
+    @Query("UPDATE workflow_runs SET status = :status, nodeStatusesJson = :nodes, output = :output, error = :error, finishedAt = :finishedAt WHERE id = :id")
+    suspend fun finishRun(id: Long, status: String, nodes: String, output: String, error: String, finishedAt: Long?)
+    @Query("UPDATE workflow_runs SET status = :status, error = :error, finishedAt = :finishedAt WHERE id = :id")
+    suspend fun finishRunStatus(id: Long, status: String, error: String, finishedAt: Long?)
+}
+
+/** P2.8 channel/mailbox thread: a task thread has one solo owner and serialized dependencies/resources. */
+@Entity(tableName = "channel_threads", indices = [Index("taskId"), Index("status")])
+data class ChannelThreadRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val taskId: Long? = null,
+    val channel: String = "local",
+    val title: String,
+    val owner: String = "user",
+    val membersJson: String = "[]",
+    val instructions: String = "",
+    val dependenciesJson: String = "[]",
+    val resourcesJson: String = "[]",
+    val powersJson: String = "[]",
+    /** active | archived | cancelled */
+    val status: String = "active",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+/** P2.8 append-only message. DAO has no update or delete: tombstones record removal, rows stay immutable. */
+@Entity(tableName = "channel_messages", indices = [Index("threadId"), Index("replyToMessageId"), Index(value = ["threadId", "requestId"], unique = true), Index("createdAt")])
+data class ChannelMessageRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val threadId: Long,
+    val channel: String = "local",
+    /** user | agent | routine | system */
+    val sender: String,
+    val body: String,
+    val replyToMessageId: Long? = null,
+    val expectsReply: Boolean = false,
+    val requestId: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+/** P2.8 deterministic idempotency key -> message id mapping. */
+@Entity(tableName = "channel_idempotency")
+data class ChannelIdempotencyRow(
+    @PrimaryKey val key: String,
+    val messageId: Long,
+    val createdAt: Long,
+)
+
+/** P2.8 delivery state per channel: pending | delivered | retrying | failed. */
+@Entity(tableName = "channel_deliveries", indices = [Index("messageId"), Index("status"), Index(value = ["messageId", "channel"], unique = true)])
+data class ChannelDeliveryRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val messageId: Long,
+    val channel: String,
+    val status: String = "pending",
+    val attempts: Int = 0,
+    val lastError: String = "",
+    val nextAttemptAt: Long? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+/** P2.8 monotonic read cursor per channel and reader. */
+@Entity(tableName = "channel_cursors", primaryKeys = ["channel", "reader"])
+data class ChannelCursorRow(
+    val channel: String,
+    val reader: String,
+    val lastMessageId: Long = 0,
+    val updatedAt: Long = 0,
+)
+
+/** P2.8 append-only tombstone; removing a message never rewrites or deletes the message row. */
+@Entity(tableName = "channel_tombstones", indices = [Index(value = ["entityType", "entityId"], unique = true), Index("channel")])
+data class ChannelTombstoneRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** message | thread | delivery */
+    val entityType: String,
+    val entityId: Long,
+    val channel: String = "local",
+    val reason: String = "",
+    val deletedAt: Long = System.currentTimeMillis(),
+)
+
+@Dao
+interface ChannelDao {
+    @Query("SELECT * FROM channel_threads ORDER BY updatedAt DESC, id DESC") suspend fun threads(): List<ChannelThreadRow>
+    @Query("SELECT * FROM channel_threads WHERE id = :id") suspend fun thread(id: Long): ChannelThreadRow?
+    @Query("SELECT * FROM channel_threads WHERE taskId = :taskId AND status = 'active' ORDER BY id LIMIT 1") suspend fun activeThreadForTask(taskId: Long): ChannelThreadRow?
+    @Query("SELECT * FROM channel_threads WHERE status = 'active' ORDER BY id") suspend fun activeThreads(): List<ChannelThreadRow>
+    @Insert suspend fun insertThread(row: ChannelThreadRow): Long
+    @Update suspend fun updateThread(row: ChannelThreadRow)
+    @Query("SELECT * FROM channel_threads WHERE taskId = :taskId ORDER BY id DESC LIMIT 1") suspend fun latestThreadForTask(taskId: Long): ChannelThreadRow?
+
+    @Insert suspend fun insertMessage(row: ChannelMessageRow): Long
+    @Query("SELECT * FROM channel_messages WHERE id = :id") suspend fun message(id: Long): ChannelMessageRow?
+    @Query("SELECT * FROM channel_messages WHERE threadId = :threadId ORDER BY id LIMIT :limit") suspend fun messages(threadId: Long, limit: Int = 200): List<ChannelMessageRow>
+    @Query("SELECT * FROM channel_messages WHERE channel = :channel AND id > :afterId ORDER BY id LIMIT :limit") suspend fun messagesAfter(channel: String, afterId: Long, limit: Int = 200): List<ChannelMessageRow>
+    @Query("SELECT * FROM channel_messages WHERE threadId = :threadId AND requestId = :requestId LIMIT 1") suspend fun messageByRequestId(threadId: Long, requestId: String): ChannelMessageRow?
+    @Query("SELECT * FROM channel_messages WHERE threadId = :threadId AND expectsReply = 1 AND id NOT IN (SELECT replyToMessageId FROM channel_messages WHERE replyToMessageId IS NOT NULL) ORDER BY id") suspend fun pendingReplies(threadId: Long): List<ChannelMessageRow>
+    @Query("SELECT MAX(id) FROM channel_messages WHERE channel = :channel") suspend fun latestMessageId(channel: String): Long?
+
+    @Query("SELECT * FROM channel_idempotency WHERE key = :key") suspend fun idempotency(key: String): ChannelIdempotencyRow?
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertIdempotency(row: ChannelIdempotencyRow): Long
+
+    @Insert suspend fun insertDelivery(row: ChannelDeliveryRow): Long
+    @Query("SELECT * FROM channel_deliveries WHERE id = :id") suspend fun delivery(id: Long): ChannelDeliveryRow?
+    @Query("SELECT * FROM channel_deliveries WHERE messageId = :messageId ORDER BY id") suspend fun deliveriesForMessage(messageId: Long): List<ChannelDeliveryRow>
+    @Query("SELECT * FROM channel_deliveries WHERE status IN ('pending', 'retrying') AND (nextAttemptAt IS NULL OR nextAttemptAt <= :now) ORDER BY id LIMIT :limit") suspend fun dueDeliveries(now: Long, limit: Int = 50): List<ChannelDeliveryRow>
+    @Update suspend fun updateDelivery(row: ChannelDeliveryRow)
+    @Query("SELECT * FROM channel_deliveries ORDER BY id DESC LIMIT :limit") suspend fun recentDeliveries(limit: Int = 200): List<ChannelDeliveryRow>
+
+    @Query("SELECT * FROM channel_cursors WHERE channel = :channel AND reader = :reader") suspend fun cursor(channel: String, reader: String): ChannelCursorRow?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putCursor(row: ChannelCursorRow)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertTombstone(row: ChannelTombstoneRow): Long
+    @Query("SELECT * FROM channel_tombstones WHERE channel = :channel AND id > :afterId ORDER BY id LIMIT :limit") suspend fun tombstonesAfter(channel: String, afterId: Long, limit: Int = 200): List<ChannelTombstoneRow>
+    @Query("SELECT * FROM channel_tombstones WHERE entityType = :entityType AND entityId = :entityId LIMIT 1") suspend fun tombstoneFor(entityType: String, entityId: Long): ChannelTombstoneRow?
+    @Query("SELECT * FROM channel_tombstones ORDER BY id DESC LIMIT :limit") suspend fun recentTombstones(limit: Int = 200): List<ChannelTombstoneRow>
+}
+
 /** One line about work the agent did on its own. Append-only, pruned by age and count. */
 @Entity(tableName = "agent_events", indices = [Index("at")])
 data class AgentEventRow(
@@ -687,8 +925,11 @@ interface AgentEventDao {
         NotificationRow::class, PersonRow::class, PersonLogRow::class, ReminderStateRow::class,
         HabitRow::class, HabitCheckinRow::class, FocusSessionRow::class, DayPlanRow::class, InboxItemRow::class,
         PlaceRow::class, GeofenceTriggerRow::class, ListRow::class, ListItemRow::class, AgentEventRow::class,
+        NeedsYouRow::class, DealRow::class, WorkflowRow::class, WorkflowRunRow::class,
+        ChannelThreadRow::class, ChannelMessageRow::class, ChannelIdempotencyRow::class, ChannelDeliveryRow::class,
+        ChannelCursorRow::class, ChannelTombstoneRow::class,
     ],
-    version = 12,
+    version = 20,
     exportSchema = true,
 )
 abstract class AppDb : RoomDatabase() {
@@ -706,6 +947,10 @@ abstract class AppDb : RoomDatabase() {
     abstract fun places(): PlaceDao
     abstract fun listDao(): ListDao
     abstract fun agentEvents(): AgentEventDao
+    abstract fun needsYou(): NeedsYouDao
+    abstract fun deals(): DealDao
+    abstract fun workflows(): WorkflowDao
+    abstract fun channels(): ChannelDao
 
     companion object {
         /**
@@ -807,12 +1052,136 @@ abstract class AppDb : RoomDatabase() {
             }
         }
 
+        /** 12 → 13: essential memories, per-site facts, optimistic revision and user-owned rows. Additive only. */
+        val MIGRATION_12_13: Migration = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `memories` ADD COLUMN `essential` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `memories` ADD COLUMN `site` TEXT")
+                db.execSQL("ALTER TABLE `memories` ADD COLUMN `revision` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `memories` ADD COLUMN `user_controlled` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_memories_site` ON `memories` (`site`)")
+            }
+        }
+
+        /** 13 → 14: routine predicate pre-check script. Additive, default empty. */
+        val MIGRATION_13_14: Migration = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `triggers` ADD COLUMN `predicate` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** 14 → 15: the proactive needs-you audit rows. Additive and disposable: an upgrade starts it empty. */
+        val MIGRATION_14_15: Migration = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `needs_you` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`day` TEXT NOT NULL, `key` TEXT NOT NULL, `kind` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+                        "`why` TEXT NOT NULL DEFAULT '', `targetJson` TEXT NOT NULL DEFAULT '{}', " +
+                        "`status` TEXT NOT NULL DEFAULT 'new', `createdAt` INTEGER NOT NULL, " +
+                        "`resolvedAt` INTEGER, `snoozedUntil` INTEGER)",
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_needs_you_day_key` ON `needs_you` (`day`, `key`)")
+            }
+        }
+
+        /** 15 → 16 (P2.6): routine flow steps. Additive, default empty so every existing routine stays a single prompt. */
+        val MIGRATION_15_16: Migration = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `triggers` ADD COLUMN `flowJson` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** 16 → 17 (P2.5): the lightweight CRM deals table. Additive and empty on upgrade. */
+        val MIGRATION_16_17: Migration = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `deals` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`title` TEXT NOT NULL, `contactId` INTEGER, `stage` TEXT NOT NULL, " +
+                        "`valueCents` INTEGER NOT NULL, `currency` TEXT NOT NULL, `nextStepAt` INTEGER, " +
+                        "`notes` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_deals_contactId` ON `deals` (`contactId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_deals_stage` ON `deals` (`stage`)")
+            }
+        }
+
+        /** 17 -> 18 (P2.7): DAG workflow definitions and persisted runs. Additive and empty on upgrade. */
+        val MIGRATION_17_18: Migration = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `workflows` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, `definitionJson` TEXT NOT NULL, `failPolicy` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)",
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_workflows_name` ON `workflows` (`name`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `workflow_runs` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`workflowId` INTEGER NOT NULL, `status` TEXT NOT NULL, `nodeStatusesJson` TEXT NOT NULL, " +
+                        "`output` TEXT NOT NULL, `error` TEXT NOT NULL, `startedAt` INTEGER NOT NULL, `finishedAt` INTEGER)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_workflow_runs_workflowId` ON `workflow_runs` (`workflowId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_workflow_runs_status` ON `workflow_runs` (`status`)")
+            }
+        }
+
+        /** 18 -> 19 (P2.8): append-only channel messages, deliveries, threads, cursors, tombstones and idempotency keys. */
+        val MIGRATION_18_19: Migration = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `channel_threads` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`taskId` INTEGER, `channel` TEXT NOT NULL, `title` TEXT NOT NULL, `owner` TEXT NOT NULL, " +
+                        "`membersJson` TEXT NOT NULL, `instructions` TEXT NOT NULL, `dependenciesJson` TEXT NOT NULL, " +
+                        "`resourcesJson` TEXT NOT NULL, `powersJson` TEXT NOT NULL, `status` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_channel_threads_taskId` ON `channel_threads` (`taskId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_channel_threads_status` ON `channel_threads` (`status`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `channel_messages` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`threadId` INTEGER NOT NULL, `channel` TEXT NOT NULL, `sender` TEXT NOT NULL, `body` TEXT NOT NULL, " +
+                        "`replyToMessageId` INTEGER, `expectsReply` INTEGER NOT NULL, `requestId` TEXT, `createdAt` INTEGER NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_channel_messages_threadId` ON `channel_messages` (`threadId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_channel_messages_replyToMessageId` ON `channel_messages` (`replyToMessageId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_channel_messages_threadId_requestId` ON `channel_messages` (`threadId`, `requestId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_channel_messages_createdAt` ON `channel_messages` (`createdAt`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `channel_idempotency` (`key` TEXT NOT NULL, `messageId` INTEGER NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, PRIMARY KEY(`key`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `channel_deliveries` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`messageId` INTEGER NOT NULL, `channel` TEXT NOT NULL, `status` TEXT NOT NULL, `attempts` INTEGER NOT NULL, " +
+                        "`lastError` TEXT NOT NULL, `nextAttemptAt` INTEGER, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_channel_deliveries_messageId` ON `channel_deliveries` (`messageId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_channel_deliveries_status` ON `channel_deliveries` (`status`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_channel_deliveries_messageId_channel` ON `channel_deliveries` (`messageId`, `channel`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `channel_cursors` (`channel` TEXT NOT NULL, `reader` TEXT NOT NULL, " +
+                        "`lastMessageId` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`channel`, `reader`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `channel_tombstones` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`entityType` TEXT NOT NULL, `entityId` INTEGER NOT NULL, `channel` TEXT NOT NULL, " +
+                        "`reason` TEXT NOT NULL, `deletedAt` INTEGER NOT NULL)",
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_channel_tombstones_entityType_entityId` ON `channel_tombstones` (`entityType`, `entityId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_channel_tombstones_channel` ON `channel_tombstones` (`channel`)")
+            }
+        }
+
+        /** 19 → 20 (A6.2): where a routine runs when a personal server is linked. Additive, default phone. */
+        val MIGRATION_19_20: Migration = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `triggers` ADD COLUMN `location` TEXT NOT NULL DEFAULT 'phone'")
+            }
+        }
+
         fun open(context: Context): AppDb =
-            // Pre-release: no installed users yet, so a schema gap older than the last step simply rebuilds.
-            // The shipped step itself is additive, so an upgrade keeps tasks, memory and routines.
+            // Migrations are additive and explicit. Never drop a user's database on an unknown schema gap.
             Room.databaseBuilder(context, AppDb::class.java, "agent.db")
-                .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
-                .fallbackToDestructiveMigration(true)
+                .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20)
                 .build()
         fun inMemory(context: Context): AppDb =
             Room.inMemoryDatabaseBuilder(context, AppDb::class.java).allowMainThreadQueries().build()

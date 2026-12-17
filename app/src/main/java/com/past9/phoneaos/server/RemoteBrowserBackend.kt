@@ -1,0 +1,308 @@
+package com.past9.phoneaos.server
+
+import com.past9.phoneaos.browser.BrowserBackend
+import com.past9.phoneaos.browser.BrowserFill
+import com.past9.phoneaos.browser.BrowserScript
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+
+/**
+ * Active human-takeover input grants for remote browser sessions. Grants are bound to one session and expire;
+ * the token itself stays in this process and is never returned to the model. Stopping/forgetting a session clears it.
+ */
+object RemoteTakeoverGrants {
+    data class Grant(val sessionId: String, val grantId: String, val expiresAtMs: Long)
+    private val grants = java.util.concurrent.ConcurrentHashMap<String, Grant>()
+
+    fun put(sessionId: String, grantId: String, expiresAtMs: Long) { grants[sessionId] = Grant(sessionId, grantId, expiresAtMs) }
+    fun active(sessionId: String, nowMs: Long): Grant? {
+        val g = grants[sessionId] ?: return null
+        if (nowMs > g.expiresAtMs) { grants.remove(sessionId, g); return null }
+        return g
+    }
+    fun clear(sessionId: String) { grants.remove(sessionId) }
+    fun clearAll() { grants.clear() }
+}
+
+/**
+ * Persistent server Chromium backend over the personal-server browser routes. It speaks the shared browser
+ * contract (snapshot/fill/script/select/check) using the server's bounded browser action DSL, runs jobs
+ * asynchronously (POST /browser/jobs, poll GET /jobs/:id) and keeps sessions/takeover server-gated.
+ * Input is only accepted while an active takeover grant exists; without one it is rejected locally.
+ */
+class RemoteBrowserBackend(
+    private val link: ServerLink,
+    private val client: ServerClient = ServerClient(),
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val pollDelayMs: Long = 200,
+    private val maxPolls: Int = 120,
+    /** Stream forwarder for human takeover input; tests inject a fake, production leaves null until a stream is attached. */
+    private val inputSender: (suspend (sessionId: String, grantId: String, action: JSONObject) -> JSONObject)? = null,
+) : BrowserBackend {
+    override val where = "server"
+    @Volatile var cachedSessionId: String? = null; private set
+    @Volatile var cachedOrigin: String? = null; private set
+
+    val configured: Boolean get() = link.configured
+
+    private fun base(): String = link.url ?: throw ServerException("server_not_configured", "No personal server is configured.")
+    private fun token(): String = link.token ?: throw ServerException("server_not_configured", "No personal server is configured.")
+    private suspend fun request(method: String, path: String, body: JSONObject? = null): JSONObject {
+        if (!link.configured) throw ServerException("server_not_configured", "No personal server is configured. Set one up in Settings > Server.")
+        return client.request(base(), token(), method, path, body)
+    }
+
+    fun inputSenderForTest(sender: suspend (String, String, JSONObject) -> JSONObject): RemoteBrowserBackend =
+        RemoteBrowserBackend(link, client, clock, pollDelayMs, maxPolls, sender)
+
+    override suspend fun open(url: String, profile: String?): String {
+        val sessionId = ensureSession(url, profile)
+        val job = runJob(sessionId, listOf(
+            JSONObject().put("type", "goto").put("url", url),
+            JSONObject().put("type", "text"),
+        ))
+        val error = jobError(job)
+        if (error != null) return error.toString()
+        val result = job.optJSONObject("result") ?: JSONObject()
+        val lastText = result.optString("lastText").ifBlank { result.optJSONArray("texts")?.optString(0).orEmpty() }
+        val snap = snapshotJson(lastText, url, result)
+        return JSONObject().put("where", "server").put("sessionId", sessionId).put("jobId", job.optString("id"))
+            .put("url", url).put("snapshot", snap).put("text", snap.optString("text")).toString()
+    }
+
+    /** Reuse an active session for the same origin, otherwise create one; max sessions stays server-enforced. */
+    private suspend fun ensureSession(url: String, profile: String?): String {
+        val origin = originOf(url)
+        val current = cachedSessionId
+        if (current != null && cachedOrigin == origin) return current
+        val existing = listSessions().optJSONArray("sessions")
+        if (existing != null && origin != null) {
+            for (i in 0 until existing.length()) {
+                val o = existing.optJSONObject(i) ?: continue
+                if (o.optString("status") == "active" && (o.optString("origin") == origin || o.optString("site") == origin)) {
+                    cachedSessionId = o.optString("id"); cachedOrigin = origin
+                    return o.optString("id")
+                }
+            }
+        }
+        val created = request("POST", "/browser/sessions", JSONObject().put("site", url).put("profile", profile?.ifBlank { "default" } ?: "default"))
+        val sid = created.optJSONObject("session")?.optString("id")?.takeIf { it.isNotBlank() }
+            ?: throw ServerException("invalid_response", "The server did not return a browser session id.")
+        cachedSessionId = sid; cachedOrigin = origin
+        return sid
+    }
+
+    private fun originOf(url: String): String? = runCatching {
+        val u = java.net.URI(if (url.contains("://")) url else "https://$url")
+        val scheme = u.scheme?.lowercase() ?: return@runCatching null
+        val host = u.host?.lowercase() ?: return@runCatching null
+        if (u.port > 0) "$scheme://$host:${u.port}" else "$scheme://$host"
+    }.getOrNull()
+
+    private suspend fun currentSessionId(): String = cachedSessionId
+        ?: throw ServerException("browser_session_required", "Open a page with browser_open where=server first.")
+
+    private suspend fun runJob(sessionId: String, actions: List<JSONObject>): JSONObject {
+        val body = JSONObject().put("sessionId", sessionId).put("actions", JSONArray(actions))
+        val res = request("POST", "/browser/jobs", body)
+        if (res.optBoolean("approvalRequired", false)) return res
+        val job = res.optJSONObject("job") ?: return res
+        if (job.optJSONObject("result") != null || job.optString("state") !in setOf("queued", "running")) return job
+        val id = job.optString("id")
+        var last = job
+        var polls = 0
+        while (polls < maxPolls) {
+            if (pollDelayMs > 0) kotlinx.coroutines.delay(pollDelayMs)
+            val fetched = request("GET", "/jobs/${URLEncoder.encode(id, "UTF-8")}")
+            last = fetched.optJSONObject("job") ?: last
+            if (last.optString("state") !in setOf("queued", "running")) return last
+            polls++
+        }
+        return last
+    }
+
+    private fun jobError(job: JSONObject): JSONObject? {
+        if (job.optBoolean("approvalRequired", false)) return JSONObject().put("error", JSONObject().put("code", "approval_required")
+            .put("message", "Server policy requires approval before this browser job can run.").put("approvalId", job.optString("approvalId")).put("url", job.optString("url")))
+        val state = job.optString("state")
+        if (state in setOf("failed", "cancelled")) return JSONObject().put("error", JSONObject().put("code", "browser_job_$state")
+            .put("message", job.optString("error").ifBlank { "The server browser job $state." }))
+        return null
+    }
+
+    private fun snapshotJson(lastText: String, url: String, result: JSONObject): JSONObject {
+        val parsed = runCatching { JSONObject(lastText) }.getOrNull()
+        val out = JSONObject()
+        out.put("url", parsed?.optString("url")?.takeIf { it.isNotBlank() } ?: url)
+        out.put("title", parsed?.optString("title").orEmpty())
+        out.put("text", parsed?.optString("text")?.takeIf { it.isNotBlank() } ?: lastText)
+        out.put("refs", JSONArray())
+        out.put("els", parsed?.optString("els").orEmpty())
+        out.put("where", "server")
+        result.optJSONArray("texts")?.let { out.put("texts", it) }
+        result.optJSONArray("screenshots")?.let { out.put("screenshots", it) }
+        return out
+    }
+
+    override suspend fun snapshot(mode: String, maxChars: Int): String {
+        if (mode !in setOf("auto", "diff", "full")) return JSONObject().put("error", JSONObject().put("code", "invalid_input").put("message", "mode must be auto, diff or full")).toString()
+        val sid = currentSessionId()
+        val limit = maxChars.coerceIn(500, 30_000)
+        val script = "JSON.stringify({url:location.href,title:document.title,text:((document.body&&document.body.innerText)||'').slice(0,$limit)})"
+        val job = runJob(sid, listOf(JSONObject().put("type", "script").put("script", script)))
+        jobError(job)?.let { return it.toString() }
+        val result = job.optJSONObject("result") ?: JSONObject()
+        val lastText = result.optString("lastText").ifBlank { result.optJSONArray("texts")?.optString(0).orEmpty() }
+        return snapshotJson(lastText, cachedOrigin ?: "", result).toString()
+    }
+
+    /** Shared safety rules: bounded, never submits and refuses password/OTP/payment selectors. */
+    override suspend fun fill(input: JSONObject): String {
+        val check = BrowserFill.validate(input)
+        if (check is BrowserFill.Check.Invalid) return JSONObject().put("ok", false).put("error", JSONObject().put("code", check.error.code).put("message", check.error.message)).toString()
+        val fields = (check as BrowserFill.Check.Ok).fields
+        for (f in fields) {
+            val reason = BrowserFill.forbiddenReason(null, null, f.ref, null, null, null)
+            if (reason != null) return JSONObject().put("ok", false).put("error", JSONObject().put("code", "forbidden_field").put("message", "browser_fill never fills secret or payment fields ($reason). Use the vault.")).toString()
+        }
+        val sid = currentSessionId()
+        val actions = fields.map { JSONObject().put("type", "type").put("selector", it.ref).put("text", it.value) }
+        val job = runJob(sid, actions)
+        jobError(job)?.let { return it.toString() }
+        val filled = JSONArray(); fields.forEach { filled.put(it.ref) }
+        return JSONObject().put("ok", true).put("where", "server").put("filled", filled).put("refused", JSONArray()).toString()
+    }
+
+    override suspend fun script(input: JSONObject): String {
+        val check = BrowserScript.validate(input)
+        if (check is BrowserScript.Check.Invalid) return JSONObject().put("ok", false).put("error", JSONObject().put("code", check.code).put("message", check.message)).toString()
+        val steps = (check as BrowserScript.Check.Ok).steps
+        val actions = mutableListOf<JSONObject>()
+        for (s in steps) {
+            val a = s.args
+            val action: JSONObject? = when (s.op) {
+                "navigate" -> JSONObject().put("type", "goto").put("url", a.optString("url"))
+                "click" -> {
+                    val selector = selectorOf(a)
+                    if (selector == null) return JSONObject().put("ok", false).put("completedSteps", actions.size).put("error", JSONObject().put("step", s.index).put("code", "unsupported_remote_action").put("message", "Remote click needs a selector or ref; text-only clicks stay on the phone browser.")).toString()
+                    JSONObject().put("type", "click").put("selector", selector)
+                }
+                "type" -> {
+                    val selector = selectorOf(a)
+                    if (selector == null) return JSONObject().put("ok", false).put("completedSteps", actions.size).put("error", JSONObject().put("step", s.index).put("code", "invalid_input").put("message", "Remote type needs a selector or ref.")).toString()
+                    val reason = BrowserFill.forbiddenReason(null, null, selector, null, null, null)
+                    if (reason != null) return JSONObject().put("ok", false).put("completedSteps", actions.size).put("error", JSONObject().put("step", s.index).put("code", "forbidden_field").put("message", "browser_script never types into secret or payment fields ($reason).")).toString()
+                    JSONObject().put("type", "type").put("selector", selector).put("text", a.optString("text"))
+                }
+                "evaluate" -> JSONObject().put("type", "script").put("script", a.optString("expr"))
+                "waitFor" -> JSONObject().put("type", "waitFor").put("text", a.optString("text")).put("timeoutMs", 15_000)
+                "press" -> JSONObject().put("type", "script").put("script", "(()=>{const k=${JSONObject.quote(a.optString("key", "Enter"))};const e=document.activeElement||document.body;e.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true}));if(k==='Enter'&&e.tagName==='INPUT')e.dispatchEvent(new KeyboardEvent('keypress',{key:k,bubbles:true}));e.dispatchEvent(new KeyboardEvent('keyup',{key:k,bubbles:true}));return 'pressed'})()")
+                "selectOption" -> {
+                    val selector = selectorOf(a) ?: return JSONObject().put("ok", false).put("completedSteps", actions.size).put("error", JSONObject().put("step", s.index).put("code", "invalid_input").put("message", "Remote selectOption needs a selector or ref.")).toString()
+                    val value = JSONObject.quote(a.optString("value")); val label = JSONObject.quote(a.optString("label"))
+                    JSONObject().put("type", "script").put("script", "(()=>{const e=document.querySelector(${JSONObject.quote(selector)});if(!e)throw new Error('no match');const v=$value,l=$label;if(v)e.value=v;else if(l){const o=[...e.options||[]].find(x=>x.textContent.trim()===l||x.label===l);if(o)e.value=o.value}e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return 'selected'})()")
+                }
+                "setChecked" -> {
+                    val selector = selectorOf(a) ?: return JSONObject().put("ok", false).put("completedSteps", actions.size).put("error", JSONObject().put("step", s.index).put("code", "invalid_input").put("message", "Remote setChecked needs a selector or ref.")).toString()
+                    JSONObject().put("type", "script").put("script", "(()=>{const e=document.querySelector(${JSONObject.quote(selector)});if(!e)throw new Error('no match');e.checked=${if (a.optBoolean("checked")) "true" else "false"};e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return 'checked'})()")
+                }
+                else -> null
+            }
+            if (action == null) return JSONObject().put("ok", false).put("completedSteps", actions.size).put("error", JSONObject().put("step", s.index).put("code", "unsupported_remote_action").put("message", "Unsupported remote action ${s.op}.")).toString()
+            actions += action
+        }
+        val sid = currentSessionId()
+        val job = runJob(sid, actions)
+        jobError(job)?.let { return JSONObject().put("ok", false).put("completedSteps", 0).put("error", it.opt("error")).toString() }
+        val result = job.optJSONObject("result") ?: JSONObject()
+        val lastText = result.optString("lastText").ifBlank { result.optJSONArray("texts")?.optString(0).orEmpty() }
+        val snap = snapshotJson(lastText, cachedOrigin ?: "", result)
+        // A goto alone has no snapshot script output; include the page read when the script did not ask for one.
+        return JSONObject().put("ok", true).put("where", "server").put("sessionId", sid).put("completedSteps", steps.size)
+            .put("snapshot", snap).toString()
+    }
+
+    private fun selectorOf(args: JSONObject): String? {
+        val selector = args.optString("selector").trim()
+        if (selector.isNotEmpty()) return selector
+        val ref = args.optString("ref").trim()
+        if (ref.isNotEmpty()) return if (ref.startsWith("#") || ref.startsWith(".") || ref.startsWith("[") || ref.contains(" ") || ref.contains(">")) ref else "[data-agent-ref=\"${ref.replace("\"", "")}\"]"
+        return null
+    }
+
+    override suspend fun select(ref: String?, selector: String?, value: String?, label: String?): JSONObject {
+        val target = selector?.takeIf { it.isNotBlank() } ?: ref?.takeIf { it.isNotBlank() }?.let { "[data-agent-ref=\"${it.replace("\"", "")}\"]" }
+            ?: return JSONObject().put("ok", false).put("error", "invalid_input").put("message", "ref or selector is required")
+        if (value.isNullOrBlank() && label.isNullOrBlank()) return JSONObject().put("ok", false).put("error", "invalid_input").put("message", "value or label is required")
+        val v = JSONObject.quote(value.orEmpty()); val l = JSONObject.quote(label.orEmpty())
+        val script = "(()=>{const e=document.querySelector(${JSONObject.quote(target)});if(!e)throw new Error('no match');const v=$v,l=$l;if(v)e.value=v;else{const o=[...e.options||[]].find(x=>x.textContent.trim()===l||x.label===l);if(!o)throw new Error('no match');e.value=o.value}e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return e.value})()"
+        val job = runJob(currentSessionId(), listOf(JSONObject().put("type", "script").put("script", script)))
+        jobError(job)?.let { return JSONObject().put("ok", false).put("error", "browser_job_failed").put("message", it.toString()) }
+        return JSONObject().put("ok", true).put("where", "server").put("selected", value ?: label)
+    }
+
+    override suspend fun check(ref: String?, selector: String?, checked: Boolean): JSONObject {
+        val target = selector?.takeIf { it.isNotBlank() } ?: ref?.takeIf { it.isNotBlank() }?.let { "[data-agent-ref=\"${it.replace("\"", "")}\"]" }
+            ?: return JSONObject().put("ok", false).put("error", "invalid_input").put("message", "ref or selector is required")
+        val script = "(()=>{const e=document.querySelector(${JSONObject.quote(target)});if(!e)throw new Error('no match');e.checked=$checked;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return e.checked})()"
+        val job = runJob(currentSessionId(), listOf(JSONObject().put("type", "script").put("script", script)))
+        jobError(job)?.let { return JSONObject().put("ok", false).put("error", "browser_job_failed").put("message", it.toString()) }
+        return JSONObject().put("ok", true).put("where", "server").put("checked", checked)
+    }
+
+    override suspend fun dialog(action: String, promptText: String?): JSONObject =
+        JSONObject().put("ok", false).put("where", "server").put("error", "unsupported_remote_action")
+            .put("message", "Page dialogs are handled by the phone browser; the remote backend has no dialog action.")
+
+    // ---- sessions and takeover ----------------------------------------------------------------
+
+    suspend fun listSessions(): JSONObject = request("GET", "/browser/sessions")
+
+    suspend fun forget(sessionId: String): JSONObject {
+        val id = sessionId.trim().ifEmpty { throw ServerException("invalid_input", "session_id is required.") }
+        val res = request("DELETE", "/browser/sessions/${URLEncoder.encode(id, "UTF-8")}")
+        RemoteTakeoverGrants.clear(id)
+        if (cachedSessionId == id) { cachedSessionId = null; cachedOrigin = null }
+        return res.put("forgotten", true).put("sessionId", id)
+    }
+
+    suspend fun startTakeover(sessionId: String, ttlSeconds: Int = 60): JSONObject {
+        val id = sessionId.trim()
+        if (id.isEmpty()) throw ServerException("invalid_input", "session_id is required.")
+        val ttl = ttlSeconds.coerceIn(1, 300)
+        val res = request("POST", "/browser/sessions/${URLEncoder.encode(id, "UTF-8")}/takeover", JSONObject().put("ttlSeconds", ttl))
+        if (res.optBoolean("ok", false)) {
+            val grant = res.optJSONObject("grant")
+            val grantId = grant?.optString("id")?.takeIf { it.isNotBlank() }
+            if (grantId != null) {
+                val expires = runCatching { java.time.Instant.parse(grant.optString("expiresAt")).toEpochMilli() }.getOrElse { clock() + ttl * 1000L }
+                RemoteTakeoverGrants.put(id, grantId, expires)
+            }
+        }
+        return res
+    }
+
+    suspend fun stopTakeover(sessionId: String): JSONObject {
+        val id = sessionId.trim()
+        if (id.isEmpty()) throw ServerException("invalid_input", "session_id is required.")
+        return try {
+            request("POST", "/browser/sessions/${URLEncoder.encode(id, "UTF-8")}/release")
+        } finally {
+            RemoteTakeoverGrants.clear(id)
+        }
+    }
+
+    /**
+     * Human input for a remote session while a takeover grant is active. Without an active grant (never started,
+     * stopped, expired or a different grant) it is rejected locally and never forwarded.
+     */
+    suspend fun sendTakeoverInput(sessionId: String, grantId: String?, action: JSONObject): JSONObject {
+        val active = RemoteTakeoverGrants.active(sessionId, clock())
+            ?: return JSONObject().put("ok", false).put("error", "input_grant_required").put("message", "No active takeover grant for this session; input was rejected.")
+        if (!grantId.isNullOrBlank() && grantId != active.grantId)
+            return JSONObject().put("ok", false).put("error", "binding_mismatch").put("message", "Input grant does not match the active takeover for this session.")
+        val sender = inputSender ?: return JSONObject().put("ok", false).put("error", "input_stream_unavailable").put("message", "No active stream is attached to forward input.")
+        return sender(sessionId, active.grantId, action).put("ok", true)
+    }
+}

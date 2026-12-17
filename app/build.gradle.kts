@@ -87,6 +87,7 @@ android {
       all {
         it.systemProperty("robolectric.graphicsMode", "NATIVE")
         it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+        it.systemProperty("contractsDir", "$rootDir/contracts/fixtures")
         // Without this Roborazzi writes nothing and the run still passes green.
         it.systemProperty("roborazzi.test.record", "true")
         it.maxHeapSize = "3g"

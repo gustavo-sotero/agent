@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_note_toggle">એક તત્વની નોંધ લો</string>
+    <string name="browser_note_hint">પૃષ્ઠ પરના એક તત્વને ટૅપ કરો. પાસવર્ડ, કોડ અને ચુકવણી ક્ષેત્રો છોડી દેવામાં આવે છે.</string>
+    <string name="browser_note_field">તમારી નોંધ</string>
+    <string name="browser_note_add_chat">ચેટમાં ઉમેરો</string>
+    <string name="browser_note_secret">ગુપ્ત ક્ષેત્રો કેપ્ચર થતાં નથી.</string>
+    <string name="browser_teach_start">મને શીખવો</string>
+    <string name="browser_teach_body">તમે ટૅપ કરો તે પૃષ્ઠો અને તત્વોને ટેક્સ્ટ પગલાં તરીકે નોંધે છે. સ્ક્રીનની કોઈ છબી રાખવામાં આવતી નથી. પાસવર્ડ, કોડ અને ચુકવણી ક્ષેત્રો છોડી દેવામાં આવે છે. કંઈપણ સાચવવામાં આવે તે પહેલાં તમે કૌશલ્ય મંજૂર કરો છો.</string>
+    <string name="browser_teach_confirm">રેકોર્ડિંગ શરૂ કરો</string>
+    <string name="browser_teach_recording">રેકોર્ડિંગ: %1$d પગલાં</string>
+</resources>

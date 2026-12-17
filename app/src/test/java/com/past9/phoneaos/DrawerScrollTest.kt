@@ -46,12 +46,12 @@ class DrawerScrollTest {
         }
     }
 
-    @Test fun settingsIsReachableByScrolling() {
+    @Test fun settingsIsAlwaysVisibleWithoutScrolling() {
         show()
-        rule.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.ui_nav_settings)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.ui_nav_settings)).assertIsDisplayed()
     }
 
-    @Test fun theLastRowIsUsableOnceScrolled() {
+    @Test fun theSettingsRowIsUsableWithoutScrolling() {
         var tapped: String? = null
         rule.setContent {
             AppTheme(dark = false) {
@@ -61,8 +61,8 @@ class DrawerScrollTest {
             }
         }
         val settings = rule.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.ui_nav_settings))
-        settings.performScrollTo().assertIsDisplayed().assert(androidx.compose.ui.test.isSelected())
-        settings.performScrollTo().performClick()
+        settings.assertIsDisplayed().assert(androidx.compose.ui.test.isSelected())
+        settings.performClick()
         assertEquals("settings", tapped)
     }
 
@@ -71,7 +71,7 @@ class DrawerScrollTest {
         val drawer = androidx.compose.material3.DrawerState(androidx.compose.material3.DrawerValue.Closed)
         rule.setContent {
             AppTheme(dark = false) {
-                com.past9.phoneaos.ui.AppShell("Agent", NavCounts(), current = "chat", onGo = {}, drawer = drawer) {
+                com.past9.phoneaos.ui.AppShell("Agent", NavCounts(), current = "calendar", onGo = {}, drawer = drawer) {
                     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize())
                 }
             }
@@ -81,11 +81,15 @@ class DrawerScrollTest {
         runBlocking { drawer.snapTo(androidx.compose.material3.DrawerValue.Open) }
         rule.waitForIdle()
         assertEquals(androidx.compose.material3.DrawerValue.Open, drawer.currentValue)
-        // One flick up over the rows: they scroll to the end and the sheet is still there.
-        rule.onNode(androidx.compose.ui.test.hasScrollAction()).performTouchInput { swipeUp() }
+        val app = RuntimeEnvironment.getApplication()
+        val settings = rule.onNodeWithText(app.getString(R.string.ui_nav_settings))
+        settings.assertIsDisplayed()
+        // One flick up over the rows: the middle scrolls and the sheet is still there; primary and Settings stay fixed.
+        rule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
         rule.waitForIdle()
         assertEquals("a vertical drag inside the sheet is a scroll, not a dismiss",
             androidx.compose.material3.DrawerValue.Open, drawer.currentValue)
-        rule.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.ui_nav_settings)).assertIsDisplayed()
+        rule.onNodeWithText(app.getString(R.string.ui_nav_chat)).assertIsDisplayed()
+        settings.assertIsDisplayed()
     }
 }

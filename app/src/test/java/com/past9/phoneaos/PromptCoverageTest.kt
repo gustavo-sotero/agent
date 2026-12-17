@@ -88,7 +88,7 @@ class PromptCoverageTest {
         listOf(
             "focus_start", "plan_day", "plan_apply", "inbox_list", "place_add", "geofence_add",
             "list_add", "commitment_plan", "time_until", "person_date_add", "gift_add",
-            "habit_update", "habit_archive", "routines never appear", "30 entries over 14 days",
+            "habit_update", "habit_archive", "routines never appear", "up to three", "hidden by default", "calendar_read",
             "Capture", "Explain", "Stuck work",
         ).forEach { assertTrue("main prompt lacks '$it'", it in p) }
     }
@@ -102,6 +102,24 @@ class PromptCoverageTest {
             assertFalse("$who prompt carries the capability block", p.contains(AppKnowledge.block(Surface.MAIN)))
             assertFalse("$who prompt carries the settings map", p.contains(SettingsGuide.block()))
             assertTrue("$who prompt lacks the Settings/screens handoff", p.contains("For Settings or app-screen questions: the main chat answers them"))
+        }
+    }
+
+    @Test fun theNativeCalendarRuleIsInEveryPrompt() = runBlocking {
+        val rt = runtime()
+        val prompts = listOf(
+            "main" to rt.systemPrompt("x"),
+            "helper" to rt.systemPrompt("x", role = PromptRole.HELPER),
+            "routine" to rt.systemPrompt("x", background = true),
+        )
+        listOf(
+            "use calendar_read first",
+            "permission_denied",
+            "provider_failure",
+            "An empty native window is an answer",
+            "create, edit, delete, invite",
+        ).forEach { phrase ->
+            prompts.forEach { (who, p) -> assertTrue("$who prompt lacks '$phrase'", phrase in p) }
         }
     }
 
@@ -164,9 +182,9 @@ class PromptCoverageTest {
     }
 
     @Test fun blockBudgetsHold() {
-        assertTrue(AppKnowledge.block(Surface.MAIN).length < 6_000)
-        assertTrue(SettingsGuide.block().length < 6_000)
-        assertTrue(SettingsSectionId.entries.size == 13)
+        assertTrue("AppKnowledge main block is ${AppKnowledge.block(Surface.MAIN).length} chars", AppKnowledge.block(Surface.MAIN).length < 6_000)
+        assertTrue("SettingsGuide block is ${SettingsGuide.block().length} chars", SettingsGuide.block().length < 6_000)
+        assertTrue(SettingsSectionId.entries.size == 15)
     }
 
     @Test fun urgentToolParametersStateTheQuietModeAndDndLimit() {

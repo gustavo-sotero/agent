@@ -224,6 +224,7 @@ class OpenUiButtonsAndPromptTest {
         assertTrue(p.startsWith("GENERATIVE UI"))
         assertTrue(p.contains("UI BY DEFAULT") && p.contains("One Card per item") && p.contains("approval flow"))
         assertTrue("a tapped button is described", p.contains("the app records the tap, keeps the label the user read"))
+        assertTrue("no fake form fields", p.contains("no text inputs") && p.contains("ask_user with allow_custom: true"))
         assertFalse("no em dashes", p.contains('—') || p.contains('–'))
         val signatures = Regex("""(?m)^([A-Z][A-Za-z]+)\(""").findAll(p).map { it.groupValues[1] }.toSet()
         assertTrue(signatures.size >= 20)
@@ -241,6 +242,38 @@ class OpenUiButtonsAndPromptTest {
         assertTrue("tools/gen-agent-prompt.mjs not found from the test's working directory", gen != null)
         val text = gen!!.readText()
         assertTrue("the generator must carry the one-tap rule", text.contains("records the tap, keeps the label the user read"))
+    }
+
+    @Test fun thePostProcessorKeepsTheNoInputGuard() {
+        val post = listOf(java.io.File("../tools/post-agent-prompt.py"), java.io.File("tools/post-agent-prompt.py"),
+            java.io.File("../../tools/post-agent-prompt.py")).firstOrNull { it.isFile }
+        assertTrue("tools/post-agent-prompt.py not found from the test's working directory", post != null)
+        val text = post!!.readText()
+        assertTrue(text.contains("## Text input and questions"))
+        assertTrue(text.contains("no text inputs") && text.contains("ask_user with allow_custom: true"))
+    }
+
+    @Test fun everyTextRoleGetsLiveQuietStateAndAskFlagGuidance() = runBlocking {
+        val db = AppDb.inMemory(ctx); val settings = App.graph(ctx).settings
+        val rt = AgentRuntime(ctx, db, settings, CoroutineScope(SupervisorJob() + Dispatchers.IO), FakePhone(), { null })
+        val night = java.time.ZonedDateTime.of(2026, 12, 15, 23, 30, 0, 0, java.time.ZoneId.of("Africa/Johannesburg"))
+        settings.setExtraNow("quiet_hours", "23:00-07:00")
+        settings.setExtraNow("quiet_mode", "all")
+        try {
+            val main = rt.systemPrompt("x", now = night)
+            assertTrue(main.contains("Quiet hours: 23:00-07:00 (Silence everything, including urgent). Now is inside quiet hours: all reminders, wakes and habits, including urgent ones, wait until 07:00 tomorrow."))
+            assertTrue(main.contains("Set multiple: true when several answers can apply together"))
+            assertTrue(main.contains("Set allow_custom: true when the 2-4 buttons cannot cover a likely free-text answer"))
+            val helper = rt.systemPrompt("x", role = PromptRole.HELPER, now = night)
+            assertTrue(helper.contains("Now is inside quiet hours: all reminders, wakes and habits, including urgent ones, wait until 07:00 tomorrow."))
+            assertTrue(helper.contains("leave multiple and allow_custom unset so the main agent gets the first chance to answer"))
+            assertFalse(helper.contains("Set multiple: true when several answers can apply together"))
+            val routine = rt.systemPrompt("x", background = true, now = night)
+            assertTrue(routine.contains("Now is inside quiet hours: all reminders, wakes and habits, including urgent ones, wait until 07:00 tomorrow."))
+        } finally {
+            settings.setExtraNow("quiet_hours", null)
+            settings.setExtraNow("quiet_mode", null)
+        }
     }
 
     @Test fun theMainAgentAndRoutinesGetItHelpersDoNot() = runBlocking {

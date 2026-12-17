@@ -77,7 +77,7 @@ class Schema12MigrationTest {
         ).also { helper = it }
         old.writableDatabase.close(); old.close(); helper = null
         val open = Room.databaseBuilder(context, AppDb::class.java, NAME)
-            .addMigrations(AppDb.MIGRATION_11_12)
+            .addMigrations(AppDb.MIGRATION_8_9, AppDb.MIGRATION_9_10, AppDb.MIGRATION_10_11, AppDb.MIGRATION_11_12, AppDb.MIGRATION_12_13, AppDb.MIGRATION_13_14, AppDb.MIGRATION_14_15, AppDb.MIGRATION_15_16, AppDb.MIGRATION_16_17, AppDb.MIGRATION_17_18, AppDb.MIGRATION_18_19, AppDb.MIGRATION_19_20)
             .allowMainThreadQueries()
             .build()
         db = open

@@ -631,6 +631,7 @@
     <string name="calendar_jump">Jump to a date</string>
     <string name="calendar_go">Go</string>
     <string name="calendar_plan_day">Plan this day</string>
+    <string name="calendar_add_on">Dodaj na %1$s</string>
     <string name="ui_more">More</string>
     <string name="lists_title">Lists</string>
     <string name="lists_sub">Checklists that stay on this phone.</string>

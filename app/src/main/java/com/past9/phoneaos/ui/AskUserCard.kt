@@ -1,5 +1,6 @@
 package com.past9.phoneaos.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,10 +29,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.R
 import com.past9.phoneaos.agent.AnswerOutcome
 import com.past9.phoneaos.agent.AskAnswers
+import com.past9.phoneaos.agent.AskFieldType
 import com.past9.phoneaos.agent.AskOptions
 import com.past9.phoneaos.agent.AskQuestion
 import com.past9.phoneaos.agent.QuestionAnswer
@@ -68,15 +72,18 @@ fun AskUserCard(
     var failure by rememberSaveable(question.id) { mutableStateOf<String?>(null) }
     var accepted by rememberSaveable(question.id) { mutableStateOf<String?>(null) }
     var notWaiting by rememberSaveable(question.id) { mutableStateOf(false) }
+    // Structured field drafts stay out of saved state; secrets are dropped as soon as the card locks.
+    var fieldValues by remember(question.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var submittedFields by remember(question.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     val answered = accepted != null || q.answered
     val locked = answered || notWaiting
     val lockedSelection = if (accepted != null) selected else AskAnswers.displaySelection(q)
     val lockedCustom = if (accepted != null) custom.trim() else q.custom.orEmpty()
     val single = !q.multiple
-    val showSend = q.multiple || q.allowCustom
+    val showSend = q.multiple || q.allowCustom || q.fields.isNotEmpty()
     val candidateCustom = if (q.allowCustom) custom.trim().takeIf { it.isNotEmpty() } else null
-    val candidate = QuestionAnswer(q.options.filter { it in selected }, candidateCustom)
+    val candidate = QuestionAnswer(q.options.filter { it in selected }, candidateCustom, fieldValues)
     val invalid = AskAnswers.validate(q, candidate)
     val canSend = !locked && !sending && invalid == null
 
@@ -101,7 +108,13 @@ fun AskUserCard(
                 AnswerOutcome.Accepted(fallback)
             }
             when (outcome) {
-                is AnswerOutcome.Accepted -> accepted = outcome.model
+                is AnswerOutcome.Accepted -> {
+                    accepted = outcome.model
+                    if (q.fields.isNotEmpty()) {
+                        submittedFields = answer.fieldValues.filterKeys { name -> q.fields.firstOrNull { it.name == name }?.type != AskFieldType.SECRET }
+                        fieldValues = emptyMap()
+                    }
+                }
                 is AnswerOutcome.Invalid -> failure = outcome.message
                 is AnswerOutcome.WriteFailed -> failure = outcome.message.ifBlank { context.getString(R.string.chat_answer_failed) }
                 AnswerOutcome.Conflict -> {
@@ -180,6 +193,40 @@ fun AskUserCard(
         if (locked && lockedSelection.isEmpty() && q.answer != null && lockedCustom.isEmpty()) {
             // Legacy or free-form answer that is not one of the options: keep it visible instead of losing it.
             Text(q.answer, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        }
+
+        if (q.fields.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Column(modifier = Modifier.fillMaxWidth()) {
+                q.fields.forEach { field ->
+                    val tag = field.name
+                    if (locked) {
+                        val persisted = if (accepted != null) submittedFields else q.fieldValues
+                        val shown = if (field.type == AskFieldType.SECRET) stringResource(R.string.ask_secret_hidden)
+                            else persisted[tag].orEmpty().ifBlank { "—" }
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("ask-field-locked-$tag")) {
+                            Text(field.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            Text(shown, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    } else {
+                        val value = fieldValues[tag].orEmpty()
+                        AppTextField(
+                            value = value,
+                            onValueChange = { text -> fieldValues = fieldValues + (tag to text) },
+                            enabled = !sending && !locked,
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("ask-field-$tag"),
+                            label = { Text(field.label) },
+                            placeholder = if (field.type == AskFieldType.DATE) ({ Text(stringResource(R.string.ask_date_hint)) }) else null,
+                            visualTransformation = if (field.type == AskFieldType.SECRET) PasswordVisualTransformation() else VisualTransformation.None,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
+                }
+                if (!locked && invalid != null && fieldValues.values.any { it.isNotBlank() }) {
+                    Text(invalid, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("ask-field-error"))
+                }
+            }
         }
 
         if (q.allowCustom) {

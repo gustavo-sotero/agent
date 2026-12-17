@@ -20,8 +20,10 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -121,7 +123,9 @@ class ShellTest {
         }
         val app = RuntimeEnvironment.getApplication()
         rule.onNodeWithText(app.getString(R.string.ui_nav_tasks)).assertIsSelected()
-        rule.onNodeWithText(app.getString(R.string.ui_nav_memory)).assertIsNotSelected()
+        rule.onNodeWithTag("drawer-group-agent").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("drawer-row-memory").performScrollTo().assertIsNotSelected()
     }
 
     @Test
@@ -137,7 +141,7 @@ class ShellTest {
         }
         val app = RuntimeEnvironment.getApplication()
         rule.onNodeWithText(app.getString(R.string.ui_nav_chat)).assertIsSelected()
-        rule.onNodeWithText(app.getString(R.string.home_tab_home)).performClick()
+        rule.onNodeWithText(app.getString(R.string.date_today)).performClick()
         rule.runOnUiThread { assertEquals("home", tapped) }
     }
 

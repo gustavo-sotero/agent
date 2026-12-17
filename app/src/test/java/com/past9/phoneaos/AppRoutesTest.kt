@@ -18,7 +18,7 @@ class AppRoutesTest {
     @Test
     fun everyDrawerRowHighlightsItself() {
         // The number is part of the contract: a row that disappears from the drawer also stops being reachable.
-        assertEquals(18, TopLevelRoutes.size)
+        assertEquals(19, TopLevelRoutes.size)
         TopLevelRoutes.forEach { route -> assertEquals(route, topLevelOf(route)) }
     }
 
@@ -27,6 +27,11 @@ class AppRoutesTest {
         assertEquals(ChatRoute, topLevelOf(ChatRoute))
         assertEquals(ChatRoute, topLevelOf("pchat/12/settings"))
         assertEquals("settings", topLevelOf("key"))
+        listOf("server", "autonomy", "mail", "library", "sentinels", "guardian", "server-connections", "vault").forEach {
+            assertEquals("the $it screen belongs to Settings", "settings", topLevelOf(it))
+        }
+        assertEquals("habits", topLevelOf(com.past9.phoneaos.ui.Routes.HabitsPattern))
+        assertEquals("habits", topLevelOf("habits?habitId=4"))
     }
 
     /** Step 22: a person's page and notifications keep their own row's highlight, not the chat's. */

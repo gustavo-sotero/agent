@@ -70,7 +70,7 @@ class AppKnowledgeTest {
             "focus_start", "plan_day", "plan_apply", "inbox_list", "place_add", "geofence_add",
             "list_add", "commitment_plan", "time_until", "person_date_add", "gift_add",
             "habit_update", "habit_archive", "open_settings", "settings_status", "work_hours", "commitment_defaults",
-            "routines never appear", "30 entries over 14 days", "Say which one you mean",
+            "routines never appear", "up to three", "hidden by default", "calendar_read", "device events never appear", "Say which one you mean",
             "never mark a failure", "focus_extend adds five minutes", "one concrete next step",
             "already triaged locally", "up to twenty", "use it before telling the user when to leave",
             "no routine", "Capture", "Explain", "Stuck work", "paperclip", "location is allowed all the time",

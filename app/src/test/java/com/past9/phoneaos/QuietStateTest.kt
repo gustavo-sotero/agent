@@ -60,6 +60,41 @@ class QuietStateTest {
         assertEquals(night, off.deferredAt(true, night))
     }
 
+    @Test fun promptLineAndLabelsNameStateAndWindow() {
+        val urgent = QuietState(hours, QuietMode.URGENT)
+        val all = QuietState(hours, QuietMode.ALL)
+        assertEquals("Let urgent through", QuietMode.URGENT.label)
+        assertEquals("Silence everything, including urgent", QuietMode.ALL.label)
+        assertEquals("Quiet hours: off (no quiet window).", QuietState.OFF.promptLine(night))
+        assertEquals("Quiet hours: 23:00-07:00 (Let urgent through). Now is outside quiet hours; the quiet window is 23:00-07:00.", urgent.promptLine(day))
+        assertEquals("Quiet hours: 23:00-07:00 (Silence everything, including urgent). Now is outside quiet hours; the quiet window is 23:00-07:00.", all.promptLine(day))
+        assertEquals("Quiet hours: 23:00-07:00 (Let urgent through). Now is inside quiet hours: urgent items go out; non-urgent reminders, wakes and habits wait until 07:00.", urgent.promptLine(night))
+        assertEquals("Quiet hours: 23:00-07:00 (Silence everything, including urgent). Now is inside quiet hours: all reminders, wakes and habits, including urgent ones, wait until 07:00.", all.promptLine(night))
+    }
+
+    @Test fun promptLineMarksANextDayEndAsTomorrow() {
+        val late = ZonedDateTime.of(2026, 12, 15, 23, 30, 0, 0, zone)
+        assertEquals(
+            "Quiet hours: 23:00-07:00 (Let urgent through). Now is inside quiet hours: urgent items go out; non-urgent reminders, wakes and habits wait until 07:00 tomorrow.",
+            QuietState(hours, QuietMode.URGENT).promptLine(late),
+        )
+    }
+
+    @Test fun deferralNoticeIsOnlyForDeferredItems() {
+        val urgent = QuietState(hours, QuietMode.URGENT)
+        val all = QuietState(hours, QuietMode.ALL)
+        assertEquals(null, urgent.deferralNotice(false, day, "This reminder"))
+        assertEquals(null, urgent.deferralNotice(true, night, "This reminder"))
+        assertEquals(
+            "This reminder will wait until 2026-12-15 07:00: quiet hours 23:00-07:00 are active and the mode is Let urgent through.",
+            urgent.deferralNotice(false, night, "This reminder"),
+        )
+        assertEquals(
+            "This wake-up will wait until 2026-12-15 07:00: quiet hours 23:00-07:00 are active and the mode is Silence everything, including urgent.",
+            all.deferralNotice(true, night, "This wake-up"),
+        )
+    }
+
     @Test fun deferredAtMovesOnlyWhatTheStateDoesNotAllow() {
         val urgent = QuietState(hours, QuietMode.URGENT)
         val all = QuietState(hours, QuietMode.ALL)

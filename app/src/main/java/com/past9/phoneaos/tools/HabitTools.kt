@@ -14,10 +14,27 @@ import com.past9.phoneaos.data.HabitRow
 import com.past9.phoneaos.habits.HabitSchedule
 import com.past9.phoneaos.system.TimeText
 import com.past9.phoneaos.triggers.HabitReminders
+import com.past9.phoneaos.triggers.QuietState
+import com.past9.phoneaos.triggers.Wakes
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+
+private suspend fun habitQuietNotice(context: Context, habit: HabitRow): String? {
+    val now = ZonedDateTime.now()
+    val state = Wakes.state(context)
+    val actual = HabitReminders.nextSlotFor(context, habit, now, state)
+    val free = HabitReminders.nextSlotFor(context, habit, now, QuietState.OFF)
+    if (free == null || (actual != null && !actual.isAfter(free))) return null
+    return if (actual == null) {
+        "Quiet hours will skip the next reminder(s); no next slot is available while quiet hours apply."
+    } else {
+        "Quiet hours will skip the next reminder(s); next at ${actual.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))} (${state.mode.label})."
+    }
+}
 
 /** The phone keeps the habits; a computer has its own list, so these are lent as `phone`. */
 class HabitAddTool(private val context: Context) : Tool {
@@ -57,10 +74,13 @@ class HabitAddTool(private val context: Context) : Tool {
         if (row.windowEnd.isNotEmpty() && row.everyMin == 0) return JSONObject().put("error", "every_min is needed with a window").toString()
         val id = db.habits().insert(row)
         HabitReminders.syncAll(context, force = true)
-        return JSONObject().put("id", id).put("title", title).put("frequency", frequency)
+        val saved = row.copy(id = id)
+        val out = JSONObject().put("id", id).put("title", title).put("frequency", frequency)
             .put("preferred_time", row.preferredTime).put("window_end", row.windowEnd)
             .put("every_min", row.everyMin).put("daily_target", row.dailyTarget).put("unit", row.unit)
-            .put("urgent", row.urgent).toString()
+            .put("urgent", row.urgent)
+        habitQuietNotice(context, saved)?.let { out.put("quiet_notice", it) }
+        return out.toString()
     }
 }
 
@@ -178,10 +198,12 @@ class HabitUpdateTool(private val context: Context) : Tool {
         row = HabitSchedule.normalise(row)
         db.habits().update(row)
         HabitReminders.syncAll(context, force = true)
-        return JSONObject().put("id", row.id).put("title", row.title).put("frequency", row.frequency)
+        val out = JSONObject().put("id", row.id).put("title", row.title).put("frequency", row.frequency)
             .put("preferred_time", row.preferredTime).put("intensity", row.reminderIntensity)
             .put("urgent", row.urgent)
-            .put("window_end", row.windowEnd).put("every_min", row.everyMin).put("daily_target", row.dailyTarget).toString()
+            .put("window_end", row.windowEnd).put("every_min", row.everyMin).put("daily_target", row.dailyTarget)
+        habitQuietNotice(context, row)?.let { out.put("quiet_notice", it) }
+        return out.toString()
     }
 }
 

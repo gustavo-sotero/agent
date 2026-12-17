@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_note_toggle">Anotar um elemento</string>
+    <string name="browser_note_hint">Toque num elemento da página. Os campos de palavra-passe, código e pagamento são ignorados.</string>
+    <string name="browser_note_field">A sua nota</string>
+    <string name="browser_note_add_chat">Adicionar ao chat</string>
+    <string name="browser_note_secret">Os campos secretos não são capturados.</string>
+    <string name="browser_teach_start">Ensina-me</string>
+    <string name="browser_teach_body">Regista as páginas e os elementos em que toca como passos de texto. Nenhuma imagem do ecrã é guardada. Os campos de palavra-passe, código e pagamento são ignorados. Aprova a competência antes de qualquer coisa ser guardada.</string>
+    <string name="browser_teach_confirm">Começar a gravar</string>
+    <string name="browser_teach_recording">A gravar: %1$d passos</string>
+</resources>

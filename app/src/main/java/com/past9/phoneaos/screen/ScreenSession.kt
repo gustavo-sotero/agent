@@ -52,6 +52,8 @@ data class ScreenState(
     val width: Int = 0, val height: Int = 0,
     /** How many steps this run has that could be learned, and how many of them the person did by hand. */
     val steps: Int = 0, val shown: Int = 0,
+    /** Teach-me is recording this run: visible indicator; no pixels are kept for the draft. */
+    val teaching: Boolean = false,
 )
 
 /** A money app was asked for, or turned up. Carries the words for the agent. */
@@ -124,6 +126,37 @@ class ScreenSession(
     val runSteps: List<RunStep> get() = run?.steps ?: emptyList()
     val runPackage: String get() = run?.pkg ?: _state.value.pkg
 
+    /** Teach-me on the hidden screen: explicit user action + consent; shows an indicator; stop returns a draft only. */
+    @Volatile private var teaching = false
+    val teachActive: Boolean get() = teaching
+
+    fun startTeach(userInitiated: Boolean, consent: Boolean, appLabel: String = ""): String? {
+        if (!userInitiated) return "refused_user_action"
+        if (!consent) return "refused_consent"
+        val pkg = runPackage.ifBlank { _state.value.pkg }
+        val label = appLabel.ifBlank { if (pkg.isNotBlank()) apps.label(pkg) else _state.value.app }
+        if (pkg.isNotBlank() && config().blocklist.blocked(pkg, label) != null) return "blocked_app"
+        teaching = true
+        _state.value = _state.value.copy(teaching = true)
+        return null
+    }
+
+    /** Stops recording and returns the text-only draft (no pixels, no secrets); never saves it. */
+    fun stopTeach(): TeachDraft? {
+        teaching = false
+        _state.value = _state.value.copy(teaching = false)
+        val pkg = runPackage.ifBlank { _state.value.pkg }
+        return TeachMe.screenDraft(runSteps, pkg, if (pkg.isBlank()) "" else apps.label(pkg), config().blocklist)
+    }
+
+    fun cancelTeach() {
+        teaching = false
+        _state.value = _state.value.copy(teaching = false)
+    }
+
+    /** Permission loss (helper/accessibility gone): stop cleanly and leave no draft. */
+    fun teachPermissionLost() = cancelTeach()
+
     // ---- reaching the helper ----
 
     private suspend fun ask(q: JSONObject, timeoutMs: Int = 20_000): JSONObject {
@@ -166,6 +199,7 @@ class ScreenSession(
 
     private fun forget() {
         displayId = 0; elements = emptyList(); borrowed.clear(); jobOwner = ""; ownerLabel = ""
+        teaching = false
         endRun()
         if (_state.value.open) { _state.value = _state.value.copy(open = false, pkg = "", app = "", step = "", takenOver = false, steps = 0, shown = 0); active(false) }
     }
@@ -423,7 +457,8 @@ class ScreenSession(
         val sel = selOf(was, before)
         runCatching { readTree() }.onFailure { if (it is ScreenBlocked) throw it }
         val field = elements.firstOrNull { it.editable && it.focused } ?: was
-        val hidden = secret || (field != null && 'p' in field.flags) || (was != null && 'p' in was.flags)
+        fun sensitive(e: ScreenElement?) = e != null && ('p' in e.flags || TeachMe.fieldSensitive(e.hint, e.desc, e.res))
+        val hidden = secret || sensitive(field) || sensitive(was)
         if (hidden && text.isNotBlank()) secrets += text
         touch(ctx.agentLabel, "Typed in ${s.app}")
         val reads = if (hidden) "(hidden)" else r.optString("text").ifBlank { text }.take(300)

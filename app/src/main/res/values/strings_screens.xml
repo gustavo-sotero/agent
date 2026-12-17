@@ -144,6 +144,7 @@
     <string name="calendar_jump">Jump to a date</string>
     <string name="calendar_go">Go</string>
     <string name="calendar_plan_day">Plan this day</string>
+    <string name="calendar_add_on">Add on %1$s</string>
     <plurals name="calendar_day_count">
         <item quantity="one">%1$d thing</item>
         <item quantity="other">%1$d things</item>

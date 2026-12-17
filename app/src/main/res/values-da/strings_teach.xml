@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_note_toggle">Notér et element</string>
+    <string name="browser_note_hint">Tryk på et element på siden. Felter til adgangskode, kode og betaling springes over.</string>
+    <string name="browser_note_field">Din note</string>
+    <string name="browser_note_add_chat">Føj til chat</string>
+    <string name="browser_note_secret">Hemmelige felter registreres ikke.</string>
+    <string name="browser_teach_start">Lær mig</string>
+    <string name="browser_teach_body">Registrerer de sider og elementer, du trykker på, som teksttrin. Der gemmes ingen skærmbilleder. Felter til adgangskode, kode og betaling springes over. Du godkender færdigheden, før noget gemmes.</string>
+    <string name="browser_teach_confirm">Start optagelse</string>
+    <string name="browser_teach_recording">Optager: %1$d trin</string>
+</resources>

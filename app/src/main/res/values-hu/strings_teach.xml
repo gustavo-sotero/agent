@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_note_toggle">Elem megjegyzése</string>
+    <string name="browser_note_hint">Koppintson egy elemre az oldalon. A jelszó-, kód- és fizetési mezők kimaradnak.</string>
+    <string name="browser_note_field">Az Ön megjegyzése</string>
+    <string name="browser_note_add_chat">Hozzáadás a csevegéshez</string>
+    <string name="browser_note_secret">A titkos mezőket nem rögzítjük.</string>
+    <string name="browser_teach_start">Taníts meg</string>
+    <string name="browser_teach_body">Szöveges lépésként rögzíti a megnyitott oldalakat és a megérintett elemeket. Nem tárol képernyőképeket. A jelszó-, kód- és fizetési mezők kimaradnak. A készséget az mentés előtt jóváhagyja.</string>
+    <string name="browser_teach_confirm">Felvétel indítása</string>
+    <string name="browser_teach_recording">Felvétel: %1$d lépés</string>
+</resources>

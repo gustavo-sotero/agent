@@ -25,6 +25,8 @@ fun settingsSectionTitle(context: Context, id: SettingsSectionId, subKind: SubKi
         SettingsSectionId.SCREEN -> R.string.settings_bg_screen
         SettingsSectionId.BROWSER -> R.string.settings_browser
         SettingsSectionId.LINKED -> R.string.settings_linked
+        SettingsSectionId.SERVER -> R.string.settings_server
+        SettingsSectionId.AUTONOMY -> R.string.settings_autonomy
         SettingsSectionId.DATA -> R.string.settings_data
     }, subKind.label)
 }

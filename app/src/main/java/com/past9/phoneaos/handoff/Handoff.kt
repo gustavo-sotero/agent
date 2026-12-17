@@ -35,7 +35,11 @@ class HandoffStore(private val settings: SettingsStore) {
         set(v) = settings.setExtra("handoff_cursor", v.toString())
 
     fun save(url: String, email: String, token: String) { settings.setExtra("sync_url", url); settings.setExtra("sync_email", email); settings.setSecret("sync_token", token) }
-    fun signOut() { settings.setSecret("sync_token", null); settings.setExtra("sync_url", null); settings.setExtra("sync_email", null); settings.setExtra("handoff_cursor", null); settings.setExtra("handoff_seen", null) }
+    fun signOut() {
+        settings.setSecret("sync_token", null); settings.setExtra("sync_url", null); settings.setExtra("sync_email", null)
+        settings.setExtra("handoff_cursor", null); settings.setExtra("handoff_seen", null)
+        settings.setExtra("command_cursor", null); settings.setExtra("command_seen", null)
+    }
 
     fun seen(jobId: String) = settings.extra("handoff_seen")?.split('\n')?.contains(jobId) == true
     fun markSeen(jobId: String) { settings.setExtra("handoff_seen", ((settings.extra("handoff_seen")?.split('\n') ?: emptyList()).filter { it.isNotBlank() } + jobId).takeLast(300).joinToString("\n")) }
@@ -75,7 +79,14 @@ class HandoffClient(private val http: OkHttpClient = OkHttpClient.Builder().conn
 
     private fun clean(url: String): String {
         val u = url.trim().trimEnd('/')
-        if (!u.startsWith("https://") && !u.startsWith("http://localhost") && !u.startsWith("http://127.0.0.1")) throw HandoffException("The sync address must start with https:// (your own service, e.g. through Tailscale or a tunnel).")
+        val parsed = try { java.net.URI(u) } catch (_: Exception) { null }
+        val scheme = parsed?.scheme?.lowercase()
+        val host = parsed?.host?.lowercase()
+        val local = host == "localhost" || host == "127.0.0.1" || host == "::1"
+        if (parsed == null || host.isNullOrBlank() || parsed.userInfo != null || parsed.fragment != null ||
+            (scheme != "https" && !(scheme == "http" && local))) {
+            throw HandoffException("The sync address must use https:// (http:// is allowed only for loopback tests).")
+        }
         return u
     }
 

@@ -1,105 +1,90 @@
 # AGENTS.md — Agent
 
-> Scope: root only (`app`, `wear`, `wearproto`, `watchface/*`, `host`, `scripts`, `tools`). Generated from repo evidence on 2026-12-07; refresh when manifests, configs or structure change.
+> Scope: root only (`app`, `wear`, `wearproto`, `watchface/*`, `host`, `server-personal`, `contracts`, `scripts`, `tools`). Refreshed from repo evidence on 2026-12-17.
 > Core + skill routing: `CORE.md` — read it first if your harness does not load it automatically. This file is the detail; it is not repeated there.
 > Budget: ≤24 KB / ≤200 lines. One fact per bullet (≤2 lines). Detail lives in `docs/` and is linked, not copied.
 
 ## 1. Project overview
 
-Agent is an Android app (`com.past9.phoneaos`) that runs an autonomous agent on the phone: a WebView browser, a wiki-style memory, routines, cards/answers, voice, a day surface (tasks, reminders, habits, focus, day plan, lists, calendar, approvals, capture, inbox, geofenced places), an Activity log, and tools for apps, machines and files. Sideloaded (not Play), MIT, no account or project server — the user brings an API key or a ChatGPT/Claude subscription. The phone can also pair with a computer that runs the brain, with the phone as its window. Real entry points: `App.kt` (process-wide `Graph`), `MainActivity.kt` (Compose NavHost), `agent/AgentRuntime.kt` (turn orchestration) and `agent/AgentLoop.kt` (provider-neutral model/tool loop).
+Agent is an Android app (`com.past9.phoneaos`) running an autonomous phone agent: WebView browser, wiki memory, routines, cards/answers, voice, a day surface (tasks, reminders, habits, focus, day plan, lists, calendar, approvals, capture, inbox, geofenced places), Activity, and tools for apps/machines/files. Sideloaded (not Play), MIT, no account/project server by default — user brings an API key or ChatGPT/Claude subscription, optionally self-hosts `server-personal/`; can also pair with a computer running the brain, phone as window. Entry points: `App.kt` (`Graph`), `MainActivity.kt` (NavHost), `agent/AgentRuntime.kt`, `agent/AgentLoop.kt`.
 
-- **State on 2026-12-07:** `main` is at 0.15.83 (versionCode 186); 394 modified files and 119 new ones sit uncommitted — the 2026-12-04/05 batches are delivered but the PR and manual checks are pending (`TODO.md`). The family/household, capability and personal-VPS specs under `docs/specs/` are proposals, not implemented.
+- **State on 2026-12-17:** `main` at `69facd43` (0.15.83/186); personal server F1–F12 + fixtures committed, `bun test` 211 pass/47 files (server untouched since). Tree dirty: 189 modified + 342 untracked (531 entries) hold uncommitted app trail A1–A7 + P2.1–P2.8 (Room v19, Settings 15 sections/56 rows, drawer 19 top-level routes; P2 flagged off). Targeted 140 tests passed; translations 54 locale folders 0 problems/28 script tests OK; full suite/device/live/screenshots not re-run. Open: app FCM, hybrid routine location, platform BiometricPrompt, streaming takeover input, meeting audio/share/calendar hooks, rooms compose UI, CRM screen; family `server/` unbuilt — `docs/verification-capacidades-2026-12-17.md`.
 
 ## 2. Stack & languages
 
-- Kotlin 2.2.10 (`gradle/libs.versions.toml`), JDK 17 source/target, Android Gradle Plugin 9.1.1, Gradle wrapper 9.3.1 (`gradle/wrapper/gradle-wrapper.properties`).
-- Android: compileSdk 37, minSdk 28, targetSdk 28 for the phone and abiFilters `arm64-v8a` (`app/build.gradle.kts`); the watch module is minSdk 30 / targetSdk 36 (`wear/build.gradle.kts`).
+- Kotlin 2.2.10 (`gradle/libs.versions.toml`), JDK 17, Android Gradle Plugin 9.1.1, Gradle wrapper 9.3.1 (`gradle/wrapper/gradle-wrapper.properties`).
+- Android: compileSdk 37, minSdk 28, targetSdk 28 for the phone and abiFilters `arm64-v8a` (`app/build.gradle.kts`); watch is minSdk 30 / targetSdk 36 (`wear/build.gradle.kts`).
 - UI: Jetpack Compose BOM 2026.09.00, Material 3 1.5.0-alpha29, Navigation Compose 2.8.9, Coil 2.7.0, Compose Material icons extended.
-- Persistence: Room 2.7.0 with KSP (`data/Db.kt`, schema versions 1–12 in `app/schemas/com.past9.phoneaos.data.AppDb/`), DataStore Preferences 1.1.7, `EncryptedSharedPreferences` via security-crypto 1.1.0 for keys.
-- Platform: WorkManager 2.10.0 (background work), OkHttp 4.10.0 (model providers + tests' MockWebServer), androidx.webkit 1.18.0, ML Kit text-recognition 16.0.1 (OCR), CameraX 1.4.2 + zxing core 3.5.3 (camera and QR pairing), Shizuku 13.1.5 (hidden-display screen control).
-- Remote/machines: sshj 0.39.0 + BouncyCastle 1.80 (SSH machines), sherpa-onnx AAR 2.0.1 from GitHub (wake word), Play Services Wearable 19.0.0 + local `:wearproto`.
-- Platform clients: Play Services location 21.3.0 + `kotlinx-coroutines-play-services` (geofences), androidX credentials 1.5.0 + googleid 1.1.1 (`libs.versions.toml`).
+- Persistence: Room 2.7.0 + KSP (`data/Db.kt`; committed schemas 1–12 in `app/schemas/...AppDb/`; tree **v19** with additive `MIGRATION_12_13`…`MIGRATION_18_19` + untracked `14.json`–`19.json`, no `13.json`: v15 `needs_you`, v16 `triggers.flowJson`, v17 `deals`, v18 `workflows`/`workflow_runs`, v19 channel tables), DataStore Preferences 1.1.7, `EncryptedSharedPreferences` via security-crypto 1.1.0.
+- Platform: WorkManager 2.10.0, OkHttp 4.10.0, androidx.webkit 1.18.0, ML Kit text-recognition 16.0.1, CameraX 1.4.2 + zxing core 3.5.3, Shizuku 13.1.5, sshj 0.39.0 + BouncyCastle 1.80, sherpa-onnx AAR 2.0.1 from GitHub, Wearable 19.0.0 + `:wearproto`, Play Services location 21.3.0 + `kotlinx-coroutines-play-services`, androidX credentials 1.5.0 + googleid 1.1.1.
 - Tests: JUnit 4.13.2, Robolectric 4.16.1, Roborazzi 1.75.0, Compose UI test JUnit4, OkHttp MockWebServer, Apache sshd-core/sftp 2.14.0, kotlinx-coroutines-test 1.10.2.
-- Host service: plain Node.js 18+ with zero dependencies (`host/agent-host.mjs`); no `package.json` in the repo.
+- Host service: plain Node.js 18+ with zero dependencies (`host/agent-host.mjs`); root has no `package.json`.
+- Personal server: Bun 1.x + TypeScript, zero runtime deps (`server-personal/package.json`: `Bun.serve`, `bun:sqlite` WAL, `Bun.password`, `Bun.spawn`), SQLite migrations 001–010, Dockerfile + Compose for Dokploy/Traefik (only `agent-server` public; `agent-host` no published port).
 
 ## 3. Repository structure
 
-- `app/` — the phone app: `src/main/java/com/past9/phoneaos/` (Kotlin), `src/main/res/` (strings, ~55 locales), `src/main/assets/` (cards, runtime, wake-word model, `openui-prompt.txt`, `screen-blocklist.txt`), `src/test/` (JVM tests), `src/androidTest/` (one device test), `schemas/` (Room JSON).
-- `wear/` — Wear OS app: Compose screens (`ui/`), `AgentTile.kt`, `AgentComplication.kt`, pairing/relay to the phone.
-- `wearproto/` — protocol shared by phone and watch (`Wire.kt`, `Call.kt`, `Pairing.kt`, `gesture/`), used by both apps.
-- `watchface/still|orb|data` — three Watch Face Format faces, resources only; Gradle projects `:facestill`, `:faceorb`, `:facedata`.
-- `host/` — `agent-host.mjs`, a dependency-free Node background service that runs helper jobs on a PC/server; tests in `host/test/`.
-- `docs/` — day-feature docs (`features.md`, `reminders.md`, `places.md`), `docs/upstream.md`, `docs/specs/` (family/household, capability and personal-VPS proposals), dated analyses (`openbot-analysis-2026-12-06.md`, `personal-agents-gap-2026-12-07.md`, `vps-*-2026-12-07.md`), UI-audit reports, `docs/plans/` with finished plans under `docs/plans/history/`, plus the GitHub Pages site; `docs/wear/v2/` is a design/asset folder.
-- `scripts/` — translation checker and its test, live voice proof script, allowlist.
-- `tools/` — runtime pack builder, APK signature check, call/WhatsApp script checks, prompt generators, watch-face renderer, `upstream-sync.sh` with its test script and baseline file, fake Node/LLM test doubles (`tools/fake-node/`).
-- `.github/` — upstream's `workflows/secret-scan.yml` (gitleaks) and `tools/hooks/pre-commit`, kept as files, not installed; no build, test or release workflow.
-- `gradle/` — version catalog (`libs.versions.toml`) and wrapper.
-- `app/src/main/java/.../` packages: `agent` (loop/providers/models), `tools` (one file per domain), `data` (Room, settings, profiles, transfers), `ui` (screens, cards, composer, theme), `browser` (WebView + foreground service), `remote` (pairing, RPC, media), `voice` (dictation, calls), `triggers` (routines, reminders, watchers), `system` (services, permissions, locale, identity), `machines` (SSH), `connections` (Composio), plus `cards`, `media`, `assist`, `wakeword`, `wear` (relay), `automation`, `camera`, `screen`, `miniapps`, `people`, `share` (share sheet), `handoff`, `runtime`, `wakeup`, `docs` (PDF layout), and the day features `focus`, `habits`, `inbox`, `places`, `plan`.
-- Newer packages since 0.15.8x: `tasks` (complete/explain/repeat), `calendar` (`CalendarPlan.kt`), `capture` (widget, shortcut, voice), `paypal`, `vaultgate` (upstream vault gate), plus `tools/ListTools.kt` for lists.
+- `app/` — phone app: `src/main/java/com/past9/phoneaos/`, `src/main/res/` (56 `values*` locales), `src/main/assets/`, `src/test/`, `src/androidTest/` (one device test), `schemas/` (Room JSON).
+- `wear/` — Wear OS app (`ui/`, `AgentTile.kt`, `AgentComplication.kt`); `wearproto/` — shared phone/watch protocol; `watchface/still|orb|data` — resources-only faces.
+- `host/` — legacy `agent-host.mjs`, dependency-free Node helper; tests in `host/test/`.
+- `server-personal/` — personal server pair: public `agent-server` (auth/devices/sync/scheduler/jobs/policy/webhooks/mail/library/guardian/browser/oauth/mcp/sentinels/meetings/rooms/vault) + internal `agent-host` (HMAC workers); migrations `001_foundation.sql`–`010_vault_fill.sql`, 47 test files; `.env.example`, `Dockerfile`, `docker-compose.yml`, `README.md`.
+- `contracts/` — `README.md` + 28 versioned JSON fixtures (`contracts/fixtures/`) shared by Kotlin (`contracts/ContractFixtures.kt`) and Bun (`server-personal/test/helpers/fixtures.ts`); canaries only.
+- `docs/` — `features.md`, `reminders.md`, `places.md`, `upstream.md`, `docs/specs/` (designs), dated analyses, UI audits, `docs/plans/` (+ `history/`), `docs/verification-capacidades-2026-12-17.md`, Pages site; `docs/wear/v2/`.
+- `scripts/` — translation checker + test, live voice proof, allowlist. `tools/` — runtime pack builder, APK signature check, call/WhatsApp checks, prompt generators, watch-face renderer, `upstream-sync.sh` (+ test/baseline), `fake-node/`.
+- `.github/` — upstream `workflows/secret-scan.yml` (gitleaks) and `tools/hooks/pre-commit`, kept as files; no build/test/release workflow. `gradle/` — `libs.versions.toml` + wrapper.
+- `app/src/main/java/.../` packages: `agent` (loop/providers/models + A1–A5 helpers, `AskAnswers`), `tools` (domain + P2 `McpClientTools`/`WebhookTools`/`LocalVaultTools`/`RequestApiKeyTool`/`CrmTools`/`WorkflowTools`/`ChannelTools`, A7 `RemoteBrowserTools`/`CheckoutTools`, server tools), `data`, `ui` (+ new `ui/screens/` server/A7/agents screens: `Agents`, `AutonomyScreen`, `GuardianScreen`, `LibraryScreen`, `MailScreens`, `MeetingScreen`, `RoomsScreen`, `RemoteBrowserScreen`, `SentinelScreen`, `Server*Screen`/`ServerUi`, `VaultScreen`, `CheckoutApprovalCard`), `browser` (+ `BrowserBackend`, `fillVaultSecret`), `mcp`, `channels`, `triggers` (+ `RoutineFlow.kt`, `WorkflowPlan.kt`, `WorkflowEngine.kt`, `WorkflowRunner.kt`), `automation` (+ `WebhookStore.kt`), `server` (+ `RemoteBrowserBackend`), `policy`, `vault`, `guardian`, `checkout` (`CheckoutFlow.kt`, `CheckoutSessions.kt`), plus existing domains.
 
 ## 4. Architecture & key flows
 
-- Turn flow: `MainActivity` (Compose) → `AgentRuntime` builds the system prompt/tool list and calls `AgentLoop` for API-key providers, or a `SubscriptionEngine` (Codex/Claude Code/OpenCode runtimes) for subscriptions; tools implement `Tool { spec; run(JSONObject, ToolContext) }` in `agent/AgentLoop.kt`, registered from `tools/`.
-- Conversation and memory: every message is a Room row (`data/Db.kt`: `chat_items`, `turns`, `memories`, plus `tasks`, `triggers`, `notifications`, `habits`/`habit_checkins`, `focus_sessions`, `day_plans`, `inbox_items`, `places`/`geofence_triggers` and profiles), and the model transcript is stored as JSON; schema history is `app/schemas/`.
-- Browser: the agent's own WebView lives in `browser/BrowserService.kt` (foreground service, `specialUse`), driven by `browser/BrowserEngine.kt`; it never touches the user's Chrome tabs.
-- Background and triggers: `triggers/` holds routines, reminders, watchers and overnight work; `system/WorkService`, `Background`, `Alarms` and the notification reader run them while the app is closed.
-- Day features share one shape: a pure engine with no Android (`plan/DayPlan.kt`, `habits/HabitPlan.kt` + `habits/HabitSchedule.kt`, `places/Plan.kt` `GeofencePlan`, `inbox/InboxRules.kt`, `focus/FocusPlan.kt`), a thin shell (`ui/screens/`, `triggers/` alarms, `places/GeofenceReceiver.kt`, `share/ShareActivity.kt`) and tools in `tools/`.
-- Remote mode: `remote/` pairs with a computer over pinned TLS, mirrors chats/tasks/memory through `/v1/rpc` into `linked.db`, and serves card media by opaque token (`remote/MediaServe.kt`); the contract work is logged in `PROGRESS-D.md` (points at the desktop repo's `docs/devices-protocol.md`).
-- Watch: `wear/` relays every request to the phone over the Wearable Data Layer using the paths in `wearproto/`; it holds no account, key, model or memory (`docs/wear.md`).
-- App self-knowledge: one catalogue drives the self-description — `agent/AppKnowledge.kt` holds the capability list, the described-elsewhere allowlist and the per-surface blocks, and `agent/SettingsGuide.kt` owns `SettingsSectionId` and the 13-Settings map. `agent/AgentRuntime.systemPrompt` appends both for the main agent; `assist/LiveAssistCore.kt` (live voice) and `voice/CallController.kt` (phone calls) append their block from `AppKnowledge`; `assist/ScreenContext.kt` keeps its own note about the assistant sheet and `screen_*` tools, so it needs no settings sentence. `PromptCoverageTest` and `SettingsGuideTest` gate the texts.
-- Activity, repair and reply: `ui/screens/ActivityScreen.kt` lists routines, watchers, inbox triage and overnight runs; Settings → Background offers a "Stuck work" repair (`system/Stuck.kt`) for zombie focus, overdue snooze, parked routine and orphaned helper; `system/ReplyReceiver.kt` replies from a completion notification.
+- Turn flow: `MainActivity` → `AgentRuntime` builds system prompt/tool list and calls `AgentLoop` for API-key providers, or a `SubscriptionEngine` (Codex/Claude Code/OpenCode runtimes); tools implement `Tool { spec; run(JSONObject, ToolContext) }` in `agent/AgentLoop.kt`, registered from `tools/`.
+- Conversation/memory: every message is a Room row (`data/Db.kt`: `chat_items`, `turns`, `memories`, `tasks`, `triggers`, `notifications`, habits/focus/day plans/inbox/places/profiles; tree adds `needs_you`, `deals`, `workflows`/`workflow_runs`, channel tables, `triggers.flowJson`); transcript JSON; schemas in `app/schemas/`.
+- Browser: agent's own WebView in `browser/BrowserService.kt` (foreground `specialUse` service), driven by `browser/BrowserEngine.kt`; never touches Chrome tabs. `BrowserBackend` is the backend-neutral contract; `RemoteBrowserBackend` is server-gated (`/v1/browser/jobs` + `/v1/jobs/:id`); `browser_open(where=server)` falls back to phone with an explicit note when unconfigured.
+- P2.1–P2.8 surfaces (off by default in `SettingsStore`; tools registered only while enabled): outbound MCP client http/sse (stdio unavailable; encrypted config; policy fails closed in background; `mcp_server_*`, `mcp_client_call`), signed loopback webhooks (`webhook_create/list/delete`; `POST /v1/webhooks/{id}` HMAC/timestamp/512 KiB/7-day dedupe), local vault autofill (`vault_local_list/add/fill/revoke`; exact-origin consent, approval card, `BrowserEngine.fillVaultSecret`), ask forms + `request_api_key` (`AskField`/`AskFieldType`; masked secrets; key in EncryptedSharedPreferences), CRM (`crm_*`; People + `deals`), routine flows (`routine_create/update` `flow`; `RoutineWorker` preview), DAG workflows (`WorkflowPlan`/`Engine`/`Runner`; `workflow_create/list/run/cancel`), channels/mailbox (`ChannelService`/`LocalChannelAdapter`/`ChannelReconciler`; `channel_*`).
+- A7 surfaces: server-gated `vault_payment_request` (metadata only, no PAN/CVV/cardDataStored false); `checkout_start`/`checkout_status` with `CheckoutApprovalCard`, manual receipt (`user_confirmed_manual_purchase`, never auto-submits); remote-browser tools (`browser_session_list/forget`, `browser_takeover_start/stop`; approval card, grant never returned to model); server screens wired from Settings nested routes.
+- Background/triggers: `triggers/` routines, reminders, watchers, overnight work, routine flows and DAG workflows; `system/WorkService`, `Background`, `Alarms`, notification reader run while app closed.
+- Day features: pure engine (`plan/DayPlan.kt`, `habits/HabitPlan.kt` + `HabitSchedule.kt`, `places/Plan.kt` `GeofencePlan`, `inbox/InboxRules.kt`, `focus/FocusPlan.kt`), thin shell (`ui/screens/`, alarms, `places/GeofenceReceiver.kt`, `share/ShareActivity.kt`) and tools.
+- Remote mode: `remote/` pairs with a computer over pinned TLS, mirrors chats/tasks/memory through `/v1/rpc` into `linked.db`, serves media by opaque token (`remote/MediaServe.kt`); contract log in `PROGRESS-D.md`.
+- Personal server (optional): `ServerLink` reuses handoff credentials; `ServerClient` maps `/v1/*` errors/`Retry-After`/versions; server tools register only when `link.configured` (stale route `server_not_configured`); `CommandPoller` runs commands idempotently; `policy/` mirrors local policy offline; `LocalVault` encrypts phone secrets (no PAN/CVV); checkout manual-only; `RemoteBrowserBackend` server-gated. No authoritative Room copies; local equivalents work without a VPS.
+- Server internals: `agent-server` handles the domains above and calls `agent-host` over HMAC internal HTTP (no published port) for sandboxed jobs; SQLite WAL, additive migrations with lock/checksum/backup, encrypted backup/restore-test, TTL retention; only `agent-server` public (Traefik TLS 443 → 8080).
+- Watch: `wear/` relays every request to the phone over Wearable Data Layer paths in `wearproto/`; holds no account/key/model/memory (`docs/wear.md`).
+- App self-knowledge: `agent/AppKnowledge.kt` + `agent/SettingsGuide.kt` (15 sections incl. `SERVER`/`AUTONOMY`; 56 Settings rows) drive `AgentRuntime.systemPrompt`; `LiveAssistCore`/`CallController` append blocks; `ScreenContext` keeps its note; `PromptCoverageTest`/`SettingsGuideTest` gate texts; drawer has 19 top-level routes + nested server routes.
+- Activity/repair/reply: `ui/screens/ActivityScreen.kt`; Settings → Background "Stuck work" repair (`system/Stuck.kt`); `system/ReplyReceiver.kt` replies from completion notification.
 
 ## 5. Conventions & patterns
 
-- Package-per-concern under `com.past9.phoneaos.<area>`; one main class per file and the file named after it (`browser/BrowserEngine.kt`).
-- Tools follow one shape: a class implementing `Tool` with a `ToolSpec` and a suspend `run(input, ctx)`, one file per domain in `tools/` (`MemoryTools.kt`, `FileTools.kt`, …).
-- Tool and protocol payloads are `org.json.JSONObject`; free-form data is stored as JSON strings in Room columns (`meta`, `json`).
-- UI is Compose in `ui/`; long-lived state is `StateFlow` collected with `collectAsStateWithLifecycle` (see `MainActivity.kt`), and the process graph is provided from `App.kt`.
-- Comments explain *why*, not what; several carry dated incident notes (signing guard in `app/build.gradle.kts`, dictation behaviour in `docs/dictation-whole-audio.md`).
-- User-visible strings live in `app/src/main/res/values/` and `values-<locale>/`; model instructions and tool descriptions stay English on purpose (`README.md`).
-- Kotlin style is `kotlin.code.style=official` (`gradle.properties`); no formatter/linter config is committed.
-- Nothing blocking runs in a composable body or `remember {}`: routes load off-main through `ui/Loads.kt`, screens draw what they were handed (`docs/screen-performance.md`).
-- Work plans live in `docs/plans/<slug>-<date>.md`; finished ones move to `docs/plans/history/` as a git rename (e.g. `docs/plans/history/backlog-2026-11-24.md`).
-- Secrets never live in code: API keys sit in `EncryptedSharedPreferences`, machine credentials encrypted on the phone (`README.md`).
-- **O app tem de se conhecer.** A fonte é `agent/AppKnowledge.kt` (capacidades e allowlist) e `agent/SettingsGuide.kt` (mapa de Settings). Toda tool, capacidade, tela da gaveta, seção ou linha de Settings nova, renomeada ou removida atualiza a fonte, a autodescrição em `AgentRuntime.systemPrompt`/`LiveAssistCore`/`CallController`, `docs/features.md` e, quando a nota da planilha do assistente ou o uso de `screen_*` mudar, `assist/ScreenContext.kt` no mesmo commit; `PromptCoverageTest` e `SettingsGuideTest` são os portões.
-- **Sabe instruir a configuração sem fingir mudar.** O prompt principal traz o mapa gerado de `SettingsGuide`; `open_settings` abre a seção pedida e `settings_status` lê o estado real. Só tools podem mudar configuração: hoje `work_hours` e `commitment_defaults` mudam padrões de baixo risco; chave, provedor, modelo, assinatura, roteamento, voz, wake word, retenção, perfis de navegador, allowlists de automação, pareamento, permissões e reset são UI-only e nunca podem ser dados como alterados. Nova linha de Settings exige nota no guia e teste; nova seção exige linha no mapa.
+- Package-per-concern under `com.past9.phoneaos.<area>`; one main class per file (`browser/BrowserEngine.kt`).
+- Tools: class implementing `Tool` with `ToolSpec` and suspend `run(input, ctx)`, one file per domain in `tools/`.
+- Payloads are `org.json.JSONObject`; free-form JSON stored as strings in Room columns (`meta`, `json`).
+- Compose UI in `ui/`; long-lived state `StateFlow` + `collectAsStateWithLifecycle`; process graph from `App.kt`.
+- Comments explain *why*; dated incident notes in `app/build.gradle.kts`, `docs/dictation-whole-audio.md`.
+- User-visible strings in `res/values/` and `values-<locale>/`; model instructions/tool descriptions stay English.
+- Kotlin style `kotlin.code.style=official`; no formatter/linter config committed.
+- Nothing blocking in composable body/`remember {}`: routes load via `ui/Loads.kt` (`docs/screen-performance.md`).
+- Plans in `docs/plans/<slug>-<date>.md`; finished ones move to `docs/plans/history/`.
+- Contract fixtures: canonical JSON with integer `version`; change fixture, both loaders/tests and both implementations together; canaries only.
+- Secrets never in code: keys in `EncryptedSharedPreferences`, machine credentials encrypted on phone, P2 config/secret fields encrypted; server secrets in `0600` files/env (`server-personal/.env.example` placeholders), never APK/fixtures/logs/plain backups.
+- **O app tem de se conhecer.** `AppKnowledge.kt`/`SettingsGuide.kt` são a fonte; tool/capacidade/tela/seção/linha nova/renomeada/removida atualiza fonte, `AgentRuntime.systemPrompt`/`LiveAssistCore`/`CallController`, `docs/features.md` e `assist/ScreenContext.kt` no mesmo commit; `PromptCoverageTest`/`SettingsGuideTest` são os portões.
+- **Sabe instruir a configuração sem fingir mudar.** `open_settings` abre e rola; `settings_status` lê o estado; só `work_hours`/`commitment_defaults` mudam padrões; chave/provedor/modelo/assinatura/roteamento/voz/wake word/retenção/perfis/allowlists/pareamento/permissões/reset são UI-only e nunca podem ser dados como alterados. Nova linha de Settings exige nota e teste; nova seção exige linha no mapa.
 
 ## 6. Commands & workflows
 
-Build and run (from `README.md`):
+Build/run: `./gradlew assembleDebug` then `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
+Runtime pack (only subscription runtimes; git-ignored output): `./tools/build-runtime-pack.sh`.
+Tests: `./gradlew testDebugUnitTest`; device test: `./gradlew :app:connectedDebugAndroidTest` (documented in `app/build.gradle.kts`).
+Release (`app/build.gradle.kts` guard): `./gradlew assembleRelease -PsigningProps=<file>` then `./tools/check-apk-signature.sh`.
+Translations: `python3 scripts/check-translations.py`.
+
+Personal server and contracts (`server-personal/README.md`, `contracts/README.md`):
 
 ```bash
-./gradlew assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+cd server-personal
+bun test                                   # 47 files / 211 tests, temp dirs only
+bun test test/fixtures.test.ts             # shared fixtures; test/contracts.test.ts also
+bun run backup                             # restore-test: bun run restore-test -- --backup <file>
+cd ..
+./gradlew :app:testDebugUnitTest --tests "com.past9.phoneaos.contracts.ContractFixturesTest"
 ```
 
-Runtime pack, needed only for the subscription paths that run Node/Codex/Claude Code on the phone (`README.md`; output is git-ignored):
-
-```bash
-./tools/build-runtime-pack.sh
-```
-
-Tests (`README.md`; the instrumented task is documented in `app/build.gradle.kts`):
-
-```bash
-./gradlew testDebugUnitTest
-./gradlew :app:connectedDebugAndroidTest
-```
-
-Release (`README.md`; the guard is in `app/build.gradle.kts`):
-
-```bash
-./gradlew assembleRelease -PsigningProps=<file>
-./tools/check-apk-signature.sh
-```
-
-Translations (`README.md`):
-
-```bash
-python3 scripts/check-translations.py
-```
-
-Host service (`host/agent-host.mjs` usage header — no npm script exists):
+Host service (`host/agent-host.mjs` usage header; no npm script):
 
 ```bash
 cd host
@@ -107,87 +92,79 @@ node agent-host.mjs serve    # [--port 8787] [--bind 127.0.0.1|tailscale|0.0.0.0
 node agent-host.mjs pair
 ```
 
-Upstream sync — the original project (`Past-da-king/agent`) moved (`docs/upstream.md`):
+Upstream sync (`docs/upstream.md`): `tools/upstream-sync.sh status|snapshot|merge|verify` (status behind/ahead/conflicts/owned; snapshot refs/wip, moves nothing; merge refuses dirty tree; verify suite vs `tools/upstream-sync-baseline.txt`, translations, Room, tool registry).
 
-```bash
-tools/upstream-sync.sh status    # behind/ahead, files both sides touched, predicted conflicts, owned-path hits
-tools/upstream-sync.sh snapshot  # refs/wip/<timestamp> from the current tree; move nothing
-tools/upstream-sync.sh merge     # refuses a dirty tree; starts the merge and stops at the conflicts
-tools/upstream-sync.sh verify    # suite vs tools/upstream-sync-baseline.txt, translations, Room, tool registry
-```
-
-No install/lint/format/typecheck/deploy command is defined: there is no `package.json`, no task runner and no formatter config, and CI is only upstream's gitleaks scan (searched `Makefile`, `justfile`, `Taskfile*`, `.github/`, `package.json`, `*.gradle.kts`).
+No install/lint/format/typecheck/deploy command: root has no `package.json` (only `server-personal/package.json`, zero runtime deps), no lockfile/task runner/formatter; CI is only upstream's gitleaks scan.
 
 ## 7. Configuration & environment
 
-- `local.properties` holds the Android SDK path and is git-ignored; it is not in the repo.
-- `gradle.properties`: 4 GB heap, parallel builds, build cache, configuration cache, 4 workers.
-- Signing: `-PsigningProps=<file>` or `~/phone-aos/keys/signing.properties` with `storeFile`, `storePassword`, `keyAlias`, `keyPassword`; a release task fails instead of signing with an unknown key (`app/build.gradle.kts`, `docs/signing-and-key-rotation.md`).
-- Build-time personalization: `-PagentName=<name>`, `-PagentIcon=<mipmap>`, `-PappIdSuffix=.linktest` (`app/build.gradle.kts`).
-- Test-time env (all optional; absent keys make live tests skip): `DEEPSEEK_KEY`, `OPENCODE_KEY` (`app/build.gradle.kts` test options).
-- Wake-word evaluation env: `WAKE_NATIVE_DIR`, `WAKE_EVAL_DIR`, `WAKE_EVAL_OUT`, `WAKE_EVAL_ARGS` (`app/build.gradle.kts`, `docs/wake-word.md`).
-- Script env: `GEMINI_KEY` for `scripts/live-proof.mjs` against the real Live model.
-- In-app secrets and pairing material are encrypted on the device; the project has no server-side env file or deployment config.
+- `local.properties` holds the Android SDK path and is git-ignored.
+- `gradle.properties`: 4 GB heap, parallel builds, build/config cache, 4 workers.
+- Signing: `-PsigningProps=<file>` or `~/phone-aos/keys/signing.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`); release fails on unknown key (`docs/signing-and-key-rotation.md`).
+- Build-time personalization: `-PagentName=<name>`, `-PagentIcon=<mipmap>`, `-PappIdSuffix=.linktest`.
+- Test env (optional; absent keys skip live tests): `DEEPSEEK_KEY`, `OPENCODE_KEY`; wake-word env `WAKE_NATIVE_DIR`, `WAKE_EVAL_DIR`, `WAKE_EVAL_OUT`, `WAKE_EVAL_ARGS`; `GEMINI_KEY` for `scripts/live-proof.mjs`.
+- App secrets/pairing material encrypted on device; P2 config/secret fields encrypted. Fixtures load from `contractsDir` system property if set, else `../contracts/fixtures`/`contracts/fixtures` (`contracts/ContractFixtures.kt`).
+- Server env: copy `server-personal/.env.example` to `.env` (`chmod 600`); required `SERVER_MODEL_DAILY_LIMIT`, `AUTO_REVIEW_DAILY_LIMIT`, `HOST_INTERNAL_SECRET` (≥32); provider keys via `0600` files (`SERVER_MODEL_KEY_FILE`, `AUTO_REVIEW_KEY_FILE`; plain env refused); `BACKUP_ENCRYPTION_KEY`/file; optional `AGENT_DOMAIN`/`TRAEFIK_CERT_RESOLVER`. No real secrets committed.
 
 ## 8. Testing & quality gates
 
-- Layout: 400 JVM test files in `app/src/test/java/com/past9/phoneaos/`, written as JUnit4 + Robolectric; 53 of them capture Roborazzi screenshots, recorded in light and dark. One instrumented test: `app/src/androidTest/.../CrossOriginIsolationDeviceTest.kt` (needs a real WebView on a device/emulator).
-- Run: `./gradlew testDebugUnitTest` for everything host-side; `./gradlew :app:connectedDebugAndroidTest` for the device test. Roborazzi recording is enabled by `roborazzi.test.record=true` in the build file.
-- Robolectric setup: `isIncludeAndroidResources = true`, `robolectric.graphicsMode=NATIVE`, `pixelCopyRenderMode=hardware`, 3 GB heap (`app/build.gradle.kts`).
-- Translation gate: `python3 scripts/check-translations.py` plus `scripts/test_check_translations.py`; unit tests run the same check (`README.md`).
-- Host tests: `host/test/host.test.mjs` uses `node:test` and a fake Claude binary; no documented run command and no npm script.
-- CI is upstream's `.github/workflows/secret-scan.yml` (gitleaks on push) and nothing else: no build, test or release workflow, and no coverage gate, ktlint/detekt/spotless configuration — a change is "done" when `testDebugUnitTest` is green and the diff was reviewed.
-- Windows baseline: this checkout carries a known set of environment-dependent failures (handoff, machines, swipe, runtime packs; the count moves, see `TODO.md`); treat any new failing class as a regression rather than counting the baseline.
+- Layout: 509 JVM test files in `app/src/test/java/com/past9/phoneaos/` (46 untracked new), JUnit4 + Robolectric; 57 reference Roborazzi (light/dark; no new screenshot artifacts in 2026-12-17 P2/A7 sweep). One instrumented test: `CrossOriginIsolationDeviceTest.kt` (real WebView).
+- Run: `./gradlew testDebugUnitTest` (record enabled by `roborazzi.test.record=true`); device test via `:app:connectedDebugAndroidTest`. A7/P2 targeted suites + gates: 140 tests passed 2026-12-17; full suite/baseline compare not re-run.
+- Robolectric: `isIncludeAndroidResources = true`, `robolectric.graphicsMode=NATIVE`, `pixelCopyRenderMode=hardware`, 3 GB heap (`app/build.gradle.kts`).
+- Translation gate: `python3 scripts/check-translations.py` + `scripts/test_check_translations.py`; unit tests run the same check; 2026-12-17 sweep: 54 locale folders, 0 problems, 28 script tests OK.
+- Host tests: `host/test/host.test.mjs` (`node:test`, fake Claude binary); no documented run command or npm script.
+- Personal server tests: `cd server-personal && bun test` (211 pass/47 files on 2026-12-17; temp dirs only); fixtures asserted by `test/fixtures.test.ts`, `test/contracts.test.ts` and Kotlin `ContractFixturesTest`. Chromium/CDP, ffmpeg/Whisper, OCR, OAuth, mail relay, LLM and payment issuer are fake-tested only.
+- CI is only upstream's `.github/workflows/secret-scan.yml` (gitleaks): no build/test/release workflow, coverage gate or linter — "done" means `testDebugUnitTest` green and diff reviewed.
+- Windows baseline: known environment-dependent failures (handoff, machines, swipe, runtime packs; count moves, see `TODO.md`); a new failing class is a regression.
 
 ## 9. Git & contribution rules
 
-- No `CONTRIBUTING.md`; branch `main` is the integration branch (`git branch`).
-- History shows feature/fix/release branches merged through pull requests (`git log`: `Merge pull request #91 from Past-da-king/feat/...`), with area-prefixed subjects such as `Dictation: …` and `Bump to 0.15.76`.
-- No commit hook, PR template or required check is committed.
+- No `CONTRIBUTING.md`; `main` is the integration branch.
+- History: feature/fix/release branches via PRs, area-prefixed subjects (`Dictation: …`, `Bump to 0.15.76`), `feat(server): …`/`test(contracts): …`; no commit hook, PR template or required check committed.
 
 ## 10. Architectural decisions
 
-- `targetSdk = 28` on purpose, to keep the Termux-style route for downloaded runtimes; the expired-SDK lint is disabled (`app/build.gradle.kts`).
-- Subscription runtimes are downloaded on first use instead of shipped in the APK (`app/build.gradle.kts` comment, `runtime/RuntimePacks.kt`).
-- Release signing is guarded and key rotation is a documented one-time procedure — `docs/signing-and-key-rotation.md`.
-- Wake word uses sherpa-onnx keyword spotting (on-device, any phrase, Apache-2.0) — `docs/wake-word.md`.
-- The watch holds no credentials and relays everything to the phone — `docs/wear.md`; remote pairing likewise uses the project's own pinned encrypted link, with no relay or account (`README.md`, `remote/`).
-- Commands that change a machine ask first unless the user opts out (`README.md`, `machines/`).
-- Geofenced places depend on Play Services with no fallback: a phone without it shows "Unavailable" (`docs/places.md`, decision 15).
-- Dictation sends the whole take's refined text rather than the live caption — `docs/dictation-whole-audio.md`.
-- The brain stays on the phone (spec decision D2): the family/house household server (`server/`) and the personal VPS (`server-personal/`) are proposals in `docs/specs/` — Bun + TypeScript + SQLite — and neither directory exists yet.
+- `targetSdk = 28` on purpose (Termux route for downloaded runtimes); expired-SDK lint disabled (`app/build.gradle.kts`).
+- Subscription runtimes download on first use (`runtime/RuntimePacks.kt`), not shipped in APK.
+- Release signing guarded; key rotation documented (`docs/signing-and-key-rotation.md`).
+- Wake word uses sherpa-onnx keyword spotting on-device (`docs/wake-word.md`).
+- Watch holds no credentials, relays to phone (`docs/wear.md`); remote pairing uses own pinned encrypted link, no relay/account (`remote/`).
+- Commands changing a machine ask first unless user opts out (`machines/`).
+- Geofenced places need Play Services, no fallback ("Unavailable"; `docs/places.md` decision 15).
+- Dictation sends whole take's refined text (`docs/dictation-whole-audio.md`).
+- Phone stays default brain/trust root; server capabilities are optional with local equivalents. Family `server/` stays unbuilt proposal (`docs/specs/`); personal server is `server-personal/` (Bun + TS + SQLite WAL, zero runtime deps).
+- Personal server security: only `agent-server` public (Traefik TLS); `agent-host` internal HMAC-only; default-deny policy, hash-bound single-use approvals, fail-closed auto-review; secrets in `0600` files/env, redacted logs, encrypted backups; vault stores ciphertext/nonce only, never card PAN/CVV; no issuer partner → manual private-form checkout.
 
 ## 11. Traps & do-nots
 
-- Do not raise `targetSdk` or "fix" the expired-SDK lint without reworking the runtime download path.
-- Do not build a release without a signing file: the build throws by design, and a different key breaks every existing install.
-- Do not edit `app/src/main/jniLibs/`, `app/src/main/assets/runtime/node_modules.zip` or `cacert.pem` — generated and git-ignored.
-- Do not add repositories inside module builds: `settings.gradle.kts` sets `FAIL_ON_PROJECT_REPOS`.
-- sherpa-onnx resolves through a custom Ivy repo on GitHub releases, not Maven Central (`settings.gradle.kts`).
-- Do not swap the stripped `sshd-sftp` test jar for the plain one; its service files break Robolectric.
-- Do not add a non-Play-Services fallback for Places: the feature is designed to show "Unavailable" (`docs/places.md`).
-- Do not assume a green test run recorded screenshots: Roborazzi needs `roborazzi.test.record=true` and writes nothing silently otherwise.
-- Robolectric reuses one sandbox classloader per config, so process-wide statics in `system/ForegroundGuard.kt` leak across test classes: calling `stop()` on a service that is not up parks a stop in `stopAsked` and cancels the next real start (`triggers/Reminders.preview` guards with `ForegroundGuard.isUp`).
-- Keep `versionCode`/`versionName` in sync by intent: `app/build.gradle.kts` (currently 186 / 0.15.83) and `wear/build.gradle.kts` (900165 / 0.15.62) are separate.
-- Never add, rename or remove a tool, capability, drawer screen, Settings section or Settings row without updating `agent/AppKnowledge.kt`/`agent/SettingsGuide.kt` and the prompts in the same change; `PromptCoverageTest` and `SettingsGuideTest` fail otherwise, and `docs/features.md` is not bundled in the APK.
-- Do not treat `docs/specs/` as implemented: the family/household, capability and personal-VPS designs are proposals (their own header says "Nada implementado").
-- The phone and watch must keep the same `applicationId` and signing key or the Wearable Data Layer stops pairing.
-- Translation edits must preserve `%1$s`/`%d`, HTML tags and escaped apostrophes, then pass `scripts/check-translations.py`.
-- `PROGRESS-D.md` is a workstream log, not a contract: the remote contract lives in the desktop repo.
-- Live provider tests and the wake-word accuracy run are opt-in through environment variables; they skip rather than fail.
-- The tree is chronically dirty — run `tools/upstream-sync.sh status` before touching upstream, and `snapshot` before merging; `merge` refuses a dirty tree on purpose (`docs/upstream.md`).
-- Never rebase, never force-push, never rewrite `main` when syncing upstream: the merge is the only integration (`docs/upstream.md`).
+- Do not raise `targetSdk` or "fix" expired-SDK lint without reworking the runtime download path.
+- Do not build a release without a signing file: it throws by design; a different key breaks installs.
+- Do not edit `app/src/main/jniLibs/`, `app/src/main/assets/runtime/node_modules.zip` or `cacert.pem` — generated/git-ignored.
+- Do not add repositories in module builds: `settings.gradle.kts` sets `FAIL_ON_PROJECT_REPOS`.
+- sherpa-onnx resolves through a custom Ivy repo on GitHub releases, not Maven Central.
+- Do not swap the stripped `sshd-sftp` test jar for the plain one (service files break Robolectric); no non-Play-Services fallback for Places (`docs/places.md`).
+- Do not assume a green test run recorded screenshots: Roborazzi needs `roborazzi.test.record=true`.
+- Robolectric reuses one classloader per config: `system/ForegroundGuard.kt` statics leak across test classes (`stop()` on a down service parks stop in `stopAsked` and cancels the next real start; `triggers/Reminders.preview` guards with `isUp`).
+- Keep `versionCode`/`versionName` in sync by intent: `app/build.gradle.kts` (186 / 0.15.83) and `wear/build.gradle.kts` (900165 / 0.15.62) are separate.
+- Never add/rename/remove a tool, capability, drawer screen, Settings section or row without updating `AppKnowledge.kt`/`SettingsGuide.kt` and prompts in the same change; `PromptCoverageTest`/`SettingsGuideTest` fail otherwise; `docs/features.md` is not bundled in APK.
+- Do not treat `docs/specs/` or every plan checkbox as implemented: family design is a proposal ("Nada implementado"); personal server exists in `server-personal/`, app trail is uncommitted (`docs/verification-capacidades-2026-12-17.md`).
+- Phone and watch must keep same `applicationId` and signing key or Wearable Data Layer pairing breaks.
+- Translation edits preserve `%1$s`/`%d`, HTML tags and escaped apostrophes, then pass `scripts/check-translations.py`.
+- `PROGRESS-D.md` is a workstream log, not a contract: remote contract lives in the desktop repo.
+- Live provider tests and wake-word accuracy run are opt-in via env vars; they skip rather than fail.
+- Tree is chronically dirty — run `tools/upstream-sync.sh status` before touching upstream and `snapshot` before merging; `merge` refuses a dirty tree (`docs/upstream.md`).
+- Never rebase, force-push or rewrite `main` when syncing upstream: merge is the only integration (`docs/upstream.md`).
+- Server/contracts traps: applied SQL migrations are checksummed — never edit, add next; `bun test` uses temp dirs, never `/data`; `package.json` zero runtime deps (no Playwright/npm); only `agent-server` public; never commit real `.env`/keys; fake-tested providers (Chromium, ffmpeg/Whisper, OCR, OAuth/mail/relay/model/payment) are not live proof.
+- App server traps: server tools register only when `ServerLink.configured` and return `server_not_configured` on stale routes; app data stays in Room, server data server-side (no duplicates); never print tokens/secrets to model/logs/cards/cache; P2 tools stay flagged off until enabled; do not claim app FCM, hybrid location, platform BiometricPrompt, streaming takeover input, meeting audio/share/calendar hooks or rooms compose UI exists; full suite/device/live not re-run.
 
 ## 12. Gaps (searched, not found)
 
-- CI is only upstream's gitleaks scan: `.github/` holds `workflows/secret-scan.yml` and nothing else; no build, test or release workflow (`gitlab-ci.yml`, `Jenkinsfile` searched, none).
-- No linter/formatter tool: searched ktlint, detekt, spotless, checkstyle, pmd, `.editorconfig`, eslint/prettier configs.
-- No `package.json`, lockfile, `Makefile`, `justfile` or `Taskfile`; host commands come from the script's own usage header.
-- No documented host-test command (`host/test/host.test.mjs`, `node:test`); `scripts/test_check_translations.py` likewise has no documented runner.
-- No `CONTRIBUTING.md`, ADR folder or architecture docs beyond `README.md`, `docs/*.md` and `PROGRESS-D.md`.
-- No dependency-update automation (no Dependabot/Renovate config found).
-- No instrumented coverage beyond the single `CrossOriginIsolationDeviceTest`.
-- `docs/index.html` is a static GitHub Pages site; no site build pipeline is committed.
-- No skill was found for the Node host service, the translation checker, or the day features (habits, places, plan); those workflows are plain actions.
-- No `server/` or `server-personal/` directory exists: the family/household and personal-VPS specs are unbuilt (searched the tree for `server*/`).
-- `PromptCoverageTest` and `SettingsGuideTest` exist and are the gates: every `ToolSpec` in source and every tool the runtime registers must be described by `AppKnowledge` or its allowlist, and every Settings row must have a guide note.
+- CI is only upstream's gitleaks scan (`.github/workflows/secret-scan.yml`); no build/test/release workflow (`gitlab-ci.yml`, `Jenkinsfile` searched).
+- No linter/formatter (ktlint, detekt, spotless, checkstyle, pmd, `.editorconfig`, eslint/prettier searched). Root has no `package.json`, lockfile, `Makefile`, `justfile` or `Taskfile`; `server-personal/package.json` has zero runtime deps and scripts `start`, `host`, `backup`, `restore-test`, `test`.
+- No documented host-test command or `scripts/test_check_translations.py` runner.
+- No `CONTRIBUTING.md`, ADR folder or architecture docs beyond `README.md`, `docs/*.md`, `server-personal/README.md`, `contracts/README.md`, `PROGRESS-D.md`.
+- No dependency-update automation; no instrumented coverage beyond `CrossOriginIsolationDeviceTest`; `docs/index.html` is static.
+- No skill for the personal server (Bun), Node host service, translation checker or day features; plain actions.
+- No `server/` directory: family/household design is unbuilt; `server-personal/` exists (F1–F12) but family `server/` stays a boundary not to create.
+- Partial/unimplemented (2026-12-17): P2.1–P2.8 uncommitted (off; P2.7 production runner untested, fake runners tested; P2.8 local adapter only, no WhatsApp/SMS bridge, reconciler retries deliveries; MCP stdio unavailable; webhooks loopback only; no CRM screen); app FCM absent (server FCM exists); hybrid routine `location` absent; vault uses approval card not BiometricPrompt; takeover lacks streaming input UI (`input_stream_unavailable`); meeting lacks audio/share/calendar hooks; rooms lacks compose UI; full suite/device/live/screenshots/M9 not run.
+- `PromptCoverageTest`, `SettingsGuideTest`, `SettingsTruthTest`, `LanguageGuardTest` are gates: every `ToolSpec`/runtime tool must be described by `AppKnowledge` or allowlist, every Settings row needs a guide note.

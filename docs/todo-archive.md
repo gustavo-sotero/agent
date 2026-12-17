@@ -93,3 +93,61 @@
 - [x] **P2 · L — Passo 28, revisão das imagens**: `ScreensTest`/`Screens360Test` (light/dark, 390 dp e 360 dp), `TabletScreensTest`, `screens-openui`/`learned`/`memory` e as capturas do plano (`CalendarShotsTest`, `HomeShotsTest`, `HabitShotsTest`, `ChatWorkingShotsTest`) foram olhados imagem por imagem em 2026-12-14; resumo por tela no laudo-16. O único artefato encontrado foi um aviso de `AppNotice` vazando entre classes de teste (agora `clear()` no `@Before` de `ScreensTest`/`Screens360Test`/`TabletScreensTest`).
 - [x] **Passo 31, fechado pelo R1** — o fallback (linha "Paste image" condicional) está no ar e o atrito está registrado com a causa em `docs/features.md:80`. Reabrir só com aparelho + IME que ofereça colar imagem, e o campo nativo feito contra ele; hoje seria trocar a superfície de toda mensagem por algo que nenhum teste de JVM exercita.
 - [x] **P2 · S — os dois testes que o plano pedia**: o caso "o estado de uma tela sobrevive à recuperação da pilha vazia" foi retirado (uma pilha vazia não tem destino vivo para guardar estado) e substituído por `ShellWiringGuardTest`, que fixa o `NavHost` composto sob o overlay e a recuperação que volta ao chat (passo 23); `FormRotationTest` existe e cobre os cinco formulários com `StateRestorationTester` (passo 26).
+
+## Resíduos do TODO 2026-12-15 — arquivados (2026-12-16)
+
+> Itens que estavam em `TODO.md` e foram entregues nos commits `740402f6`..`0e4c03ce`. Plano: `docs/plans/todo-residues-and-ask-user-2026-12-15.md` (+ handoff). Verificação registrada no handoff: `./gradlew testDebugUnitTest` e `./gradlew assembleDebug` exit 0, `python scripts/test_check_translations.py` 27 testes OK, `python scripts/check-translations.py --quiet` 54 locales e 0 problemas.
+
+### Resíduos da auditoria de UI/UX 2026-12-07 (plano encerrado em 2026-12-14)
+
+> Plano e laudo em `docs/plans/history/`; resíduos de prova/decisão registrada, não requisitos pendentes do plano.
+
+- [x] **Cinco telas sem ramo de falha** (Focus, Lugares, Inbox, Hábitos, Rotinas): `rememberLoaded`/`flowArrived` não capturam exceção; um `Flow` do Room emite ou não emite, e um `Failed` real pediria um envelope de coleta novo nas cinco telas. O plano nomeou erro para calendário (divergência aceita) e Home (feito).
+- [x] **`planState` não é salvável**: a folha do plano fecha na rotação (o dia sobrevive em `planEpochDay`); uma proposta não é `Saveable` sem um `Saver` próprio.
+- [x] **Linha de hábito na agenda abre a lista de Hábitos**, não o hábito — limite declarado pelo próprio plano.
+- [x] **`RemoteAnswerTest`**: além de `claimAnswer`, a verificação final acrescentou o caminho real de `RemoteSession.answer` com RpcClient/MockWebServer; fica como resíduo só o caso de transporte falso para cada variante de conflito.
+- [x] **Allowlist `pt`**: 33 linhas por chave relaxam pt-BR e pt-PT ao mesmo tempo; são valores genuinamente idênticos ao inglês (unidades, plurais, nomes de marca). A checagem estrita de inglês vale só para as duas pastas portuguesas (divergência registrada na passada 8); R7 significa "sem isenção em bloco para pt", não "nenhuma chave pt".
+- [x] **~11 `FilterChip` crus** não declaram o piso de 48 dp explicitamente (o Material 3 aplica o mínimo interativo; o `ChoiceChips` do app declara).
+- [x] **Capturas são artefato de imagem**: `ScreensTest`/`Screens360Test` não têm asserção semântica de layout; a revisão das capturas é humana (feita em 2026-12-14, sem pendência aberta).
+- [x] **Provas de fiação que o Robolectric não sustenta**: `LoadingFirstFrameTest` liga as flags à mão, `HomeDestinationsTest` fornece as lambdas, `ShellTest` navega por conta própria, e `PlanWiringGuardTest`/`DestructiveUndoWiringTest` são guardas de fonte (grep); a fiação de ponta a ponta só um aparelho exercita.
+- [x] **`ChatSearchTest` injeta `olderHidden`** em vez de exercitar a contagem que vem do store (a contagem tem teste em `ChatSearchEscapeTest`, contra Room).
+
+### Resíduos da auditoria de autoconhecimento 2026-12-15
+
+> Laudo somente leitura sobre `AppKnowledge.kt`, `SettingsGuide.kt` e os prompts de chat/voz/chamada. Arquitetura e cobertura de nomes estão de pé; os itens abaixo eram divergências entre o que o app afirmava sobre si e o que o código fazia.
+
+**P0 — resposta errada ou enganosa hoje:**
+
+- [x] **`inbox_mute` contradiz a regra de Settings:** `AgentRuntime.kt:609` dizia que só `work_hours`, `commitment_defaults` e `quiet_hours` mudam configuração, mas `InboxMuteTool` grava `setInboxMuted` (`InboxTools.kt`); `SettingsGuide.kt:96` e `docs/features.md:109` tratam Inbox como UI-only. Alinhar prompt, guia, docs e capacidade.
+- [x] **`settings_status` incompleto e errado em assinatura:** o spec promete "live configuration" (`SettingsStatusTool.kt:22-24`), mas faltavam spoken alerts, morning summary/horário, week start, next-only, voz/TTS, assistente padrão, watch, runtime, auto-task/muted/allowed, automation running/webhook, media apps e estado "stopped" da tela (`Settings.kt:317-441`); em `SUBSCRIPTION` reportava `s.model`/`s.helperModel` em vez de `s.subModel`/`s.subHelperModel` (`SettingsStatusTool.kt:35-36` vs `Settings.kt:319-322`); devolvia rotas mesmo sem API key. Completar ou reduzir a promessa.
+- [x] **`quiet_hours` fora da lista de tools da capacidade `settings`:** `AppKnowledge.kt:50` listava só open_settings/settings_status/work_hours/commitment_defaults, embora o texto (`:51`) e o prompt a incluam; passava pela allowlist (`:99`), não pela capacidade.
+- [x] **Rótulos do guia em inglês vs UI localizada:** `SettingsGuide.kt:3-7` é canônico em inglês e `open_settings` devolve título localizado + detalhes em inglês (`OpenSettingsTool.kt:35-37`); nomes como "API key" não batem com a UI pt-BR. Também não cita a busca de Settings (`Settings.kt:512-520`).
+
+**P1 — cobertura e instrução:**
+
+- [x] **Justificativas da allowlist divergem do prompt real:** `notification_act` (`AppKnowledge.kt:87`) e `receive_file` (`:100`) afirmam que os bullets os nomeiam, mas `AgentRuntime.kt:613/627` não nomeiam; `screen_` (`:105`) diz que o bullet de telas nomeia a feature, mas `AppKnowledge.kt:48` não; `webapp_` (`:117`) só aparece no ramo helper/routine (`AgentRuntime.kt:601`); `play_media`/`media_control` (`:97`) só em voz, apesar de o principal receber mídia (`AgentRuntime.kt:508`); `android_`, `macrodroid_run`, `selfcheck_ping`, `phone_logs`, `app_share` e `app_` não entram no bloco de capacidades. Sincronizar justificativa ou promover a capacidade/bullet.
+- [x] **`open_settings` diz "Opened" para seção condicional ausente:** Routing só existe com API key e Runtime só com assinatura/instalado (`Settings.kt:304-328`); `settingsSectionIndex` devolve `null` (`Settings.kt:895-899`), mas o tool responde sucesso sempre (`OpenSettingsTool.kt:36-37`). Verificar visibilidade antes de responder; ajustar o comentário "takes them to the row" (`OpenSettingsTool.kt:18-20`), que só rola até o cabeçalho.
+- [x] **Lista de telas parcial:** `AppKnowledge.kt:48` omite Chat (`AppUi.kt:128, 282`) e superfícies como Report, Recordings, Mini-apps/project chats e chamada (`AppUi.kt:137-147, 175`). Completar ou declarar a parcialidade.
+- [x] **VOICE/CALL são prosa fixa:** `AppKnowledge.kt:132-139` não deriva das capacidades, apesar do comentário em `:4-5`; `VoiceKnowledgeTest` só confere frases-chave. Gerar a partir das capacidades ou amarrar o teste ao texto delas.
+
+**P2 — guia e testes:**
+
+- [x] **`power-subscription` no guia só cita ChatGPT/Claude** (`SettingsGuide.kt:51`), omitindo OpenCode e Antigravity (`data/Settings.kt`, enum `SubKind`).
+- [x] **Testes garantem cadastro, não verdade:** `PromptCoverageTest`/`SettingsGuideTest`/`AppKnowledgeTest`/`VoiceKnowledgeTest` não confrontam descrições com o código; prefixos `_` da allowlist pulam staleness. Adicionar testes de verdade (settings_status ↔ linhas de Settings, mutadores ↔ regra das três tools, SubKind do guia).
+- [x] **Helpers e rotinas sem mapa:** só `main` recebe `AppKnowledge.block` e `SettingsGuide.block` (`AgentRuntime.kt:604-611`); avaliar um resumo ou garantir que o handoff ao principal cubra dúvidas de Settings/telas.
+
+### Botões de resposta do `ask_user` (relatório 2026-12-15)
+
+> Levantamento somente leitura; nada implementado. Hoje `AskCard` (`ui/openui/AskCard.kt`) só desenha botões sem estado; o runtime ignora o segundo toque via `pending.remove` e mostra `question_no_longer_waiting` (`AgentRuntime.kt:1275-1295`), e o card respondido colapsa num `StatusChip` (`Chat.kt:1711-1727`). Superfícies fora do app (notificação, relógio, computador pareado) só carregam uma opção string.
+
+- [x] **Escolha única com estado de UI**: toque marca a opção (destaque + check) e desabilita as outras na hora; estado de envio durante a gravação; falha reverte e permite tentar de novo; depois de respondida, manter as opções visíveis com a escolhida marcada e as demais desabilitadas (sem colapsar em chip); semântica `selected`/`disabled` para acessibilidade. Atualizar `AskNoTest.aTappedButtonStaysTappable` e os testes de UI.
+- [x] **Múltipla escolha com opção customizada e Enviar**: estender `ask_user`/`meta` com modo single/multiple (padrão single) e flag de custom; card com caixas de seleção, campo "Outra…" e botão Enviar habilitado só com seleção válida (custom vazio não conta); estado enviando/travado e resultado legível para o modelo (`A, B e Outra: …`); representação retrocompatível com `meta.answer` string antigo. Decidir se o `No` injetado por `AskOptions.withNo` continua em múltipla escolha.
+- [x] **Card nativo em vez de OpenUI**: o OpenUI não tem `disabled`, `selected`, checkbox/radio, input nem submit (`OpenUiView.kt:432-485`, `OpenUiLang.kt`); transformar o card de pergunta em composable nativo com estado, mantendo OpenUI para cards genéricos, e fiar todos os call sites (`QuestionCard` em Chat/Home/AssistSheet/LiveSheet/ProjectChat/Voice).
+- [x] **Fallback nas outras superfícies**: notificação hoje tem até 3 ações de toque único (`system/Phone.kt:54-59`), relógio e computador pareado esperam uma string (`wear/WatchRelay.kt:130-135`, `remote/CommandQuestions.kt:19-43`, `RemoteSession.kt:1271-1278`). Para múltipla escolha, abrir o card no celular (ou evoluir protocolo/compatibilidade) e cobrir com testes.
+- [x] **Decisões de produto**: escolha única responde no primeiro toque (recomendado) ou exige Enviar? `No` automático em múltipla escolha? Card respondido fica expandido inclusive no histórico? Múltipla+custom só no celular no início? Limite de opções sobe de 4?
+
+### Follow-ups do upstream (2026-11-29)
+
+- [x] `.gitattributes` com `* text=auto eol=lf` + `git add --renormalize .` único.
+- [x] Workflow semanal `upstream-drift` rodando `tools/upstream-sync.sh status` e abrindo issue quando `behind > 0`.
+- [x] Decidir sobre `tools/hooks/pre-commit` e `.gitleaks.toml` (hoje são só arquivos, sem `core.hooksPath`).

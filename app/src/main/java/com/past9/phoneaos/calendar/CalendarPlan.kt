@@ -21,14 +21,18 @@ sealed interface CalendarEntry {
     data class Habit(val habit: HabitRow, val at: String, val dueAt: Long) : CalendarEntry
 }
 
-/** One day of the grid, with everything that lands on it. */
-data class CalendarCell(val date: LocalDate, val entries: List<CalendarEntry>)
+/** One day of the grid, with everything that lands on it and the part of it a cell previews. */
+data class CalendarCell(val date: LocalDate, val entries: List<CalendarEntry>) {
+    val preview: List<CalendarEntry> get() = entries.take(CalendarPlan.CELL_PREVIEW)
+    val overflow: Int get() = (entries.size - CalendarPlan.CELL_PREVIEW).coerceAtLeast(0)
+}
 
 /**
  * The calendar is a projection of two existing tables, never a third one: task due dates and the habits the day asks
  * for (D29). It is a pure JVM function so it can be read, and tested, without a screen.
  */
 object CalendarPlan {
+    const val CELL_PREVIEW = 3
     private const val MAX_SLOTS = 1_000
 
     /** Always six weeks: a month grid that never changes height as the month does (D34). */
@@ -39,10 +43,11 @@ object CalendarPlan {
         habits: List<HabitRow>,
         now: Long,
         zone: ZoneId,
+        includeHabits: Boolean = false,
     ): List<CalendarCell> {
         val first = month.atDay(1)
         val start = first.minusDays(offset(first.dayOfWeek, weekStart).toLong())
-        return cells(start, 42, tasks, habits, now, zone)
+        return cells(start, 42, tasks, habits, now, zone, includeHabits)
     }
 
     /** A month step keeps the day of month, clamped to the target month's length (31 Jan -> 28 Feb). */
@@ -69,39 +74,21 @@ object CalendarPlan {
         habits: List<HabitRow>,
         now: Long,
         zone: ZoneId,
+        includeHabits: Boolean = false,
     ): List<CalendarCell> {
         val start = anchor.minusDays(offset(anchor.dayOfWeek, weekStart).toLong())
-        return cells(start, 7, tasks, habits, now, zone)
+        return cells(start, 7, tasks, habits, now, zone, includeHabits)
     }
 
-    /**
-     * The day the user picked, then the following days that have something on them, at most [max] entries over at most
-     * [days] days: what the agenda under the month lists, bounded so a frame never has unbounded work.
-     */
-    fun agenda(
-        from: LocalDate,
-        days: Int,
-        weekStart: DayOfWeek,
+    /** Everything that lands on one date, uncapped: the selected-day panel's own list. */
+    fun dayCell(
+        date: LocalDate,
         tasks: List<TaskRow>,
         habits: List<HabitRow>,
         now: Long,
         zone: ZoneId,
-        max: Int = 30,
-    ): List<CalendarCell> {
-        // Business rule 10: the agenda never reaches past two weeks nor past thirty entries, whatever a caller asks for.
-        val all = cells(from, days.coerceIn(1, 14), tasks, habits, now, zone)
-        val shown = ArrayList<CalendarCell>()
-        var left = max.coerceIn(0, 30)
-        if (left == 0) return emptyList()
-        for (cell in all) {
-            if (cell.entries.isEmpty()) continue
-            val take = cell.entries.take(left)
-            shown += cell.copy(entries = take)
-            left -= take.size
-            if (left <= 0) break
-        }
-        return shown
-    }
+        includeHabits: Boolean = false,
+    ): CalendarCell = cells(date, 1, tasks, habits, now, zone, includeHabits).single()
 
     /** Every scheduled moment of [trigger] inside `[from, to)`, at most [MAX_SLOTS]; disabled and untimed ones none. */
     fun routineSlots(trigger: TriggerRow, from: Long, to: Long, zone: ZoneId): List<Long> {
@@ -126,13 +113,14 @@ object CalendarPlan {
         habits: List<HabitRow>,
         now: Long,
         zone: ZoneId,
+        includeHabits: Boolean,
     ): List<CalendarCell> {
         val byDay = HashMap<LocalDate, MutableList<CalendarEntry>>()
         for (task in tasks) {
             val due = task.dueAt ?: continue
             byDay.getOrPut(LocalDate.ofInstant(Instant.ofEpochMilli(due), zone)) { mutableListOf() } += CalendarEntry.Task(task)
         }
-        val liveHabits = habits.filter { it.active }
+        val liveHabits = if (includeHabits) habits.filter { it.active } else emptyList()
         if (liveHabits.isNotEmpty()) {
             for (day in 0 until days) {
                 val date = start.plusDays(day.toLong())

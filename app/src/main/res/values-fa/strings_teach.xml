@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_note_toggle">یادداشت روی عنصر</string>
+    <string name="browser_note_hint">روی یک عنصر در صفحه ضربه بزنید. فیلدهای رمز، کد و پرداخت نادیده گرفته می‌شوند.</string>
+    <string name="browser_note_field">یادداشت شما</string>
+    <string name="browser_note_add_chat">افزودن به گفتگو</string>
+    <string name="browser_note_secret">فیلدهای محرمانه ثبت نمی‌شوند.</string>
+    <string name="browser_teach_start">به من بیاموز</string>
+    <string name="browser_teach_body">صفحه‌ها و عناصری که روی آن‌ها ضربه می‌زنید را به صورت گام‌های متنی ثبت می‌کند. هیچ تصویری از صفحه نگه داشته نمی‌شود. فیلدهای رمز، کد و پرداخت نادیده گرفته می‌شوند. پیش از ذخیره هر چیزی، مهارت را تأیید می‌کنید.</string>
+    <string name="browser_teach_confirm">شروع ضبط</string>
+    <string name="browser_teach_recording">در حال ضبط: %1$d گام</string>
+</resources>

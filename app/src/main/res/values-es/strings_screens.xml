@@ -649,6 +649,7 @@
     <string name="calendar_jump">Jump to a date</string>
     <string name="calendar_go">Go</string>
     <string name="calendar_plan_day">Plan this day</string>
+    <string name="calendar_add_on">Añadir el %1$s</string>
     <string name="approval_recommends">%1$s recommends: %2$s</string>
     <string name="tasks_all_goals">All goals</string>
     <string name="habits_pick_day">Pick at least one day</string>

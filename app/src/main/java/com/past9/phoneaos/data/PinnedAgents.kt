@@ -34,17 +34,22 @@ data class PinnedAgent(
     val lastUsedAt: Long = pinnedAt,
     /** The jobs it has done, newest last ("8 Oct: X signup"). */
     val jobs: List<String> = emptyList(),
+    /** Named team fields, additive with defaults so older pins load unchanged. */
+    val role: String = "", val instructions: String = "", val memoryScope: String = "all", val avatar: String = "", val enabled: Boolean = true,
 ) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("summary", summary).put("goodFor", JSONArray(goodFor)).put("why", why)
         .put("model", model).put("profileId", profileId).put("fromHelper", fromHelper).put("lastHelper", lastHelper).put("session", session ?: JSONObject.NULL)
         .put("pinnedAt", pinnedAt).put("lastUsedAt", lastUsedAt).put("jobs", JSONArray(jobs))
+        .put("role", role).put("instructions", instructions).put("memoryScope", memoryScope).put("avatar", avatar).put("enabled", enabled)
 
     companion object {
         fun from(o: JSONObject) = PinnedAgent(o.optString("id"), o.optString("name"), o.optString("summary"),
             o.optJSONArray("goodFor")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(), o.optString("why"),
             o.optString("model"), o.optString("profileId"), o.optLong("fromHelper"), o.optLong("lastHelper"),
             o.optString("session").takeIf { !o.isNull("session") && it.isNotBlank() }, o.optLong("pinnedAt"), o.optLong("lastUsedAt"),
-            o.optJSONArray("jobs")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty())
+            o.optJSONArray("jobs")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
+            o.optString("role"), o.optString("instructions"), o.optString("memoryScope").ifBlank { "all" },
+            o.optString("avatar"), o.optBoolean("enabled", true))
     }
 }
 
@@ -71,6 +76,7 @@ class PinnedAgentStore(private val dir: File) {
     fun forHelper(helperId: Long): PinnedAgent? = _agents.value.firstOrNull { it.lastHelper == helperId || it.fromHelper == helperId }
 
     @Synchronized fun put(a: PinnedAgent) = save(_agents.value.filter { it.id != a.id } + a)
+    @Synchronized fun setEnabled(id: String, enabled: Boolean) { _agents.value.firstOrNull { it.id == id }?.let { put(it.copy(enabled = enabled)) } }
 
     @Synchronized fun remove(id: String): PinnedAgent? {
         val a = _agents.value.firstOrNull { it.id == id } ?: return null

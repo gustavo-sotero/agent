@@ -61,13 +61,23 @@ object HabitReminders {
                 return@forEach
             }
             val silenced = prefs.getString("silenced_date_${habit.id}", null) == today.toString()
-            val date = if (silenced) today.plusDays(1) else today
-            val mark = if (silenced) null else markFor(db, habit.id, today)
-            val marks = weekMarks(db, habit.id, date, weekStart)
-            val next = HabitSchedule.nextSlot(habit, ZonedDateTime.now(zone), date, mark, quietState, marks, weekStart)
+            val next = nextSlotFor(context, habit, ZonedDateTime.now(zone), quietState)
             debug("arm ${habit.id} at $next${if (silenced) " (silenced today)" else ""}")
             arm(context, habit, next?.toInstant()?.toEpochMilli())
         }
+    }
+
+    /** The next audible slot for one habit under [state], using the same silenced day and quota rules as syncAll. */
+    suspend fun nextSlotFor(context: Context, habit: HabitRow, now: ZonedDateTime, state: QuietState = Wakes.state(context)): ZonedDateTime? {
+        val db = App.graph(context).db
+        val today = now.toLocalDate()
+        val prefs = context.getSharedPreferences("habits", Context.MODE_PRIVATE)
+        val weekStart = App.graph(context).settings.habitWeekStart()
+        val silenced = prefs.getString("silenced_date_${habit.id}", null) == today.toString()
+        val date = if (silenced) today.plusDays(1) else today
+        val mark = if (silenced) null else markFor(db, habit.id, today)
+        val marks = weekMarks(db, habit.id, date, weekStart)
+        return HabitSchedule.nextSlot(habit, now, date, mark, state, marks, weekStart)
     }
 
     suspend fun fire(context: Context, habitId: Long, at: Long) {

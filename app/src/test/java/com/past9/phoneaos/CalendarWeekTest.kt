@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import com.past9.phoneaos.data.TaskRow
@@ -85,6 +86,7 @@ class CalendarWeekTest {
     @Test fun theWeekDrawsSevenDaysAndTheMonthDrawsTheWholeGrid() {
         show()
         rule.onAllNodesWithTag("day-cell").assertCountEquals(42)
+        rule.onNodeWithTag("calendar-habits-toggle").assertIsDisplayed()
         rule.onNodeWithText(s(R.string.calendar_week)).performClick()
         rule.waitForIdle()
         rule.onAllNodesWithTag("day-cell").assertCountEquals(7)
@@ -148,6 +150,8 @@ class CalendarWeekTest {
         rule.waitForIdle()
         val spoken = DateText.longDate(app, day.atStartOfDay(zone).toInstant().toEpochMilli(), zone)
         rule.onNode(hasContentDescription(spoken, substring = true)).assertIsSelected()
+        rule.onNodeWithTag("calendar-page").performScrollToIndex(1)
+        rule.waitForIdle()
         rule.onNodeWithText("Picked").assertIsDisplayed()
     }
 
@@ -166,6 +170,8 @@ class CalendarWeekTest {
         rule.onNodeWithText(s(R.string.calendar_month)).performClick()
         rule.waitForIdle()
         rule.onNode(hasContentDescription(spoken, substring = true)).assertIsSelected()
+        rule.onNodeWithTag("calendar-page").performScrollToIndex(1)
+        rule.waitForIdle()
         rule.onNodeWithText("Kept").assertIsDisplayed()
     }
 }

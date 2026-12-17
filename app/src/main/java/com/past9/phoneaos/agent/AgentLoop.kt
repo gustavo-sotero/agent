@@ -3,11 +3,13 @@ package com.past9.phoneaos.agent
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** Something the agent can do. */
@@ -28,6 +30,12 @@ interface ToolContext {
     /** Ask with the additive multiple/custom flags; old contexts fall back to a single-choice question. */
     suspend fun ask(question: String, options: List<String>, multiple: Boolean, allowCustom: Boolean): String? =
         ask(question, options)
+    /**
+     * Ask for structured form fields (text/secret/date) and return the raw values to the calling tool, never to the
+     * model. Secret values travel only through this in-memory result; only the redacted formatted answer is stored.
+     * Null when nobody can answer (a background run) or the context does not support forms.
+     */
+    suspend fun askFields(question: String, fields: List<AskField>): Map<String, String>? = null
     /** Post a step proposal card in the chat. False when nobody is looking (a background run). */
     suspend fun propose(title: String, steps: List<com.past9.phoneaos.tools.breakdown.ProposedStep>, goalId: Long? = null): Boolean = false
     /** App-stamped inner tool call, independent of the model arguments. */
@@ -41,6 +49,13 @@ interface ToolContext {
     fun notifyBlocking(title: String, body: String) = kotlinx.coroutines.runBlocking { notify(title, body) }
     /** True while a question this turn asked is still on screen; the watchdog must not count that wait. */
     val waitingForUser: Boolean get() = false
+    /** Per-turn staged memory mutations; null means memory tools write straight to their DAO. */
+    val memoryStaging: MemoryStaging? get() = null
+    /** The policy agent target this run acts as ("main", "helper-<id>", "overnight", ...). */
+    val policyTarget: String get() = agentLabel
+    /** Routine id/name when this is a routine run, so routine-scoped pauses and rules match it. */
+    val policyRoutineId: Long? get() = null
+    val policyRoutineName: String? get() = null
 }
 
 sealed interface AgentEvent {
@@ -68,9 +83,12 @@ class AgentLoop(
     private val stallMs: Long = 4 * 60_000,
     private val ceilingMs: Long = 45 * 60_000,
     private val repeatLimit: Int = 6,
+    /** Optional finish check for routines and long turns (>6 tool calls) when configured; never approves tools. */
+    private val finishCheck: FinishCheckHook? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val byName = tools.associateBy { it.spec.name }
+    private class StagedToolContext(private val base: ToolContext, override val memoryStaging: MemoryStaging) : ToolContext by base
 
     suspend fun run(
         system: String,
@@ -82,9 +100,13 @@ class AgentLoop(
         incoming: suspend () -> List<String> = { emptyList() },
     ): String {
         val watchdog = TurnWatchdog(stallMs, ceilingMs, clock).apply { start() }
+        val memoryStage = TurnMemoryStage()
+        val toolCtx = StagedToolContext(ctx, memoryStage)
         var lastText = ""
         var lastCallKey: String? = null
         var sameInARow = 0
+        var toolCallsMade = 0
+        var continuations = 0
         for (step in 1..maxSteps) {
             watchdog.pulse()
             incoming().takeIf { it.isNotEmpty() }?.let { notes ->
@@ -114,7 +136,30 @@ class AgentLoop(
                 onEvent(AgentEvent.Said(reply.text))
             }
             val calls = reply.toolCalls
-            if (calls.isEmpty()) return lastText
+            if (calls.isEmpty()) {
+                // Optional end-of-turn check: at most one bounded continuation, never when paused/waiting.
+                val hook = finishCheck
+                val stepsLeft = maxSteps - step
+                if (hook != null && continuations < 1 && stepsLeft > 0 && !ctx.waitingForUser) {
+                    val verdict = try {
+                        guarded(watchdog, { ctx.waitingForUser }, { "the finish check stopped answering" }, step) {
+                            hook.verdict(FinishCheck.recentSteps(history), toolCallsMade, stepsLeft)
+                        }
+                    } catch (e: TurnStalled) { throw e } catch (e: CancellationException) { throw e } catch (e: Throwable) { null }
+                    val prompt = FinishCheck.continuePrompt(verdict ?: "done", stepsLeft)
+                    if (prompt != null) {
+                        val note = Msg.user(prompt)
+                        history += note; onAppend(note)
+                        continuations++
+                        lastCallKey = null; sameInARow = 0
+                        continue
+                    }
+                }
+                // The turn completed: staged memory mutations now become real. Failed/cancelled turns never get here.
+                withContext(NonCancellable) { memoryStage.commit() }
+                return lastText
+            }
+            toolCallsMade += calls.size
 
             val results = calls.map { call ->
                 val key = call.name + "\u0000" + call.input.toString()
@@ -132,7 +177,7 @@ class AgentLoop(
                         "Send a shorter call: put less in each one (for webapp_save, one or two tools per call and short js bodies, then save again to add more)." to true
                 } else try {
                     guarded(watchdog, { ctx.waitingForUser }, { "a tool stopped answering: ${call.name}" }, step) {
-                        tool.run(call.input, ctx)
+                        tool.run(call.input, toolCtx)
                     } to false
                 } catch (e: TurnStalled) {
                     throw e

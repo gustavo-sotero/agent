@@ -16,6 +16,7 @@ import com.past9.phoneaos.remote.RemoteHub
 import com.past9.phoneaos.tasks.RepeatRule
 import com.past9.phoneaos.tasks.planCompletion
 import com.past9.phoneaos.tools.breakdown.StepPlan
+import com.past9.phoneaos.triggers.QuietState
 import com.past9.phoneaos.triggers.ReminderEscalation
 import org.json.JSONObject
 import java.time.LocalDate
@@ -81,6 +82,7 @@ class TaskAddTool(
     private val skipDuplicates: Boolean = false,
     private val defaultSource: String = "agent",
     private val isLinked: () -> Boolean = { RemoteHub.session.value != null },
+    private val quiet: () -> QuietState = { QuietState.OFF },
 ) : Tool {
     override val spec = ToolSpec("task_add", "Add a task. owner 'user' puts it on the user's own to-do list (things THEY must do, or reminders they asked for); owner 'agent' is a step you will do yourself. Optional goal and due date.",
         schema(listOf("title", "owner"), "title" to str("The task"), "owner" to enumOf("Whose task", "user", "agent"), "notes" to str("Details"), "goal_id" to int("Goal it belongs to"), "due" to str("Due, ISO like 2026-10-06T14:00 or 2026-10-06"),
@@ -148,13 +150,17 @@ class TaskAddTool(
             source = source,
             sourceRef = input.optString("source_ref").trim()))
         ctx.activity((if (owner == "agent") "Planned: " else "Added to your to-dos: ") + input.optString("title"), JSONObject().put("tool", "tasks"))
-        return "Task #$id added" + (repeat.takeIf { it != RepeatRule.None }?.let { " (repeats ${it.encode()})" } ?: "")
+        val notice = if (owner == "user" && reminderIn != ReminderEscalation.OFF && dueAt != null) {
+            quiet().deferralNotice(rule.urgent, java.time.Instant.ofEpochMilli(dueAt).atZone(ZoneId.systemDefault()), "This reminder")
+        } else null
+        return "Task #$id added" + (repeat.takeIf { it != RepeatRule.None }?.let { " (repeats ${it.encode()})" } ?: "") + (notice?.let { "\n$it" } ?: "")
     }
 }
 
 class TaskUpdateTool(
     private val dao: TaskDao,
     private val isLinked: () -> Boolean = { RemoteHub.session.value != null },
+    private val quiet: () -> QuietState = { QuietState.OFF },
 ) : Tool {
     override val spec = ToolSpec("task_update", "Change a task's status (todo, doing, done, blocked), title, notes or due date. Mark your steps doing/done as you go. When blocked, say exactly what would unblock it in 'blocker'. A task that no longer applies is removed with task_delete, not given another status.",
         schema(listOf("id"), "id" to int("Task id"), "status" to enumOf("New status", *STATUSES.toTypedArray()), "title" to str("New title"), "notes" to str("New notes"), "blocker" to str("What is needed to unblock, from whom"),
@@ -236,7 +242,18 @@ class TaskUpdateTool(
         }
         ctx.activity(if (settled.status == "done") "Done: ${t.title}" else "Task ${t.title} → ${settled.status}", JSONObject().put("tool", "tasks"))
         val next = if (plan != null && !isLinked()) plan.next?.dueAt?.let { ", next ${dueText(it)}" }.orEmpty() else ""
-        return "Task #${t.id} is ${settled.status}" + (settled.dueAt?.let { ", due ${dueText(it)}" } ?: "") + next
+        val quietNow = quiet()
+        val notices = buildList {
+            if (settled.owner == "user" && settled.status != "done" && settled.reminder != ReminderEscalation.OFF && settled.dueAt != null) {
+                quietNow.deferralNotice(settled.urgent, java.time.Instant.ofEpochMilli(settled.dueAt).atZone(ZoneId.systemDefault()), "This reminder")?.let(::add)
+            }
+            val nextTask = plan?.next?.takeIf { !isLinked() && it.owner == "user" }
+            if (nextTask != null && nextTask.reminder != ReminderEscalation.OFF && nextTask.dueAt != null) {
+                quietNow.deferralNotice(nextTask.urgent, java.time.Instant.ofEpochMilli(nextTask.dueAt).atZone(ZoneId.systemDefault()), "This reminder")?.let(::add)
+            }
+        }.distinct()
+        return "Task #${t.id} is ${settled.status}" + (settled.dueAt?.let { ", due ${dueText(it)}" } ?: "") + next +
+            notices.joinToString("") { "\n$it" }
     }
 
     companion object { val STATUSES = listOf("todo", "doing", "done", "blocked") }

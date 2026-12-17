@@ -36,7 +36,7 @@ object Watchers {
 
     data class Outcome(val ok: Boolean, val fire: Boolean, val message: String, val state: String, val raw: String, val json: JSONObject? = null)
 
-    suspend fun execute(context: Context, script: String, state: String, extraEnv: Map<String, String> = emptyMap()): Outcome = withContext(Dispatchers.IO) {
+    suspend fun execute(context: Context, script: String, state: String, extraEnv: Map<String, String> = emptyMap(), timeoutSeconds: Int = 90): Outcome = withContext(Dispatchers.IO) {
         val rt = SubscriptionRuntime(context, SubKind.CLAUDE)
         if (!rt.nodeAvailable) {
             runCatching { rt.ensureNode() }
@@ -49,18 +49,23 @@ object Watchers {
             .apply { environment().putAll(rt.env()); environment()["HOME"] = work.path; environment()["WATCH_STATE"] = state.ifBlank { "{}" }; environment().putAll(extraEnv) }.start()
         val out = StringBuilder()
         val reader = Thread { runCatching { p.inputStream.bufferedReader().forEachLine { if (out.length < 20_000) out.appendLine(it) } } }.apply { start() }
-        val finished = p.waitFor(90, TimeUnit.SECONDS)
+        val finished = p.waitFor(timeoutSeconds.toLong(), TimeUnit.SECONDS)
         if (!finished) p.destroyForcibly()
         reader.join(2000); f.delete()
         val text = out.toString().trim()
         val json = text.lineSequence().toList().asReversed().firstNotNullOfOrNull { l -> runCatching { JSONObject(l.trim()) }.getOrNull() }
-        if (!finished || p.exitValue() != 0 || json == null) return@withContext Outcome(false, false, "", state, (if (!finished) "Timed out after 90 s.\n" else "") + text.takeLast(3000))
+        if (!finished || p.exitValue() != 0 || json == null) return@withContext Outcome(false, false, "", state, (if (!finished) "Timed out after $timeoutSeconds s.\n" else "") + text.takeLast(3000))
         Outcome(true, json.optBoolean("fire"), json.optString("message"), json.optJSONObject("state")?.toString() ?: state, text.takeLast(1000), json)
     }
 
-    /** One tick of a watcher. Returns the line shown as "Last:" on the routine. */
-    suspend fun tick(context: Context, t: TriggerRow): String {
+    /** One tick of a watcher. Returns the line shown as "Last:" on the routine. */    suspend fun tick(context: Context, t: TriggerRow): String {
         val g = App.graph(context)
+        val policy = com.past9.phoneaos.policy.PolicyStore(g.settings)
+        if (policy.paused("global") || policy.paused("tool", "watcher") || policy.paused("routine", t.id.toString()) || policy.paused("routine", t.name)) {
+            val line = "Paused: the agent or this watcher is paused."
+            com.past9.phoneaos.system.AgentLog.record(g.db, "policy", t.id, t.name, "kill_switch: $line", "denied", g.app)
+            return line
+        }
         val file = scriptFile(context, t.id)
         if (!file.exists()) {
             val line = context.getString(com.past9.phoneaos.R.string.svc_watch_no_script)

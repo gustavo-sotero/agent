@@ -245,4 +245,20 @@
     <string name="chat_size_mb">%1$.1fMB</string>
     <string name="chat_size_kb">%1$d KB</string>
     <string name="chat_size_b">%1$d B</string>
+
+    <string name="ui_drawer_calendar_sub">Your schedule and plans</string>
+    <string name="ui_drawer_lists_sub">Your checklists</string>
+    <string name="ui_drawer_habits_sub">Daily practices you track</string>
+    <string name="ui_drawer_focus_sub">Timed blocks of work</string>
+    <string name="ui_drawer_places_sub">Saved places and geofences</string>
+    <string name="ui_drawer_people_sub">People you keep up with</string>
+    <string name="ui_drawer_notifications_sub">Alerts from your apps</string>
+    <string name="ui_drawer_approvals_sub">Requests waiting for your yes</string>
+    <string name="ui_drawer_memory_sub">What the agent remembers</string>
+    <string name="ui_drawer_routines_sub">Scheduled agent jobs</string>
+    <string name="ui_drawer_activity_sub">What ran and what changed</string>
+    <string name="ui_drawer_browser_sub">Pages the agent opens</string>
+    <string name="ui_drawer_connections_sub">Connected apps and services</string>
+    <string name="ui_drawer_expand_group">Show %1$s</string>
+    <string name="ui_drawer_collapse_group">Hide %1$s</string>
 </resources>

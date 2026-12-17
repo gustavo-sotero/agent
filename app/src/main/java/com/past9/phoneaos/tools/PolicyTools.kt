@@ -1,0 +1,108 @@
+package com.past9.phoneaos.tools
+
+import com.past9.phoneaos.agent.Tool
+import com.past9.phoneaos.agent.ToolContext
+import com.past9.phoneaos.agent.ToolSpec
+import com.past9.phoneaos.agent.enumOf
+import com.past9.phoneaos.agent.schema
+import com.past9.phoneaos.agent.str
+import com.past9.phoneaos.policy.ApprovalStore
+import com.past9.phoneaos.policy.PolicyDocument
+import com.past9.phoneaos.policy.PolicyGate
+import com.past9.phoneaos.policy.PolicyModel
+import com.past9.phoneaos.policy.PolicyRequest
+import com.past9.phoneaos.policy.PolicyStore
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Reads the app-owned autonomy policy and pause flags. Available offline; never changes anything. */
+class PolicyGetTool(private val store: PolicyStore) : Tool {
+    override val spec = ToolSpec("policy_get", "Read the autonomy policy (allow/ask/deny rules, caps, quiet hours, approval TTL) and which scopes are paused. Local and read-only.",
+        schema(emptyList()))
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String = JSONObject()
+        .put("policy", JSONObject(store.rawJson()))
+        .put("paused", JSONObject().put("global", store.paused("global")))
+        .toString()
+}
+
+/** Validates and writes the autonomy policy after explicit user confirmation; the model can never self-approve. */
+class PolicySetTool(private val store: PolicyStore, private val push: (suspend (PolicyDocument) -> String)? = null) : Tool {
+    override val spec = ToolSpec("policy_set", "Change the autonomy policy (rules with scope, tool, action, decision allow/ask/deny, limits, quiet_hours, approval_ttl_s). Requires the user's explicit approval; a version conflict is reported, never overwritten silently.",
+        schema(listOf("policy"), "policy" to str("Full policy JSON object {version?, rules:[...]}"), "expected_version" to str("Optional expected current version; mismatch returns conflict")))
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val raw = input.optString("policy").ifBlank { return "invalid_input: policy JSON is required." }
+        val expected = input.optString("expected_version").toIntOrNull()
+        val parsed = PolicyModel.parse(raw)
+        if (parsed is PolicyModel.Parsed.Invalid) return "${parsed.code}: ${parsed.message}"
+        val doc = (parsed as PolicyModel.Parsed.Ok).doc
+        if (expected != null && store.document().version != expected) return "conflict: the policy changed; read policy_get and try again."
+        val ok = ctx.ask("APPROVAL|Change autonomy policy|Version ${doc.version} with ${doc.rules.size} rule(s).", listOf("Approve", "Decline"))
+        if (ok != "Approve") return if (ok == null) "approval_required: no interactive answer in a background run; policy unchanged." else "policy_denied: the user declined the policy change."
+        val next = PolicyDocument(doc.version.coerceAtLeast(store.document().version + 1), doc.rules.toList())
+        val saved = store.save(PolicyStore.toJson(next).toString(), expectedVersion = expected)
+        if (saved.isFailure) return saved.exceptionOrNull()?.message ?: "invalid_policy"
+        val pushed = push?.invoke(next)
+        return JSONObject().put("saved", true).put("version", next.version).put("server", pushed ?: "not_configured").toString()
+    }
+}
+
+class ApprovalListTool(private val approvals: ApprovalStore) : Tool {
+    override val spec = ToolSpec("approval_list", "List pending or decided approvals with their exact redacted action. Never returns tokens or secrets.",
+        schema(emptyList(), "state" to enumOf("Filter by state", "pending", "approved", "denied", "expired", "consumed")))
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val state = input.optString("state").takeIf { it.isNotBlank() }
+        val arr = JSONArray()
+        approvals.list(state).forEach { a -> arr.put(JSONObject().put("id", a.id).put("tool", a.tool).put("action", a.action).put("state", a.state).put("expiresAt", a.expiresAt)) }
+        return JSONObject().put("approvals", arr).toString()
+    }
+}
+
+class ApprovalRespondTool(private val approvals: ApprovalStore) : Tool {
+    override val spec = ToolSpec("approval_respond", "Approve or deny one pending approval by id. Needs the user's explicit answer; expired or already-decided approvals never execute.",
+        schema(listOf("id", "decision"), "id" to str("Approval id"), "decision" to enumOf("Decision", "approve", "deny")))
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val id = input.optString("id"); val decision = input.optString("decision")
+        val ok = ctx.ask("APPROVAL|Respond to approval $id|Decision: $decision", listOf("Approve", "Decline"))
+        if (ok != "Approve") return if (ok == null) "approval_required: no interactive answer in a background run." else "The user did not confirm."
+        val r = approvals.respond(id, decision)
+        return r.fold({ JSONObject().put("id", it.id).put("state", it.state).toString() }, { it.message ?: "error" })
+    }
+}
+
+class AgentPauseTool(private val store: PolicyStore) : Tool {
+    override val spec = ToolSpec("agent_pause", "Immediately pause the agent globally, or one scope (agent, routine, tool) by id. Kill switch is checked outside the model; needs user confirmation.",
+        schema(listOf("scope"), "scope" to enumOf("What to pause", "global", "agent", "routine", "tool"), "id" to str("Scope id when not global")))
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val scope = input.optString("scope").ifBlank { "global" }
+        if (scope !in setOf("global", "agent", "routine", "tool")) return "invalid_input: unknown scope."
+        val id = input.optString("id").takeIf { it.isNotBlank() }
+        val ok = ctx.ask("APPROVAL|Pause $scope${id?.let { " $it" } ?: ""}|The agent will stop starting work in this scope.", listOf("Approve", "Decline"))
+        if (ok != "Approve") return if (ok == null) "approval_required: no interactive answer in a background run." else "The user declined."
+        store.pause(scope, id)
+        return JSONObject().put("paused", scope).put("id", id ?: "").toString()
+    }
+}
+
+class AgentResumeTool(private val store: PolicyStore) : Tool {
+    override val spec = ToolSpec("agent_resume", "Resume a paused scope after the user's confirmation; resume is audited.",
+        schema(listOf("scope"), "scope" to enumOf("What to resume", "global", "agent", "routine", "tool"), "id" to str("Scope id when not global")))
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val scope = input.optString("scope").ifBlank { "global" }
+        if (scope !in setOf("global", "agent", "routine", "tool")) return "invalid_input: unknown scope."
+        val id = input.optString("id").takeIf { it.isNotBlank() }
+        val ok = ctx.ask("APPROVAL|Resume $scope${id?.let { " $it" } ?: ""}|The agent may start work in this scope again.", listOf("Approve", "Decline"))
+        if (ok != "Approve") return if (ok == null) "approval_required: no interactive answer in a background run." else "The user declined."
+        store.resume(scope, id)
+        return JSONObject().put("resumed", scope).put("id", id ?: "").toString()
+    }
+}
+
+class ActivityReportTool(private val store: PolicyStore, private val gate: PolicyGate) : Tool {
+    override val spec = ToolSpec("activity_report", "Report the local autonomy state: policy version, paused scopes and a weekly summary (no secrets).",
+        schema(emptyList()))
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val p = PolicyStore.toJson(store.document())
+        return JSONObject().put("policyVersion", p.optInt("version")).put("rules", p.optJSONArray("rules")?.length() ?: 0)
+            .put("paused", store.paused("global")).put("gate", gate.check(PolicyRequest("activity_report", "read", external = false)).decision).toString()
+    }
+}

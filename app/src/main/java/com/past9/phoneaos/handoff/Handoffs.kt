@@ -2,9 +2,12 @@ package com.past9.phoneaos.handoff
 
 import android.content.Context
 import com.past9.phoneaos.App
+import com.past9.phoneaos.agent.Post
+import com.past9.phoneaos.server.CommandPoller
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -29,11 +32,28 @@ object Handoffs {
         loop?.cancel()
         if (!HandoffStore(g.settings).signedIn) return
         loop = g.scope.launch(Dispatchers.IO) {
-            val inbox = inbox(context); var failures = 0
-            while (isActive) {
-                try { inbox.check(waitSec = if (failures == 0) 50 else 0); failures = 0 }
-                catch (e: CancellationException) { throw e }
-                catch (e: Exception) { failures++; delay(minOf(5 * 60_000L, 5_000L * (1L shl minOf(failures, 6)))) }
+            coroutineScope {
+                launch {
+                    val inbox = inbox(context); var failures = 0
+                    while (isActive) {
+                        try { inbox.check(waitSec = if (failures == 0) 50 else 0); failures = 0 }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { failures++; delay(minOf(5 * 60_000L, 5_000L * (1L shl minOf(failures, 6)))) }
+                    }
+                }
+                launch {
+                    val poller = CommandPoller(g.settings) { cmd ->
+                        if (cmd.prompt.isNotBlank()) g.runtime.runBackground("Server command", cmd.prompt, post = Post.NONE)
+                        else if (!cmd.routineId.isNullOrBlank()) g.runtime.runBackground("Routine command", "Run routine ${cmd.routineId}", post = Post.NONE)
+                        else ""
+                    }
+                    var failures = 0
+                    while (isActive) {
+                        try { poller.pollOnce(if (failures == 0) 25 else 0); failures = 0 }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { failures++; delay(minOf(5 * 60_000L, 5_000L * (1L shl minOf(failures, 6)))) }
+                    }
+                }
             }
         }
     }

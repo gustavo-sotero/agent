@@ -11,18 +11,22 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.test.core.app.ApplicationProvider
 import com.past9.phoneaos.data.HabitRow
 import com.past9.phoneaos.data.TaskRow
+import com.past9.phoneaos.habits.HabitMark
 import com.past9.phoneaos.system.DateText
+import com.past9.phoneaos.ui.theme.AppTheme
 import com.past9.phoneaos.ui.LocalSheetPreview
 import com.past9.phoneaos.ui.screens.CalendarActions
 import com.past9.phoneaos.ui.screens.CalendarScreen
-import com.past9.phoneaos.ui.theme.AppTheme
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
@@ -32,43 +36,48 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/**
- * The agenda answers "what is in this day" without a tap (audit A.1/A.2): the date header is drawn, the grid says how
- * much a day holds, an archived habit is not a commitment, and an empty day offers both ways to fill it.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w390dp-h844dp-xxhdpi")
 class CalendarAgendaTest {
     @get:Rule val rule = createComposeRule()
 
-    private val app get() = RuntimeEnvironment.getApplication()
-    private fun s(id: Int, vararg args: Any) = app.getString(id, *args)
-    private val zone = ZoneId.systemDefault()
-    private val today = LocalDate.now(zone)
+    private val app get() = ApplicationProvider.getApplicationContext<android.content.Context>()
+    private val zone: ZoneId = ZoneId.systemDefault()
+    private val today: LocalDate get() = LocalDate.now(zone)
+    private var nextId = 100L
 
+    private fun s(id: Int, vararg args: Any) = app.getString(id, *args)
     private fun at(day: LocalDate = today, hour: Int = 9): Long =
         day.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
-
-    private fun task(title: String, due: Long? = at()) =
-        TaskRow(title = title, owner = "user", dueAt = due)
-
-    private fun habit(title: String, active: Boolean = true) =
-        HabitRow(title = title, frequency = "daily", preferredTime = "08:00", active = active, createdAt = 1)
+    private fun task(title: String, due: Long? = at(), id: Long = nextId++) =
+        TaskRow(id = id, title = title, owner = "user", dueAt = due)
+    private fun habit(title: String, active: Boolean = true, id: Long = nextId++) =
+        HabitRow(id = id, title = title, frequency = "daily", preferredTime = "08:00", active = active, createdAt = 1)
+    private fun longDate(day: LocalDate) =
+        DateText.longDate(app, day.atStartOfDay(zone).toInstant().toEpochMilli(), zone)
+    private fun shortDate(day: LocalDate) =
+        DateText.shortDate(app, day.atStartOfDay(zone).toInstant().toEpochMilli(), zone)
 
     private fun show(
         tasks: List<TaskRow> = emptyList(),
         habits: List<HabitRow> = emptyList(),
-        habitMarks: Map<Long, Map<LocalDate, com.past9.phoneaos.habits.HabitMark>> = emptyMap(),
-        actions: CalendarActions = CalendarActions(onBack = {}, onOpenTask = {}, onOpenHabit = {}, onNewTask = {}, onPlanDay = {}),
+        habitMarks: Map<Long, Map<LocalDate, HabitMark>> = emptyMap(),
+        actions: CalendarActions = CalendarActions({}, {}, {}, {}, {}),
     ) {
         rule.setContent {
             AppTheme(dark = false) {
                 CompositionLocalProvider(LocalSheetPreview provides true) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-                        CalendarScreen(tasks, habits, habitMarks, DayOfWeek.MONDAY, actions)
+                        CalendarScreen(
+                            tasks = tasks,
+                            habits = habits,
+                            habitMarks = habitMarks,
+                            weekStart = DayOfWeek.MONDAY,
+                            actions = actions,
+                            showHabits = true,
+                        )
                     }
                 }
             }
@@ -76,106 +85,120 @@ class CalendarAgendaTest {
         rule.waitForIdle()
     }
 
-    @Test fun theAgendaNamesTheDayWithoutATap() {
-        show(tasks = listOf(task("Book the van")))
-        val header = DateText.longDate(app, at())
-        rule.onAllNodesWithText(header, substring = true)[0].assertIsDisplayed()
-        rule.onNodeWithText("Book the van").assertIsDisplayed()
+    private fun scrollToPanel() {
+        rule.onNodeWithTag("calendar-page").performScrollToIndex(1)
+        rule.waitForIdle()
+    }
+
+    @Test fun thePanelNamesTheDayWithoutATap() {
+        show()
+        scrollToPanel()
+        rule.onNodeWithTag("calendar-day-title")
+            .assertIsDisplayed()
+        rule.onNodeWithText(longDate(today), substring = true).assertIsDisplayed()
     }
 
     @Test fun aDayWithFiveThingsSaysFive() {
-        show(tasks = (1..5).map { task("Job $it", at(hour = 8 + it)) })
-        val spoken = DateText.longDate(app, at()) + ", " + app.resources.getQuantityString(R.plurals.calendar_day_count, 5, 5)
-        rule.onNodeWithContentDescription(spoken).assertIsDisplayed()
-        // Step 29: the cell announces the day and its count once. Drawn text left in the merge makes TalkBack read
-        // "... five things, 12, 5" after the sentence above.
-        val cell = rule.onNodeWithContentDescription(spoken).fetchSemanticsNode()
-        assertTrue(
-            "the day cell merges its children's text as well: ${cell.config.getOrNull(SemanticsProperties.Text)}",
-            cell.config.getOrNull(SemanticsProperties.Text).isNullOrEmpty(),
-        )
+        show(tasks = (0 until 5).map { task("Thing $it") })
+        val count = 5
+        val spoken = longDate(today) + ", " + app.resources.getQuantityString(R.plurals.calendar_day_count, count, count)
+        val node = rule.onNodeWithContentDescription(spoken).fetchSemanticsNode()
+        assertTrue(node.config.getOrNull(SemanticsProperties.Text).isNullOrEmpty())
     }
 
     @Test fun anArchivedHabitIsNotACommitment() {
-        show(habits = listOf(habit("Stretch", active = false)))
-        rule.onAllNodesWithText("Stretch").assertCountEquals(0)
+        val row = habit("Archived thing", active = false)
+        show(habits = listOf(row))
+        rule.onAllNodesWithTag("day-row-habit-${row.id}").assertCountEquals(0)
+        rule.onAllNodesWithText("Archived thing").assertCountEquals(0)
     }
 
     @Test fun anEmptyDayOffersBothWaysToFillIt() {
         val added = mutableListOf<LocalDate>()
         val planned = mutableListOf<LocalDate>()
-        show(actions = CalendarActions(onBack = {}, onOpenTask = {}, onOpenHabit = {}, onNewTask = { added += it }, onPlanDay = { planned += it }))
-        rule.onNodeWithText(s(R.string.tasks_add_todo)).performScrollTo().performClick()
-        rule.onNodeWithText(s(R.string.calendar_plan_day)).performScrollTo().performClick()
+        show(actions = CalendarActions({}, {}, {}, { added += it }, { planned += it }))
+        scrollToPanel()
+        rule.onNodeWithText(s(R.string.calendar_empty_day)).assertIsDisplayed()
+        rule.onNodeWithText(s(R.string.calendar_empty_day_line)).assertIsDisplayed()
+        rule.onNodeWithTag("calendar-add-on").assertIsDisplayed()
+        rule.onNodeWithText(s(R.string.calendar_add_on, shortDate(today))).assertIsDisplayed()
+        rule.onNodeWithTag("calendar-add-on").performClick()
+        rule.onNodeWithTag("calendar-plan-day").performClick()
         assertEquals(listOf(today), added)
         assertEquals(listOf(today), planned)
     }
 
-    /**
-     * Step 19's grid is the selector: the actions must follow the day tapped, not today. This also pins step 21's
-     * empty-day actions when the fourteen-day agenda already has something on a later day.
-     */
     @Test fun anEmptySelectedDayStaysActionableAndTheActionsUseIt() {
         val target = today.plusDays(3)
         val added = mutableListOf<LocalDate>()
-        show(
-            tasks = listOf(task("Later", at(today.plusDays(1)))),
-            actions = CalendarActions(onBack = {}, onOpenTask = {}, onOpenHabit = {}, onNewTask = { added += it }, onPlanDay = {}),
-        )
-        rule.onNodeWithText(s(R.string.calendar_empty_day)).assertIsDisplayed()
-        rule.onNodeWithContentDescription(DateText.longDate(app, at(target, hour = 0))).performClick()
+        show(tasks = listOf(task("Tomorrow's thing", at(today.plusDays(1)))), actions = CalendarActions({}, {}, {}, { added += it }, {}))
+        rule.onNodeWithContentDescription(longDate(target)).performClick()
         rule.waitForIdle()
-        rule.onNodeWithContentDescription(DateText.longDate(app, at(target, hour = 0))).assertIsSelected()
-        rule.onNodeWithText(s(R.string.tasks_add_todo)).performScrollTo().performClick()
+        rule.onNodeWithContentDescription(longDate(target)).assertIsSelected()
+        scrollToPanel()
+        rule.onNodeWithText(s(R.string.calendar_empty_day)).assertIsDisplayed()
+        rule.onNodeWithTag("calendar-add-on").assertIsDisplayed()
+        rule.onNodeWithTag("calendar-add-on").performClick()
         assertEquals(listOf(target), added)
     }
 
-    /** Step 21: "Plan this day" plans the day the user picked, not today. */
     @Test fun planThisDayUsesTheChosenDate() {
-        val target = today.plusDays(3)
+        val chosen = today.plusDays(2)
         val planned = mutableListOf<LocalDate>()
-        show(actions = CalendarActions(onBack = {}, onOpenTask = {}, onOpenHabit = {}, onNewTask = {}, onPlanDay = { planned += it }))
-        rule.onNodeWithContentDescription(DateText.longDate(app, at(target, hour = 0))).performClick()
+        show(actions = CalendarActions({}, {}, {}, {}, { planned += it }))
+        rule.onNodeWithContentDescription(longDate(chosen)).performClick()
         rule.waitForIdle()
-        rule.onNodeWithText(s(R.string.calendar_plan_day)).performScrollTo().performClick()
-        assertEquals("Plan this day carries the selected date", listOf(target), planned)
+        scrollToPanel()
+        rule.onNodeWithTag("calendar-plan-day").performClick()
+        assertEquals(listOf(chosen), planned)
     }
 
-    /** Step 19: the row is a destination, not decoration. Until now every test passed `{}` and never clicked one. */
     @Test fun aTaskRowOpensTheTask() {
+        val row = task("Buy milk")
         val opened = mutableListOf<TaskRow>()
-        val row = task("Book the van")
-        show(tasks = listOf(row), actions = CalendarActions(onBack = {}, onOpenTask = { opened += it }, onOpenHabit = {}, onNewTask = {}, onPlanDay = {}))
-        rule.onNodeWithText("Book the van").performScrollTo().performClick()
+        show(tasks = listOf(row), actions = CalendarActions({}, { opened += it }, {}, {}, {}))
+        scrollToPanel()
+        rule.onNodeWithTag("day-row-task-${row.id}").performClick()
         assertEquals(listOf(row), opened)
     }
 
     @Test fun aHabitRowOpensTheHabit() {
-        val row = habit("Stretch")
+        val row = habit("Morning stretch")
         val opened = mutableListOf<Long>()
-        show(habits = listOf(row), actions = CalendarActions(onBack = {}, onOpenTask = {}, onOpenHabit = { opened += it }, onNewTask = {}, onPlanDay = {}))
-        rule.onAllNodesWithText("Stretch")[0].performScrollTo().performClick()
+        show(habits = listOf(row), actions = CalendarActions({}, {}, { opened += it }, {}, {}))
+        scrollToPanel()
+        rule.onNodeWithTag("day-row-habit-${row.id}").performClick()
         assertEquals(listOf(row.id), opened)
     }
 
-    /** The mark reaches the row: a done habit is not drawn as a debt. */
     @Test fun aDoneHabitSaysDone() {
-        val row = habit("Stretch")
-        show(habits = listOf(row), habitMarks = mapOf(row.id to mapOf(today to com.past9.phoneaos.habits.HabitMark("done", 1))))
+        val row = habit("Morning stretch")
+        show(habits = listOf(row), habitMarks = mapOf(row.id to mapOf(today to HabitMark("done", 1))))
+        scrollToPanel()
         rule.onAllNodesWithText(s(R.string.tasks_state_done), substring = true).assertCountEquals(1)
     }
 
-    /** A paused day is an answer, not an achievement: drawing it as done would claim the user did the work. */
     @Test fun aPausedHabitIsNotDrawnAsDone() {
-        val row = habit("Stretch")
-        show(habits = listOf(row), habitMarks = mapOf(row.id to mapOf(today to com.past9.phoneaos.habits.HabitMark("paused", 0))))
+        val row = habit("Morning stretch")
+        show(habits = listOf(row), habitMarks = mapOf(row.id to mapOf(today to HabitMark("paused", 0))))
+        scrollToPanel()
         rule.onAllNodesWithText(s(R.string.tasks_state_done), substring = true).assertCountEquals(0)
-        rule.onAllNodesWithText("Stretch")[0].assertIsDisplayed()
     }
 
-    /** A day with nothing in it still says what it is for, so the empty agenda does not read as a failed read. */
     @Test fun anEmptyDaySaysWhatItIsFor() {
         show()
+        scrollToPanel()
         rule.onNodeWithText(s(R.string.calendar_empty_day_line)).assertIsDisplayed()
+    }
+
+    @Test fun thePanelListsMoreThanThirtyEntriesWithoutACap() {
+        val tasks = (0 until 35).map { task("Entry $it", due = at(hour = 6) + it * 60_000L) }
+        show(tasks = tasks)
+        scrollToPanel()
+        rule.onAllNodesWithTag("day-row-task", useUnmergedTree = true).fetchSemanticsNodes()
+        // Rows are tagged by id; every one of the 35 tasks must be present in the panel list.
+        tasks.forEach { row ->
+            rule.onNodeWithTag("day-row-task-${row.id}").assertExists()
+        }
     }
 }

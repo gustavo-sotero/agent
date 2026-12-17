@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_secret_hidden">Secret provided (hidden)</string>
+    <string name="ask_date_hint">YYYY-MM-DD</string>
+    <string name="routine_flow_summary">Flow: %1$s</string>
+</resources>

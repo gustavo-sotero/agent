@@ -4,6 +4,7 @@ import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 /**
  * Proactive wakes. There is NO fixed heartbeat: the app only wakes for a reason it was given.
@@ -55,6 +56,10 @@ enum class QuietMode {
     URGENT, ALL;
 
     val wire: String get() = name.lowercase()
+    val label: String get() = when (this) {
+        URGENT -> "Let urgent through"
+        ALL -> "Silence everything, including urgent"
+    }
 
     companion object {
         fun parse(raw: String?): QuietMode = when (raw?.trim()?.lowercase()) {
@@ -75,6 +80,30 @@ data class QuietState(
 
     fun deferredAt(urgent: Boolean, at: ZonedDateTime): ZonedDateTime =
         if (allows(urgent, at)) at else hours.nextLoud(at)
+
+    fun promptLine(now: ZonedDateTime): String {
+        if (hours.start == hours.end) return "Quiet hours: off (no quiet window)."
+        val head = "Quiet hours: $hours (${mode.label})."
+        if (!hours.isQuiet(now)) return "$head Now is outside quiet hours; the quiet window is $hours."
+        val end = hours.nextLoud(now)
+        val endText = end.format(HM) + if (end.toLocalDate() != now.toLocalDate()) " tomorrow" else ""
+        return when (mode) {
+            QuietMode.URGENT -> "$head Now is inside quiet hours: urgent items go out; non-urgent reminders, wakes and habits wait until $endText."
+            QuietMode.ALL -> "$head Now is inside quiet hours: all reminders, wakes and habits, including urgent ones, wait until $endText."
+        }
+    }
+
+    fun deferralNotice(urgent: Boolean, requested: ZonedDateTime, subject: String): String? {
+        if (allows(urgent, requested)) return null
+        val until = deferredAt(urgent, requested).format(DATE_TIME)
+        return "$subject will wait until $until: quiet hours $hours are active and the mode is ${mode.label}."
+    }
+
+    companion object {
+        val OFF = QuietState(QuietHours(LocalTime.MIDNIGHT, LocalTime.MIDNIGHT), QuietMode.URGENT)
+        private val HM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+        private val DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+    }
 }
 
 /** How a wake decides, in code, whether the AI is needed. */
@@ -344,14 +373,20 @@ object WakePlan {
         .filter { it.lowercase() !in setOf("meeting", "call", "sync", "with", "weekly", "daily", "catch", "review") }.take(4)
 
     private fun hm(ms: Long) = Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withSecond(0).withNano(0).toString()
+    private fun whenText(ms: Long, zone: java.time.ZoneId): String =
+        Instant.ofEpochMilli(ms).atZone(zone).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
 
     /** The one prompt for every wake that found something. */
-    fun prompt(found: List<Pair<Wake, String>>): String = buildString {
+    fun prompt(found: List<Pair<Wake, String>>, state: QuietState, now: ZonedDateTime): String = buildString {
         appendLine("You were woken because ${if (found.size == 1) "this needs" else "these need"} attention. Each has the reason it was scheduled, what the check found, and the job.")
         found.forEachIndexed { i, (w, detail) ->
             appendLine(); appendLine("${i + 1}. Reason: ${w.reason}")
             if (detail.isNotBlank()) appendLine("   Found: ${detail.take(1200)}")
             appendLine("   Job: ${w.job}")
+            val effective = effectiveAt(w, state, now.zone)
+            if (effective > w.at) {
+                appendLine("- Deferred by quiet hours: requested ${whenText(w.at, now.zone)}; held until ${whenText(effective, now.zone)} (${state.mode.label}).")
+            }
         }
         appendLine()
         appendLine("Do the jobs. Then decide what needs following up and when, and schedule each with wake_schedule (a reason, a time, a job, and the cheapest check that tells whether it is worth waking you). Merge with wakes already scheduled (wake_list) instead of adding near-duplicates.")
@@ -435,7 +470,7 @@ class WakeEngine(
             val title = found.joinToString(", ") { it.first.reason }.take(80)
             calls++
             // The agent's reply is posted by the runtime (or not, when it says QUIET).
-            val ok = runCatching { agent.run(title, WakePlan.prompt(found)) }.isSuccess
+            val ok = runCatching { agent.run(title, WakePlan.prompt(found, q, now)) }.isSuccess
             if (ok) found.forEach { finish(it.first) }
             else found.forEach { (w, _) ->
                 // The AI couldn't be reached (no network, no key): ask again in 15 minutes, three times at most, then let it go.

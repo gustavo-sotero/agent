@@ -22,3 +22,7 @@ directory is passed as the `contractsDir` Gradle test system property (falling b
   `receipt.json`, `obligation.json`, `meeting_summary.json`, `room_summary.json`,
   `browser_session_summary.json`, `vault_fill_grant.json`, `oauth_callback.json`,
   `mcp_tools_list.json`, `mcp_call.json`, `activity_report.json`
+
+## Validacao dos fixtures (Sessao 2)
+- `ContractFixturesTest` (Kotlin) valida versao positiva dos 28 fixtures e shapes-chave: browser fill fields/submit, browser script passos/stopOnError, policy rules/version, approval decision object/action_hash, webhook headers/deliveryId/body, vault fill grant bindings/TTL<=120, mcp tools/call, browser session status, web search results, watcher fire/message/state, handoff payload.
+- Bun cobre os mesmos fixtures em `test/fixtures.test.ts` e `test/contracts.test.ts`; alteracoes de contrato devem atualizar fixture + ambos os lados.

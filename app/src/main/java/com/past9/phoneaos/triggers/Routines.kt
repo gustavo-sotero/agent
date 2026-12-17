@@ -265,6 +265,33 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         if (t.kind == Wakes.KIND && !inputData.getBoolean("manual", false)) return Result.success() // fired by Wakes, never here
         val manual = inputData.getBoolean("manual", false) && inputData.getString("context").isNullOrEmpty()
         if (!t.enabled && !inputData.getBoolean("manual", false)) return Result.success()
+        // Kill switch and routine pause are checked before any predicate, flow, script or model call.
+        val policy = com.past9.phoneaos.policy.PolicyStore(g.settings)
+        val pausedWhy = when {
+            policy.paused("global") -> "The agent is paused."
+            policy.paused("routine", t.id.toString()) || policy.paused("routine", t.name) -> "That routine is paused."
+            else -> null
+        }
+        if (pausedWhy != null) {
+            val line = "Paused: $pausedWhy"
+            payload = line
+            g.db.triggers().get(id)?.let { g.db.triggers().upsert(it.copy(lastRunAt = System.currentTimeMillis(), lastResult = line)) }
+            com.past9.phoneaos.system.AgentLog.record(g.db, "policy", t.id, t.name, "kill_switch: $pausedWhy", "denied", g.app)
+            if (t.kind in setOf("daily", "weekly", "interval", "email", Watchers.KIND, com.past9.phoneaos.cards.CardScripts.KIND, Overnight.KIND) && !manual)
+                g.db.triggers().get(id)?.let { Routines.schedule(applicationContext, it) }
+            if (t.kind == "at" && !manual) g.db.triggers().upsert(t.copy(enabled = false))
+            return Result.success()
+        }
+
+        // A routine assigned to the personal server runs there; without a linked server it falls back to this phone.
+        if (!manual && t.location == "server" && com.past9.phoneaos.server.ServerLink(g.settings).configured) {
+            val line = "Runs on the personal server; skipped on this phone."
+            payload = line
+            if (t.kind in setOf("daily", "weekly", "interval")) g.db.triggers().get(id)?.let { Routines.schedule(applicationContext, it) }
+            if (t.kind == "at") g.db.triggers().get(id)?.let { g.db.triggers().upsert(it.copy(enabled = false)) }
+            com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, line, "skipped", g.app)
+            return Result.success()
+        }
 
         if (t.kind == com.past9.phoneaos.cards.CardScripts.KIND) {
             val ok = runCatching { com.past9.phoneaos.cards.CardScripts.tick(applicationContext, t) }
@@ -303,7 +330,9 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             if (verdict == RunLedger.Verdict.RERUN) lateNote = "(The app was closed partway through the last attempt at this, so some of it may already be done. Check before you redo anything.)\n"
             if (System.currentTimeMillis() - slot > 10 * 60_000) lateNote += "(This was due at ${java.time.Instant.ofEpochMilli(slot).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withSecond(0).withNano(0)} and runs late because the phone or app was off then. Run it once; don't repeat missed days.)\n"
         }
-        var prompt = inputData.getString("context").orEmpty() + lateNote + t.prompt
+        val flowPrefix0 = inputData.getString("context").orEmpty() + lateNote
+        var flowPrefix = flowPrefix0
+        var prompt = flowPrefix0 + t.prompt
         var cursor = t.cursor
         if (t.kind == "email" && !manual) {
             // Event trigger: only run when a NEW email matches the search.
@@ -331,10 +360,126 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 return Result.success()
             }
             cursor = newest
-            prompt = "A new email matched \"${t.spec}\" (message id $newest). Read it with your Gmail tools, then: ${t.prompt}"
+            flowPrefix = "A new email matched \"${t.spec}\" (message id $newest). Read it with your Gmail tools, then: "
+            prompt = flowPrefix + t.prompt
         }
 
-        val out = runCatching { g.runtime.runBackground(t.name, prompt, routine = t) }.getOrElse { e ->
+        // Pre-check predicate (automatic runs only): wakeAgent:false skips the model silently; errors fail open.
+        if (!manual && t.predicate.isNotBlank()) {
+            val invalid = com.past9.phoneaos.agent.RoutinePredicate.validateScript(t.predicate)
+            if (invalid != null) {
+                com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, "Predicate refused (failed open): $invalid", "failed", g.app)
+            } else {
+                val pre = Watchers.execute(applicationContext, t.predicate, "{}", timeoutSeconds = com.past9.phoneaos.agent.RoutinePredicate.TIMEOUT_SECONDS)
+                when (val d = com.past9.phoneaos.agent.RoutinePredicate.decide(pre.ok, pre.json?.toString(), pre.raw.take(200))) {
+                    is com.past9.phoneaos.agent.RoutinePredicate.Decision.Skip -> {
+                        val line = "Skipped by predicate" + (if (d.reason.isNotBlank()) ": ${d.reason}" else ".")
+                        g.db.triggers().get(id)?.let { g.db.triggers().upsert(it.copy(lastRunAt = System.currentTimeMillis(), lastResult = line, cursor = cursor)) }
+                        com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, line, "skipped", g.app)
+                        if (timedRun) RunLedger.done(store, id, slot)
+                        if ((t.kind == "daily" || t.kind == "weekly") && !manual) g.db.triggers().get(id)?.let { Routines.schedule(applicationContext, it) }
+                        payload = line
+                        return Result.success()
+                    }
+                    is com.past9.phoneaos.agent.RoutinePredicate.Decision.WakeOnError ->
+                        com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, "Predicate failed open: ${d.why}", "info", g.app)
+                    else -> Unit
+                }
+            }
+        }
+        // Loop guard: a self-caused run within 1 hour, or more than 3 automatic runs in 10 minutes
+        // of this routine, is a loop; skip, record it and keep the routine scheduled.
+        if (!manual) {
+            val guardPrefs = applicationContext.getSharedPreferences("routine_loop_guard_$id", Context.MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            val runs = guardPrefs.getString("runs", "").orEmpty().split(",").mapNotNull { raw ->
+                val parts = raw.trim().split(":")
+                val at = parts.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
+                com.past9.phoneaos.agent.LoopGuard.Run(at, parts.getOrNull(1) == "1")
+            }
+            val selfCaused = inputData.getBoolean("selfCaused", false) ||
+                inputData.getString("context").orEmpty().contains("self", ignoreCase = true)
+            if (com.past9.phoneaos.agent.LoopGuard.shouldSuppress(runs, now, selfCaused)) {
+                val line = "Suppressed by loop guard (self-caused or more than 3 runs in 10 minutes)."
+                g.db.triggers().get(id)?.let { g.db.triggers().upsert(it.copy(lastRunAt = now, lastResult = line)) }
+                com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, line, "skipped", g.app)
+                if (timedRun) RunLedger.done(store, id, slot)
+                if ((t.kind == "daily" || t.kind == "weekly") && !manual) g.db.triggers().get(id)?.let { Routines.schedule(applicationContext, it) }
+                payload = line
+                return Result.success()
+            }
+            val encoded = (runs + com.past9.phoneaos.agent.LoopGuard.Run(now, selfCaused))
+                .joinToString(",") { "${it.at}:${if (it.selfCaused) 1 else 0}" }
+            guardPrefs.edit().putString("runs", encoded).apply()
+        }
+
+        // Manual runs are always loud; only automatic runs may end quietly on the exact marker.
+        val silentIf: ((String) -> Boolean)? = if (manual) null else com.past9.phoneaos.agent.SilentMarker::isSilent
+
+        // P2.6 routine flow: run the chain in order, passing {{output}} to the next step. Predicate, loop guard and
+        // slot ledger above already ran once for the whole flow. The field is ignored while the feature flag is off.
+        val flow = if (g.settings.routineFlowsEnabled()) RoutineFlow.parse(t.flowJson) else RoutineFlow.Parsed.Empty
+        if (flow is RoutineFlow.Parsed.Ok) {
+            var failureNotified = false
+            var intermediateSilent: String? = null
+            val run = RoutineFlow.execute(
+                rawFlow = t.flowJson,
+                lookup = { rid -> g.db.triggers().get(rid)?.prompt },
+                runStep = { index, stepPrompt ->
+                    val fullPrompt = if (index == 0 && flowPrefix.isNotBlank()) flowPrefix + stepPrompt else stepPrompt
+                    val isLast = index == flow.steps.lastIndex
+                    var stepError: String? = null
+                    val out = g.runtime.runBackground(
+                        t.name, fullPrompt,
+                        silentIf = if (isLast) silentIf else null,
+                        routine = t,
+                        post = if (isLast) com.past9.phoneaos.agent.Post.CHAT_AND_NOTIFY else com.past9.phoneaos.agent.Post.NONE,
+                        notifyFailure = true,
+                        onError = { err -> stepError = err; failureNotified = true },
+                    )
+                    val err = stepError
+                    if (err != null) RoutineFlow.StepResult(failure = err)
+                    else if (!manual && com.past9.phoneaos.agent.SilentMarker.isSilent(out)) {
+                        if (!isLast) intermediateSilent = out
+                        RoutineFlow.StepResult(output = out, silent = true)
+                    } else RoutineFlow.StepResult(output = out)
+                },
+                onStepResult = { index, res ->
+                    val row = g.db.triggers().get(id)
+                    if (row != null) {
+                        val text = res.failure ?: res.output
+                        g.db.triggers().upsert(row.copy(lastRunAt = System.currentTimeMillis(), lastResult = text, cursor = cursor))
+                        com.past9.phoneaos.system.AgentLog.record(g.db, "routine", id, "${t.name} · step ${index + 1}/${flow.steps.size}", text.take(300), if (res.failure != null) "failed" else "ok", g.app)
+                    }
+                },
+            )
+            payload = run.output
+            intermediateSilent?.let { quiet ->
+                g.db.chat().insert(com.past9.phoneaos.data.ChatItem(kind = "agent", text = quiet,
+                    meta = JSONObject().put("routine", t.name).put("quiet", true).toString()))
+            }
+            if (!run.ok) {
+                if (!failureNotified) {
+                    val title = applicationContext.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, t.name)
+                    if (com.past9.phoneaos.triggers.Wakes.quietNotice(applicationContext)) g.phone.notify(title, run.output.take(180))
+                }
+                g.db.triggers().get(id)?.let { g.db.triggers().upsert(it.copy(lastRunAt = System.currentTimeMillis(), lastResult = run.output, cursor = cursor,
+                    enabled = if (t.kind == "at" && !manual) false else it.enabled)) }
+                com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, run.output, "failed", g.app)
+                if (timedRun) RunLedger.done(store, id, slot)
+                if ((t.kind == "daily" || t.kind == "weekly") && !manual) g.db.triggers().get(id)?.let { Routines.schedule(applicationContext, it) }
+                return Result.success()
+            }
+            val row = g.db.triggers().get(id) ?: return Result.success()
+            g.db.triggers().upsert(row.copy(lastRunAt = System.currentTimeMillis(), lastResult = run.output, cursor = cursor,
+                enabled = if (t.kind == "at" && !manual) false else row.enabled))
+            com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, run.output, if (lateNote.isBlank()) "ok" else "info", g.app)
+            if (timedRun) RunLedger.done(store, id, slot)
+            if ((t.kind == "daily" || t.kind == "weekly") && !manual) g.db.triggers().get(id)?.let { Routines.schedule(applicationContext, it) }
+            return Result.success()
+        }
+
+        val out = runCatching { g.runtime.runBackground(t.name, prompt, silentIf = silentIf, routine = t) }.getOrElse { e ->
             // The run itself threw: leave a failed line in the feed, then let WorkManager see the failure as before.
             com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, e.message ?: e::class.java.simpleName, "failed", g.app)
             throw e
@@ -342,7 +487,7 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         payload = out
         // Re-read: the row may have been edited while this ran.
         val now = g.db.triggers().get(id) ?: return Result.success()
-        g.db.triggers().upsert(now.copy(lastRunAt = System.currentTimeMillis(), lastResult = out.take(500), cursor = cursor,
+        g.db.triggers().upsert(now.copy(lastRunAt = System.currentTimeMillis(), lastResult = out, cursor = cursor,
             enabled = if (t.kind == "at" && !manual) false else now.enabled))
         com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, out, if (lateNote.isBlank()) "ok" else "info", g.app)
         if (timedRun) RunLedger.done(store, id, slot)

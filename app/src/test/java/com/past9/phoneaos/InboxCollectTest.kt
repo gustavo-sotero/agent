@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.past9.phoneaos.data.InboxItemRow
 import com.past9.phoneaos.data.NotificationRow
 import com.past9.phoneaos.inbox.InboxCollect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -58,6 +59,15 @@ class InboxCollectTest {
         val row = notification("com.bank.muted")
         assertEquals(0, InboxCollect.ingest(ctx, listOf(row)))
         assertEquals(0, db.inbox().count("new"))
+    }
+
+    @Test fun newCountFlowCountsOnlyNewItems() = runBlocking {
+        val now = System.currentTimeMillis()
+        val fresh = InboxItemRow(source = "notification", sourceRef = "fresh-1", title = "Fresh", receivedAt = now, createdAt = now)
+        val done = InboxItemRow(source = "notification", sourceRef = "done-1", title = "Done", state = "done", receivedAt = now, createdAt = now)
+        db.inbox().upsert(fresh)
+        db.inbox().upsert(done)
+        assertEquals(1, db.inbox().newCountFlow().first())
     }
 
     @Test fun anOldItemIsPruned() = runBlocking {

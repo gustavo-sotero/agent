@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_note_toggle">標註元素</string>
+    <string name="browser_note_hint">點擊頁面上的元素。密碼、驗證碼與付款欄位會被略過。</string>
+    <string name="browser_note_field">你的備註</string>
+    <string name="browser_note_add_chat">加入聊天</string>
+    <string name="browser_note_secret">不會擷取敏感欄位。</string>
+    <string name="browser_teach_start">教我</string>
+    <string name="browser_teach_body">把您點擊的頁面與元素記錄為文字步驟。不儲存螢幕圖片。密碼、驗證碼與付款欄位會被略過。儲存前由您批准這項技能。</string>
+    <string name="browser_teach_confirm">開始錄製</string>
+    <string name="browser_teach_recording">錄製中：%1$d 步</string>
+</resources>

@@ -30,12 +30,22 @@ data class PageState(val url: String = "", val title: String = "", val loading: 
  * another app. When the user opens the Browser screen the same WebView is attached to it, so
  * they can watch, or take over for a sign-in or captcha, and hand it back.
  */
-class BrowserEngine(private val context: Context, val profile: String = "Personal") {
-    private val main = Handler(Looper.getMainLooper())
+class BrowserEngine(private val context: Context, val profile: String = "Personal", val owner: String = "main") {    private val main = Handler(Looper.getMainLooper())
     private var web: WebView? = null
     private var pageDone: CompletableDeferred<Unit>? = null
     private val _page = MutableStateFlow(PageState())
     val page: StateFlow<PageState> = _page
+    /** True while this browser page is being driven by an agent scripted flow (used by vault fill approval). */
+    @Volatile var scriptedFlowActive: Boolean = false
+
+    /** True while this browser is a human handoff tab; the consent shim is disabled and stays disabled. */
+    @Volatile var handoffTab: Boolean = false
+        private set
+    private val refStore = RefStore()
+    @Volatile private var consentEnabled: Boolean = true
+    /** JS dialogs are tracked per WebView so a popup's dialog never overwrites the main tab's pending dialog. */
+    private data class DialogSlot(val pending: PendingJsDialog, val answer: (Boolean, String) -> Unit, val token: Int)
+    private val dialogs = java.util.WeakHashMap<WebView, DialogSlot>()
 
     /** What the Browser screen draws: page, history flags, typed error/notice. Published on the main thread. */
     private val _ui = MutableStateFlow(BrowserUiState())
@@ -69,7 +79,39 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
     @Volatile var netOn = false
     private var phoneUa: String? = null
     @Volatile var desktop = false; private set
+    /** Element note mode is user-initiated only; captures go into BrowserUiState.note, never auto-sent. */
+    @Volatile private var noteModeOn = false
+    /** Cheap browser teach-me recorder: text steps only, no DOM dump and no pixels. */
+    private val teach = TeachRecorder.Recorder()
     fun touch() { lastUsed = System.currentTimeMillis() }
+
+    /** JavaScript bridge for the element-note overlay (only accepts captures while note mode is on). */
+    private inner class NoteBridge {
+        @android.webkit.JavascriptInterface fun capture(payload: String) {
+            if (!noteModeOn) return
+            val capture = ElementNote.sanitize(payload)
+            main.post {
+                if (!noteModeOn) return@post
+                noteModeOn = false
+                runCatching { web?.evaluateJavascript(ElementNote.stopJs(), null) }
+                _ui.value = _ui.value.copy(noteMode = false, note = capture, noteRefused = capture == null)
+            }
+        }
+        @android.webkit.JavascriptInterface fun refuse(reason: String) {
+            if (!noteModeOn) return
+            main.post { if (noteModeOn) _ui.value = _ui.value.copy(noteRefused = true) }
+        }
+    }
+
+    /** JavaScript bridge for the teach-me overlay: only text click steps while the user's recording is active. */
+    private inner class TeachBridge {
+        @android.webkit.JavascriptInterface fun click(payload: String) {
+            if (!teach.active) return
+            main.post {
+                if (teach.active && teach.record(payload)) publishUi()
+            }
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     fun create() = main.post {
@@ -162,6 +204,18 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
                 return true
             }
             override fun onCloseWindow(window: WebView) { pop(window) }
+            override fun onJsAlert(view: WebView, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
+                queueDialog(view, "alert", message.orEmpty(), "") { _, _ -> result.confirm() }
+                return true
+            }
+            override fun onJsConfirm(view: WebView, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
+                queueDialog(view, "confirm", message.orEmpty(), "") { ok, _ -> if (ok) result.confirm() else result.cancel() }
+                return true
+            }
+            override fun onJsPrompt(view: WebView, url: String?, message: String?, defaultValue: String?, result: android.webkit.JsPromptResult): Boolean {
+                queueDialog(view, "prompt", message.orEmpty(), defaultValue.orEmpty()) { ok, text -> if (ok) result.confirm(text) else result.cancel() }
+                return true
+            }
             // <input type=file>: the phone's own picker, so uploads work like in Chrome.
             override fun onShowFileChooser(view: WebView, callback: android.webkit.ValueCallback<Array<android.net.Uri>>, params: FileChooserParams): Boolean {
                 pendingUpload?.let { files -> pendingUpload = null; uploadsServed++; callback.onReceiveValue(files.toTypedArray()); return true }
@@ -191,8 +245,21 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         }
         // Web notifications: WebView has none, so give pages one that hands them to the app.
         addJavascriptInterface(WebNotifications(context, profile), "__aosWeb")
+        // Element notes and teach-me overlays are user-initiated; their bridges ignore calls when off.
+        addJavascriptInterface(NoteBridge(), "__aosNote")
+        addJavascriptInterface(TeachBridge(), "__aosTeach")
         if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))
-            runCatching { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, WebNotifications.SHIM, setOf("*")); androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, com.past9.phoneaos.connections.PageJs.NET_SHIM, setOf("*")) }
+            runCatching {
+                androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, WebNotifications.SHIM, setOf("*"))
+                androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, com.past9.phoneaos.connections.PageJs.NET_SHIM, setOf("*"))
+                androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, ElementNote.OVERLAY_JS, setOf("*"))
+                androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, TeachRecorder.OVERLAY_JS, setOf("*"))
+            }
+        val consentOn = runCatching { com.past9.phoneaos.App.graph(context).settings.extra("consent_autodismiss") != "false" }.getOrDefault(true)
+        consentEnabled = consentOn
+        val handoff = isHandoffTab()
+        if (Consent.shouldAutoReject(profile, handoffTab = handoff, enabled = consentOn) && androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))
+            runCatching { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, Consent.SHIM, setOf("*")) }
         // The agent's voice in a WhatsApp Web call: only when the user switched it on, only on that site, and the hooks
         // pass sound through until a call voice is started (browser_call_voice, place_whatsapp_call).
         if (runCatching { com.past9.phoneaos.App.graph(context).settings.callBridgeOn() }.getOrDefault(false)) installCallBridge(this)
@@ -217,8 +284,14 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
                 return true
             }
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                // A pending JS dialog belongs to the page that is navigating away: dismiss it so the tab is not stuck.
+                finishDialog(view, false, "", "navigation")
+                refStore.clear(tabKey(view))
                 if (view === web) { _page.value = PageState(url, view.title ?: "", true); notice = null; lastStatus = null; lastError = null; lastErrorCode = null; navSeq++; publishUi() }
-                if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) { view.evaluateJavascript(WebNotifications.SHIM, null); view.evaluateJavascript(com.past9.phoneaos.connections.PageJs.NET_SHIM, null) }
+                if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                    view.evaluateJavascript(WebNotifications.SHIM, null); view.evaluateJavascript(com.past9.phoneaos.connections.PageJs.NET_SHIM, null)
+                    view.evaluateJavascript(ElementNote.OVERLAY_JS, null); view.evaluateJavascript(TeachRecorder.OVERLAY_JS, null)
+                }
             }
             // While network logging is on, note every request the browser makes (pages, scripts, workers, frames), with its headers.
             override fun shouldInterceptRequest(view: WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? {
@@ -482,6 +555,8 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
     /** The popup closed itself (sign-in done): back to the page that opened it. */
     private fun pop(window: WebView) {
         if (stack.size <= 1 || !stack.remove(window)) return
+        finishDialog(window, false, "", "popup_closed")
+        refStore.clear(tabKey(window))
         container?.removeView(window)
         window.destroy()
         val top = stack.last(); web = top
@@ -494,7 +569,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         v.layout(0, 0, width, height)
     }
 
-    fun destroy() = main.post { runCatching { callBridge?.stop() }; callReply = null; stack.forEach { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }; stack.clear(); web = null; container = null }
+    fun destroy() = main.post { noteModeOn = false; teach.cancel(); runCatching { callBridge?.stop() }; callReply = null; stack.forEach { finishDialog(it, false, "", "destroy"); (it.parent as? ViewGroup)?.removeView(it); it.destroy() }; stack.clear(); web = null; container = null; refStore.clearAll() }
 
     /** For the Browser screen: hand the live WebView to a container, and take it back after. */
     fun attachTo(parent: ViewGroup) {
@@ -522,7 +597,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
     suspend fun goto(url: String): PageState {
         val target = if (url.startsWith("http") || url.startsWith("about:")) url else "https://$url"
         val done = CompletableDeferred<Unit>().also { pageDone = it }
-        onMain<Unit> { w, cb -> w.loadUrl(target); cb(Unit) }
+        onMain<Unit> { w, cb -> finishDialog(w, false, "", "navigation"); w.loadUrl(target); cb(Unit) }
         withTimeoutOrNull(20_000) { done.await() }
         kotlinx.coroutines.delay(600) // let late scripts render
         publishUi()
@@ -530,17 +605,17 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
     }
 
     suspend fun back(): PageState {
-        onMain<Unit> { w, cb -> if (w.canGoBack()) w.goBack(); cb(Unit) }
+        onMain<Unit> { w, cb -> finishDialog(w, false, "", "navigation"); if (w.canGoBack()) w.goBack(); cb(Unit) }
         kotlinx.coroutines.delay(1200); publishUi(); return _page.value
     }
 
     suspend fun forward(): PageState {
-        onMain<Unit> { w, cb -> if (w.canGoForward()) w.goForward(); cb(Unit) }
+        onMain<Unit> { w, cb -> finishDialog(w, false, "", "navigation"); if (w.canGoForward()) w.goForward(); cb(Unit) }
         kotlinx.coroutines.delay(1200); publishUi(); return _page.value
     }
 
     suspend fun reload(): PageState {
-        onMain<Unit> { w, cb -> w.reload(); cb(Unit) }
+        onMain<Unit> { w, cb -> finishDialog(w, false, "", "navigation"); w.reload(); cb(Unit) }
         kotlinx.coroutines.delay(1200); publishUi(); return _page.value
     }
 
@@ -554,7 +629,59 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
             status != null && status >= 400 -> BrowserError(BrowserErrorCode.HTTP, status)
             else -> null
         }
-        _ui.value = BrowserUiState(p, w?.canGoBack() == true, w?.canGoForward() == true, error, noticeOf(notice))
+        val cur = _ui.value
+        _ui.value = BrowserUiState(p, w?.canGoBack() == true, w?.canGoForward() == true, error, noticeOf(notice),
+            noteMode = noteModeOn, note = cur.note, noteRefused = cur.noteRefused,
+            teach = TeachRecorder.UiState(teach.active, teach.steps, teach.indicator))
+    }
+
+    /**
+     * Enter or leave element-note mode. User-initiated only (the browser screen's own button); on a handoff
+     * tab it is equally only the user's tap. Passing [userInitiated] false is refused.
+     */
+    suspend fun setElementNote(on: Boolean, userInitiated: Boolean): Boolean {
+        if (on && !ElementNote.allowed(handoff = false, userInitiated = userInitiated)) return false
+        if (on) {
+            noteModeOn = true
+            _ui.value = _ui.value.copy(noteMode = true, note = null, noteRefused = false)
+            evalRaw(ElementNote.OVERLAY_JS)
+            evalRaw(ElementNote.startJs())
+        } else {
+            noteModeOn = false
+            runCatching { evalRaw(ElementNote.stopJs()) }
+            _ui.value = _ui.value.copy(noteMode = false)
+        }
+        return true
+    }
+
+    /** The user dismissed the captured element without adding a note. */
+    fun clearElementNote() {
+        _ui.value = _ui.value.copy(note = null, noteRefused = false)
+    }
+
+    /** Starts browser teach-me: explicit user action plus consent; the page overlay records text clicks only. */
+    suspend fun startTeach(userInitiated: Boolean, consent: Boolean): Boolean {
+        if (teach.active) return true
+        if (teach.start(userInitiated, consent) != null) return false
+        evalRaw(TeachRecorder.OVERLAY_JS)
+        evalRaw(TeachRecorder.startJs())
+        publishUi()
+        return true
+    }
+
+    /** Stops recording and returns the draft (shown as an approval card by the app); never saves it. */
+    suspend fun stopTeach(): com.past9.phoneaos.screen.TeachDraft? {
+        runCatching { evalRaw(TeachRecorder.stopJs()) }
+        val draft = teach.stop()
+        publishUi()
+        return draft
+    }
+
+    /** Permission loss or leaving the screen: stop cleanly and leave no draft behind. */
+    fun cancelTeach() {
+        teach.permissionLost()
+        runCatching { stack.forEach { w -> w.evaluateJavascript(TeachRecorder.stopJs(), null) } }
+        publishUi()
     }
 
     fun dismissError() {
@@ -612,18 +739,144 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         override suspend fun snapshot() = this@BrowserEngine.snapshot()
     }
 
+    private var lastPageSnapshot: PageSnapshot? = null
+    private var dialogToken = 0
+    private val dialogLock = Any()
+
+    val currentDialog: PendingJsDialog? get() = synchronized(dialogLock) { web?.let { dialogs[it]?.pending } }
+
+    private fun tabKey(view: WebView? = web): String = "tab-" + System.identityHashCode(view)
+
+    private fun currentUrl(): String = _page.value.url.ifBlank { web?.url.orEmpty() }
+
+    private fun isHandoffTab(): Boolean =
+        handoffTab || com.past9.phoneaos.browser.BrowserHandoffNav.shared.pending.value?.let { it.owner == owner && it.profile == profile } == true
+
+    /** Mark this tab as a human handoff tab while the user is driving it: the consent shim stays off. */
+    fun setHandoffTab(active: Boolean) {
+        handoffTab = active
+        val js = if (active) "window.__agentConsentDisabled=true" else "window.__agentConsentDisabled=false"
+        stack.forEach { w -> runCatching { w.evaluateJavascript(js, null) } }
+    }
+
+    /** For snapshots/debug: whether the consent shim is off, inactive, watching, or already dismissed a banner. */
+    suspend fun consentState(): String {
+        if (!consentEnabled) return "off"
+        val raw = js("(window.__agentConsentDisabled===true?'disabled':(window.__agentConsentDone===undefined?'inactive':(window.__agentConsentDone===null?'watching':'dismissed:'+window.__agentConsentDone)))")
+        return if (raw == "timeout" || raw.startsWith("ERR ") || raw.isBlank() || raw == "null") "inactive" else raw
+    }
+
+    private fun queueDialog(view: WebView, kind: String, message: String, defaultValue: String, answer: (Boolean, String) -> Unit) {
+        main.post {
+            // A new dialog on the same tab replaces the old one: the old result is dismissed, never left blocking JS.
+            finishDialog(view, false, "", "replaced")
+            val token = ++dialogToken
+            synchronized(dialogLock) {
+                dialogs[view] = DialogSlot(PendingJsDialog(kind, message.take(2_000), defaultValue.take(1_000)), answer, token)
+            }
+            main.postDelayed({
+                val same = synchronized(dialogLock) { dialogs[view]?.token == token }
+                if (same) main.post { finishDialog(view, false, "", "timeout") }
+            }, BrowserDialog.AUTO_DISMISS_MS)
+        }
+    }
+
+    private fun finishDialog(view: WebView?, accept: Boolean, promptText: String, reason: String): Boolean {
+        val target = view ?: web ?: return false
+        val slot = synchronized(dialogLock) { dialogs.remove(target) } ?: return false
+        runCatching { slot.answer(accept, promptText) }
+        return true
+    }
+
+    /** Answer the waiting JS dialog. Auto-dismisses on timeout; never auto-accepts. */
+    suspend fun dialog(action: String, promptText: String?): org.json.JSONObject = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+        val pending = currentDialog
+        val check = BrowserDialog.check(action, promptText, pending)
+        if (!check.optBoolean("ok")) return@withContext check
+        val p = pending!!
+        val accept = action == "accept"
+        val text = if (p.kind == "prompt" && accept) promptText ?: p.defaultValue else ""
+        finishDialog(web, accept, text, "agent")
+        org.json.JSONObject().put("ok", true).put("answered", true).put("kind", p.kind).put("action", action)
+            .put("promptText", text).put("result", org.json.JSONObject().put("answered", true))
+    }
+
+    private suspend fun liveRef(ref: String): SnapshotRef? {
+        val raw = js("""(()=>{
+          const roots=[document]; for(let i=0;i<roots.length&&i<40;i++) roots[i].querySelectorAll('*').forEach(x=>{ if(x.shadowRoot) roots.push(x.shadowRoot) });
+          const qa=s=>roots.flatMap(r=>[...r.querySelectorAll(s)]);
+          const e=qa('[data-agent-ref="'+${q(ref)}+'"]')[0];
+          if(!e) return null;
+          const tag=e.tagName.toLowerCase(); const type=e.getAttribute('type');
+          const role=(e.getAttribute('role')||(tag==='a'?'link':(tag==='button'||type==='submit'||type==='button')?'button':(tag==='input'||tag==='textarea'||tag==='select')?tag:'option')).slice(0,40);
+          const name=(e.getAttribute('aria-label')||e.innerText||e.value||e.getAttribute('placeholder')||e.getAttribute('title')||e.getAttribute('name')||'').trim().replace(/\s+/g,' ').slice(0,80);
+          const text=(e.innerText||e.value||e.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').slice(0,200);
+          return {ref:${q(ref)},role,name,tag,text};
+        })()""")
+        return runCatching {
+            val o = JSONObject(raw)
+            SnapshotRef(o.optString("ref"), o.optString("role"), o.optString("name"), o.optString("tag"), o.optString("text"))
+        }.getOrNull()
+    }
+
+    private suspend fun staleRefResponse(ref: String, reason: String): String {
+        val fresh = snapshot(6_000)
+        return JSONObject().put("ok", false).put("stale", true).put("ref", ref)
+            .put("error", JSONObject().put("code", "stale_ref").put("message", reason).put("ref", ref))
+            .put("snapshot", fresh).toString()
+    }
+
+    /** Null when [ref] is still exactly the element from the last snapshot; otherwise a structured stale_ref reply. */
+    private suspend fun checkRefOrStale(ref: String?): String? {
+        if (ref.isNullOrBlank()) return null
+        val tab = tabKey()
+        val url = js("location.href").let { if (it == "timeout" || it.startsWith("ERR ") || it.isBlank() || it == "null") currentUrl() else it }
+        val expected = refStore.get(tab, url, ref)
+            ?: return staleRefResponse(ref, "Ref $ref was not in the last snapshot for this page; read the fresh snapshot and retry with a current ref.")
+        val actual = liveRef(ref)
+        return when (val v = refStore.validate(tab, url, ref, actual)) {
+            RefValidation.Ok -> null
+            is RefValidation.Stale -> staleRefResponse(ref, v.reason)
+        }
+    }
+
+    private fun rememberSnapshot(cur: PageSnapshot) {
+        refStore.update(tabKey(), cur.url.ifBlank { currentUrl() }, cur.refs.map { SnapshotRef(it.ref, it.role, it.name, it.tag, it.text) })
+    }
+
+    /** Structured read for `browser_read`: stable refs and a diff when it is the same page, or the full outline. */
+    suspend fun snapshotResult(mode: String = "auto", maxChars: Int = 14_000): String {
+        if (mode !in BrowserSnapshot.MODES) return org.json.JSONObject().put("error", org.json.JSONObject().put("code", "invalid_input").put("message", "mode must be auto, diff or full")).toString()
+        val raw = js(SNAPSHOT_JS)
+        val cur = BrowserSnapshot.parse(raw) ?: return org.json.JSONObject().put("error", org.json.JSONObject().put("code", "snapshot_failed").put("message", "page did not answer")).toString()
+        rememberSnapshot(cur)
+        val old = lastPageSnapshot
+        lastPageSnapshot = cur
+        val out = BrowserSnapshot.render(cur, old, mode)
+        BrowserDialog.json(currentDialog)?.let { out.put("dialog", it) }
+        out.put("consent", consentState())
+        return BrowserSnapshot.encodeWithin(out, maxChars)
+    }
+
     /** Number every visible interactive element and return a compact, readable outline of the page. */
     suspend fun snapshot(maxChars: Int = 14_000): String {
         val raw = js(SNAPSHOT_JS)
         val note = notice?.let { "NOTE: $it\n\n" }.orEmpty()
-        return note + runCatching {
-            val o = JSONObject(raw)
+        val cur = BrowserSnapshot.parse(raw)
+        if (cur != null) rememberSnapshot(cur)
+        val dialogLine = BrowserDialog.summaryBlock(currentDialog)?.let { "$it\n\n" }.orEmpty()
+        val consentLine = when (val c = consentState()) {
+            "off", "inactive" -> ""
+            else -> "CONSENT: $c\n\n"
+        }
+        val body = cur?.let { s ->
             buildString {
-                appendLine("URL: ${o.optString("url")}"); appendLine("Title: ${o.optString("title")}")
-                appendLine("\nInteractive (use the number as ref):"); appendLine(o.optString("els"))
-                appendLine("\nText:"); append(o.optString("text"))
-            }.take(maxChars)
-        }.getOrDefault(raw.take(maxChars))
+                appendLine("URL: ${s.url}"); appendLine("Title: ${s.title}")
+                appendLine("\nInteractive (use the number as ref):"); appendLine(s.els)
+                appendLine("\nText:"); append(s.text)
+            }
+        } ?: raw
+        return BrowserSnapshot.fitBytes(note + dialogLine + consentLine + body, maxChars)
     }
 
     /**
@@ -632,6 +885,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
      * ignore synthetic JS clicks (React sign-in forms) react to this. JS click is the fallback.
      */
     suspend fun click(ref: String?, selector: String?, text: String?): String {
+        if (ref != null) checkRefOrStale(ref)?.let { return it }
         val found = js("""(()=>{
             const roots=[document]; for(let i=0;i<roots.length&&i<40;i++) roots[i].querySelectorAll('*').forEach(e=>{ if(e.shadowRoot) roots.push(e.shadowRoot) });
             const qa=s=>roots.flatMap(r=>[...r.querySelectorAll(s)]);
@@ -669,7 +923,21 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         down.recycle(); up.recycle(); cb(ok)
     } ?: false
 
-    suspend fun type(ref: String?, selector: String?, value: String, submit: Boolean): String = js("""(()=>{
+    suspend fun type(ref: String?, selector: String?, value: String, submit: Boolean): String {
+        if (ref != null) checkRefOrStale(ref)?.let { return it }
+        val out = js("""(()=>{
+        const forbidden=(e)=>{
+            const t=(e.getAttribute('type')||'').toLowerCase();
+            if(t==='password') return 'password field';
+            const ac=(e.getAttribute('autocomplete')||'').toLowerCase().split(/\s+/).filter(Boolean);
+            const badAc=['current-password','new-password','one-time-code','cc-number','cc-csc','cc-exp','cc-exp-month','cc-exp-year','cc-name','cc-type','transaction-amount','transaction-currency'];
+            if(ac.some(a=>badAc.includes(a)||a.startsWith('cc-'))) return 'secret or payment autocomplete field';
+            const hints=[e.getAttribute('name'),e.id,e.getAttribute('placeholder'),e.getAttribute('aria-label'),e.labels&&e.labels[0]?e.labels[0].innerText:''].filter(Boolean).join(' ').toLowerCase();
+            const hay=' '+hints.replace(/[^a-z0-9]+/g,' ')+' ';
+            const words=['password','passwd','passcode','one-time','one time','otp','2fa','mfa','verification code','verify code','security code','cvv','cvc','csc','card number','cardnumber','credit card','debit card','expiry','expiration date','pin'];
+            for(const w of words){ if(hay.includes(' '+w+' ')) return 'secret or payment field'; }
+            return null;
+        };
         const roots=[document]; for(let i=0;i<roots.length&&i<40;i++) roots[i].querySelectorAll('*').forEach(x=>{ if(x.shadowRoot) roots.push(x.shadowRoot) });
         const qa=s=>roots.flatMap(r=>[...r.querySelectorAll(s)]);
         let e=null; const ref=${q(ref)}, sel=${q(selector)};
@@ -677,6 +945,8 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         if(!e && sel) e=qa(sel)[0];
         if(!e) e=document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName)?document.activeElement:null;
         if(!e) return 'no match';
+        const bad=forbidden(e);
+        if(bad) return JSON.stringify({ok:false,error:{code:'forbidden_field',message:'browser_type never types into password, OTP or payment fields ('+bad+'). Use the vault for saved logins.'}});
         e.scrollIntoView({block:'center'}); e.focus(); e.dispatchEvent(new FocusEvent('focus',{bubbles:true}));
         const v=${q(value)};
         if(e.isContentEditable){ document.execCommand('selectAll'); document.execCommand('insertText',false,v); }
@@ -692,7 +962,181 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         if(${submit}){ const k={key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true}; e.dispatchEvent(new KeyboardEvent('keydown',k)); e.dispatchEvent(new KeyboardEvent('keypress',k)); e.dispatchEvent(new KeyboardEvent('keyup',k));
           if(e.form){ const b=e.form.querySelector('[type=submit],button:not([type=button])'); if(b) b.click(); else if(e.form.requestSubmit) e.form.requestSubmit(); } }
         return 'typed into '+e.tagName.toLowerCase();
-    })()""").also { if (submit) kotlinx.coroutines.delay(2500) }
+    })()""")
+        if (submit) kotlinx.coroutines.delay(2500)
+        return out
+    }
+
+    /**
+     * Fill up to 16 non-secret fields by ref in one pass. Never clicks submit and refuses password,
+     * OTP and payment fields both before (BrowserFill) and here against the live DOM.
+     */
+    suspend fun fill(fields: List<BrowserFill.Field>): org.json.JSONObject {
+        for (f in fields) checkRefOrStale(f.ref)?.let { return org.json.JSONObject(it) }
+        val payload = org.json.JSONArray().apply {
+            fields.forEach { put(org.json.JSONObject().put("ref", it.ref).put("value", it.value)) }
+        }
+        val raw = js("""(()=>{
+          const fields=$payload;
+          const forbidden=(e)=>{
+            const t=(e.getAttribute('type')||'').toLowerCase();
+            if(t==='password') return 'password field';
+            const ac=(e.getAttribute('autocomplete')||'').toLowerCase().split(/\s+/).filter(Boolean);
+            const badAc=['current-password','new-password','one-time-code','cc-number','cc-csc','cc-exp','cc-exp-month','cc-exp-year','cc-name','cc-type','transaction-amount','transaction-currency'];
+            if(ac.some(a=>badAc.includes(a)||a.startsWith('cc-'))) return 'secret or payment autocomplete field';
+            const hints=[e.getAttribute('name'),e.id,e.getAttribute('placeholder'),e.getAttribute('aria-label'),e.labels&&e.labels[0]?e.labels[0].innerText:''].filter(Boolean).join(' ').replace(/([a-z0-9])([A-Z])/g,'$1 $2').toLowerCase();
+            const hay=' '+hints.replace(/[^a-z0-9]+/g,' ')+' ';
+            const words=['password','passwd','passcode','one-time','one time','otp','2fa','mfa','verification code','verify code','security code','cvv','cvc','csc','card number','cardnumber','credit card','debit card','expiry','expiration date','pin'];
+            for(const w of words){ if(hay.includes(' '+w+' ')) return 'secret or payment field'; }
+            return null;
+          };
+          const visible=(e)=>{
+            if(e.hidden||e.getAttribute('aria-hidden')==='true'||e.inert) return false;
+            try{ const s=getComputedStyle(e); if(s.display==='none'||s.visibility==='hidden'||s.visibility==='collapse'||Number(s.opacity)===0) return false; }catch(_){}
+            return true;
+          };
+          const roots=[document]; for(let i=0;i<roots.length&&i<40;i++) roots[i].querySelectorAll('*').forEach(x=>{ if(x.shadowRoot) roots.push(x.shadowRoot) });
+          const qa=s=>roots.flatMap(r=>[...r.querySelectorAll(s)]);
+          const filled=[],uncertain=[],refused=[];
+          for(const f of fields){
+            const e=qa('[data-agent-ref="'+f.ref+'"]')[0];
+            if(!e){ uncertain.push(f.ref); continue; }
+            const bad=forbidden(e); if(bad){ refused.push({ref:f.ref,reason:bad}); continue; }
+            if(!visible(e)){ refused.push({ref:f.ref,reason:'hidden or invisible field'}); continue; }
+            const tag=e.tagName.toLowerCase();
+            const editable=tag==='textarea'||e.isContentEditable||(tag==='input'&&!['hidden','file','checkbox','radio','submit','button','reset','image'].includes((e.getAttribute('type')||'text').toLowerCase()));
+            if(!editable||e.disabled||e.readOnly){ uncertain.push(f.ref); continue; }
+            e.scrollIntoView({block:'center'}); e.focus&&e.focus();
+            try{
+              if(e.isContentEditable){ e.textContent=f.value; }
+              else { const proto=tag==='textarea'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype; const setter=Object.getOwnPropertyDescriptor(proto,'value'); setter.set.call(e,f.value); }
+              e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));
+              if(String(e.value!==undefined?e.value:e.textContent)!==String(f.value)) uncertain.push(f.ref); else filled.push(f.ref);
+            }catch(err){ uncertain.push(f.ref); }
+          }
+          return {filled,uncertain,refused};
+        })()""")
+        return runCatching { org.json.JSONObject(raw) }.getOrElse {
+            org.json.JSONObject().put("filled", org.json.JSONArray()).put("uncertain", org.json.JSONArray().also { a -> fields.forEach { a.put(it.ref) } })
+                .put("refused", org.json.JSONArray()).put("error", "page did not answer")
+        }
+    }
+
+    /**
+     * Phone-vault fill bridge: writes a decrypted secret into one login field and returns only whether the page
+     * accepted it. Never returns the value to the caller. Unlike browser_fill, a password field is allowed here,
+     * while card/OTP fields are still refused.
+     */
+    suspend fun fillVaultSecret(ref: String?, selector: String?, value: String): Boolean {
+        if (ref != null && checkRefOrStale(ref) != null) return false
+        val raw = js("""(()=>{
+          const roots=[document]; for(let i=0;i<roots.length&&i<40;i++) roots[i].querySelectorAll('*').forEach(x=>{ if(x.shadowRoot) roots.push(x.shadowRoot) });
+          const qa=s=>roots.flatMap(r=>[...r.querySelectorAll(s)]);
+          const q=${q(ref)}, sel=${q(selector)};
+          let e=q?qa('[data-agent-ref="'+q+'"]')[0]:(sel?qa(sel)[0]:null);
+          if(!e) return {ok:false,reason:'no_match'};
+          const tag=e.tagName.toLowerCase();
+          const type=(e.getAttribute('type')||'text').toLowerCase();
+          if(!(tag==='input'||e.isContentEditable)) return {ok:false,reason:'not_input'};
+          if(['hidden','file','checkbox','radio','submit','button','reset','image','search'].includes(type)) return {ok:false,reason:'not_editable'};
+          const ac=(e.getAttribute('autocomplete')||'').toLowerCase().split(/\s+/).filter(Boolean);
+          const badAc=['one-time-code','cc-number','cc-csc','cc-exp','cc-exp-month','cc-exp-year','cc-name','cc-type','transaction-amount','transaction-currency'];
+          if(ac.some(a=>badAc.includes(a)||a.startsWith('cc-'))) return {ok:false,reason:'payment_or_otp'};
+          const hints=[e.getAttribute('name'),e.id,e.getAttribute('placeholder'),e.getAttribute('aria-label'),e.labels&&e.labels[0]?e.labels[0].innerText:''].filter(Boolean).join(' ').replace(/([a-z0-9])([A-Z])/g,'$1 $2').toLowerCase();
+          const hay=' '+hints.replace(/[^a-z0-9]+/g,' ')+' ';
+          const badWords=['one-time','one time','otp','2fa','mfa','verification code','verify code','security code','cvv','cvc','csc','card number','cardnumber','credit card','debit card','expiry','expiration date','pin'];
+          for(const w of badWords){ if(hay.includes(' '+w+' ')) return {ok:false,reason:'payment_or_otp'}; }
+          if(e.hidden||e.getAttribute('aria-hidden')==='true'||e.inert) return {ok:false,reason:'not_visible'};
+          try{ const s=getComputedStyle(e); if(s.display==='none'||s.visibility==='hidden'||s.visibility==='collapse'||Number(s.opacity)===0) return {ok:false,reason:'not_visible'}; }catch(_){}
+          if(e.disabled||e.readOnly) return {ok:false,reason:'disabled'};
+          e.scrollIntoView({block:'center'}); e.focus&&e.focus();
+          try{
+            if(e.isContentEditable){ document.execCommand('selectAll'); document.execCommand('insertText',false,${q(value)}); }
+            else {
+              const proto=e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+              const setter=Object.getOwnPropertyDescriptor(proto,'value');
+              setter.set.call(e,${q(value)});
+            }
+            e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));
+            const now=String(e.value!==undefined?e.value:(e.textContent||''));
+            return {ok: now===${q(value)}};
+          }catch(err){ return {ok:false,reason:'write_failed'}; }
+        })()""")
+        return runCatching { JSONObject(raw).optBoolean("ok", false) }.getOrDefault(false)
+    }
+
+    private val findJs = """const roots=[document]; for(let i=0;i<roots.length&&i<40;i++) roots[i].querySelectorAll('*').forEach(x=>{ if(x.shadowRoot) roots.push(x.shadowRoot) }); const qa=s=>roots.flatMap(r=>[...r.querySelectorAll(s)]); const pick=(ref,sel)=>ref?qa('[data-agent-ref="'+ref+'"]')[0]:(sel?qa(sel)[0]:null);"""
+
+    suspend fun selectOption(ref: String?, selector: String?, value: String?, label: String?): JSONObject {
+        if (ref != null) checkRefOrStale(ref)?.let { return JSONObject(it) }
+        val raw = js("""(()=>{ $findJs
+            const e=pick(${q(ref)},${q(selector)});
+            if(!e) return {ok:false,error:'no_match',message:'No element matches that ref or selector.'};
+            if(e.disabled) return {ok:false,error:'disabled',message:'That control is disabled.'};
+            if(e.tagName!=='SELECT') return {ok:false,error:'wrong_type',message:'browser_select only works on a <select> element.'};
+            const wantV=${q(value)}, wantL=${q(label)};
+            const opts=[...e.options];
+            let idx=-1;
+            if(wantV!==null&&wantV!=='') idx=opts.findIndex(o=>o.value===wantV);
+            if(idx<0&&wantL!==null&&wantL!==''){ const l=wantL.trim().toLowerCase(); idx=opts.findIndex(o=>(o.label||o.textContent||'').trim().toLowerCase()===l); if(idx<0) idx=opts.findIndex(o=>(o.label||o.textContent||'').trim().toLowerCase().includes(l)); }
+            if(idx<0) return {ok:false,error:'invalid_option',message:'No option matches that value or label.',options:opts.slice(0,20).map(o=>o.value)};
+            e.selectedIndex=idx;
+            e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));
+            const o=opts[idx];
+            return {ok:true,selected:{value:o.value,label:(o.label||o.textContent||'').trim()}};
+        })()""")
+        return runCatching { JSONObject(raw) }.getOrElse { JSONObject().put("ok", false).put("error", "timeout").put("message", "page did not answer") }
+    }
+
+    suspend fun setChecked(ref: String?, selector: String?, checked: Boolean): JSONObject {
+        if (ref != null) checkRefOrStale(ref)?.let { return JSONObject(it) }
+        val raw = js("""(()=>{ $findJs
+            const e=pick(${q(ref)},${q(selector)});
+            if(!e) return {ok:false,error:'no_match',message:'No element matches that ref or selector.'};
+            const type=(e.getAttribute('type')||'').toLowerCase();
+            const tag=e.tagName.toLowerCase();
+            if(e.disabled) return {ok:false,error:'disabled',message:'That control is disabled.'};
+            if(tag!=='input'||(type!=='checkbox'&&type!=='radio')) return {ok:false,error:'wrong_type',message:'browser_check works only on checkboxes and radio buttons.'};
+            const want=${if (checked) "true" else "false"};
+            if(type==='radio'&&want===false){ return {ok:true,checked:!!e.checked}; }
+            if(e.checked!==want){ const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'checked').set; setter.call(e,want); }
+            e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));
+            return {ok:true,checked:!!e.checked};
+        })()""")
+        return runCatching { JSONObject(raw) }.getOrElse { JSONObject().put("ok", false).put("error", "timeout").put("message", "page did not answer") }
+    }
+
+    suspend fun hover(ref: String?, selector: String?): JSONObject {
+        if (ref != null) checkRefOrStale(ref)?.let { return JSONObject(it) }
+        val raw = js("""(()=>{ $findJs
+            const e=pick(${q(ref)},${q(selector)});
+            if(!e) return {ok:false,error:'no_match',message:'No element matches that ref or selector.'};
+            e.scrollIntoView({block:'center'});
+            const r=e.getBoundingClientRect();
+            for(const t of ['mouseover','mouseenter','mousemove']) e.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,view:window,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));
+            return {ok:true,tag:e.tagName.toLowerCase()};
+        })()""")
+        return runCatching { JSONObject(raw) }.getOrElse { JSONObject().put("ok", false).put("error", "timeout").put("message", "page did not answer") }
+    }
+
+    suspend fun drag(fromRef: String?, toRef: String?, fromSelector: String?, toSelector: String?): JSONObject {
+        if (fromRef != null) checkRefOrStale(fromRef)?.let { return JSONObject(it) }
+        if (toRef != null) checkRefOrStale(toRef)?.let { return JSONObject(it) }
+        val raw = js("""(()=>{ $findJs
+            const a=pick(${q(fromRef)},${q(fromSelector)}), b=pick(${q(toRef)},${q(toSelector)});
+            if(!a||!b) return {ok:false,error:'no_match',message:'Both drag endpoints must exist.'};
+            a.scrollIntoView({block:'center'}); b.scrollIntoView({block:'center'});
+            const ra=a.getBoundingClientRect(), rb=b.getBoundingClientRect();
+            const dt=(typeof DataTransfer!=='undefined')?new DataTransfer():null;
+            const ev=(type,x,y,el,target)=>el.dispatchEvent((type.startsWith('pointer')?new PointerEvent(type,{bubbles:true,cancelable:true,view:window,clientX:x,clientY:y,pointerId:1,pointerType:'mouse'}):new DragEvent(type,{bubbles:true,cancelable:true,view:window,clientX:x,clientY:y,dataTransfer:dt})),target);
+            const ax=ra.left+ra.width/2, ay=ra.top+ra.height/2, bx=rb.left+rb.width/2, by=rb.top+rb.height/2;
+            ev('pointerdown',ax,ay,a,a); ev('mousedown',ax,ay,a,a); ev('dragstart',ax,ay,a,a);
+            ev('pointermove',bx,by,b,b); ev('mousemove',bx,by,b,b); ev('dragenter',bx,by,b,b); ev('dragover',bx,by,b,b);
+            ev('drop',bx,by,b,b); ev('dragend',bx,by,a,a); ev('mouseup',bx,by,b,b); ev('pointerup',bx,by,b,b);
+            return {ok:true,from:a.tagName.toLowerCase(),to:b.tagName.toLowerCase()};
+        })()""")
+        return runCatching { JSONObject(raw) }.getOrElse { JSONObject().put("ok", false).put("error", "timeout").put("message", "page did not answer") }
+    }
 
     suspend fun pressKey(key: String): String = js("""(()=>{const e=document.activeElement||document.body;const k={key:${q(key)},code:${q(key)},bubbles:true,keyCode:${q(key)}==='Enter'?13:${q(key)}==='Tab'?9:${q(key)}==='Escape'?27:0};
         e.dispatchEvent(new KeyboardEvent('keydown',k));e.dispatchEvent(new KeyboardEvent('keyup',k));
@@ -725,7 +1169,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         val SNAPSHOT_JS = """(()=>{
           const vis=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);return r.width>1&&r.height>1&&s.visibility!=='hidden'&&s.display!=='none'&&s.opacity!=='0'};
           const sel='a[href],button,input:not([type=hidden]),textarea,select,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=radio],[role=switch],[role=combobox],[contenteditable=true],[tabindex]:not([tabindex="-1"]),summary,label[for],[onclick]';
-          let n=0; const out=[];
+          let n=window.__agentRefNext||0; const out=[]; const refs=[];
           // Walk the page, open shadow roots and same-origin iframes: modern sign-in pages hide buttons in all three.
           const roots=[document]; const seen=new Set();
           const collect=(root)=>{
@@ -734,15 +1178,23 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
           for(let i=0;i<roots.length&&i<40;i++) collect(roots[i]);
           const cands=[];
           roots.forEach(r=>{ r.querySelectorAll(sel).forEach(e=>cands.push(e)); r.querySelectorAll('div,span,li').forEach(e=>{ if(getComputedStyle(e).cursor==='pointer'&&!e.closest(sel)&&e.innerText&&e.innerText.trim().length<60&&e.children.length<4) cands.push(e) }) });
-          cands.forEach(e=>{ if(!vis(e)||n>=180) return; n++; e.setAttribute('data-agent-ref',String(n));
+          const inView=e=>{const r=e.getBoundingClientRect();return r.bottom>0&&r.top<(window.innerHeight||0)&&r.right>0&&r.left<(window.innerWidth||0)};
+          // Viewport-first: visible/in-view controls keep the bounded 200 refs before offscreen ones.
+          cands.sort((a,b)=>(inView(b)?1:0)-(inView(a)?1:0));
+          cands.forEach(e=>{ if(!vis(e)||refs.length>=200) return;
+            let ref=e.getAttribute('data-agent-ref'); if(!ref){ ref=String(++n); e.setAttribute('data-agent-ref',ref); }
             const tag=e.tagName.toLowerCase(); const type=e.getAttribute('type');
             const label=(e.getAttribute('aria-label')||e.innerText||e.value||e.getAttribute('placeholder')||e.getAttribute('title')||e.getAttribute('name')||'').trim().replace(/\s+/g,' ').slice(0,80);
+            const text=(e.innerText||e.value||e.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').slice(0,200);
             const href=tag==='a'?(' -> '+(e.getAttribute('href')||'').slice(0,80)):'';
             const off=(e.disabled||e.getAttribute('aria-disabled')==='true')?' (disabled)':'';
-            out.push('['+n+'] '+tag+(type?'('+type+')':'')+' "'+label+'"'+href+off);
+            const role=(e.getAttribute('role')||(tag==='a'?'link':(tag==='button'||type==='submit'||type==='button')?'button':(tag==='input'||tag==='textarea'||tag==='select')?tag:'option')).slice(0,40);
+            refs.push({ref,role,name:label,tag,text});
+            out.push('['+ref+'] '+tag+(type?'('+type+')':'')+' "'+label+'"'+href+off);
           });
-          const text=(document.body?document.body.innerText:'').replace(/\n{3,}/g,'\n\n').slice(0,9000);
-          return {url:location.href,title:document.title,els:out.join('\n'),text};
+          window.__agentRefNext=n;
+          const text=(document.body?document.body.innerText:'').replace(/\n{3,}/g,'\n\n').slice(0,20000);
+          return {url:location.href,title:document.title,els:out.join('\n'),text,refs};
         })()"""
     }
 }

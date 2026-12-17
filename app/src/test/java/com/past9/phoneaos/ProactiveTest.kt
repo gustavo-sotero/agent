@@ -155,6 +155,22 @@ class ProactiveTest {
         assertTrue(r.engine.fire(at(23, 40)).ran.isEmpty())
         assertTrue(r.agentPrompts.isEmpty())
         assertEquals(1, r.engine.fire(at(7, 0, 20)).ran.size)
+        val prompt = r.agentPrompts.single()
+        assertTrue(prompt, prompt.contains("- Deferred by quiet hours: requested 2026-10-19 23:40; held until 2026-10-20 07:00 (Silence everything, including urgent)."))
+    }
+
+    @Test fun promptNamesDeferralOnlyForHeldWakes() {
+        val w = wake("Night thing", at(23, 30))
+        val deferred = WakePlan.prompt(listOf(w to "found"), QuietState(quiet, QuietMode.ALL), at(7, 5, 20))
+        assertTrue(deferred, deferred.contains("- Deferred by quiet hours: requested 2026-10-19 23:30; held until 2026-10-20 07:00 (Silence everything, including urgent)."))
+        val dayWake = wake("Day thing", at(12))
+        val allowed = WakePlan.prompt(listOf(dayWake to "found"), QuietState(quiet, QuietMode.URGENT), at(12, 30))
+        assertFalse(allowed, allowed.contains("Deferred by quiet hours"))
+        val urgentState = QuietState(quiet, QuietMode.URGENT)
+        val heldNonUrgent = WakePlan.prompt(listOf(w to "found"), urgentState, at(7, 5, 20))
+        assertTrue(heldNonUrgent, heldNonUrgent.contains("- Deferred by quiet hours: requested 2026-10-19 23:30; held until 2026-10-20 07:00 (Let urgent through)."))
+        val allowedUrgent = WakePlan.prompt(listOf(w.copy(urgent = true) to "found"), urgentState, at(7, 5, 20))
+        assertFalse(allowedUrgent, allowedUrgent.contains("Deferred by quiet hours"))
     }
 
     // ---- the calendar ----

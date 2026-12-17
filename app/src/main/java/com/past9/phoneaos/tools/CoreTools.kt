@@ -1,5 +1,7 @@
 package com.past9.phoneaos.tools
 
+import com.past9.phoneaos.agent.AskField
+import com.past9.phoneaos.agent.AskFieldType
 import com.past9.phoneaos.agent.AskOptions
 import com.past9.phoneaos.agent.Tool
 import com.past9.phoneaos.agent.ToolContext
@@ -22,14 +24,33 @@ class NowTool : Tool {
         ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm z (xxx)"))
 }
 
-class AskUserTool : Tool {
-    override val spec = ToolSpec("ask_user", "Ask the user a question with tappable answer controls and wait for the reply. Use for real choices only; the rest yourself.",
+class AskUserTool(private val formsEnabled: () -> Boolean = { true }) : Tool {
+    override val spec = ToolSpec("ask_user", "Ask the user a question with tappable answer controls and wait for the reply. Use for real choices only; the rest yourself. For structured form fields (text/secret/date), pass fields; secret values are masked and never returned to you.",
         schema(listOf("question", "options"),
             "question" to str("The question, one short line"),
             "options" to strList("2 to 4 short button labels").put("minItems", 2).put("maxItems", 4),
             "multiple" to bool("Allow several options to be selected together (default false)"),
-            "allow_custom" to bool("Offer an Other field for a custom answer (default false)")))
+            "allow_custom" to bool("Offer an Other field for a custom answer (default false)"),
+            "fields" to JSONObject().put("type", "array").put("description", "Optional form fields [{name,label,type:text|secret|date,required?}] shown on the card; secret fields are hidden from chat and tool results").put("items", JSONObject().put("type", "object"))))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val fieldArr = input.optJSONArray("fields")
+        if (fieldArr != null && fieldArr.length() > 0) {
+            if (!formsEnabled()) return "forms_unavailable: structured ask-user fields are switched off."
+            val fields = (0 until fieldArr.length()).mapNotNull { i -> fieldArr.optJSONObject(i)?.let { AskField.fromJson(it) } }.take(12)
+            val unique = fields.filter { Regex("^[a-z][a-z0-9_]{0,40}$").matches(it.name) }.distinctBy { it.name }
+            if (unique.isEmpty()) return "invalid_input: fields need lowercase names like api_key."
+            val values = ctx.askFields(input.optString("question"), unique)
+                ?: return "Nobody could answer right now (this is a background run). Make the safe choice or leave it for the user."
+            val rendered = unique.mapNotNull { f ->
+                val v = values[f.name]?.trim().orEmpty()
+                when {
+                    f.type == AskFieldType.SECRET -> if (v.isEmpty()) null else "${f.label}: ${com.past9.phoneaos.agent.AskAnswers.SECRET_PLACEHOLDER}"
+                    v.isEmpty() -> null
+                    else -> "${f.label}: $v"
+                }
+            }
+            return "The user answered: ${rendered.joinToString("; ").ifBlank { "(nothing)" }}"
+        }
         val arr = input.optJSONArray("options")
         val opts = (0 until (arr?.length() ?: 0)).map { arr!!.getString(it) }.filter { it.isNotBlank() }.take(4).ifEmpty { listOf("Yes", "No") }
         val multiple = input.optBoolean("multiple", false)

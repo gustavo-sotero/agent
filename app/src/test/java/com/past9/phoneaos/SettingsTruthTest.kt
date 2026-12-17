@@ -77,8 +77,8 @@ class SettingsTruthTest {
     @Test fun everyGuideRowIsVisibleInSomeSupportedSetupAndAllSectionsCovered() {
         val api = AgentSettings(mode = PowerMode.API_KEY)
         val sub = AgentSettings(mode = PowerMode.SUBSCRIPTION)
-        assertEquals(13, SettingsSectionId.entries.size)
-        assertEquals(43, allKeys.size)
+        assertEquals(15, SettingsSectionId.entries.size)
+        assertEquals(56, allKeys.size)
         val unreachable = allKeys.filter { key ->
             !SettingsCatalog.rowVisible(key, api, 100, true) && !SettingsCatalog.rowVisible(key, sub, 100, true)
         }

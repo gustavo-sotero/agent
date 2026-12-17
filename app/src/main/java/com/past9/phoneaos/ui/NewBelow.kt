@@ -35,8 +35,9 @@ object NewBelow {
     fun isMessageRow(kind: String, text: String, meta: String): Boolean {
         if (kind !in MESSAGE_KINDS) return false
         val m = runCatching { JSONObject(meta.ifBlank { "{}" }) }.getOrNull() ?: JSONObject()
-        // A helper's own chatter lives inside its card.
+        // A helper's own chatter lives inside its card; a quiet routine answer stays in history but is not news.
         if (m.has("helper")) return false
+        if (m.optBoolean("quiet", false)) return false
         // An agent row with nothing to read yet (it is still being written, or it only carried tool calls).
         if (kind == "agent" && text.isBlank() && !m.has("visual")) return false
         return true

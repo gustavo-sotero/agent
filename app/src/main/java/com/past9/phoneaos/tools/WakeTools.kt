@@ -71,7 +71,8 @@ class WakeScheduleTool(private val context: Context) : Tool {
         Wakes.rearm(context)
         ctx.activity("Follow-up ${whenText(at)}: ${w.reason}", JSONObject().put("tool", "routines"))
         val near = Wakes.Store(context).all().filter { it.id != id && kotlin.math.abs(it.at - at) <= WakePlan.MERGE }
-        return "Wake #$id set for ${whenText(at)} (${check.type} check)." + if (near.isNotEmpty()) " It goes off together with: ${near.joinToString { "#${it.id} ${it.reason}" }}." else ""
+        val notice = Wakes.state(context).deferralNotice(w.urgent, Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()), "This wake-up")
+        return ("Wake #$id set for ${whenText(at)} (${check.type} check)." + if (near.isNotEmpty()) " It goes off together with: ${near.joinToString { "#${it.id} ${it.reason}" }}." else "") + (notice?.let { "\n$it" } ?: "")
     }
 }
 
@@ -82,18 +83,20 @@ class WakeListTool(private val context: Context) : Tool {
         val all = Wakes.Store(context).all()
         val summary = "Quiet hours: ${state.hours} · Mode: ${modeLabel(state.mode)}"
         if (all.isEmpty()) return "No wakes scheduled. $summary."
-        val groups = WakePlan.clusters(all, state, ZoneId.systemDefault())
+        val zone = ZoneId.systemDefault()
+        val groups = WakePlan.clusters(all, state, zone)
         return "$summary.\n" + groups.joinToString("\n") { g ->
-            g.joinToString("\n") { w -> "#${w.id} ${whenText(w.at)} [${w.source}, ${w.check.type}${if (w.tries > 0) ", try ${w.tries + 1}/${w.maxTries}" else ""}] ${w.reason}" } +
+            g.joinToString("\n") { w ->
+                val effective = WakePlan.effectiveAt(w, state, zone)
+                val deferred = if (effective > w.at) " (deferred from ${whenText(w.at)})" else ""
+                "#${w.id} ${whenText(effective)} [${w.source}, ${w.check.type}${if (w.tries > 0) ", try ${w.tries + 1}/${w.maxTries}" else ""}] ${w.reason}$deferred"
+            } +
                 if (g.size > 1) "\n  (these ${g.size} go off together)" else ""
         }
     }
 }
 
-private fun modeLabel(mode: QuietMode): String = when (mode) {
-    QuietMode.URGENT -> "Let urgent through"
-    QuietMode.ALL -> "Silence everything, including urgent"
-}
+private fun modeLabel(mode: QuietMode): String = mode.label
 
 class WakeCancelTool(private val context: Context) : Tool {
     override val spec = ToolSpec("wake_cancel", "Cancel a scheduled wake that is no longer needed (the reply came, the thing got done).", schema(listOf("id"), "id" to int("Wake id")))

@@ -12,7 +12,10 @@ import com.past9.phoneaos.agent.schema
 import com.past9.phoneaos.triggers.ReminderEscalation
 import com.past9.phoneaos.triggers.Reminders
 import com.past9.phoneaos.triggers.WakeClock
+import com.past9.phoneaos.triggers.Wakes
 import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Adjusts the reminder on an existing task: its intensity, sound, repeat, urgency, a one-off snooze,
@@ -65,10 +68,12 @@ class ReminderSetTool(private val context: Context) : Tool {
 
         if (input.has("snooze_min")) {
             val minutes = input.optInt("snooze_min").coerceIn(1, 1_440)
+            val requestedAt = System.currentTimeMillis() + minutes * 60_000L
             Reminders.snooze(context, id, minutes)
             ctx.activity("Reminder for ${t.title} snoozed $minutes min", JSONObject().put("tool", "tasks"))
             val next = g.db.reminders().state(id)?.nextAt
-            return "Reminder for task #$id: next at ${next?.let { WakeClock.label(it) } ?: "unknown"}."
+            val notice = Wakes.state(context).deferralNotice(rule.urgent, Instant.ofEpochMilli(requestedAt).atZone(ZoneId.systemDefault()), "This reminder")
+            return "Reminder for task #$id: next at ${next?.let { WakeClock.label(it) } ?: "unknown"}." + (notice?.let { "\n$it" } ?: "")
         }
 
         if (updated.reminder == ReminderEscalation.OFF) {
@@ -84,7 +89,10 @@ class ReminderSetTool(private val context: Context) : Tool {
         val state = g.db.reminders().state(id)
         val next = state?.nextAt?.let { ", next at ${WakeClock.label(it)}" } ?: ""
         val overdueNote = if (updated.dueAt == null) "; set a due date to arm it" else ""
+        val notice = if (updated.owner == "user" && updated.status != "done" && updated.reminder != ReminderEscalation.OFF && updated.dueAt != null) {
+            Wakes.state(context).deferralNotice(rule.urgent, Instant.ofEpochMilli(updated.dueAt).atZone(ZoneId.systemDefault()), "This reminder")
+        } else null
         return "Reminder for task #$id: ${rule.intensity}" +
-            (if (rule.urgent) ", urgent" else "") + ", $repeat$next$overdueNote."
+            (if (rule.urgent) ", urgent" else "") + ", $repeat$next$overdueNote." + (notice?.let { "\n$it" } ?: "")
     }
 }

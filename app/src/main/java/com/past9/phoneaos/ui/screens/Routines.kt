@@ -70,7 +70,7 @@ internal fun kindIcon(kind: String): ImageVector = when (kind) { "at" -> Icons.R
 private val routineShapes = listOf(MaterialShapes.Cookie6Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Pill, MaterialShapes.Cookie9Sided)
 
 @Composable
-fun RoutinesScreen(routines: List<TriggerRow>, actions: RoutineActions, now: Long = System.currentTimeMillis(), bottomPadding: androidx.compose.ui.unit.Dp = 120.dp, loading: Boolean = false, error: String? = null, onRetry: () -> Unit = {}) {
+fun RoutinesScreen(routines: List<TriggerRow>, actions: RoutineActions, now: Long = System.currentTimeMillis(), bottomPadding: androidx.compose.ui.unit.Dp = 120.dp, loading: Boolean = false, error: String? = null, onRetry: () -> Unit = {}, serverLinked: Boolean = false) {
     // C.12: a rotation used to close the editor and take the draft with it. Only the identity of the open routine is
     // kept here (0 = a new one); the values the user typed are saved by RoutineEditor itself, so the sheet reopens on
     // them instead of on the row it started from.
@@ -112,7 +112,7 @@ fun RoutinesScreen(routines: List<TriggerRow>, actions: RoutineActions, now: Lon
     }
     editing?.let { r -> RoutineEditor(r, { editingId = null }, { actions.onSave(it); editingId = null },
         onRunNow = if (r.id != 0L) ({ actions.onRunNow(r); editingId = null }) else null,
-        onDelete = if (r.id != 0L) ({ actions.onDelete(r); editingId = null }) else null) }
+        onDelete = if (r.id != 0L) ({ actions.onDelete(r); editingId = null }) else null, serverLinked = serverLinked) }
 }
 
 @Composable
@@ -189,6 +189,11 @@ private fun RoutineRow(r: TriggerRow, actions: RoutineActions, now: java.time.Zo
                         color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 }
             }
+            val flowSteps = remember(r.flowJson) { com.past9.phoneaos.triggers.RoutineFlow.preview(r.flowJson) }
+            if (flowSteps.isNotEmpty()) {
+                Text(stringResource(R.string.routine_flow_summary, flowSteps.joinToString(" → ")), style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 62.dp, top = 4.dp).testTag("routine-flow"))
+            }
         }
     }
 }
@@ -218,12 +223,13 @@ private val ReminderSaver = androidx.compose.runtime.saveable.listSaver<Reminder
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-internal fun RoutineEditor(r: TriggerRow, onDismiss: () -> Unit, onSave: (TriggerRow) -> Unit, onRunNow: (() -> Unit)?, onDelete: (() -> Unit)?) {
+internal fun RoutineEditor(r: TriggerRow, onDismiss: () -> Unit, onSave: (TriggerRow) -> Unit, onRunNow: (() -> Unit)?, onDelete: (() -> Unit)?, serverLinked: Boolean = false) {
     // C.12: a rotation used to throw away the whole draft. These are the values the user typed, so they are saved.
     var name by rememberSaveable(r.id) { mutableStateOf(r.name) }
     var prompt by rememberSaveable(r.id) { mutableStateOf(r.prompt) }
     var kind by rememberSaveable(r.id) { mutableStateOf(r.kind) }
     var spec by rememberSaveable(r.id) { mutableStateOf(r.spec) }
+    var location by rememberSaveable(r.id) { mutableStateOf(r.location.takeIf { it in setOf("phone", "server", "auto") } ?: "phone") }
     // The shared pickers, so a time or a date is chosen rather than typed in a shape the runner cannot read.
     var pickingTime by rememberSaveable(r.id) { mutableStateOf(false) }
     var pickingAt by rememberSaveable(r.id) { mutableStateOf(false) }
@@ -240,7 +246,8 @@ internal fun RoutineEditor(r: TriggerRow, onDismiss: () -> Unit, onSave: (Trigge
         primary = if (r.id == 0L) stringResource(R.string.routines_start) else stringResource(R.string.routines_save), primaryEnabled = valid, shape = MaterialShapes.Sunny,
         onPrimary = { onSave(r.copy(name = name.trim(), prompt = prompt.trim(), kind = kind, spec = spec.trim(), cursor = if (kind != r.kind || spec != r.spec) "" else r.cursor, enabled = true,
             reminder = reminder.reminder, reminderSound = reminder.reminderSound, reminderRepeatMin = reminder.reminderRepeatMin,
-            reminderMaxTries = reminder.reminderMaxTries, reminderRingMs = reminder.reminderRingMs, urgent = reminder.urgent)) },
+            reminderMaxTries = reminder.reminderMaxTries, reminderRingMs = reminder.reminderRingMs, urgent = reminder.urgent,
+            location = if (serverLinked && kind in com.past9.phoneaos.server.RoutineSync.SERVER_KINDS) location else "phone")) },
         secondary = if (onRunNow == null && onDelete == null) null else ({
             Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                 if (onRunNow != null) TextButton(onClick = onRunNow, modifier = Modifier.weight(1f).height(52.dp)) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.routines_run_now)) }
@@ -262,6 +269,25 @@ internal fun RoutineEditor(r: TriggerRow, onDismiss: () -> Unit, onSave: (Trigge
         com.past9.phoneaos.ui.SheetField(name, { name = it }, stringResource(R.string.routines_name), stringResource(R.string.routines_name_hint), big = true, singleLine = true)
         Spacer(Modifier.height(16.dp))
         com.past9.phoneaos.ui.SheetField(prompt, { prompt = it }, stringResource(R.string.routines_what), stringResource(R.string.routines_what_hint), minLines = 3)
+        val flowSteps = remember(r.flowJson) { com.past9.phoneaos.triggers.RoutineFlow.preview(r.flowJson) }
+        if (flowSteps.isNotEmpty()) {
+            Text(stringResource(R.string.routine_flow_summary, flowSteps.joinToString(" → ")), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 6.dp).testTag("routine-flow"))
+        }
+        if (serverLinked && kind in com.past9.phoneaos.server.RoutineSync.SERVER_KINDS) {
+            Spacer(Modifier.height(16.dp))
+            Text(stringResource(R.string.routine_location_title), style = Eyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+            com.past9.phoneaos.ui.ChoiceChips(
+                listOf(
+                    Triple("phone", stringResource(R.string.routine_location_phone), null),
+                    Triple("auto", stringResource(R.string.routine_location_auto), null),
+                    Triple("server", stringResource(R.string.routine_location_server), null),
+                ),
+                location, { location = it }, label = null,
+            )
+            Text(stringResource(R.string.routine_location_note), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
+        }
         Spacer(Modifier.height(16.dp))
         // B1: the alert this routine fires when it runs, with the same row, sheet and engine a task reminder has.
         // It sits above WHEN because it is the other half of the same question: the run, and how it reaches you.

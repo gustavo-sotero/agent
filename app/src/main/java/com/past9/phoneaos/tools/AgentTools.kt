@@ -12,22 +12,27 @@ import com.past9.phoneaos.agent.strList
 import com.past9.phoneaos.data.TriggerDao
 import com.past9.phoneaos.data.TriggerRow
 import com.past9.phoneaos.triggers.ReminderEscalation
+import com.past9.phoneaos.triggers.QuietState
 import org.json.JSONObject
+import java.time.Instant
+import java.time.ZonedDateTime
+
+data class DelegateStarted(val id: Long, val agent: String = "", val role: String = "helper", val model: String = "", val cost: String = "default rate")
 
 /**
  * Helper agents do ALL the work. The main agent writes each one a precise brief and sets it going
  * in the background, then ends its turn, so the user can keep talking to it while helpers run.
  * When a helper finishes, its result comes back to the main agent as a new message.
  */
-class DelegateTool(private val start: suspend (task: String, label: String, model: String?, profile: String?, batch: String?, pinned: String?) -> Long) : Tool {
+class DelegateTool(private val start: suspend (task: String, label: String, model: String?, profile: String?, batch: String?, pinned: String?) -> DelegateStarted) : Tool {
     override val spec = ToolSpec("delegate", "Set helper agents working in the background. They do ALL the actual work: browsing, searching the web, apps, booking, " +
         "sending, files, code, machines, creating routines. Each brief must stand alone: the goal, everything you know that matters (names, dates, the user's " +
         "preferences and constraints from memory), exactly what to do or find, what to hand back, and anything that needs the user's approval. Returns at once; " +
-        "each helper's result arrives later as a message from it. Several briefs run at the same time.",
+        "each helper's result arrives later as a message from it. Several briefs run at the same time. The result names the agent, role, model and cost; a turned-off agent is refused.",
         schema(listOf("tasks"), "tasks" to strList("1 to 5 self-contained briefs, one per helper"),
             "labels" to strList("A 2 to 4 word name per helper, same order (e.g. 'Uber to airport'). The user sees these."),
-            "models" to strList("Optional: which helper model runs each brief, same order (an id or name from YOUR HELPERS). Leave out for the default."),
-            "profiles" to strList("Optional: the user's profile each helper works in, same order (e.g. 'Acme work'). It can then only use that profile's connected accounts."),
+            "models" to strList("Optional: which helper model runs each brief, same order (an id or name from YOUR HELPERS). Leave out for the default or the named agent's model."),
+            "profiles" to strList("Optional: the named agent/profile each helper works in, same order (e.g. 'Acme work'). It uses that agent's role, instructions, memory scope, model and accounts; a disabled agent is refused."),
             "together" to bool("These briefs are parts of ONE answer: hold every result until all are done and hand them to you as one message. Default false."),
             "agents" to strList("Optional: send a brief to one of YOUR PINNED AGENTS instead of a fresh helper, same order (its name; an empty string means a fresh helper). It keeps its whole earlier context, so the brief can be just the new job.")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
@@ -38,9 +43,9 @@ class DelegateTool(private val start: suspend (task: String, label: String, mode
         val batch = if (input.optBoolean("together") && tasks.size > 1) "b" + java.util.UUID.randomUUID().toString().take(8) else null
         val started = tasks.mapIndexed { i, t ->
             val label = labels?.optString(i)?.trim()?.takeIf { it.isNotBlank() }?.take(40) ?: t.trim().split(Regex("\\s+")).take(4).joinToString(" ")
-            val id = runCatching { start(t, label, models?.optString(i)?.takeIf { it.isNotBlank() }, profiles?.optString(i)?.takeIf { it.isNotBlank() }, batch, agents?.optString(i)?.takeIf { it.isNotBlank() }) }
+            val s = runCatching { start(t, label, models?.optString(i)?.takeIf { it.isNotBlank() }, profiles?.optString(i)?.takeIf { it.isNotBlank() }, batch, agents?.optString(i)?.takeIf { it.isNotBlank() }) }
                 .getOrElse { return "Couldn't start helpers: ${it.message}" }
-            "#$id $label"
+            "#${s.id} $label" + if (s.agent.isNotBlank()) " (agent: ${s.agent}, role: ${s.role}, model: ${s.model.ifBlank { "default" }}, cost: ${s.cost})" else ""
         }
         return "Started: ${started.joinToString(", ")}. They run in the background and " +
             (if (batch != null) "their results will arrive TOGETHER as one message once all are done. " else "each result will arrive as a message. ") +
@@ -129,17 +134,55 @@ class ApprovalTool : Tool {
     }
 }
 
-class ScheduleCreateTool(private val dao: TriggerDao, private val onChange: suspend (TriggerRow) -> Unit) : Tool {
+private fun routineQuietNotice(row: TriggerRow, quiet: QuietState): String? {
+    if (!row.enabled || row.reminder == ReminderEscalation.OFF) return null
+    val now = ZonedDateTime.now()
+    val next = com.past9.phoneaos.triggers.Routines.nextSlot(row, now) ?: return null
+    return quiet.deferralNotice(row.urgent, Instant.ofEpochMilli(next).atZone(now.zone), "This routine alert")
+}
+
+private fun flowSchema() = JSONObject().put("type", "array")
+    .put("description", "Optional routine flow (2-10 steps): each step is {prompt} or {routineId of another routine}; later prompts may use {{output}} for the previous step's answer. Off unless routine flows are enabled.")
+    .put("items", JSONObject().put("type", "object"))
+
+/** Parses the optional flow argument. Returns null when absent, otherwise the encoded column or an error line. */
+private fun routineFlowInput(input: JSONObject, enabled: Boolean, failPrefix: String): Pair<String?, String?> {
+    if (!input.has("flow")) return null to null
+    return when (val parsed = com.past9.phoneaos.triggers.RoutineFlow.parseInput(input.opt("flow"))) {
+        is com.past9.phoneaos.triggers.RoutineFlow.Parsed.Empty -> "" to null
+        is com.past9.phoneaos.triggers.RoutineFlow.Parsed.Invalid -> null to "$failPrefix: ${parsed.message}"
+        is com.past9.phoneaos.triggers.RoutineFlow.Parsed.Ok ->
+            if (!enabled) null to "$failPrefix: routine flows are off"
+            else com.past9.phoneaos.triggers.RoutineFlow.encode(parsed.steps) to null
+    }
+}
+
+/** Location values a routine may store; only honoured while a personal server is linked. */
+private val ROUTINE_LOCATIONS = setOf("phone", "server", "auto")
+
+/** Read and validate `location` against [base]; null error when it is fine (or absent). */
+private fun routineLocation(input: JSONObject, base: String, serverLinked: Boolean): Pair<String, String?> {
+    if (!input.has("location")) return base to null
+    val v = input.optString("location").trim().lowercase()
+    if (v !in ROUTINE_LOCATIONS) return base to "location must be phone, server or auto"
+    if (v != "phone" && !serverLinked) return base to "running on the server or automatically needs a linked personal server (Settings > Server); keep 'phone'"
+    return v to null
+}
+
+class ScheduleCreateTool(private val dao: TriggerDao, private val quiet: () -> QuietState = { QuietState.OFF }, private val flowEnabled: () -> Boolean = { true }, private val serverLinked: () -> Boolean = { false }, private val onChange: suspend (TriggerRow) -> Unit) : Tool {
     override val spec = ToolSpec("routine_create", "Create a NEW routine (to change one that exists, use routine_update: never create a copy and delete the old one): a prompt you will run later by yourself. kind 'at' = once at a time (spec ISO like 2026-10-06T07:30); 'daily' = every day (spec HH:mm); 'weekly' = on certain weekdays (spec 'SUN 18:00' or 'MON,WED,FRI 07:30'), use this for anything weekly, never daily-with-a-day-check; 'interval' = every N minutes (spec minutes, min 15); 'email' = when a new email matches a Gmail search (spec e.g. 'from:bank@x.com', needs Gmail connected); 'notification' = the moment a phone notification arrives (spec 'App name|keyword', keyword optional, app must be allowed in Connections). " +
-        "The routine alerts you with the result when it runs: set 'reminder' and its extras to choose how (none = a plain notification).",
+        "The routine alerts you with the result when it runs: set 'reminder' and its extras to choose how (none = a plain notification). A flow chains 2+ steps, passing {{output}} from one to the next.",
         schema(listOf("name", "kind", "spec", "prompt"), "name" to str("Short name"), "kind" to enumOf("When it runs", "at", "daily", "weekly", "interval", "email", "notification"),
             "spec" to str("Time/interval/query per kind"), "prompt" to str("What you will do each time, written as an instruction to yourself"),
+            "flow" to flowSchema(),
+            "location" to enumOf("Where it runs when a personal server is linked: phone (default), server, or auto (phone while online, else server). Phone-only kinds need phone", "phone", "server", "auto"),
             "reminder" to enumOf("How the result alert behaves (default none)", "none", "gentle", "normal", "insistent"),
             "reminder_sound" to enumOf("Alert sound", "default", "soft", "alarm"),
             "reminder_tries" to int("Attempts before it stops, 1-10"),
             "reminder_every_min" to int("Minutes between attempts, 1-60"),
             "reminder_ring_seconds" to int("How long one insistent ring plays, 1-120"),
-            "urgent" to bool("Pass the app's quiet hours only in Let urgent through mode; an insistent urgent routine reminder can break Do Not Disturb with access and the Total silence answer on")))
+            "urgent" to bool("Pass the app's quiet hours only in Let urgent through mode; an insistent urgent routine reminder can break Do Not Disturb with access and the Total silence answer on"),
+            "predicate" to str("Optional pre-check Node ESM script; last stdout JSON line {\"wakeAgent\":false} skips the run without calling the model. Failure/timeout wakes the agent (fails open).")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val kind = input.optString("kind")
         val spec = input.optString("spec").trim()
@@ -148,11 +191,20 @@ class ScheduleCreateTool(private val dao: TriggerDao, private val onChange: susp
         dao.list().firstOrNull { it.name.trim().equals(input.optString("name").trim(), true) }?.let {
             return "Not created: routine #${it.id} is already called \"${it.name}\". Change it in place with routine_update (id ${it.id}); for a second routine, give it another name."
         }
-        val row = routineReminder(input, TriggerRow(name = input.optString("name"), kind = kind, spec = spec, prompt = input.optString("prompt")))
+        val (location, locationError) = routineLocation(input, "phone", serverLinked())
+        if (locationError != null) return "Not created: $locationError"
+        if (location != "phone" && !com.past9.phoneaos.server.RoutineSync.SERVER_KINDS.contains(kind)) {
+            return "Not created: only at, daily, weekly and interval routines can run on the server or automatically."
+        }
+        val (flowJson, flowError) = routineFlowInput(input, flowEnabled(), "Not created")
+        if (flowError != null) return flowError
+        if (input.has("predicate")) com.past9.phoneaos.agent.RoutinePredicate.validateScript(input.optString("predicate"))?.let { return "Not created: $it" }
+        val row = routineReminder(input, TriggerRow(name = input.optString("name"), kind = kind, spec = spec, prompt = input.optString("prompt"))).copy(flowJson = flowJson.orEmpty(), location = location)
         val id = dao.upsert(row)
         onChange(row.copy(id = id))
         ctx.activity("New routine: ${row.name}", JSONObject().put("tool", "routines"))
-        return "Routine #$id created."
+        val notice = routineQuietNotice(row.copy(id = id), quiet())
+        return "Routine #$id created." + (notice?.let { "\n$it" } ?: "")
     }
 }
 
@@ -168,6 +220,7 @@ private fun routineReminder(input: JSONObject, base: TriggerRow): TriggerRow = b
     reminderRingMs = if (input.has("reminder_ring_seconds"))
         (input.optInt("reminder_ring_seconds") * 1000).coerceIn(1, ReminderEscalation.RING_CAP) else base.reminderRingMs,
     urgent = if (input.has("urgent")) input.optBoolean("urgent") else base.urgent,
+    predicate = if (input.has("predicate")) input.optString("predicate") else base.predicate,
 )
 
 /** Why a routine's schedule is wrong for its kind, or null when it's fine. */
@@ -185,31 +238,47 @@ class ScheduleListTool(private val dao: TriggerDao) : Tool {
     override val spec = ToolSpec("routine_list", "List the routines (scheduled and triggered runs), each with its whole prompt.", schema())
     // The whole prompt: a routine is changed with routine_update from what this shows, and a cut one would lose the rest.
     override suspend fun run(input: JSONObject, ctx: ToolContext): String =
-        dao.list().filter { it.kind != "wake" }.joinToString("\n\n") { "#${it.id} ${it.name} [${it.kind} ${it.spec}]${if (!it.enabled) " (paused)" else ""}:\n${it.prompt}" }.ifBlank { "No routines." }
+        dao.list().filter { it.kind != "wake" }.joinToString("\n\n") { "#${it.id} ${it.name} [${it.kind} ${it.spec}${if (it.location != "phone") " · runs ${it.location}" else ""}]${if (!it.enabled) " (paused)" else ""}:\n${it.prompt}" }.ifBlank { "No routines." }
 }
 
-class ScheduleUpdateTool(private val dao: TriggerDao, private val onChange: suspend (TriggerRow) -> Unit) : Tool {
-    override val spec = ToolSpec("routine_update", "Change a routine in place: its name, schedule (kind and spec as in routine_create), prompt, pause/resume it, or how it alerts you when it runs (reminder and its extras; 'none' is a plain notification). Only what you pass changes. " +
+class ScheduleUpdateTool(private val dao: TriggerDao, private val quiet: () -> QuietState = { QuietState.OFF }, private val flowEnabled: () -> Boolean = { true }, private val serverLinked: () -> Boolean = { false }, private val onChange: suspend (TriggerRow) -> Unit) : Tool {
+    override val spec = ToolSpec("routine_update", "Change a routine in place: its name, schedule (kind and spec as in routine_create), prompt, pause/resume it, where it runs when a personal server is linked, or how it alerts you when it runs (reminder and its extras; 'none' is a plain notification). Only what you pass changes. " +
+        "An optional flow chains 2+ steps ({prompt} or {routineId}) with {{output}} from the previous step; pass an empty array to clear it. " +
         "To change part of the prompt, start from the whole prompt routine_list shows and keep everything the user didn't ask to change. Never recreate a routine to edit it.",
         schema(listOf("id"), "id" to int("Routine id"), "name" to str("New name"), "kind" to enumOf("When it runs", "at", "daily", "weekly", "interval", "email", "notification"),
-            "spec" to str("New time/interval/query per kind"), "prompt" to str("The new whole prompt"), "enabled" to bool("false pauses it, true resumes it"),
+            "spec" to str("New time/interval/query per kind"), "prompt" to str("The new whole prompt"),
+            "flow" to flowSchema(),
+            "location" to enumOf("Where it runs when a personal server is linked: phone, server, or auto", "phone", "server", "auto"),
+            "enabled" to bool("false pauses it, true resumes it"),
             "reminder" to enumOf("How the result alert behaves", "none", "gentle", "normal", "insistent"),
             "reminder_sound" to enumOf("Alert sound", "default", "soft", "alarm"),
             "reminder_tries" to int("Attempts before it stops, 1-10"),
             "reminder_every_min" to int("Minutes between attempts, 1-60"),
             "reminder_ring_seconds" to int("How long one insistent ring plays, 1-120"),
-            "urgent" to bool("Pass the app's quiet hours only in Let urgent through mode; an insistent urgent routine reminder can break Do Not Disturb with access and the Total silence answer on")))
+            "urgent" to bool("Pass the app's quiet hours only in Let urgent through mode; an insistent urgent routine reminder can break Do Not Disturb with access and the Total silence answer on"),
+            "predicate" to str("New pre-check script (empty string clears it); last stdout JSON {\"wakeAgent\":false} skips the run")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val t = dao.get(input.getLong("id")) ?: return "No such routine"
         val kind = input.optString("kind").ifBlank { t.kind }
         val spec = input.optString("spec").trim().ifBlank { t.spec }
         if (kind != t.kind || spec != t.spec) routineSpecError(kind, spec)?.let { return "Not changed: $it" }
+        val (location, locationError) = routineLocation(input, t.location.takeIf { it in ROUTINE_LOCATIONS } ?: "phone", serverLinked())
+        if (locationError != null) return "Not changed: $locationError"
+        if (location != "phone" && !com.past9.phoneaos.server.RoutineSync.SERVER_KINDS.contains(kind)) {
+            return "Not changed: only at, daily, weekly and interval routines can run on the server or automatically."
+        }
+        val (flowJson, flowError) = routineFlowInput(input, flowEnabled(), "Not changed")
+        if (flowError != null) return flowError
+        if (input.has("predicate")) com.past9.phoneaos.agent.RoutinePredicate.validateScript(input.optString("predicate"))?.let { return "Not changed: $it" }
         val updated = routineReminder(input, t.copy(name = input.optString("name").ifBlank { t.name }, kind = kind, spec = spec, prompt = input.optString("prompt").ifBlank { t.prompt },
-            enabled = if (input.has("enabled")) input.optBoolean("enabled") else t.enabled))
+            enabled = if (input.has("enabled")) input.optBoolean("enabled") else t.enabled,
+            flowJson = if (input.has("flow")) flowJson.orEmpty() else t.flowJson,
+            location = location))
         dao.upsert(updated)
         onChange(updated)
         ctx.activity("Changed routine: ${updated.name}", JSONObject().put("tool", "routines"))
-        return "Routine #${t.id} updated${if (!updated.enabled) " (paused)" else ""}."
+        val notice = routineQuietNotice(updated, quiet())
+        return "Routine #${t.id} updated${if (!updated.enabled) " (paused)" else ""}." + (notice?.let { "\n$it" } ?: "")
     }
 }
 

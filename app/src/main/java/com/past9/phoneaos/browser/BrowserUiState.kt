@@ -18,6 +18,12 @@ data class BrowserUiState(
     val canGoForward: Boolean = false,
     val error: BrowserError? = null,
     val notice: BrowserNotice? = null,
+    /** Element notes picker: waiting for a click, the captured element (awaiting the user's note), or a refused secret. */
+    val noteMode: Boolean = false,
+    val note: ElementNote.Capture? = null,
+    val noteRefused: Boolean = false,
+    /** Cheap browser teach-me recording indicator (text steps only). */
+    val teach: TeachRecorder.UiState = TeachRecorder.UiState(),
 ) {
     /** A blank page is a blank address or about:blank that is not loading, with no error and no notice. */
     val blank: Boolean

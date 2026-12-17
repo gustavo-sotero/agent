@@ -330,6 +330,11 @@ class PeopleRepository(
         edit(personId) { p -> p.copy(name = clean) to null }
     }
 
+    /** Replace the person's free-text note; used by the lightweight CRM contact upsert. */
+    suspend fun updateNote(personId: Long, note: String) {
+        writeLock.withLock { edit(personId) { p -> p.copy(note = note.trim()) to null } }
+    }
+
     suspend fun delete(personId: Long) { dao.deleteLogs(personId); dao.deletePerson(personId) }
     suspend fun deleteLog(id: Long) = dao.deleteLog(id)
 

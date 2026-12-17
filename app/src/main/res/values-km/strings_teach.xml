@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_note_toggle">កំណត់ចំណាំធាតុ</string>
+    <string name="browser_note_hint">ប៉ះធាតុមួយនៅលើទំព័រ។ វាលពាក្យសម្ងាត់ កូដ និងការបង់ប្រាក់ត្រូវបានរំលង។</string>
+    <string name="browser_note_field">កំណត់ចំណាំរបស់អ្នក</string>
+    <string name="browser_note_add_chat">បន្ថែមទៅការសន្ទនា</string>
+    <string name="browser_note_secret">វាលសម្ងាត់មិនត្រូវបានចាប់យកទេ។</string>
+    <string name="browser_teach_start">បង្រៀនខ្ញុំ</string>
+    <string name="browser_teach_body">កត់ត្រាទំព័រ និងធាតុដែលអ្នកប៉ះជាជំហានអក្សរ។ គ្មានរូបភាពអេក្រង់ត្រូវបានរក្សាទុកទេ។ វាលពាក្យសម្ងាត់ កូដ និងការបង់ប្រាក់ត្រូវបានរំលង។ អ្នកអនុម័តជំនាញមុនពេលរក្សាទុកអ្វីៗ។</string>
+    <string name="browser_teach_confirm">ចាប់ផ្តើមថត</string>
+    <string name="browser_teach_recording">កំពុងថត៖ %1$d ជំហាន</string>
+</resources>

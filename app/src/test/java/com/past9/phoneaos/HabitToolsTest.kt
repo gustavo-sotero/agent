@@ -42,6 +42,51 @@ class HabitToolsTest {
 
     @After fun clear() = runBlocking {
         db.habits().all().forEach { db.habits().archive(it.id, System.currentTimeMillis()) }
+        App.graph(ctx).settings.setExtraNow("quiet_hours", null)
+        App.graph(ctx).settings.setExtraNow("quiet_mode", null)
+    }
+
+    @Test fun quietNoticeAppearsOnlyWhenQuietSkipsTheNextSlot() = runBlocking {
+        val settings = App.graph(ctx).settings
+        settings.setExtraNow("quiet_hours", "23:00-07:00")
+        settings.setExtraNow("quiet_mode", "all")
+        val skipped = JSONObject(HabitAddTool(ctx).run(JSONObject().put("title", "Night").put("preferred_time", "23:30")
+            .put("intensity", "gentle"), toolCtx))
+        assertTrue(skipped.toString(), skipped.has("quiet_notice"))
+        assertEquals("Quiet hours will skip the next reminder(s); no next slot is available while quiet hours apply.",
+            skipped.getString("quiet_notice"))
+        settings.setExtraNow("quiet_mode", "urgent")
+        val allowed = JSONObject(HabitAddTool(ctx).run(JSONObject().put("title", "Night urgent").put("preferred_time", "23:40")
+            .put("intensity", "insistent").put("urgent", true), toolCtx))
+        assertFalse(allowed.toString(), allowed.has("quiet_notice"))
+    }
+
+    @Test fun quietNoticeOnUpdateAndDelayedNextSlot() = runBlocking {
+        val settings = App.graph(ctx).settings
+        settings.setExtraNow("quiet_hours", "23:00-07:00")
+        settings.setExtraNow("quiet_mode", "all")
+        val added = JSONObject(HabitAddTool(ctx).run(JSONObject().put("title", "Evening").put("preferred_time", "08:00")
+            .put("intensity", "gentle"), toolCtx))
+        assertFalse(added.toString(), added.has("quiet_notice"))
+        val id = added.getLong("id")
+        val updated = JSONObject(HabitUpdateTool(ctx).run(JSONObject().put("habit_id", id).put("preferred_time", "23:30"), toolCtx))
+        assertTrue(updated.toString(), updated.has("quiet_notice"))
+        assertEquals("Quiet hours will skip the next reminder(s); no next slot is available while quiet hours apply.",
+            updated.getString("quiet_notice"))
+        val back = JSONObject(HabitUpdateTool(ctx).run(JSONObject().put("habit_id", id).put("preferred_time", "08:00"), toolCtx))
+        assertFalse(back.toString(), back.has("quiet_notice"))
+
+        val habit = HabitRow(title = "Boundary", frequency = "daily", preferredTime = "06:30", windowEnd = "07:30",
+            everyMin = 15, reminderIntensity = "normal", active = true, createdAt = System.currentTimeMillis())
+        val now = LocalDate.now().atTime(5, 0).atZone(java.time.ZoneId.systemDefault())
+        val quiet = com.past9.phoneaos.triggers.QuietState(
+            com.past9.phoneaos.triggers.QuietHours(java.time.LocalTime.of(23, 0), java.time.LocalTime.of(7, 0)),
+            com.past9.phoneaos.triggers.QuietMode.URGENT)
+        val free = com.past9.phoneaos.triggers.HabitReminders.nextSlotFor(ctx, habit, now,
+            com.past9.phoneaos.triggers.QuietState.OFF)
+        val delayed = com.past9.phoneaos.triggers.HabitReminders.nextSlotFor(ctx, habit, now, quiet)
+        assertTrue("free slot is 06:30", free != null && free.toLocalTime() == java.time.LocalTime.of(6, 30))
+        assertTrue("quiet delays it to 07:00", delayed != null && delayed.toLocalTime() == java.time.LocalTime.of(7, 0))
     }
 
     @Test fun addStoresTheSchedule() = runBlocking {

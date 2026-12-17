@@ -59,13 +59,20 @@ class CalendarShotsTest(private val dark: Boolean) {
         HabitRow(id = 2, title = "Call mum", frequency = "weekly", daysOfWeek = "6", preferredTime = "18:00", createdAt = 1),
     )
 
-    private fun shot(name: String, week: Boolean = false) {
+    private fun shot(name: String, week: Boolean = false, showHabits: Boolean = false) {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             AppTheme(dark = dark) {
                 CompositionLocalProvider(LocalSheetPreview provides true) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-                        CalendarScreen(tasks, habits, emptyMap(), DayOfWeek.MONDAY, CalendarActions(onBack = {}, onOpenTask = {}, onOpenHabit = {}, onNewTask = {}, onPlanDay = {}))
+                        CalendarScreen(
+                            tasks = tasks,
+                            habits = habits,
+                            habitMarks = emptyMap(),
+                            weekStart = DayOfWeek.MONDAY,
+                            actions = CalendarActions(onBack = {}, onOpenTask = {}, onOpenHabit = {}, onNewTask = {}, onPlanDay = {}),
+                            showHabits = showHabits,
+                        )
                     }
                 }
             }
@@ -91,4 +98,7 @@ class CalendarShotsTest(private val dark: Boolean) {
 
     @Test
     fun weekView() = shot("calendar-week", week = true)
+
+    @Test
+    fun habitsView() = shot("calendar-habits", showHabits = true)
 }

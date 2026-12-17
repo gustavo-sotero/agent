@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_note_toggle">Yi bayani kan wani abu</string>
+    <string name="browser_note_hint">Danna wani abu a shafin. Ana tsallake filayen kalmar sirri, lamba da biyan kuɗi.</string>
+    <string name="browser_note_field">Bayaninka</string>
+    <string name="browser_note_add_chat">Ƙara zuwa hira</string>
+    <string name="browser_note_secret">Ba a ɗaukar filayen sirri.</string>
+    <string name="browser_teach_start">Koya mini</string>
+    <string name="browser_teach_body">Yana rikodin shafukan da abubuwan da ka danna a matsayin matakan rubutu. Ba a adana hotunan allo. Ana tsallake filayen kalmar sirri, lamba da biyan kuɗi. Za ka amince da ƙwarewar kafin a adana komai.</string>
+    <string name="browser_teach_confirm">Fara rikodi</string>
+    <string name="browser_teach_recording">Ana rikodi: %1$d matakai</string>
+</resources>

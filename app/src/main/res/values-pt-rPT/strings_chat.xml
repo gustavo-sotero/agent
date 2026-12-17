@@ -232,4 +232,20 @@
     <string name="chat_size_mb">%1$.1fMB</string>
     <string name="chat_size_kb">%1$d KB</string>
     <string name="chat_size_b">%1$d B</string>
+
+    <string name="ui_drawer_calendar_sub">A sua agenda e os seus planos</string>
+    <string name="ui_drawer_lists_sub">As suas listas</string>
+    <string name="ui_drawer_habits_sub">Práticas diárias que acompanha</string>
+    <string name="ui_drawer_focus_sub">Blocos de trabalho cronometrados</string>
+    <string name="ui_drawer_places_sub">Locais guardados e cercas geográficas</string>
+    <string name="ui_drawer_people_sub">Pessoas que acompanha</string>
+    <string name="ui_drawer_notifications_sub">Alertas das suas aplicações</string>
+    <string name="ui_drawer_approvals_sub">Pedidos à espera do seu sim</string>
+    <string name="ui_drawer_memory_sub">O que o agente recorda</string>
+    <string name="ui_drawer_routines_sub">Tarefas agendadas do agente</string>
+    <string name="ui_drawer_activity_sub">O que correu e o que mudou</string>
+    <string name="ui_drawer_browser_sub">Páginas que o agente abre</string>
+    <string name="ui_drawer_connections_sub">Aplicações e serviços ligados</string>
+    <string name="ui_drawer_expand_group">Mostrar %1$s</string>
+    <string name="ui_drawer_collapse_group">Ocultar %1$s</string>
 </resources>

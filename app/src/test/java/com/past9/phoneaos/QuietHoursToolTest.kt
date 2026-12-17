@@ -5,11 +5,13 @@ import androidx.test.core.app.ApplicationProvider
 import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.tools.QuietHoursTool
 import com.past9.phoneaos.tools.WakeListTool
+import com.past9.phoneaos.tools.WakeScheduleTool
 import com.past9.phoneaos.triggers.Wakes
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -31,16 +33,22 @@ class QuietHoursToolTest {
         override suspend fun notify(title: String, body: String) {}
     }
 
+    private fun clearWakes() = runBlocking {
+        App.graph(ctx).db.triggers().list().filter { it.kind == Wakes.KIND }.forEach { App.graph(ctx).db.triggers().delete(it.id) }
+    }
+
     @Before fun setUp() {
         store.setExtraNow("quiet_hours", "23:00-07:00")
         store.setExtraNow("quiet_mode", "urgent")
         store.setExtraNow("after_meeting", null)
+        clearWakes()
     }
 
     @After fun tearDown() {
         store.setExtraNow("quiet_hours", null)
         store.setExtraNow("quiet_mode", null)
         store.setExtraNow("after_meeting", null)
+        clearWakes()
     }
 
     private fun run(input: JSONObject): String = runBlocking { QuietHoursTool(ctx).run(input, toolCtx) }
@@ -96,5 +104,29 @@ class QuietHoursToolTest {
         val out = runBlocking { WakeListTool(ctx).run(JSONObject(), toolCtx) }
         assertTrue(out, out.contains("Quiet hours: 23:00-07:00"))
         assertTrue(out, out.contains("Mode: Silence everything, including urgent"))
+    }
+
+    @Test fun wakeScheduleWarnsAndListShowsEffectiveTime() = runBlocking {
+        store.setExtraNow("quiet_mode", "all")
+        val out = WakeScheduleTool(ctx).run(JSONObject().put("reason", "Night check").put("job", "Check it")
+            .put("at", "2027-12-15T23:30").put("check", "none").put("urgent", true), toolCtx)
+        assertTrue(out, out.contains("This wake-up will wait until 2027-12-16 07:00: quiet hours 23:00-07:00 are active and the mode is Silence everything, including urgent."))
+        val stored = Wakes.Store(ctx).all().single()
+        assertEquals("2027-12-15T23:30", java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(stored.at), java.time.ZoneId.systemDefault()).toString().take(16))
+        val list = WakeListTool(ctx).run(JSONObject(), toolCtx)
+        assertTrue(list, list.contains("2027-12-16 07:00") && list.contains("(deferred from 2027-12-15 23:30)"))
+    }
+
+    @Test fun wakeScheduleWarnsOnlyWhenQuietHoldsTheWake() = runBlocking {
+        store.setExtraNow("quiet_mode", "urgent")
+        val allowedUrgent = WakeScheduleTool(ctx).run(JSONObject().put("reason", "Urgent").put("job", "Go")
+            .put("at", "2027-12-15T23:30").put("check", "none").put("urgent", true), toolCtx)
+        assertFalse(allowedUrgent, allowedUrgent.contains("will wait until"))
+        val heldNonUrgent = WakeScheduleTool(ctx).run(JSONObject().put("reason", "Gentle").put("job", "Go")
+            .put("at", "2027-12-15T23:40").put("check", "none").put("urgent", false), toolCtx)
+        assertTrue(heldNonUrgent, heldNonUrgent.contains("This wake-up will wait until 2027-12-16 07:00: quiet hours 23:00-07:00 are active and the mode is Let urgent through."))
+        val list = WakeListTool(ctx).run(JSONObject(), toolCtx)
+        assertTrue(list, list.lines().any { it.contains("Gentle") && it.contains("2027-12-16 07:00") && it.contains("(deferred from 2027-12-15 23:40)") })
+        assertTrue(list, list.lines().any { it.contains("Urgent") && !it.contains("deferred from") })
     }
 }

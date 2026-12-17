@@ -92,6 +92,20 @@ data class SettingsActions(
     /** Settings > Model routing: which account and model chat, routines and watchers run on (issue #64). */
     val routing: RoutingActions = RoutingActions(),
     val linkedLine: String = "",
+    /** Settings > Server: the personal server connection and the screens behind it. */
+    val onServer: () -> Unit = {},
+    val onMail: () -> Unit = {},
+    val onLibrary: () -> Unit = {},
+    val onSentinels: () -> Unit = {},
+    val onGuardian: () -> Unit = {},
+    val onServerConnections: () -> Unit = {},
+    val onVault: () -> Unit = {},
+    val onMeetings: () -> Unit = {},
+    val onRooms: () -> Unit = {},
+    val onRemoteBrowser: () -> Unit = {},
+    /** Settings > Autonomy: local policy, approvals and the kill switch. */
+    val onAutonomy: () -> Unit = {},
+    val onAutonomyApprovals: () -> Unit = {},
 )
 
 /** Settings > Automation from other apps: the address MacroDroid and Tasker reach, the token, and the switch. */
@@ -145,6 +159,12 @@ data class SettingsLines(
     val languageLines: Map<String, String> = emptyMap(),
     /** null = loading: the week-start row shows no invented day and does not open. */
     val weekStartDay: DayOfWeek? = null,
+    /** null = loading; true when a personal server is configured. Server-backed rows stay disabled until true. */
+    val serverConfigured: Boolean? = null,
+    /** The configured server address, for the connection row. */
+    val serverAddress: String? = null,
+    /** null = loading; true when the global kill switch pauses the agent. */
+    val paused: Boolean? = null,
 )
 
 /**
@@ -448,6 +468,58 @@ fun SettingsScreen(
         add(SettingsEntry("browser-open", SettingsSectionId.BROWSER, stringResource(R.string.settings_browser_sites), browserLine, Icons.Rounded.Public) { browserSheet = true })
         add(SettingsEntry("linked-open", SettingsSectionId.LINKED, stringResource(R.string.settings_linked), actions.linkedLine.ifBlank { stringResource(R.string.settings_linked_sub) }, Icons.Rounded.Devices) { actions.onLinked() })
 
+        val serverReady = lines.serverConfigured == true
+        add(SettingsEntry("server-open", SettingsSectionId.SERVER, stringResource(R.string.settings_server_open_title),
+            if (serverReady) stringResource(R.string.settings_server_connected, lines.serverAddress.orEmpty().ifBlank { stringResource(R.string.server_signed_in) })
+            else stringResource(R.string.settings_server_not_connected),
+            Icons.Rounded.Cloud) { actions.onServer() })
+        add(SettingsEntry("server-mail", SettingsSectionId.SERVER, stringResource(R.string.settings_server_mail_title),
+            if (serverReady) stringResource(R.string.settings_server_mail_sub) else stringResource(R.string.settings_server_required),
+            Icons.Rounded.Email, enabled = serverReady) { actions.onMail() })
+        add(SettingsEntry("server-library", SettingsSectionId.SERVER, stringResource(R.string.settings_server_library_title),
+            if (serverReady) stringResource(R.string.settings_server_library_sub) else stringResource(R.string.settings_server_required),
+            Icons.Rounded.LocalLibrary, enabled = serverReady) { actions.onLibrary() })
+        add(SettingsEntry("server-sentinels", SettingsSectionId.SERVER, stringResource(R.string.settings_server_sentinels_title),
+            if (serverReady) stringResource(R.string.settings_server_sentinels_sub) else stringResource(R.string.settings_server_required),
+            Icons.Rounded.Visibility, enabled = serverReady) { actions.onSentinels() })
+        add(SettingsEntry("server-guardian", SettingsSectionId.SERVER, stringResource(R.string.settings_server_guardian_title),
+            if (serverReady) stringResource(R.string.settings_server_guardian_sub) else stringResource(R.string.settings_server_guardian_local_sub),
+            Icons.Rounded.ReceiptLong) { actions.onGuardian() })
+        add(SettingsEntry("server-connections", SettingsSectionId.SERVER, stringResource(R.string.settings_server_connections_title),
+            if (serverReady) stringResource(R.string.settings_server_connections_sub) else stringResource(R.string.settings_server_required),
+            Icons.Rounded.Hub, enabled = serverReady) { actions.onServerConnections() })
+        add(SettingsEntry("server-meetings", SettingsSectionId.SERVER, stringResource(R.string.settings_server_meetings_title),
+            if (serverReady) stringResource(R.string.settings_server_meetings_sub) else stringResource(R.string.settings_server_required),
+            Icons.Rounded.Event, enabled = serverReady) { actions.onMeetings() })
+        add(SettingsEntry("server-rooms", SettingsSectionId.SERVER, stringResource(R.string.settings_server_rooms_title),
+            if (serverReady) stringResource(R.string.settings_server_rooms_sub) else stringResource(R.string.settings_server_required),
+            Icons.Rounded.Groups, enabled = serverReady) { actions.onRooms() })
+        add(SettingsEntry("server-remote-browser", SettingsSectionId.SERVER, stringResource(R.string.settings_server_remote_browser_title),
+            if (serverReady) stringResource(R.string.settings_server_remote_browser_sub) else stringResource(R.string.settings_server_required),
+            Icons.Rounded.Computer, enabled = serverReady) { actions.onRemoteBrowser() })
+        add(SettingsEntry("server-vault", SettingsSectionId.SERVER, stringResource(R.string.settings_server_vault_title),
+            stringResource(R.string.settings_server_vault_sub), Icons.Rounded.Lock) { actions.onVault() })
+
+        var pausedNow by remember { mutableStateOf<Boolean?>(null) }
+        val pausedOn = pausedNow ?: lines.paused ?: false
+        val pausedReady = pausedNow != null || lines.paused != null
+        val pauseDesc = stringResource(R.string.settings_autonomy_pause_title)
+        add(SettingsEntry("autonomy-policy", SettingsSectionId.AUTONOMY, stringResource(R.string.settings_autonomy_policy_title),
+            stringResource(R.string.settings_autonomy_policy_sub), Icons.Rounded.Shield) { actions.onAutonomy() })
+        add(SettingsEntry("autonomy-approvals", SettingsSectionId.AUTONOMY, stringResource(R.string.settings_autonomy_approvals_title),
+            stringResource(R.string.settings_autonomy_approvals_sub), Icons.Rounded.FactCheck) { actions.onAutonomyApprovals() })
+        add(SettingsEntry("autonomy-pause", SettingsSectionId.AUTONOMY, pauseDesc,
+            if (pausedOn) stringResource(R.string.settings_autonomy_pause_on) else stringResource(R.string.settings_autonomy_pause_sub),
+            Icons.Rounded.PauseCircle, enabled = pausedReady, trailing = {
+                Switch(pausedOn, { on ->
+                    pausedNow = on
+                    scope.launch(Dispatchers.IO) {
+                        val store = com.past9.phoneaos.policy.PolicyStore(App.graph(ctx).settings)
+                        if (on) store.pause("global") else store.resume("global")
+                    }
+                }, enabled = pausedReady, modifier = Modifier.semantics { contentDescription = pauseDesc })
+            }, rowClickable = false, onClick = {}))
+
         add(SettingsEntry("data-recordings", SettingsSectionId.DATA, stringResource(R.string.settings_recordings), stringResource(R.string.settings_recordings_sub), Icons.Rounded.Mic) { actions.onRecordings() })
         add(SettingsEntry("data-clear-chat", SettingsSectionId.DATA, stringResource(R.string.settings_clear_chat), stringResource(R.string.settings_clear_chat_sub), Icons.Rounded.ChatBubbleOutline) { actions.onClearChat() })
         add(SettingsEntry("data-reset", SettingsSectionId.DATA, stringResource(R.string.settings_reset), stringResource(R.string.settings_reset_sub), Icons.Rounded.RestartAlt, danger = true) { confirmReset = true })
@@ -467,6 +539,8 @@ fun SettingsScreen(
             SettingsSectionId.SCREEN -> stringResource(R.string.settings_bg_screen)
             SettingsSectionId.BROWSER -> stringResource(R.string.settings_browser)
             SettingsSectionId.LINKED -> stringResource(R.string.settings_linked)
+            SettingsSectionId.SERVER -> stringResource(R.string.settings_server)
+            SettingsSectionId.AUTONOMY -> stringResource(R.string.settings_autonomy)
             SettingsSectionId.DATA -> stringResource(R.string.settings_data)
         }
     }
@@ -484,6 +558,8 @@ fun SettingsScreen(
             SettingsSectionId.SCREEN -> stringResource(R.string.settings_bg_screen_sub)
             SettingsSectionId.BROWSER -> stringResource(R.string.settings_browser_sub)
             SettingsSectionId.LINKED -> stringResource(R.string.settings_linked_sub)
+            SettingsSectionId.SERVER -> stringResource(R.string.settings_server_sub)
+            SettingsSectionId.AUTONOMY -> stringResource(R.string.settings_autonomy_sub)
             SettingsSectionId.DATA -> stringResource(R.string.settings_data_sub)
         }
     }

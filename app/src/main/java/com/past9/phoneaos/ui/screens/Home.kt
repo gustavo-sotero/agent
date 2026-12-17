@@ -97,6 +97,8 @@ data class HomeState(
     val habitMarks: HabitMarks = emptyMap(),
     /** The person's quiet state, so the digest names the same next reminder the scheduler would arm. */
     val quiet: com.past9.phoneaos.triggers.QuietState = com.past9.phoneaos.triggers.QuietState(),
+    /** Today's persisted "Precisa de você" audit items (max 3). */
+    val needsYou: List<com.past9.phoneaos.data.NeedsYouRow> = emptyList(),
 )
 
 /**
@@ -139,6 +141,10 @@ data class HomeActions(
     val onFocus: () -> Unit = {},
     /** The quick capture above the digest: opens the same new-task sheet the list uses. */
     val onCapture: () -> Unit = {},
+    /** Proactive needs-you audit card actions. */
+    val onNeedsYouOpen: (com.past9.phoneaos.data.NeedsYouRow) -> Unit = {},
+    val onNeedsYouSnooze: (com.past9.phoneaos.data.NeedsYouRow) -> Unit = {},
+    val onNeedsYouResolve: (com.past9.phoneaos.data.NeedsYouRow) -> Unit = {},
 )
 
 /** What the agent is doing right now, in one human line. */
@@ -281,7 +287,7 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
             item { SectionHeader(stringResource(R.string.home_next_commitment), stringResource(R.string.home_next_commitment_sub), Modifier.padding(start = 4.dp, top = 6.dp)) }
             item(key = "commitment") { CommitmentBlock(s.nextCommitment, actions.onNextCommitment, actions.onPlanMyDay, failed = s.commitmentFailed, loading = s.commitmentLoading, onRetry = actions.onReloadCommitment) }
         }
-        if (needs.isNotEmpty()) {
+        if (needs.isNotEmpty() || s.needsYou.isNotEmpty()) {
             item {
                 SectionHeader(stringResource(R.string.home_needs_you), stringResource(R.string.home_needs_you_hint), Modifier.padding(start = 4.dp, top = 6.dp)) {
                     // The inbox is one of the two ways in (V14); the block only shows three of its items.
@@ -322,6 +328,9 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
                         else if (inboxItem != null) InboxNeedCard(inboxItem, onClick = { open(n) }, onMore = { sheetFor = n.key })
                     }
                 }
+            }
+            items(s.needsYou, key = { "ny-${it.id}" }) { row ->
+                NeedsYouAuditCard(row, onOpen = { actions.onNeedsYouOpen(row) }, onSnooze = { actions.onNeedsYouSnooze(row) }, onResolve = { actions.onNeedsYouResolve(row) })
             }
         } else item(key = "needs-none") { NothingNeedsYou(Modifier.padding(top = 2.dp)) }
     }

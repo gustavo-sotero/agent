@@ -9,7 +9,9 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.core.app.ApplicationProvider
 import com.past9.phoneaos.data.ChatItem
 import com.past9.phoneaos.remote.MentionReply
@@ -82,9 +84,13 @@ class TargetSizeTest {
         ).forEach { rule.onNodeWithContentDescription(it).assertHeightIsAtLeast(MinTarget) }
         rule.onNodeWithText(app.getString(com.past9.phoneaos.R.string.calendar_week)).assertHeightIsAtLeast(MinTarget)
         rule.onNodeWithText(app.getString(com.past9.phoneaos.R.string.calendar_today)).assertHeightIsAtLeast(MinTarget)
+        rule.onNodeWithTag("calendar-habits-toggle").assertHeightIsAtLeast(MinTarget)
         val days = rule.onAllNodesWithTag("day-cell").fetchSemanticsNodes().size
         assertTrue("the month draws its days", days >= 28)
         repeat(days) { rule.onAllNodesWithTag("day-cell")[it].assertHeightIsAtLeast(MinTarget) }
+        rule.onNodeWithTag("calendar-page").performScrollToIndex(1)
+        rule.onNodeWithTag("calendar-add-on").assertHeightIsAtLeast(MinTarget)
+        rule.onNodeWithTag("calendar-plan-day").assertHeightIsAtLeast(MinTarget)
     }
 
     /** The routine editor's weekday picker: seven circles across a 360 dp sheet were ~39 dp each (plan step 29). */

@@ -579,6 +579,66 @@ class SettingsStore(
     fun extra(key: String): String? = prefs.getString("x_$key", null)
     fun setExtra(key: String, value: String?) { prefs.edit().apply { if (value == null) remove("x_$key") else putString("x_$key", value) }.apply() }
 
+    // ---- P2 feature flags: every on-demand capability is off until the user explicitly enables it -------------------
+
+    /** Outbound MCP client tools (mcp_server_*, mcp_client_call). Off by default. */
+    fun mcpClientEnabled(): Boolean = extra("mcp_client_enabled") == "true"
+    fun setMcpClientEnabled(on: Boolean) = setExtraNow("mcp_client_enabled", if (on) "true" else null)
+
+    /** App webhook trigger tools and POST /v1/webhooks/{id}. Off by default. */
+    fun webhooksEnabled(): Boolean = extra("webhooks_enabled") == "true"
+    fun setWebhooksEnabled(on: Boolean) = setExtraNow("webhooks_enabled", if (on) "true" else null)
+
+    /** Ask-user form fields and request_api_key. Off by default. */
+    fun askFormsEnabled(): Boolean = extra("ask_forms_enabled") == "true"
+    fun setAskFormsEnabled(on: Boolean) = setExtraNow("ask_forms_enabled", if (on) "true" else null)
+
+    /** Routine flows: routine_create/update flow steps and RoutineWorker chain execution. Off by default. */
+    fun routineFlowsEnabled(): Boolean = extra("routine_flows_enabled") == "true"
+    fun setRoutineFlowsEnabled(on: Boolean) = setExtraNow("routine_flows_enabled", if (on) "true" else null)
+
+    /** Lightweight local CRM and pipeline tools (crm_*). Off by default. */
+    fun crmEnabled(): Boolean = extra("crm_enabled") == "true"
+    fun setCrmEnabled(on: Boolean) = setExtraNow("crm_enabled", if (on) "true" else null)
+
+    /** Phone-local vault and autofill tools (vault_local_*). Off by default. */
+    fun localVaultEnabled(): Boolean = extra("local_vault_enabled") == "true"
+    fun setLocalVaultEnabled(on: Boolean) = setExtraNow("local_vault_enabled", if (on) "true" else null)
+
+    /** DAG workflow tools (workflow_create/list/run/cancel). Off by default. */
+    fun workflowsEnabled(): Boolean = extra("workflows_enabled") == "true"
+    fun setWorkflowsEnabled(on: Boolean) = setExtraNow("workflows_enabled", if (on) "true" else null)
+
+    /** Channels/mailbox tools (channel_send/list/reply/status). Off by default. */
+    fun channelsEnabled(): Boolean = extra("channels_enabled") == "true"
+    fun setChannelsEnabled(on: Boolean) = setExtraNow("channels_enabled", if (on) "true" else null)
+
+    /**
+     * Save an API key the user typed into a secure card for one of the providers the app already knows.
+     * Stored in encrypted preferences under the same key the provider and routing paths read; the value is
+     * never written to plain preferences or returned. Returns false for an unknown provider or blank key.
+     */
+    fun setRequestedApiKey(provider: String, key: String): Boolean {
+        val raw = provider.trim()
+        val normalized = raw.lowercase().replace(" ", "").replace("_", "").replace("-", "")
+        val p = Provider.entries.firstOrNull { it.name.lowercase().replace("_", "") == normalized || it.label.lowercase().replace(" ", "").replace("(", "").replace(")", "") == normalized }
+            ?: when (normalized) {
+                "claude" -> Provider.ANTHROPIC
+                "gemini", "google" -> Provider.GEMINI
+                "opencode" -> Provider.OPENCODE_GO
+                "other", "other(openai-compatible)" -> Provider.CUSTOM
+                else -> null
+            }
+        val value = key.trim()
+        if (p == null || value.isEmpty()) return false
+        setApiKey(p, value)
+        return true
+    }
+
+    /** Whether the app calendar shows habits: a screen extra hidden by default, not a Settings row. */
+    fun calendarShowHabits(): Boolean = extra("calendar_show_habits") == "true"
+    fun setCalendarShowHabits(show: Boolean) { setExtra("calendar_show_habits", if (show) "true" else null) }
+
     /** The same store as [setExtra], but on disk before it returns. For the few switches that must survive the app being killed right after. */
     fun setExtraNow(key: String, value: String?) { prefs.edit().apply { if (value == null) remove("x_$key") else putString("x_$key", value) }.commit() }
 

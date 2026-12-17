@@ -28,4 +28,55 @@ class ContractFixturesTest {
             assertTrue("handoff payload lacks $it", payload.has(it))
         }
     }
+
+    @Test fun browserAndPolicyFixturesMatchTheirContracts() {
+        val fill = ContractFixtures.load("tool_browser_fill_request")
+        assertTrue(fill.getJSONArray("fields").length() in 1..16)
+        assertTrue(fill.has("submit") && !fill.getBoolean("submit"))
+
+        val script = ContractFixtures.load("browser_script")
+        assertTrue(script.getJSONArray("steps").length() in 1..20)
+        assertTrue(script.has("stopOnError"))
+
+        val policy = ContractFixtures.load("policy_document")
+        val rules = policy.getJSONArray("rules")
+        assertTrue(rules.length() > 0)
+        (0 until rules.length()).forEach { i ->
+            val r = rules.getJSONObject(i)
+            listOf("id", "scope", "decision").forEach { assertTrue("policy rule lacks $it", r.has(it)) }
+        }
+        val approval = ContractFixtures.load("approval_decision")
+        assertTrue(approval.getJSONObject("approval").has("id"))
+        val decision = approval.getJSONObject("decision")
+        assertTrue(decision.getString("decision").isNotBlank())
+        assertTrue(decision.has("action_hash"))
+    }
+
+    @Test fun webhookVaultAndMcpFixturesMatchTheirContracts() {
+        val webhook = ContractFixtures.load("webhook_delivery")
+        listOf("headers", "deliveryId", "body").forEach { assertTrue("webhook fixture lacks $it", webhook.has(it)) }
+
+        val grant = ContractFixtures.load("vault_fill_grant")
+        val ttl = grant.getInt("ttlSeconds")
+        assertTrue("fill grant TTL must be <= 120s", ttl in 1..120)
+        listOf("grantId", "userId", "deviceId", "browserSessionId", "origin", "selector").forEach {
+            assertTrue("fill grant lacks $it", grant.has(it))
+        }
+
+        val tools = ContractFixtures.load("mcp_tools_list").getJSONArray("tools")
+        assertTrue(tools.length() > 0)
+        val call = ContractFixtures.load("mcp_call")
+        assertTrue(call.getString("name").isNotBlank() && call.has("arguments"))
+    }
+
+    @Test fun browserSessionAndSearchFixturesMatchTheirContracts() {
+        val session = ContractFixtures.load("browser_session_summary")
+        listOf("id", "site", "status").forEach { assertTrue("browser session lacks $it", session.has(it)) }
+
+        val web = ContractFixtures.load("tool_web_search_result")
+        assertTrue(web.getString("provider").isNotBlank() && web.getJSONArray("results").length() > 0)
+
+        val watcher = ContractFixtures.load("watcher_state")
+        listOf("fire", "message", "state").forEach { assertTrue("watcher fixture lacks $it", watcher.has(it)) }
+    }
 }

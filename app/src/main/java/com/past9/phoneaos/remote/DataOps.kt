@@ -213,6 +213,23 @@ class DataOps(
         return true
     }
 
+    /** Push a phone routine's definition to a configured personal server (no-op without one; never blocks the UI). */
+    private fun syncRoutineToServer(row: TriggerRow) {
+        if (remote != null) return
+        scope.launch(Dispatchers.IO) {
+            runCatching { com.past9.phoneaos.server.RoutineSync.push(com.past9.phoneaos.server.ServerLink(g.settings), row) }
+                .onFailure { Log.w("RoutineSync", "push routine ${row.id} failed: ${it.message}") }
+        }
+    }
+
+    private fun syncRoutineDeleteToServer(id: Long) {
+        if (remote != null) return
+        scope.launch(Dispatchers.IO) {
+            runCatching { com.past9.phoneaos.server.RoutineSync.delete(com.past9.phoneaos.server.ServerLink(g.settings), id) }
+                .onFailure { Log.w("RoutineSync", "delete routine $id failed: ${it.message}") }
+        }
+    }
+
     /**
      * Put a deleted routine back and schedule it again. Unlinked it is scheduled on this phone; linked the computer
      * runs it, so the row is upserted there like any other edit. A routine that already owns the id is a conflict.
@@ -223,14 +240,23 @@ class DataOps(
         val id = db.triggers().upsert(row)
         // The row is what the undo restores; a reschedule that cannot run right now is picked up by the boot and
         // update re-arm, so it must not be reported as a failed undo.
-        if (remote == null) runCatching { Routines.schedule(context, row.copy(id = id)) }
-        else remote.upsert("trigger", RemoteRows.triggerInput(row, remote.ids))
+        if (remote == null) {
+            runCatching { Routines.schedule(context, row.copy(id = id)) }
+            syncRoutineToServer(row.copy(id = id))
+        } else remote.upsert("trigger", RemoteRows.triggerInput(row, remote.ids))
         return true
     }
 
     /** Save or switch a routine. On the phone it is scheduled here; linked, the computer runs it. */
     fun saveRoutine(t: TriggerRow) {
-        val r = remote ?: run { scope.launch { val id = g.db.triggers().upsert(t); Routines.schedule(context, t.copy(id = id)) }; return }
+        val r = remote ?: run {
+            scope.launch {
+                val id = g.db.triggers().upsert(t)
+                Routines.schedule(context, t.copy(id = id))
+                syncRoutineToServer(t.copy(id = id))
+            }
+            return
+        }
         if (t.id != 0L) scope.launch { r.db.triggers().upsert(t) }
         r.upsert("trigger", RemoteRows.triggerInput(t, r.ids)) { row -> r.db.triggers().upsert(RemoteRows.trigger(row, r.ids)) }
     }
@@ -242,7 +268,14 @@ class DataOps(
     }
 
     fun deleteRoutine(id: Long) {
-        val r = remote ?: run { scope.launch { g.db.triggers().delete(id); Routines.cancel(context, id) }; return }
+        val r = remote ?: run {
+            scope.launch {
+                g.db.triggers().delete(id)
+                Routines.cancel(context, id)
+                syncRoutineDeleteToServer(id)
+            }
+            return
+        }
         r.remove("trigger", id)
         scope.launch { r.db.triggers().delete(id) }
     }

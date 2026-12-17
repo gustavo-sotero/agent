@@ -82,7 +82,7 @@ class BrowserService : Service() {
             if (!_running.value) { start(context); repeat(50) { if (_running.value) return@repeat; kotlinx.coroutines.delay(100) } }
             check(_running.value) { "The browser did not start" }
             check(engines.size < MAX) { "Too many browsers open at once ($MAX). Finish one first." }
-            val e = BrowserEngine(context.applicationContext, profile).also { it.create() }
+            val e = BrowserEngine(context.applicationContext, profile, owner).also { it.create() }
             engines[key] = e; _engines.value = engines.toMap()
             kotlinx.coroutines.delay(400)
             return e
@@ -93,6 +93,13 @@ class BrowserService : Service() {
 
         /** Settings > Browser changed the call voice switch: every open browser takes it now, not when it next opens. */
         fun applyCallBridge(on: Boolean) { engines.values.forEach { it.applyCallBridge(on) } }
+
+        /** Element-note mode on the user's own browser screen: user-initiated only. */
+        suspend fun setElementNote(engine: BrowserEngine, on: Boolean, userInitiated: Boolean): Boolean = engine.setElementNote(on, userInitiated)
+
+        /** Browser teach-me: explicit user start with consent; stop returns the draft for the approval card. */
+        suspend fun startTeach(engine: BrowserEngine, userInitiated: Boolean, consent: Boolean): Boolean = engine.startTeach(userInitiated, consent)
+        suspend fun stopTeach(engine: BrowserEngine): com.past9.phoneaos.screen.TeachDraft? = engine.stopTeach()
 
         /** The browser this agent already has open, if any. Never starts one. */
         fun existing(owner: String): BrowserEngine? = engines.entries.firstOrNull { it.key.startsWith("$owner/") }?.value

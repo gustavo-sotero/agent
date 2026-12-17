@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_note_toggle">একটি উপাদান নোট করুন</string>
+    <string name="browser_note_hint">পৃষ্ঠায় একটি উপাদানে ট্যাপ করুন। পাসওয়ার্ড, কোড ও পেমেন্ট ক্ষেত্র বাদ দেওয়া হয়।</string>
+    <string name="browser_note_field">আপনার নোট</string>
+    <string name="browser_note_add_chat">চ্যাটে যোগ করুন</string>
+    <string name="browser_note_secret">গোপন ক্ষেত্রগুলো ধরা হয় না।</string>
+    <string name="browser_teach_start">আমাকে শেখান</string>
+    <string name="browser_teach_body">আপনি যে পৃষ্ঠা ও উপাদানে ট্যাপ করেন তা পাঠ্য ধাপ হিসেবে রেকর্ড করে। স্ক্রিনের ছবি রাখা হয় না। পাসওয়ার্ড, কোড ও পেমেন্ট ক্ষেত্র বাদ দেওয়া হয়। কিছু সংরক্ষণের আগে আপনি দক্ষতাটি অনুমোদন করেন।</string>
+    <string name="browser_teach_confirm">রেকর্ডিং শুরু করুন</string>
+    <string name="browser_teach_recording">রেকর্ডিং: %1$d ধাপ</string>
+</resources>

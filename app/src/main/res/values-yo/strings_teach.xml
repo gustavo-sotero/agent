@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_note_toggle">Ṣe akiyesi ẹya kan</string>
+    <string name="browser_note_hint">Tẹ ẹya kan lori oju-iwe. Awọn aaye ọrọ igbaniwọle, koodu ati isanwo ni a foju kọja.</string>
+    <string name="browser_note_field">Akiyesi rẹ</string>
+    <string name="browser_note_add_chat">Fi kun iwiregbe</string>
+    <string name="browser_note_secret">A ko gba awọn aaye ikọkọ.</string>
+    <string name="browser_teach_start">Kọ mi</string>
+    <string name="browser_teach_body">O n gbasilẹ awọn oju-iwe ati awọn ẹya ti o tẹ gẹgẹbi awọn igbesẹ ọrọ. A ko tọju awọn aworan iboju. Awọn aaye ọrọ igbaniwọle, koodu ati isanwo ni a foju kọja. O fọwọsi ọgbọn naa ṣaaju ki a to fipamọ ohunkohun.</string>
+    <string name="browser_teach_confirm">Bẹrẹ gbigbasilẹ</string>
+    <string name="browser_teach_recording">N gbasilẹ: %1$d awọn igbesẹ</string>
+</resources>

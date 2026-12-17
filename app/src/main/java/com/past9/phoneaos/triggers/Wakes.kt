@@ -17,6 +17,10 @@ import com.past9.phoneaos.system.ExactAlarms
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.ZonedDateTime
 
 /** The phone side of [WakeEngine]: wakes live in the routines table (kind "wake"), the clock is an exact alarm. */
@@ -201,9 +205,97 @@ object Wakes {
 
 /** Reads the phone's own calendar (Google, Outlook, Samsung: whatever syncs to it). No AI, no network. */
 object Calendar {
+    sealed interface ReadResult {
+        data class Events(val events: List<EventInfo>, val truncated: Boolean) : ReadResult
+        data object NoPermission : ReadResult
+        data object ProviderFailed : ReadResult
+    }
+
     fun allowed(context: Context) = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
     private val online = listOf("meet.google.com", "zoom.us", "teams.microsoft.com", "teams.live.com", "webex.com", "whereby.com", "gotomeeting", "fathom.video")
+
+    /**
+     * Bounded read for the agent's native calendar tool. Unlike the fixed wake window, [from] and [to] are chosen by
+     * the caller, all-day entries are included, and permission denial, a provider failure and an empty result are
+     * distinct so the model never mistakes a failure for a free agenda. Read-only: never writes.
+     */
+    fun read(
+        context: Context,
+        from: Long,
+        to: Long,
+        limit: Int = 50,
+        zone: ZoneId = ZoneId.systemDefault(),
+        withAttendees: Boolean = false,
+    ): ReadResult {
+        if (!allowed(context)) return ReadResult.NoPermission
+        // CalendarContract indexes instances by the instant they touch, and all-day entries sit on UTC midnights;
+        // padding the provider window by two days and then filtering by real local overlap keeps DST and all-day
+        // edges exact without missing a subscribed holiday.
+        val pad = 2 * 86_400_000L
+        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
+            android.content.ContentUris.appendId(it, from - pad)
+            android.content.ContentUris.appendId(it, to + pad)
+        }.build()
+        val cols = arrayOf(CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END,
+            CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_LOCATION, CalendarContract.Instances.DESCRIPTION,
+            CalendarContract.Instances.SELF_ATTENDEE_STATUS, CalendarContract.Instances.STATUS)
+        val matches = mutableListOf<EventInfo>()
+        try {
+            val cursor = context.contentResolver.query(uri, cols, null, null, CalendarContract.Instances.BEGIN) ?: return ReadResult.ProviderFailed
+            cursor.use { c ->
+                while (c.moveToNext()) {
+                    if (c.getInt(8) == CalendarContract.Events.STATUS_CANCELED) continue
+                    val id = c.getLong(0)
+                    val begin = c.getLong(2)
+                    val end = c.getLong(3)
+                    val allDay = c.getInt(4) == 1
+                    if (!overlaps(begin, end, allDay, from, to, zone)) continue
+                    val text = (c.getString(5).orEmpty() + " " + c.getString(6).orEmpty()).lowercase()
+                    matches += EventInfo(
+                        id = id,
+                        title = c.getString(1).orEmpty(),
+                        begin = begin,
+                        end = end,
+                        allDay = allDay,
+                        attendees = if (withAttendees) attendees(context, id) else 1,
+                        online = online.any { it in text },
+                        declined = c.getInt(7) == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED,
+                    )
+                    // One extra match is enough to know whether more remain; stop before reading the whole calendar.
+                    if (matches.size > limit) break
+                }
+            }
+        } catch (e: SecurityException) {
+            return ReadResult.NoPermission
+        } catch (e: Exception) {
+            return ReadResult.ProviderFailed
+        }
+        val sorted = matches.sortedWith(
+            compareBy<EventInfo>(
+                { if (it.allDay) utcDate(it.begin).atStartOfDay(zone).toInstant().toEpochMilli() else it.begin },
+                { it.title },
+                { it.id },
+            ),
+        )
+        val truncated = sorted.size > limit
+        return ReadResult.Events(if (truncated) sorted.take(limit) else sorted, truncated)
+    }
+
+    private fun utcDate(millis: Long): LocalDate =
+        Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+
+    private fun overlaps(begin: Long, end: Long, allDay: Boolean, from: Long, to: Long, zone: ZoneId): Boolean {
+        if (allDay) {
+            val startDate = utcDate(begin)
+            val endDate = utcDate(end).takeIf { it.isAfter(startDate) } ?: startDate.plusDays(1)
+            val start = startDate.atStartOfDay(zone).toInstant().toEpochMilli()
+            val endEx = endDate.atStartOfDay(zone).toInstant().toEpochMilli()
+            return start < to && endEx > from
+        }
+        // A zero-length reminder still occupies its instant when that instant is inside the window.
+        return if (end > begin) begin < to && end > from else begin in from until to
+    }
 
     fun events(context: Context, now: Long = System.currentTimeMillis()): List<EventInfo> =
         eventsOrNull(context, now) ?: emptyList()

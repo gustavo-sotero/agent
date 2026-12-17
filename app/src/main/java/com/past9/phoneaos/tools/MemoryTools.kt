@@ -64,12 +64,19 @@ object Recall {
     fun format(m: MemoryRow) = "#${m.id} [${m.kind}${if (m.pinned) ", pinned" else ""}] ${m.title}: ${m.body}" + if (m.topics.isNotBlank()) " (topics: ${m.topics})" else ""
 }
 
+private suspend fun ToolContext.memList(dao: MemoryDao) = memoryStaging?.list(dao) ?: dao.list()
+private suspend fun ToolContext.memGet(dao: MemoryDao, id: Long) = memoryStaging?.get(dao, id) ?: dao.get(id)
+private suspend fun ToolContext.memByTitle(dao: MemoryDao, title: String) = memoryStaging?.byTitle(dao, title) ?: dao.byTitle(title)
+private suspend fun ToolContext.memInsert(dao: MemoryDao, row: MemoryRow) = memoryStaging?.insert(dao, row) ?: dao.insert(row)
+private suspend fun ToolContext.memUpdate(dao: MemoryDao, row: MemoryRow) { memoryStaging?.update(dao, row) ?: dao.update(row) }
+private suspend fun ToolContext.memDelete(dao: MemoryDao, id: Long) { memoryStaging?.delete(dao, id) ?: dao.delete(id) }
+
 class MemorySearchTool(private val dao: MemoryDao) : Tool {
     override val spec = ToolSpec("memory_search", "Search everything you have remembered about the user (facts, preferences, people, decisions). Search before asking the user anything they may already have told you.",
         schema(listOf("query"), "query" to str("What to recall, in plain words"), "limit" to int("Max results, default 8")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val q = input.optString("query")
-        val hits = Recall.rank(q, dao.list(), input.optInt("limit", 8))
+        val hits = Recall.rank(q, ctx.memList(dao), input.optInt("limit", 8))
         ctx.activity("Searched memory for \"$q\" · ${hits.size} found", JSONObject().put("tool", "memory"))
         return if (hits.isEmpty()) "No memories match." else hits.joinToString("\n") { Recall.format(it) }
     }
@@ -88,20 +95,35 @@ class MemorySaveTool(private val dao: MemoryDao) : Tool {
         schema(listOf("title", "body", "tags"),
             "title" to str("The thing's name"), "body" to str("Markdown page with [[links]]"),
             "kind" to enumOf("What it is", "person", "company", "place", "project", "preference", "fact", "event", "how-to"),
-            "tags" to str("Comma-separated tags for search, e.g. 'family, durban, birthday'"), "pinned" to bool("Pin it (core facts like the user's own page)")))
+            "tags" to str("Comma-separated tags for search, e.g. 'family, durban, birthday'"), "pinned" to bool("Pin it (core facts like the user's own page)"),
+            "essential" to bool("Put in the small always-injected <agent_memories> block (capped 8 KB; over budget returns error budget)"),
+            "site" to str("For a site fact: host or URL; normalized to host+parent domain, max 5 facts per site"),
+            "revision" to int("Optimistic revision from memory_get; mismatched revision is refused")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val title = input.optString("title").trim()
         // An empty body would wipe an existing page and still read as saved.
         if (input.optString("body").isBlank()) return "Not saved: body is empty. Pass the whole page as body (memory_get an existing page first and merge)."
-        val existing = dao.byTitle(title)
+        val existing = ctx.memByTitle(dao, title)
+        if (existing?.userControlled == true) return JSONObject().put("error", JSONObject().put("code", "forbidden").put("message", "Memory #${existing.id} is user-controlled; the agent may not change it. Ask the user to edit it.")).toString()
+        if (existing != null && input.has("revision") && input.optInt("revision") != existing.revision) return JSONObject().put("error", JSONObject().put("code", "conflict").put("message", "Revision mismatch: read memory_get first (current revision ${existing.revision}).")).toString()
         val tags = input.optString("tags").ifBlank { input.optString("topics") }
+        val site = input.optString("site").takeIf { it.isNotBlank() }?.let { com.past9.phoneaos.agent.MemoryRules.normalizeSite(it) }
+        val wantEssential = input.optBoolean("essential", existing?.essential ?: false)
+        val candidate = MemoryRow(id = existing?.id ?: 0L, title = title, body = input.optString("body"),
+            kind = input.optString("kind").ifBlank { existing?.kind ?: "fact" }, topics = tags.ifBlank { existing?.topics.orEmpty() },
+            pinned = (existing?.pinned ?: false) || input.optBoolean("pinned"), source = existing?.source ?: "agent",
+            createdAt = existing?.createdAt ?: System.currentTimeMillis(), updatedAt = maxOf(System.currentTimeMillis(), (existing?.updatedAt ?: 0L) + 1),
+            essential = wantEssential, site = site ?: existing?.site, revision = (existing?.revision ?: 0) + 1, userControlled = existing?.userControlled ?: false)
+        val rows = ctx.memList(dao)
+        if (wantEssential && !com.past9.phoneaos.agent.MemoryRules.fitsEssential(rows, candidate))
+            return JSONObject().put("error", JSONObject().put("code", "budget").put("message", "The essential memory block is capped at 8 KB; not saved. Remove or shorten an essential memory first.")).toString()
+        if (existing == null && com.past9.phoneaos.agent.MemoryRules.isDuplicate(rows, title + " " + candidate.body)) return "Already remembered (duplicate text); nothing changed."
         return if (existing != null) {
-            dao.update(existing.copy(body = input.optString("body"), kind = input.optString("kind").ifBlank { existing.kind },
-                topics = tags.ifBlank { existing.topics }, pinned = existing.pinned || input.optBoolean("pinned"), updatedAt = System.currentTimeMillis()))
+            ctx.memUpdate(dao, candidate)
             ctx.activity("Updated memory: $title", JSONObject().put("tool", "memory"))
-            "Updated page #${existing.id} '$title'"
+            "Updated page #${existing.id} '$title' (revision ${candidate.revision})"
         } else {
-            val id = dao.insert(MemoryRow(title = title, body = input.optString("body"), kind = input.optString("kind", "fact").ifBlank { "fact" }, topics = tags, pinned = input.optBoolean("pinned")))
+            val id = ctx.memInsert(dao, candidate)
             ctx.activity("Remembered: $title", JSONObject().put("tool", "memory"))
             "Saved page #$id '$title'"
         }
@@ -111,20 +133,28 @@ class MemorySaveTool(private val dao: MemoryDao) : Tool {
 class MemoryGetTool(private val dao: MemoryDao) : Tool {
     override val spec = ToolSpec("memory_get", "Read one memory page in full by its title, plus which pages link to it.", schema(listOf("title"), "title" to str("Page title")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-        val t = input.optString("title"); val m = dao.byTitle(t) ?: return "No page called '$t'."
-        val back = dao.list().filter { o -> o.id != m.id && linksIn(o.body).any { it.equals(m.title, true) } }.map { it.title }
-        return "# ${m.title} (#${m.id}, ${m.kind}; tags: ${m.topics})\n${m.body}" + if (back.isNotEmpty()) "\n\nLinked from: ${back.joinToString()}" else ""
+        val t = input.optString("title"); val m = ctx.memByTitle(dao, t) ?: return "No page called '$t'."
+        val back = ctx.memList(dao).filter { o -> o.id != m.id && linksIn(o.body).any { it.equals(m.title, true) } }.map { it.title }
+        return "# ${m.title} (#${m.id}, ${m.kind}; tags: ${m.topics}; revision: ${m.revision}${if (m.essential) "; essential" else ""}${if (m.site != null) "; site: ${m.site}" else ""}${if (m.userControlled) "; user-controlled" else ""})\n${m.body}" + if (back.isNotEmpty()) "\n\nLinked from: ${back.joinToString()}" else ""
     }
 }
 
 class MemoryUpdateTool(private val dao: MemoryDao) : Tool {
     override val spec = ToolSpec("memory_update", "Correct or delete a memory by id when it turns out to be wrong or out of date.",
-        schema(listOf("id"), "id" to int("Memory id"), "body" to str("New text"), "title" to str("New title"), "delete" to bool("Delete it instead")))
+        schema(listOf("id"), "id" to int("Memory id"), "body" to str("New text"), "title" to str("New title"),
+            "delete" to bool("Delete it instead"), "revision" to int("Expected current revision; rejects with conflict when stale"),
+            "essential" to bool("Include in the always-injected essential memory block (capped 8 KB)")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-        val id = input.getLong("id"); val m = dao.get(id) ?: return "No memory #$id"
-        if (input.optBoolean("delete")) { dao.delete(id); ctx.activity("Forgot: ${m.title}"); return "Deleted #$id" }
+        val id = input.getLong("id"); val m = ctx.memGet(dao, id) ?: return "No memory #$id"
+        if (m.userControlled) return JSONObject().put("error", JSONObject().put("code", "forbidden").put("message", "Memory #$id is user-controlled; the agent may not change or delete it.")).toString()
+        if (input.has("revision") && input.optInt("revision") != m.revision) return JSONObject().put("error", JSONObject().put("code", "conflict").put("message", "Revision mismatch (current ${m.revision}).")).toString()
+        if (input.optBoolean("delete")) { ctx.memDelete(dao, id); ctx.activity("Forgot: ${m.title}"); return "Deleted #$id" }
         if (input.optString("body").isBlank() && input.optString("title").isBlank()) return "Not changed: pass a new body or title (or delete)."
-        dao.update(m.copy(title = input.optString("title").ifBlank { m.title }, body = input.optString("body").ifBlank { m.body }, updatedAt = System.currentTimeMillis()))
+        val next = m.copy(title = input.optString("title").ifBlank { m.title }, body = input.optString("body").ifBlank { m.body },
+            updatedAt = maxOf(System.currentTimeMillis(), m.updatedAt + 1), revision = m.revision + 1,
+            essential = if (input.has("essential")) input.optBoolean("essential") else m.essential)
+        if (next.essential && !com.past9.phoneaos.agent.MemoryRules.fitsEssential(ctx.memList(dao), next)) return JSONObject().put("error", JSONObject().put("code", "budget").put("message", "The essential memory block is capped at 8 KB; not changed.")).toString()
+        ctx.memUpdate(dao, next)
         ctx.activity("Updated memory: ${m.title}")
         return "Updated #$id"
     }

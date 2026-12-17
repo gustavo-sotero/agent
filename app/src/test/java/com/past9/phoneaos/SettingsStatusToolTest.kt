@@ -288,12 +288,16 @@ class SettingsStatusToolTest {
             "voice-watch", "background-reliability", "background-stuck", "background-handoffs", "background-wakeups",
             "background-battery", "inbox-open", "places-open", "automation-open", "macro-open", "media-open",
             "screen-open", "browser-open", "linked-open", "data-recordings", "data-clear-chat", "data-reset",
+            "server-mail", "server-library", "server-sentinels", "server-guardian", "server-connections", "server-vault",
+            "server-meetings", "server-rooms", "server-remote-browser",
+            "autonomy-policy", "autonomy-approvals",
         )
         // Every row is either represented by a status field or is genuinely an action-only/navigation row.
         val statused = mapOf(
             "you-name" to "identity.user_name", "you-agent-name" to "identity.agent_name", "you-language" to "identity.language",
             "background-next-only" to "next_only", "background-wake-word" to "wake_word", "background-week-start" to "habit_week_start",
             "background-spoken" to "spoken_alerts", "background-morning" to "morning_summary", "screen-runs" to "screen",
+            "server-open" to "server", "autonomy-pause" to "autonomy",
         )
         val j = json()
         statused.forEach { (key, path) ->

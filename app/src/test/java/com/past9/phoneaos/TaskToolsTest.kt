@@ -112,6 +112,52 @@ class TaskToolsTest {
         assertEquals("todo", runBlocking { db.tasks().task(id) }!!.status)
     }
 
+    @Test fun reminderSetWarnsWhenQuietHoldsTheDueOrASnooze() {
+        val settings = App.graph(ctx).settings
+        try {
+            val dueAt = java.time.LocalDate.now().plusDays(2).atTime(23, 30)
+                .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val id = runBlocking {
+                db.tasks().insertTask(TaskRow(title = "Night reminder", owner = "user", dueAt = dueAt, reminder = ReminderEscalation.GENTLE))
+            }
+            settings.setExtraNow("quiet_hours", "23:00-07:00")
+            settings.setExtraNow("quiet_mode", "all")
+            val out = runBlocking {
+                ReminderSetTool(ctx).run(JSONObject().put("task_id", id).put("reminder", "normal").put("urgent", true), toolCtx)
+            }
+            org.junit.Assert.assertTrue(out, out.contains("This reminder will wait until "))
+            org.junit.Assert.assertTrue(out, out.contains("Silence everything, including urgent"))
+            assertEquals(dueAt, runBlocking { db.tasks().task(id) }!!.dueAt)
+
+            settings.setExtraNow("quiet_mode", "urgent")
+            val allowed = runBlocking { ReminderSetTool(ctx).run(JSONObject().put("task_id", id).put("urgent", true), toolCtx) }
+            org.junit.Assert.assertFalse(allowed, allowed.contains("will wait until"))
+            val nonUrgent = runBlocking { ReminderSetTool(ctx).run(JSONObject().put("task_id", id).put("urgent", false), toolCtx) }
+            org.junit.Assert.assertTrue(nonUrgent, nonUrgent.contains("the mode is Let urgent through."))
+
+            val target = java.time.ZonedDateTime.now().plusMinutes(10)
+            val start = target.minusHours(1).toLocalTime().withSecond(0).withNano(0)
+            val end = target.plusHours(1).toLocalTime().withSecond(0).withNano(0)
+            settings.setExtraNow("quiet_hours", "$start-$end")
+            settings.setExtraNow("quiet_mode", "all")
+            val snoozed = runBlocking { ReminderSetTool(ctx).run(JSONObject().put("task_id", id).put("snooze_min", 10), toolCtx) }
+            org.junit.Assert.assertTrue(snoozed, snoozed.contains("This reminder will wait until "))
+            org.junit.Assert.assertTrue(snoozed, snoozed.contains("Silence everything, including urgent"))
+
+            val agentId = runBlocking {
+                db.tasks().insertTask(TaskRow(title = "Agent step", owner = "agent", dueAt = dueAt, reminder = ReminderEscalation.GENTLE))
+            }
+            settings.setExtraNow("quiet_hours", "23:00-07:00")
+            val agent = runBlocking {
+                ReminderSetTool(ctx).run(JSONObject().put("task_id", agentId).put("reminder", "normal"), toolCtx)
+            }
+            org.junit.Assert.assertFalse(agent, agent.contains("will wait until"))
+        } finally {
+            settings.setExtraNow("quiet_hours", "off")
+            settings.setExtraNow("quiet_mode", null)
+        }
+    }
+
     @Test fun taskAddStoresRepeatPriorityScheduleAndOrigin() {
         val due = java.time.LocalDate.now().plusDays(1)
         runBlocking {

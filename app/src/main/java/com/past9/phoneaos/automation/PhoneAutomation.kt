@@ -41,6 +41,21 @@ class PhoneAutomation(
             runId
         },
         run = { id -> AutomationRuns.get(id) },
+        webhookGate = { record, _ ->
+            val policy = com.past9.phoneaos.policy.PolicyStore(settings)
+            val gate = com.past9.phoneaos.policy.PolicyGate(policy)
+            when {
+                policy.paused("global") -> "the agent is paused."
+                policy.paused("agent", "main") -> "the main agent is paused."
+                policy.paused("tool", "webhook") -> "webhooks are paused."
+                record.kind == "routine" && record.routineId != null && policy.paused("routine", record.routineId.toString()) -> "that routine is paused."
+                else -> {
+                    val outcome = gate.check(com.past9.phoneaos.policy.PolicyRequest("webhook", "trigger",
+                        scope = "tool", target = "webhook_${record.id}", external = true))
+                    if (outcome.decision == "allow") null else outcome.reason.ifBlank { "approval_required: the policy requires approval for webhook runs." }
+                }
+            }
+        },
     )
 
     private fun routinesNow(): List<AutomationRoutine> = runCatching {

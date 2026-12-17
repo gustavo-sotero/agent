@@ -151,6 +151,7 @@
     <string name="calendar_jump">Ir para uma data</string>
     <string name="calendar_go">Ir</string>
     <string name="calendar_plan_day">Planear este dia</string>
+    <string name="calendar_add_on">Adicionar a %1$s</string>
     <plurals name="calendar_day_count">
         <item quantity="one">%1$d coisa</item>
         <item quantity="many">%1$d coisas</item>

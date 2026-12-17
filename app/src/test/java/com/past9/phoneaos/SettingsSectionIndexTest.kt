@@ -11,7 +11,7 @@ class SettingsSectionIndexTest {
     @Test fun firstAndLastShownSection() {
         val all = SettingsSectionId.entries.toList()
         assertEquals(1, settingsSectionIndex(all, SettingsSectionId.YOU))
-        assertEquals(25, settingsSectionIndex(all, SettingsSectionId.DATA))
+        assertEquals(29, settingsSectionIndex(all, SettingsSectionId.DATA))
     }
 
     @Test fun aFilteredListOnlyCountsTheSectionsItShows() {

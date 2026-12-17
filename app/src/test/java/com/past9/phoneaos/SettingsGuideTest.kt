@@ -39,7 +39,7 @@ class SettingsGuideTest {
     @Test fun guideMatchesEverySettingsRow() {
         val scanned = scanned()
         val guided = guided()
-        assertEquals("Settings.kt no longer has the 43 expected SettingsEntry rows; update the scan or the guide.", 43, scanned.size)
+        assertEquals("Settings.kt no longer has the 56 expected SettingsEntry rows; update the scan or the guide.", 56, scanned.size)
         val missing = scanned.keys - guided.keys
         assertTrue("Settings rows with no guide entry: $missing. Add a SettingNote in SettingsGuide or remove the row in Settings.kt.", missing.isEmpty())
         val stale = guided.keys - scanned.keys

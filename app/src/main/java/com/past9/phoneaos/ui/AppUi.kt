@@ -1,15 +1,21 @@
 package com.past9.phoneaos.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -17,23 +23,26 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.People
-import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.Loop
-import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,20 +59,27 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.R
 import com.past9.phoneaos.ui.theme.Eyebrow
 import kotlinx.coroutines.launch
 
-data class NavCounts(val tasks: Int = 0, val memories: Int = 0, val routines: Int = 0, val apps: Int = 0, val habits: Int = 0, val habitsTarget: Int = 0, val approvals: Int = 0)
+data class NavCounts(val tasks: Int = 0, val memories: Int = 0, val routines: Int = 0, val apps: Int = 0, val habits: Int = 0, val habitsTarget: Int = 0, val approvals: Int = 0, val inbox: Int = 0)
 
 /** The drawer, for the chat's bar, the one screen that opens it. Null where the drawer is permanent. */
 val LocalDrawer = staticCompositionLocalOf<DrawerState?> { null }
@@ -125,7 +141,7 @@ fun androidx.navigation.NavHostController.openChat() {
 
 /** Exactly the drawer's rows: the screens the sidebar navigates to. */
 val TopLevelRoutes: Set<String> =
-    setOf(ChatRoute, "home", "inbox", "focus", "places", "people", "notifications", "approvals", "tasks", "calendar", "lists", "habits", "memory", "routines", "activity", "browser", "connections", "settings")
+    setOf(ChatRoute, "home", "inbox", "focus", "places", "people", "notifications", "approvals", "tasks", "calendar", "lists", "habits", "memory", "routines", "agents", "activity", "browser", "connections", "settings")
 
 /**
  * The row a destination belongs to, for selection and for collapsing a row before leaving it. Pushes that are not
@@ -136,11 +152,13 @@ fun topLevelOf(route: String?): String? = when {
     route == null -> null
     route == ChatRoute || route.startsWith("pchat/") || route.startsWith("recordings") || route.startsWith("report") -> ChatRoute
     route == "home" || route == "profile" -> "home"
-    route == "key" || route == "linked" || route == "sub" || route == "style" || route == "finish-setup" -> "settings"
+    route == "key" || route == "linked" || route == "sub" || route == "style" || route == "finish-setup" ||
+        route in setOf("server", "autonomy", "mail", "library", "sentinels", "guardian", "server-connections", "meetings", "rooms", "remote-browser", "vault") -> "settings"
     route.startsWith("page/") -> "memory"
     route.startsWith("person/") -> "people"
     route.startsWith("miniapp") -> ChatRoute          // a mini-app is a page over the chat, never a drawer row of its own
     route.startsWith("list/") -> "lists"
+    route == "habits" || route == Routes.HabitsPattern || route.startsWith("habits?") -> "habits"
     route in TopLevelRoutes -> route
     // A route with no row of its own (a link, a call, a device page) still highlights the surface it was opened from,
     // so the drawer never shows an unselected app.
@@ -256,11 +274,32 @@ private fun ShellBody(current: String?, content: @Composable () -> Unit) {
     }
 }
 
+private enum class DrawerGroup { DAY, AGENT }
+
+private fun drawerGroupOf(route: String?): DrawerGroup? = when (topLevelOf(route)) {
+    "calendar", "lists", "habits", "focus", "places", "people", "notifications", "approvals" -> DrawerGroup.DAY
+    "memory", "routines", "agents", "activity", "browser", "connections" -> DrawerGroup.AGENT
+    else -> null
+}
+
 /** The drawer's rows only, so the modal and the permanent sheet build the same list. */
 @Composable
 fun AppDrawerContent(agentName: String, counts: NavCounts, current: String?, onGo: (String) -> Unit) {
-    // The rows are taller than a short phone's viewport, so the column scrolls: a row that exists must be reachable.
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 20.dp)) {
+    val expandFormat = stringResource(R.string.ui_drawer_expand_group)
+    val collapseFormat = stringResource(R.string.ui_drawer_collapse_group)
+    val actionLabel: (Boolean, String) -> String = { open, label ->
+        (if (open) collapseFormat else expandFormat).format(label)
+    }
+    var dayOpen by rememberSaveable { mutableStateOf(drawerGroupOf(current) == DrawerGroup.DAY) }
+    var agentOpen by rememberSaveable { mutableStateOf(drawerGroupOf(current) == DrawerGroup.AGENT) }
+    LaunchedEffect(topLevelOf(current)) {
+        when (drawerGroupOf(current)) {
+            DrawerGroup.DAY -> dayOpen = true
+            DrawerGroup.AGENT -> agentOpen = true
+            null -> Unit
+        }
+    }
+    Column(Modifier.fillMaxHeight().padding(horizontal = 12.dp)) {
         Row(
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -272,40 +311,94 @@ fun AppDrawerContent(agentName: String, counts: NavCounts, current: String?, onG
                 Text(stringResource(R.string.ui_drawer_sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            stringResource(R.string.ui_drawer_your_day),
-            style = Eyebrow,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
+        Spacer(Modifier.height(8.dp))
+        // Primary destinations stay fixed above the fold on a short phone.
         Item(Icons.Rounded.ChatBubble, stringResource(R.string.ui_nav_chat), null, "chat", current, onGo)
-        Item(Icons.Rounded.Home, stringResource(R.string.home_tab_home), null, "home", current, onGo)
-        // Inbox, Focus, Places, People and Notifications are day screens with routes of their own; a screen nobody can
-        // reach from the drawer may as well not exist (audit C.8).
-        Item(Icons.Rounded.Inbox, stringResource(R.string.inbox_title), null, "inbox", current, onGo)
-        Item(Icons.Rounded.Timer, stringResource(R.string.focus_title), null, "focus", current, onGo)
-        Item(Icons.Rounded.Place, stringResource(R.string.places_title), null, "places", current, onGo)
-        Item(Icons.Rounded.People, stringResource(R.string.people_title), null, "people", current, onGo)
-        Item(Icons.Rounded.Notifications, stringResource(R.string.notif_title), null, "notifications", current, onGo)
-        Item(Icons.Rounded.Security, stringResource(R.string.approvals_title), counts.approvals.takeIf { it > 0 }?.toString(), "approvals", current, onGo)
+        Item(Icons.Rounded.Home, stringResource(R.string.date_today), null, "home", current, onGo)
+        Item(Icons.Rounded.Inbox, stringResource(R.string.inbox_title), counts.inbox.takeIf { it > 0 }?.toString(), "inbox", current, onGo)
         Item(Icons.Rounded.TaskAlt, stringResource(R.string.ui_nav_tasks), counts.tasks.takeIf { it > 0 }?.let { stringResource(R.string.ui_nav_tasks_open, it) }, "tasks", current, onGo)
-        Item(Icons.Rounded.Event, stringResource(R.string.calendar_title), null, "calendar", current, onGo)
-        Item(Icons.Rounded.PlaylistAdd, stringResource(R.string.lists_title), null, "lists", current, onGo)
-        Item(Icons.Rounded.Loop, stringResource(R.string.ui_nav_habits), counts.habitsTarget.takeIf { it > 0 }?.let { stringResource(R.string.habits_day_count, counts.habits, it) }, "habits", current, onGo)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            GroupHeader(
+                label = stringResource(R.string.ui_drawer_your_day),
+                open = dayOpen,
+                approvals = counts.approvals.takeIf { !dayOpen && it > 0 },
+                tag = "drawer-group-day",
+                actionLabel = actionLabel,
+                onClick = { dayOpen = !dayOpen },
+            )
+            AnimatedVisibility(dayOpen) {
+                Column {
+                    SecondaryItem(Icons.Rounded.Event, stringResource(R.string.calendar_title), stringResource(R.string.ui_drawer_calendar_sub), "calendar", current, onGo)
+                    SecondaryItem(Icons.Rounded.PlaylistAdd, stringResource(R.string.lists_title), stringResource(R.string.ui_drawer_lists_sub), "lists", current, onGo)
+                    SecondaryItem(Icons.Rounded.CheckCircle, stringResource(R.string.ui_nav_habits), stringResource(R.string.ui_drawer_habits_sub), "habits", current, onGo,
+                        counts.habitsTarget.takeIf { it > 0 }?.let { stringResource(R.string.habits_day_count, counts.habits, it) })
+                    SecondaryItem(Icons.Rounded.Timer, stringResource(R.string.focus_title), stringResource(R.string.ui_drawer_focus_sub), "focus", current, onGo)
+                    SecondaryItem(Icons.Rounded.Map, stringResource(R.string.places_title), stringResource(R.string.ui_drawer_places_sub), "places", current, onGo)
+                    SecondaryItem(Icons.Rounded.People, stringResource(R.string.people_title), stringResource(R.string.ui_drawer_people_sub), "people", current, onGo)
+                    SecondaryItem(Icons.Rounded.Notifications, stringResource(R.string.notif_title), stringResource(R.string.ui_drawer_notifications_sub), "notifications", current, onGo)
+                    SecondaryItem(Icons.Rounded.Security, stringResource(R.string.approvals_title), stringResource(R.string.ui_drawer_approvals_sub), "approvals", current, onGo,
+                        counts.approvals.takeIf { it > 0 }?.toString())
+                }
+            }
+            GroupHeader(
+                label = stringResource(R.string.ui_drawer_agent),
+                open = agentOpen,
+                approvals = null,
+                tag = "drawer-group-agent",
+                actionLabel = actionLabel,
+                onClick = { agentOpen = !agentOpen },
+            )
+            AnimatedVisibility(agentOpen) {
+                Column {
+                    SecondaryItem(Icons.Rounded.Psychology, stringResource(R.string.ui_nav_memory), stringResource(R.string.ui_drawer_memory_sub), "memory", current, onGo,
+                        counts.memories.takeIf { it > 0 }?.toString())
+                    SecondaryItem(Icons.Rounded.Schedule, stringResource(R.string.ui_nav_routines), stringResource(R.string.ui_drawer_routines_sub), "routines", current, onGo,
+                        counts.routines.takeIf { it > 0 }?.let { stringResource(R.string.ui_nav_routines_on, it) })
+                    SecondaryItem(Icons.Rounded.Groups, stringResource(R.string.agents_title), stringResource(R.string.agents_sub), "agents", current, onGo)
+                    SecondaryItem(Icons.Rounded.History, stringResource(R.string.ui_nav_activity), stringResource(R.string.ui_drawer_activity_sub), "activity", current, onGo)
+                    SecondaryItem(Icons.Rounded.Language, stringResource(R.string.ui_nav_browser), stringResource(R.string.ui_drawer_browser_sub), "browser", current, onGo)
+                    SecondaryItem(Icons.Rounded.Apps, stringResource(R.string.ui_nav_connections), stringResource(R.string.ui_drawer_connections_sub), "connections", current, onGo,
+                        counts.apps.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.ui_nav_apps_count, it, it) })
+                }
+            }
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        Box(Modifier.navigationBarsPadding().testTag("drawer-settings")) {
+            Item(Icons.Rounded.Settings, stringResource(R.string.ui_nav_settings), null, "settings", current, onGo)
+        }
+    }
+}
+
+@Composable
+private fun GroupHeader(
+    label: String,
+    open: Boolean,
+    approvals: Int?,
+    tag: String,
+    actionLabel: (Boolean, String) -> String,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag(tag)
+            .clickable(onClickLabel = actionLabel(open, label), role = Role.Button, onClick = onClick)
+            .semantics { stateDescription = actionLabel(open, label) }
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
-            stringResource(R.string.ui_drawer_agent),
+            label,
             style = Eyebrow,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.weight(1f),
         )
-        Item(Icons.Rounded.Psychology, stringResource(R.string.ui_nav_memory), counts.memories.takeIf { it > 0 }?.toString(), "memory", current, onGo)
-        Item(Icons.Rounded.Schedule, stringResource(R.string.ui_nav_routines), counts.routines.takeIf { it > 0 }?.let { stringResource(R.string.ui_nav_routines_on, it) }, "routines", current, onGo)
-        Item(Icons.Rounded.History, stringResource(R.string.ui_nav_activity), null, "activity", current, onGo)
-        Item(Icons.Rounded.Language, stringResource(R.string.ui_nav_browser), null, "browser", current, onGo)
-        Item(Icons.Rounded.Apps, stringResource(R.string.ui_nav_connections), counts.apps.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.ui_nav_apps_count, it, it) }, "connections", current, onGo)
-        HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
-        Item(Icons.Rounded.Settings, stringResource(R.string.ui_nav_settings), null, "settings", current, onGo)
+        if (approvals != null) {
+            Text(approvals.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(8.dp))
+        }
+        Icon(if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, contentDescription = null)
     }
 }
 
@@ -324,6 +417,31 @@ private fun Item(
         badge = badge?.let { { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
         selected = route == topLevelOf(current),
         onClick = { onGo(route) },
-        modifier = Modifier.height(56.dp),
+        modifier = Modifier.heightIn(min = 56.dp).testTag("drawer-row-$route"),
+    )
+}
+
+@Composable
+private fun SecondaryItem(
+    icon: ImageVector,
+    label: String,
+    subtitle: String,
+    route: String,
+    current: String?,
+    onGo: (String) -> Unit,
+    badge: String? = null,
+) {
+    NavigationDrawerItem(
+        icon = { Icon(icon, null) },
+        label = {
+            Column(Modifier.padding(vertical = 8.dp)) {
+                Text(label, style = MaterialTheme.typography.titleSmall)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        badge = badge?.let { { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+        selected = route == topLevelOf(current),
+        onClick = { onGo(route) },
+        modifier = Modifier.heightIn(min = 64.dp).testTag("drawer-row-$route"),
     )
 }

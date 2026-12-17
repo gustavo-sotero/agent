@@ -34,6 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import org.json.JSONObject
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -284,6 +285,7 @@ class MainActivity : ComponentActivity() {
         // The inbox is this phone's own (notifications never leave it), so it is read from the local database even
         // when the chat on screen comes from a linked computer.
         val inboxNeeds by remember(localDb) { localDb.inbox().needsFlow(5) }.collectAsStateWithLifecycle(emptyList())
+        val inboxCount by remember(localDb) { localDb.inbox().newCountFlow() }.collectAsStateWithLifecycle(0)
         val remoteStatus by (remote?.status ?: g.runtime.status).collectAsStateWithLifecycle()
         val liveCards = remote?.cards?.collectAsStateWithLifecycle()?.value
         // ONE working number for the whole app: the Home header, the agents pill and the Working list all count the same
@@ -781,13 +783,33 @@ class MainActivity : ComponentActivity() {
             row?.let { com.past9.phoneaos.tools.PlanTools.decode(it.json) } ?: emptyList()
         } ?: emptyList()
         var refreshingCard by remember { mutableStateOf<String?>(null) }
+        val needsYouDay = remember { java.time.LocalDate.now().toString() }
+        val needsYouFlow = remember(needsYouDay) { g.db.needsYou().flowForDay(needsYouDay) }
+        val needsYouRows by needsYouFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+        val needsYouVisible = com.past9.phoneaos.agent.NeedsYouStore.visible(needsYouRows, System.currentTimeMillis())
+        // Lazy audit when Home opens (at most every 30 minutes); quiet hours defer it without touching rows.
+        LaunchedEffect(route) {
+            if (route == "home") {
+                val now = System.currentTimeMillis()
+                val last = g.settings.extra("needs_you_audited_at")?.toLongOrNull() ?: 0L
+                if (now - last > 30 * 60_000L) {
+                    g.settings.setExtra("needs_you_audited_at", now.toString())
+                    scope.launch {
+                        runCatching {
+                            val quiet = com.past9.phoneaos.triggers.Wakes.state(applicationContext).hours.isQuiet(java.time.ZonedDateTime.now())
+                            com.past9.phoneaos.agent.NeedsYouAudit.auditFor(applicationContext, g.db, g.settings, g.runtime, needsYouDay, now, quiet)
+                        }
+                    }
+                }
+            }
+        }
         val home = HomeState(settings.agentName, settings.userName, status, items, goals, tasks, routines,
             notifRows.count { it.postedAt > System.currentTimeMillis() - 86_400_000L }, settings.notifApps.size, browserLive, cards = cards.filter { it.pinned }, miniApps = miniApps,
             people = everyPerson, inbox = inboxNeeds, nextCommitment = nextCommitment.card, commitmentFailed = nextCommitment.failed,
             commitmentLoading = !nextCommitment.loaded, timeline = planBlocks,
             habits = habits, habitMarks = habitMarks,
             quiet = com.past9.phoneaos.triggers.Wakes.state(applicationContext),
-            focusNextOnly = g.settings.focusNextOnly())
+            focusNextOnly = g.settings.focusNextOnly(), needsYou = needsYouVisible)
         fun loadPlan(useCalendar: Boolean) {
             planState = com.past9.phoneaos.ui.cards.PlanSheetState.Loading
             scope.launch {
@@ -858,6 +880,7 @@ class MainActivity : ComponentActivity() {
             habits = habitsDone,
             habitsTarget = dueHabits.size,
             approvals = com.past9.phoneaos.ui.screens.Approvals.views(items, pendingApprovalIds).count { !it.expired },
+            inbox = inboxCount,
         )
         // The one completion path: a write through DataOps (so a linked computer sees it too), and an undo that puts
         // the exact previous row back.
@@ -1026,6 +1049,18 @@ class MainActivity : ComponentActivity() {
                             onPlanMyDay = { openPlan() },
                             onReloadCommitment = { commitmentRetry++ },
                             onFocus = { nav.navigate(Routes.Focus) { launchSingleTop = true } },
+                            onNeedsYouOpen = { row -> when (row.kind) {
+                                "overdue_task" -> {
+                                    val id = runCatching { JSONObject(row.targetJson).optString("target") }.getOrDefault("").substringAfter("task:").toLongOrNull()
+                                    if (id != null) { TaskFocus.open(NeedTarget.Task(id, agentTab = false)); nav.navigate(Routes.Tasks) { launchSingleTop = true } }
+                                    else nav.openChat()
+                                }
+                                "calendar_conflict" -> go(Routes.Calendar)
+                                "unanswered_email" -> nav.navigate(Routes.Inbox) { launchSingleTop = true }
+                                else -> nav.openChat()
+                            } },
+                            onNeedsYouSnooze = { row -> scope.launch { com.past9.phoneaos.agent.NeedsYouStore.snooze(g.db.needsYou(), row.id, System.currentTimeMillis() + com.past9.phoneaos.agent.NeedsYouStore.DEFAULT_SNOOZE_MS) } },
+                            onNeedsYouResolve = { row -> scope.launch { com.past9.phoneaos.agent.NeedsYouStore.resolve(g.db.needsYou(), row.id, System.currentTimeMillis()) } },
                         ), bottomPadding = listPad + navInset)
                     }
                     com.past9.phoneaos.ui.cards.PlanSheetHost(
@@ -1436,11 +1471,17 @@ class MainActivity : ComponentActivity() {
                 }
                 // The calendar is a projection: tasks by due date, habits by the days they apply to.
                 composable(Routes.Calendar) {
+                    var calendarHabits by rememberSaveable { mutableStateOf(g.settings.calendarShowHabits()) }
                     com.past9.phoneaos.ui.screens.CalendarScreen(
                         tasks = tasks,
                         habits = habits.filter { it.active },
                         habitMarks = habitMarks,
                         weekStart = g.settings.habitWeekStart(),
+                        showHabits = calendarHabits,
+                        onShowHabitsChange = { on ->
+                            calendarHabits = on
+                            g.settings.setCalendarShowHabits(on)
+                        },
                         actions = com.past9.phoneaos.ui.screens.CalendarActions(
                             onBack = { nav.popBackStack() },
                             onOpenTask = { t ->
@@ -1887,6 +1928,22 @@ class MainActivity : ComponentActivity() {
                             } },
                         onAsk = { p -> g.runtime.send(p); nav.openChat() }, linked = remote != null, loading = pageState is com.past9.phoneaos.ui.Loaded.Loading, failed = pageState is com.past9.phoneaos.ui.Loaded.Failed, onRetry = { pageTry++ })
                 }
+                composable("agents") {
+                    val teamProfiles by g.runtime.profiles.profiles.collectAsStateWithLifecycle()
+                    val pinnedTeam by g.runtime.pins.agents.collectAsStateWithLifecycle()
+                    com.past9.phoneaos.ui.screens.AgentsScreen(
+                        teamProfiles, pinnedTeam,
+                        com.past9.phoneaos.ui.screens.AgentTeamActions(
+                            onAdd = { p -> g.runtime.profiles.create(p.name, p.accounts, p.color, p.role, p.instructions, p.memoryScope, p.model, p.avatar, p.enabled) },
+                            onSave = { p -> g.runtime.profiles.update(p) },
+                            onDelete = { id -> g.runtime.profiles.delete(id) },
+                            onToggle = { p, on -> g.runtime.profiles.setEnabled(p.id, on) },
+                            onTogglePinned = { a, on -> g.runtime.pins.setEnabled(a.id, on) },
+                            onDropPinned = { a -> g.runtime.pins.remove(a.id) },
+                        ),
+                        bottomPadding = listPad + navInset,
+                    )
+                }
                 composable("routines") {
                     LaunchedEffect(Unit) { com.past9.phoneaos.remote.RemoteHub.session.value?.need("trigger") }
                     val routinesFlow = remember(dataDb) { dataDb.triggers().all() }
@@ -1910,7 +1967,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onSave = { r -> ops.saveRoutine(r) },
-                    ))
+                    ), serverLinked = com.past9.phoneaos.server.ServerLink(g.settings).configured)
                 }
                 composable("activity") {
                     val now = remember { System.currentTimeMillis() }
@@ -2132,6 +2189,13 @@ class MainActivity : ComponentActivity() {
                     val languageLines = com.past9.phoneaos.ui.rememberLoaded(Unit) {
                         com.past9.phoneaos.system.AppLocale.choices.filter { it.machine }.associate { it.tag to com.past9.phoneaos.system.AppLocale.machineLine(this@MainActivity, it.tag) }
                     }.orEmpty()
+                    val serverLoaded = com.past9.phoneaos.ui.rememberLoaded(Unit) {
+                        val l = com.past9.phoneaos.server.ServerLink(g.settings)
+                        if (l.configured) (l.url ?: "") to true else null to false
+                    }
+                    val pausedNow = com.past9.phoneaos.ui.rememberLoaded(Unit) {
+                        com.past9.phoneaos.policy.PolicyStore(g.settings).paused("global")
+                    }
                     val linkedLine = com.past9.phoneaos.remote.RemoteHub.link.collectAsStateWithLifecycle().value.let { l ->
                         when { l == null -> getString(R.string.main_linked_none); l.on -> getString(R.string.main_linked_using, l.nodeName.ifBlank { getString(R.string.main_your_computer) }); else -> getString(R.string.main_linked_own, l.nodeName.ifBlank { getString(R.string.main_a_computer) }) } }
                     val acts = remember(g, nav, language, linkedLine) { SettingsActions(
@@ -2170,6 +2234,18 @@ class MainActivity : ComponentActivity() {
                         onRecordings = { nav.navigate("recordings?box=main") },
                         onPlaces = { nav.navigate(Routes.Places) },
                         linkedLine = linkedLine,
+                        onServer = { nav.navigate("server") },
+                        onMail = { nav.navigate("mail") },
+                        onLibrary = { nav.navigate("library") },
+                        onSentinels = { nav.navigate("sentinels") },
+                        onGuardian = { nav.navigate("guardian") },
+                        onServerConnections = { nav.navigate("server-connections") },
+                        onMeetings = { nav.navigate("meetings") },
+                        onRooms = { nav.navigate("rooms") },
+                        onRemoteBrowser = { nav.navigate("remote-browser") },
+                        onVault = { nav.navigate("vault") },
+                        onAutonomy = { nav.navigate("autonomy") },
+                        onAutonomyApprovals = { nav.navigate("autonomy") },
                         setAutomationAllowed = { on -> g.settings.setAutomationAllowed(on) },
                         rotateAutomationToken = { g.settings.rotateAutomationToken() },
                         macro = com.past9.phoneaos.ui.screens.MacroActions(
@@ -2243,6 +2319,9 @@ class MainActivity : ComponentActivity() {
                             morning = morningOn,
                             morningAt = morningAt,
                             weekStartDay = weekStartDay,
+                            serverConfigured = serverLoaded?.second,
+                            serverAddress = serverLoaded?.first,
+                            paused = pausedNow,
                         ),
                         loaders = loaders,
                         onReload = { problemsBump++; tokenBump++ },
@@ -2251,6 +2330,39 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 composable("linked") { com.past9.phoneaos.remote.LinkedDevicesScreen(onBack = { nav.popBackStack() }) }
+                composable("server") {
+                    com.past9.phoneaos.ui.screens.ServerSettingsRoute(onBack = { nav.popBackStack() })
+                }
+                composable("autonomy") {
+                    com.past9.phoneaos.ui.screens.AutonomyRoute(onBack = { nav.popBackStack() })
+                }
+                composable("mail") {
+                    com.past9.phoneaos.ui.screens.MailRoute(onBack = { nav.popBackStack() }, onOpenServer = { nav.navigate("server") { launchSingleTop = true } })
+                }
+                composable("library") {
+                    com.past9.phoneaos.ui.screens.LibraryRoute(onBack = { nav.popBackStack() }, onOpenServer = { nav.navigate("server") { launchSingleTop = true } })
+                }
+                composable("sentinels") {
+                    com.past9.phoneaos.ui.screens.SentinelRoute(onBack = { nav.popBackStack() }, onOpenServer = { nav.navigate("server") { launchSingleTop = true } })
+                }
+                composable("guardian") {
+                    com.past9.phoneaos.ui.screens.GuardianRoute(onBack = { nav.popBackStack() })
+                }
+                composable("server-connections") {
+                    com.past9.phoneaos.ui.screens.ServerConnectionsRoute(onBack = { nav.popBackStack() }, onOpenServer = { nav.navigate("server") { launchSingleTop = true } })
+                }
+                composable("meetings") {
+                    com.past9.phoneaos.ui.screens.MeetingRoute(onBack = { nav.popBackStack() }, onOpenServer = { nav.navigate("server") { launchSingleTop = true } })
+                }
+                composable("rooms") {
+                    com.past9.phoneaos.ui.screens.RoomsRoute(onBack = { nav.popBackStack() }, onOpenServer = { nav.navigate("server") { launchSingleTop = true } })
+                }
+                composable("remote-browser") {
+                    com.past9.phoneaos.ui.screens.RemoteBrowserRoute(onBack = { nav.popBackStack() }, onOpenServer = { nav.navigate("server") { launchSingleTop = true } })
+                }
+                composable("vault") {
+                    com.past9.phoneaos.ui.screens.VaultRoute(onBack = { nav.popBackStack() })
+                }
                 composable("link") {
                     // The pairing offer drawn inside the shell; either way out clears it and returns to where the user was.
                     androidx.activity.compose.BackHandler {
@@ -2342,6 +2454,20 @@ class MainActivity : ComponentActivity() {
                         onOpenUrl = { k, url -> engines[k]?.let { e -> scope.launch { e.goto(url) } } },
                         onDismissError = { k -> engines[k]?.dismissError() },
                         onDismissNotice = { k -> engines[k]?.dismissNotice() },
+                        onNoteToggle = { k, on -> engines[k]?.let { e -> scope.launch { BrowserService.setElementNote(e, on, userInitiated = true) } } },
+                        onNoteDismiss = { k -> engines[k]?.clearElementNote() },
+                        onElementNote = { _, message ->
+                            mainBox.draft = (if (mainBox.draft.isBlank()) "" else mainBox.draft.trimEnd() + "\n\n") + message + "\n"
+                            nav.popBackStack(); nav.openChat()
+                        },
+                        onTeachStart = { k -> engines[k]?.let { e -> scope.launch { BrowserService.startTeach(e, userInitiated = true, consent = true) } } },
+                        onTeachStop = { k -> engines[k]?.let { e -> scope.launch {
+                            val draft = BrowserService.stopTeach(e)
+                            if (draft != null) {
+                                g.runtime.proposeTaughtSkill(draft)
+                                nav.popBackStack(); nav.openChat()
+                            }
+                        } } },
                     ), handoff = com.past9.phoneaos.browser.BrowserHandoffNav.shared.pending.collectAsStateWithLifecycle().value)
                 }
             }

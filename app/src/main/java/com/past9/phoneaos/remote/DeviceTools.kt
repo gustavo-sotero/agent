@@ -45,6 +45,7 @@ object DeviceTools {
     val LENT = setOf(
         "browser_upload", "browser_open", "site_probe", "site_catalog", "browser_read", "browser_click", "browser_type", "browser_press_key", "browser_wait_for", "browser_scroll",
         "browser_back", "browser_show_user", "browser_look", "browser_handoff", "browser_eval", "browser_network", "browser_console", "browser_call_voice", "place_whatsapp_call",
+        "browser_dialog", "browser_fill", "browser_script", "browser_select", "browser_check", "browser_hover", "browser_drag",
         "webapp_list", "webapp_test",
         "inbox_list", "inbox_triage", "inbox_mute",
         "habit_add", "habit_list", "habit_checkin", "habit_update", "habit_archive",
@@ -62,7 +63,7 @@ object DeviceTools {
         "run_code" to "A shell on the phone is never lent.",
         "selfcheck_ping" to "The phone's own start-up check.",
         "now" to "The computer has its own clock tool.", "web_fetch" to "The computer fetches pages itself.", "report" to "Writes into the phone's own chat.",
-        "time_until" to "Counts down to the phone's own calendar and clock.", "commitment_plan" to "Reads the phone's own calendar and saves its prep and travel minutes.",
+        "time_until" to "Counts down to the phone's own calendar and clock.", "commitment_plan" to "Reads the phone's own calendar and saves its prep and travel minutes.", "calendar_read" to "Reads the phone's own calendar; agenda questions stay on the phone.",
         "task_breakdown" to "Validates the phone agent's own task steps; a computer holds its own tasks.",
         "list_add" to "Lists are local to the phone; a computer has no list entity.", "list_check" to "Lists are local to the phone; a computer has no list entity.",
         "list_items" to "Lists are local to the phone; a computer has no list entity.",
@@ -91,14 +92,27 @@ object DeviceTools {
         listOf("card_guide", "card_save", "card_update", "card_list", "card_show", "card_pin", "card_delete").associateWith { "Cards in the phone's own chat." } +
         listOf("machine_list", "machine_run", "machine_job_start", "machine_job_status", "machine_upload", "machine_download", "send_file", "machine_handoff", "machine_handoff_status", "machine_host_setup").associateWith { "The phone agent reaching computers; a computer does not need the phone for that." } +
         listOf("apps_connected", "apps_connect", "apps_find_tools", "apps_run").associateWith { "Connected apps run on the computer's own account." } +
-        listOf("person_add", "person_log", "person_list", "person_get", "person_date_add", "gift_add").associateWith { "People live in the phone's own sealed store, which a linked computer cannot open yet." }
+        listOf("person_add", "person_log", "person_list", "person_get", "person_date_add", "gift_add").associateWith { "People live in the phone's own sealed store, which a linked computer cannot open yet." } +
+        listOf("connection_list", "connection_begin", "connection_revoke", "mcp_client_list", "mcp_client_add", "mcp_client_remove", "mcp_token_create", "mcp_token_list", "mcp_token_revoke").associateWith { "OAuth connections and MCP grants are held on the phone's personal server link; a linked computer uses its own tools." } +
+        listOf("meeting_brief_prepare", "meeting_notes_upload", "meeting_get", "meeting_followup_draft").associateWith { "Meeting briefs and consent-gated notes live on the phone's personal server; a linked computer does not share that link." } +
+        listOf("room_create", "room_list", "room_get", "room_agent_add", "room_agent_update", "room_message_send", "room_task_assign").associateWith { "Rooms are managed on the phone's personal server; a linked computer does not share that link." } +
+        listOf("vault_item_list", "vault_fill", "vault_payment_request", "vault_totp", "vault_local_list", "vault_local_add", "vault_local_fill", "vault_local_revoke").associateWith { "Vault metadata and fills require the phone's approval UI and local encrypted store; secrets never travel to a linked computer." } +
+        listOf("channel_send", "channel_reply", "channel_list", "channel_status", "checkout_start", "checkout_status").associateWith { "Channels and assisted checkout are phone-owned local state with approvals in the phone's chat." } +
+        listOf("crm_contact_upsert", "crm_deal_create", "crm_deal_update", "crm_deal_list", "crm_pipeline_summary").associateWith { "The lightweight CRM is stored in the phone's Room database." } +
+        listOf("library_save", "library_search", "library_get", "library_share", "library_delete", "mail_identity_get", "mail_identity_set", "mail_thread_list", "mail_thread_get", "mail_reply_draft", "mail_inbox", "mail_send").associateWith { "Mail and library surfaces use the phone's personal server link and local account settings." } +
+        listOf("mcp_server_add", "mcp_server_list", "mcp_server_remove", "mcp_client_call", "webhook_create", "webhook_list", "webhook_delete").associateWith { "Outbound MCP clients and signed app webhooks are loopback/phone-local features disabled by default." } +
+        listOf("policy_get", "policy_set", "approval_list", "approval_respond", "agent_pause", "agent_resume", "activity_report").associateWith { "Autonomy policy, approvals and the kill switch belong to the phone's own agent." } +
+        listOf("browser_session_list", "browser_session_forget", "browser_takeover_start", "browser_takeover_stop").associateWith { "Remote-browser sessions and takeover grants are server-gated and controlled from the phone." } +
+        listOf("request_api_key", "web_search", "skill_read").associateWith { "Secure key storage, the phone's search key and skill reading stay on the phone." } +
+        listOf("watch_topic_create", "watch_topic_list", "watch_topic_pause", "watch_topic_delete", "watch_topic_evidence", "receipt_list", "receipt_get", "subscription_list", "subscription_update", "subscription_cancel", "subscription_dispute", "obligation_list", "obligation_ack", "obligation_snooze").associateWith { "Sentinels, receipts, subscriptions and obligations live in the phone's local store or personal server link." } +
+        listOf("workflow_create", "workflow_list", "workflow_run", "workflow_cancel").associateWith { "DAG workflows are a phone-local, feature-flagged scheduler feature." }
 
     fun groupOf(name: String): String? = when {
         name.startsWith("browser_") || name == "site_probe" || name == "site_catalog" || name == "place_whatsapp_call" -> "browser"
         name == "webapp_list" || name == "webapp_test" || name.startsWith("web_") -> "browser"
         name == "notifications_read" || name == "notifications_wait_code" || name == "notification_act" -> "notifications"
         name == "receive_file" || name == "phone_files" || name == "photos_recent" -> "files"
-        name == "ask_user" || name == "request_approval" || name == "vault_confirm" || name == "vault_enrol" -> "approval"
+        name == "ask_user" || name == "request_api_key" || name == "request_approval" || name == "vault_confirm" || name == "vault_enrol" -> "approval"
         name == "notify_user" -> "phone"
         name == "phone_location" -> "location"
         name.startsWith("habit_") -> "phone"
@@ -134,7 +148,7 @@ object DeviceTools {
             com.past9.phoneaos.places.GeofenceListTool(g.db.places()),
             com.past9.phoneaos.places.GeofenceRemoveTool(context, g.db.places()),
             com.past9.phoneaos.tools.PhoneFilesTool(context), ReceiveFileTool(context),
-            com.past9.phoneaos.tools.AskUserTool(), com.past9.phoneaos.tools.ApprovalTool(), com.past9.phoneaos.tools.NotifyTool(),
+            com.past9.phoneaos.tools.AskUserTool { g.settings.askFormsEnabled() }, com.past9.phoneaos.tools.ApprovalTool(), com.past9.phoneaos.tools.NotifyTool(),
             com.past9.phoneaos.tools.PhoneLocationTool(context),
             // The computer's Vault lock: his fingerprint confirms each use of a locked item (vaultgate/).
             com.past9.phoneaos.vaultgate.VaultConfirmTool(context), com.past9.phoneaos.vaultgate.VaultEnrolTool(context),
@@ -165,7 +179,18 @@ object DeviceTools {
     suspend fun run(context: Context, name: String, args: JSONObject, deadlineMs: Long, session: RemoteSession? = null, command: JSONObject? = null): Pair<Boolean, Any> {
         val (tool, _) = tools(context).firstOrNull { it.first.spec.name == name }
             ?: return false to "This phone doesn't lend $name (it's off in its settings, or it has no such tool)."
-        val out = withTimeoutOrNull(deadlineMs.coerceIn(1_000, 600_000)) { runCatching { tool.run(args, LentContext(context, session, command, name, args)) } }
+        val lentCtx = LentContext(context, session, command, name, args)
+        // Linked-computer commands pass the phone's own kill switch and policy gate; asks are refused, never silently allowed.
+        val g = App.graph(context)
+        val enforcer = com.past9.phoneaos.policy.PolicyEnforcer(g.settings, audit = { toolName, decision, code, message, rule, scope, target ->
+            com.past9.phoneaos.system.AgentLog.record(g.db, "policy", 0, toolName,
+                "$decision: $message${rule?.let { " (rule $it)" }.orEmpty()} [$scope:$target; $code]",
+                if (decision == "deny" || decision == "ask") "denied" else "info", context)
+        })
+        enforcer.check(name, args, lentCtx, "agent", "linked computer", interactive = false)?.let { refusal ->
+            return false to JSONObject().put("ok", false).put("denied", true).put("error", JSONObject().put("code", "policy_refused").put("message", refusal)).toString()
+        }
+        val out = withTimeoutOrNull(deadlineMs.coerceIn(1_000, 600_000)) { runCatching { tool.run(args, lentCtx) } }
             ?: return false to "The phone didn't finish $name in time."
         return out.fold({ true to withImages(it) }, { false to (it.message ?: it::class.java.simpleName) })
     }
@@ -200,6 +225,7 @@ object DeviceTools {
             fallback = { question, options -> RemoteAsk.ask(context, question, options, session = session, request = verifiedRequest) },
             verifiedFallbackRequest = { verifiedRequest = it })
         override val agentLabel = "linked computer"
+        override val policyTarget = "linked computer"
         override suspend fun activity(text: String, meta: JSONObject): Long = 0
         override suspend fun updateActivity(id: Long, text: String, meta: JSONObject) {}
         override suspend fun ask(question: String, options: List<String>): String? = questions.ask(question, options)

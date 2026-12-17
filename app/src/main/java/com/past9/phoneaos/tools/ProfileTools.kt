@@ -3,6 +3,7 @@ package com.past9.phoneaos.tools
 import com.past9.phoneaos.agent.Tool
 import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.agent.ToolSpec
+import com.past9.phoneaos.agent.bool
 import com.past9.phoneaos.agent.schema
 import com.past9.phoneaos.agent.str
 import com.past9.phoneaos.agent.strList
@@ -14,15 +15,24 @@ import org.json.JSONObject
 /**
  * The main agent makes a profile when none fits a job (say "Job hunt": Gmail and LinkedIn), so every helper still
  * works inside one. It names apps, optionally narrowed to one account ("gmail:me@x.com"); it can't invent accounts.
+ * Helpers and routines may not create profiles or agents (only the main agent, on the user's behalf).
  */
 class ProfileCreateTool(private val store: ProfileStore, private val accountsFor: suspend (List<String>) -> List<AccountRef>) : Tool {
-    override val spec = ToolSpec("profile_create", "Make a new profile when none of the user's fits a job: a name and the connected apps its helpers may use. " +
-        "It shows in the user's Connections in its own colour. Then delegate with that profile.",
-        schema(listOf("name"), "name" to str("Short name for this part of their life, e.g. 'Job hunt'"),
+    override val spec = ToolSpec("profile_create", "Make a new profile/named agent when none of the user's fits a job: a name and the connected apps its helpers may use. " +
+        "It shows in the user's Connections in its own colour and in Agents. Then delegate with that profile. Only the main agent may call this; helpers cannot create peers or widen their own profile.",
+        schema(listOf("name"), "name" to str("Short name for this part of their life or agent, e.g. 'Job hunt'"),
             "apps" to strList("Connected apps it may use, by slug, e.g. 'gmail' or 'gmail:me@example.com' for one account. Leave out for none."),
-            "color" to str("Optional colour: ${AgentProfile.COLORS.joinToString()}")))
+            "color" to str("Optional colour: ${AgentProfile.COLORS.joinToString()}"),
+            "role" to str("Optional role on the team, e.g. 'Researcher'"),
+            "instructions" to str("Optional standing instructions for this agent's helpers"),
+            "memory_scope" to str("Optional memory scope: 'all' (default) or comma-separated topics/titles it may use"),
+            "model" to str("Optional helper model for this agent"),
+            "avatar" to str("Optional avatar: a short letter or symbol"),
+            "enabled" to bool("Optional: false turns the agent off so it cannot be delegated to")))
 
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        // Helpers and routines are agents too: they can never create peers or expand their own scope.
+        if (ctx.agentLabel != "main") return "Refused: only the user or the main agent can create a profile or agent."
         val name = input.optString("name").trim().take(40)
         if (name.isBlank()) return "Give the profile a name."
         store.find(name)?.let { return "There is already a profile called ${it.name}. Use it." }
@@ -33,7 +43,10 @@ class ProfileCreateTool(private val store: ProfileStore, private val accountsFor
             val found = runCatching { accountsFor(listOf(slug)) }.getOrDefault(emptyList()).filter { who.isBlank() || it.label.equals(who, true) }
             if (found.isEmpty()) missing += w else picked += found
         }
-        val p = store.create(name, picked, input.optString("color").takeIf { it.isNotBlank() })
+        val p = store.create(name, picked, input.optString("color").takeIf { it.isNotBlank() },
+            role = input.optString("role"), instructions = input.optString("instructions"),
+            memoryScope = input.optString("memory_scope").ifBlank { "all" }, model = input.optString("model"),
+            avatar = input.optString("avatar"), enabled = input.optBoolean("enabled", true))
         return "Made the profile ${p.name} with ${if (p.accounts.isEmpty()) "no accounts" else p.accounts.joinToString { AppCatalog.name(it.slug) + " " + it.label }}." +
             (if (missing.isNotEmpty()) " Not connected, so left out: ${missing.joinToString()}." else "") + " Delegate with profiles: [\"${p.name}\"]."
     }

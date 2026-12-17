@@ -1,0 +1,7 @@
+﻿<resources>
+    <string name="routine_location_title">Where it runs</string>
+    <string name="routine_location_phone">This phone</string>
+    <string name="routine_location_auto">Automatic</string>
+    <string name="routine_location_server">Personal server</string>
+    <string name="routine_location_note">Automatic runs on this phone while it is online and on your personal server when it is away. Requires a linked server.</string>
+</resources>

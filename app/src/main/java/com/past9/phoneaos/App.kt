@@ -31,14 +31,27 @@ class Graph(context: Context) {
     /** Live cards the agent built (HTML + data), on Home and in chat. */
     val cards = com.past9.phoneaos.cards.CardStore(app)
     val runtime = AgentRuntime(app, db, settings, scope, phone).apply {
-        onRoutineChanged = { t -> if (t != null) Routines.schedule(app, t) }
-        onRoutineDeleted = { id -> Routines.cancel(app, id) }
+        onRoutineChanged = { t ->
+            if (t != null) {
+                Routines.schedule(app, t)
+                // Mirror server/auto-capable routines so the personal server can run a missed slot; no server = no-op.
+                runCatching { kotlinx.coroutines.withContext(Dispatchers.IO) { com.past9.phoneaos.server.RoutineSync.push(com.past9.phoneaos.server.ServerLink(settings), t) } }
+                    .onFailure { android.util.Log.w("RoutineSync", "push routine ${t.id} failed: ${it.message}") }
+            }
+        }
+        onRoutineDeleted = { id ->
+            Routines.cancel(app, id)
+            runCatching { kotlinx.coroutines.withContext(Dispatchers.IO) { com.past9.phoneaos.server.RoutineSync.delete(com.past9.phoneaos.server.ServerLink(settings), id) } }
+                .onFailure { android.util.Log.w("RoutineSync", "delete routine $id failed: ${it.message}") }
+        }
     }
     init {
         com.past9.phoneaos.triggers.Routines.appContext = app
         // A paired Wear OS watch (only once it has said hello): keep its picture current. docs/wear.md.
         runCatching { com.past9.phoneaos.wear.WatchRelay.attach(this) }
         scope.launch { runCatching { com.past9.phoneaos.triggers.Overnight.ensureRoutine(this@Graph) } }
+        // Workflow runs left running by a killed process must not lie as running; mark them cancelled on start.
+        scope.launch { runCatching { runtime.recoverInterruptedWorkflows() } }
         // Important dates (People): one exact alarm per date, planned from the dates themselves on every start.
         scope.launch { runCatching { com.past9.phoneaos.people.PersonReminders.syncAll(app) } }
         // Anything scheduled that was missed while the app was dead runs once now.
@@ -61,7 +74,12 @@ class Graph(context: Context) {
     val automationHandlers by lazy {
         com.past9.phoneaos.automation.PhoneAutomation(settings, runtime, scope) { db.triggers().list() }.handlers()
     }
-    val automation = com.past9.phoneaos.automation.AutomationServer(settings.automationPort()).also { server ->
+    val webhookStore by lazy {
+        com.past9.phoneaos.automation.WebhookStore(settings, java.io.File(app.filesDir, "webhook-receipts.json"))
+    }
+    val automation = com.past9.phoneaos.automation.AutomationServer(settings.automationPort(),
+        com.past9.phoneaos.automation.AutomationIdempotency(java.io.File(app.filesDir, "automation-idempotency.json")),
+        webhookStore, webhooksOn = { settings.webhooksEnabled() }).also { server ->
         server.start(scope, settings::automationToken, { automationHandlers })
     }
 

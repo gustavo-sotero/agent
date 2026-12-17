@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_note_toggle">ಒಂದು ಅಂಶವನ್ನು ಟಿಪ್ಪಣಿ ಮಾಡಿ</string>
+    <string name="browser_note_hint">ಪುಟದಲ್ಲಿ ಒಂದು ಅಂಶವನ್ನು ಟ್ಯಾಪ್ ಮಾಡಿ. ಪಾಸ್‌ವರ್ಡ್, ಕೋಡ್ ಮತ್ತು ಪಾವತಿ ಕ್ಷೇತ್ರಗಳನ್ನು ಬಿಟ್ಟುಬಿಡಲಾಗುತ್ತದೆ.</string>
+    <string name="browser_note_field">ನಿಮ್ಮ ಟಿಪ್ಪಣಿ</string>
+    <string name="browser_note_add_chat">ಚಾಟ್‌ಗೆ ಸೇರಿಸಿ</string>
+    <string name="browser_note_secret">ರಹಸ್ಯ ಕ್ಷೇತ್ರಗಳನ್ನು ಸೆರೆಹಿಡಿಯಲಾಗುವುದಿಲ್ಲ.</string>
+    <string name="browser_teach_start">ನನಗೆ ಕಲಿಸಿ</string>
+    <string name="browser_teach_body">ನೀವು ಟ್ಯಾಪ್ ಮಾಡುವ ಪುಟಗಳು ಮತ್ತು ಅಂಶಗಳನ್ನು ಪಠ್ಯ ಹಂತಗಳಾಗಿ ದಾಖಲಿಸುತ್ತದೆ. ಸ್ಕ್ರೀನ್ ಚಿತ್ರಗಳನ್ನು ಸಂಗ್ರಹಿಸಲಾಗುವುದಿಲ್ಲ. ಪಾಸ್‌ವರ್ಡ್, ಕೋಡ್ ಮತ್ತು ಪಾವತಿ ಕ್ಷೇತ್ರಗಳನ್ನು ಬಿಟ್ಟುಬಿಡಲಾಗುತ್ತದೆ. ಏನನ್ನೂ ಉಳಿಸುವ ಮೊದಲು ನೀವು ಕೌಶಲವನ್ನು ಅನುಮೋದಿಸುತ್ತೀರಿ.</string>
+    <string name="browser_teach_confirm">ರೆಕಾರ್ಡಿಂಗ್ ಪ್ರಾರಂಭಿಸಿ</string>
+    <string name="browser_teach_recording">ರೆಕಾರ್ಡಿಂಗ್: %1$d ಹಂತಗಳು</string>
+</resources>

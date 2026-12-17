@@ -19,13 +19,22 @@ data class AccountRef(val id: String, val slug: String, val label: String) {
  */
 data class AgentProfile(val id: String, val name: String, val accounts: List<AccountRef> = emptyList(), val browser: String = "",
                         /** One of the app's accent ids (ui.theme.Accents): its helpers show in this colour. */
-                        val color: String = "iris") {
+                        val color: String = "iris",
+                        /** Named team agent fields, additive with defaults so older profiles stay valid. */
+                        val role: String = "", val instructions: String = "", val memoryScope: String = "all",
+                        val model: String = "", val avatar: String = "", val enabled: Boolean = true) {
     fun has(accountId: String) = accounts.any { it.id == accountId }
-    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("browser", browser).put("color", color).put("accounts", JSONArray(accounts.map { it.toJson() }))
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("browser", browser).put("color", color)
+        .put("accounts", JSONArray(accounts.map { it.toJson() }))
+        .put("role", role).put("instructions", instructions).put("memoryScope", memoryScope)
+        .put("model", model).put("avatar", avatar).put("enabled", enabled)
     companion object {
         fun from(o: JSONObject) = AgentProfile(o.optString("id"), o.optString("name"),
             o.optJSONArray("accounts")?.let { a -> (0 until a.length()).map { AccountRef.from(a.getJSONObject(it)) } }.orEmpty(), o.optString("browser"),
-            o.optString("color").ifBlank { COLORS[Math.floorMod(o.optString("name").lowercase().hashCode(), COLORS.size)] })
+            o.optString("color").ifBlank { COLORS[Math.floorMod(o.optString("name").lowercase().hashCode(), COLORS.size)] },
+            role = o.optString("role"), instructions = o.optString("instructions"),
+            memoryScope = o.optString("memoryScope").ifBlank { "all" }, model = o.optString("model"), avatar = o.optString("avatar"),
+            enabled = o.optBoolean("enabled", true))
         /** profiles.list from a linked computer: its profiles as the phone draws them, General left out. */
         fun fromComputer(raw: Any?): List<AgentProfile> {
             val a = raw as? JSONArray ?: return emptyList()
@@ -82,12 +91,20 @@ class ProfileStore(context: Context) {
     /** The profile for jobs that touch none of the user's accounts; made the first time it's needed. */
     fun general(): AgentProfile = find(AgentProfile.GENERAL) ?: create(AgentProfile.GENERAL, color = "graphite")
 
-    fun create(name: String, accounts: List<AccountRef> = emptyList(), color: String? = null): AgentProfile {
-        val p = AgentProfile("p" + java.util.UUID.randomUUID().toString().take(8), name.trim(), accounts.distinctBy { it.id }, color = color?.takeIf { it in AgentProfile.COLORS } ?: nextColor())
+    fun create(name: String, accounts: List<AccountRef> = emptyList(), color: String? = null,
+               role: String = "", instructions: String = "", memoryScope: String = "all", model: String = "",
+               avatar: String = "", enabled: Boolean = true): AgentProfile {
+        val p = AgentProfile("p" + java.util.UUID.randomUUID().toString().take(8), name.trim(), accounts.distinctBy { it.id }, color = color?.takeIf { it in AgentProfile.COLORS } ?: nextColor(),
+            role = role.take(80), instructions = instructions.take(4_000), memoryScope = memoryScope.trim().ifBlank { "all" }.take(200),
+            model = model.trim().take(120), avatar = avatar.trim().take(32), enabled = enabled)
         saveProfiles(_profiles.value + p); return p
     }
-    fun update(p: AgentProfile) = saveProfiles(_profiles.value.map { if (it.id == p.id) p.copy(accounts = p.accounts.distinctBy { a -> a.id }) else it })
+    fun update(p: AgentProfile) = saveProfiles(_profiles.value.map { if (it.id == p.id) p.copy(accounts = p.accounts.distinctBy { a -> a.id },
+        role = p.role.take(80), instructions = p.instructions.take(4_000), memoryScope = p.memoryScope.trim().ifBlank { "all" }.take(200),
+        model = p.model.trim().take(120), avatar = p.avatar.trim().take(32)) else it })
     fun delete(id: String) = saveProfiles(_profiles.value.filter { it.id != id })
+    /** The user turns one team agent on or off; off blocks delegation. */
+    fun setEnabled(id: String, enabled: Boolean) = _profiles.value.firstOrNull { it.id == id }?.let { update(it.copy(enabled = enabled)) }
 
     /**
      * Put a deleted profile back at the place it held, for the undo of a delete. Only while its id is still free:

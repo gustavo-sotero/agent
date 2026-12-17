@@ -43,6 +43,13 @@ data class BrowserActions(
     val onOpenUrl: (String, String) -> Unit = { _, _ -> },
     val onDismissError: (String) -> Unit = {},
     val onDismissNotice: (String) -> Unit = {},
+    /** Element notes: user-initiated entry/exit, dismiss a captured element, or add the note to the composer. */
+    val onNoteToggle: (String, Boolean) -> Unit = { _, _ -> },
+    val onNoteDismiss: (String) -> Unit = {},
+    val onElementNote: (String, String) -> Unit = { _, _ -> },
+    /** Teach-me browser recording: starts only after the consent sheet; stop posts the draft for approval. */
+    val onTeachStart: (String) -> Unit = {},
+    val onTeachStop: (String) -> Unit = {},
 )
 
 @Composable
@@ -100,6 +107,10 @@ internal fun BrowserUi(
     var typed by rememberSaveable { mutableStateOf("") }
     var urlError by remember { mutableStateOf<BrowserUrlError?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var teachConfirm by remember { mutableStateOf(false) }
+    var noteText by remember { mutableStateOf("") }
+    val noteKey = state.note?.selector
+    LaunchedEffect(noteKey, state.noteMode) { if (state.note == null) noteText = "" }
     val secureDesc = stringResource(if (state.secure) R.string.browser_secure else R.string.browser_not_secure)
     val backDesc = stringResource(R.string.ui_back)
     val webBackDesc = stringResource(R.string.browser_web_back)
@@ -156,6 +167,16 @@ internal fun BrowserUi(
                         }
                         AssistChip({ onAddProfile(); adding = true }, label = { Text(stringResource(R.string.browser_profile)) }, leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = MinTarget))
                     }
+                    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AssistChip({ selectedKey?.let { actions.onNoteToggle(it, !state.noteMode) } }, enabled = selectedKey != null,
+                            label = { Text(stringResource(R.string.browser_note_toggle)) },
+                            leadingIcon = { Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(50),
+                            modifier = Modifier.heightIn(min = MinTarget).testTag("browser-note-toggle"))
+                        AssistChip({ if (state.teach.active) selectedKey?.let { actions.onTeachStop(it) } else if (selectedKey != null) teachConfirm = true }, enabled = selectedKey != null,
+                            label = { Text(stringResource(if (state.teach.active) R.string.chat_stop else R.string.browser_teach_start)) },
+                            leadingIcon = { Icon(if (state.teach.active) Icons.Rounded.Stop else Icons.Rounded.School, null, Modifier.size(18.dp)) }, shape = RoundedCornerShape(50),
+                            modifier = Modifier.heightIn(min = MinTarget).testTag("browser-teach-toggle"))
+                    }
                 }
             }
         },
@@ -197,6 +218,51 @@ internal fun BrowserUi(
                     }
                 }
             }
+            if (state.teach.active || state.teach.indicator) {
+                Surface(shape = MaterialTheme.shapes.medium, color = cs.tertiaryContainer, contentColor = cs.onTertiaryContainer,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(12.dp).fillMaxWidth().testTag("browser-teach-indicator")) {
+                    Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.FiberManualRecord, null, tint = cs.error, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.browser_teach_recording, state.teach.steps), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        TextButton({ selectedKey?.let(actions.onTeachStop) }, modifier = Modifier.heightIn(min = MinTarget).testTag("browser-teach-stop")) {
+                            Text(stringResource(R.string.chat_stop))
+                        }
+                    }
+                }
+            }
+            if (state.noteMode || state.noteRefused) {
+                Surface(shape = MaterialTheme.shapes.medium, color = cs.primaryContainer, contentColor = cs.onPrimaryContainer,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(12.dp).fillMaxWidth().testTag("browser-note-hint")) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        if (state.noteRefused) Text(stringResource(R.string.browser_note_secret), style = MaterialTheme.typography.bodyMedium)
+                        if (state.noteMode) Text(stringResource(R.string.browser_note_hint), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            state.note?.let { captured ->
+                Surface(shape = MaterialTheme.shapes.large, color = cs.surfaceContainerHigh, shadowElevation = 6.dp,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp).fillMaxWidth().testTag("browser-note-editor")) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(captured.selector, style = MaterialTheme.typography.labelMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = cs.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (captured.text.isNotBlank()) Text(captured.text, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(8.dp))
+                        com.past9.phoneaos.ui.SheetField(noteText, { noteText = it }, stringResource(R.string.browser_note_field), stringResource(R.string.browser_note_field), singleLine = false, maxLines = 3, modifier = Modifier.testTag("browser-note-field"))
+                        Spacer(Modifier.height(8.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                            TextButton({ selectedKey?.let(actions.onNoteDismiss) }, modifier = Modifier.heightIn(min = MinTarget)) { Text(stringResource(R.string.machines_cancel)) }
+                            Button(onClick = {
+                                if (selectedKey != null) {
+                                    actions.onElementNote(selectedKey, NoteMessage.of(captured, noteText))
+                                    actions.onNoteDismiss(selectedKey)
+                                }
+                            }, enabled = selectedKey != null && noteText.isNotBlank(), modifier = Modifier.heightIn(min = MinTarget).testTag("browser-note-add")) {
+                                Text(stringResource(R.string.browser_note_add_chat))
+                            }
+                        }
+                    }
+                }
+            }
             state.notice?.let { notice ->
                 Surface(shape = MaterialTheme.shapes.medium, color = cs.inverseSurface, contentColor = cs.inverseOnSurface,
                     modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp).fillMaxWidth().testTag("browser-notice")) {
@@ -219,4 +285,17 @@ internal fun BrowserUi(
             com.past9.phoneaos.ui.SheetField(name, { name = it }, stringResource(R.string.browser_name), stringResource(R.string.browser_name_hint), singleLine = true)
         }
     }
+    if (teachConfirm) {
+        com.past9.phoneaos.ui.ConfirmSheet(Icons.Rounded.School, stringResource(R.string.browser_teach_start),
+            stringResource(R.string.browser_teach_start), stringResource(R.string.browser_teach_body),
+            confirm = stringResource(R.string.browser_teach_confirm),
+            onConfirm = { teachConfirm = false; selectedKey?.let(actions.onTeachStart) },
+            onDismiss = { teachConfirm = false })
+    }
+}
+
+/** The element-note message placed in the composer; a small indirection so the UI and tests share one contract. */
+internal object NoteMessage {
+    fun of(capture: com.past9.phoneaos.browser.ElementNote.Capture, note: String): String =
+        com.past9.phoneaos.browser.ElementNote.message(capture, note)
 }

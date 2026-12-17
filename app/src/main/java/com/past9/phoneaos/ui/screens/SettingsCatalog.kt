@@ -74,6 +74,19 @@ object SettingsCatalog {
         "screen-runs" -> R.string.settings_bg_screen_runs
         "browser-open" -> R.string.settings_browser_sites
         "linked-open" -> R.string.settings_linked
+        "server-open" -> R.string.settings_server_open_title
+        "server-mail" -> R.string.settings_server_mail_title
+        "server-library" -> R.string.settings_server_library_title
+        "server-sentinels" -> R.string.settings_server_sentinels_title
+        "server-guardian" -> R.string.settings_server_guardian_title
+        "server-connections" -> R.string.settings_server_connections_title
+        "server-meetings" -> R.string.settings_server_meetings_title
+        "server-rooms" -> R.string.settings_server_rooms_title
+        "server-remote-browser" -> R.string.settings_server_remote_browser_title
+        "server-vault" -> R.string.settings_server_vault_title
+        "autonomy-policy" -> R.string.settings_autonomy_policy_title
+        "autonomy-approvals" -> R.string.settings_autonomy_approvals_title
+        "autonomy-pause" -> R.string.settings_autonomy_pause_title
         "data-recordings" -> R.string.settings_recordings
         "data-clear-chat" -> R.string.settings_clear_chat
         "data-reset" -> R.string.settings_reset

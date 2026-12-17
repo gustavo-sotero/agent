@@ -15,8 +15,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The grid, the agenda and what lands on them: six weeks, the person's week start, tasks by due date, and the habits
- * that expect a check-in that day — never a routine, which is work the agent runs, not a commitment to plan around.
+ * The grid, the selected day and what lands on them: six weeks, the person's week start, tasks by due date, and the
+ * habits that expect a check-in that day only after the person opts in — never a routine, which is work the agent
+ * runs, not a commitment to plan around.
  */
 class CalendarPlanTest {
     private val zone = ZoneId.of("Europe/Lisbon")
@@ -42,7 +43,8 @@ class CalendarPlanTest {
         weekStart: DayOfWeek,
         tasks: List<TaskRow> = emptyList(),
         habits: List<HabitRow> = emptyList(),
-    ) = CalendarPlan.monthCells(YearMonth.of(2026, 2), weekStart, tasks, habits, now, zone)
+        includeHabits: Boolean = false,
+    ) = CalendarPlan.monthCells(YearMonth.of(2026, 2), weekStart, tasks, habits, now, zone, includeHabits)
 
     @Test fun aMonthIsAlwaysSixWeeksStartingOnTheChosenWeekStart() {
         val monday = february(DayOfWeek.MONDAY)
@@ -101,14 +103,30 @@ class CalendarPlanTest {
         assertTrue(february(DayOfWeek.MONDAY, tasks = listOf(task(null))).all { it.entries.isEmpty() })
     }
 
+    @Test fun habitsAreHiddenByDefaultInCellsAndDayCells() {
+        val day = LocalDate.of(2026, 2, 10)
+        val tasks = listOf(task(at(2026, 2, 10, 9)))
+        val habits = listOf(habit())
+        val cells = february(DayOfWeek.MONDAY, tasks = tasks, habits = habits)
+        val marked = cells.single { it.date == day }
+        assertEquals(1, marked.entries.size)
+        assertTrue(marked.entries.single() is CalendarEntry.Task)
+        assertTrue(cells.none { cell -> cell.entries.any { it is CalendarEntry.Habit } })
+
+        val isolated = CalendarPlan.dayCell(day, tasks, habits, now, zone)
+        assertEquals(1, isolated.entries.size)
+        assertTrue(isolated.entries.single() is CalendarEntry.Task)
+        assertTrue(CalendarPlan.dayCell(LocalDate.of(2026, 2, 11), emptyList(), habits, now, zone).entries.isEmpty())
+    }
+
     @Test fun aDailyHabitAppearsOnEveryDayInTheGrid() {
-        val cells = february(DayOfWeek.MONDAY, habits = listOf(habit()))
+        val cells = february(DayOfWeek.MONDAY, habits = listOf(habit()), includeHabits = true)
         assertEquals(LocalDate.of(2026, 1, 26), cells.first().date)
         assertTrue(cells.all { cell -> cell.entries.any { it is CalendarEntry.Habit } })
     }
 
     @Test fun aWeeklyHabitAppearsOnlyOnItsWeekday() {
-        val cells = february(DayOfWeek.MONDAY, habits = listOf(habit(frequency = "weekly", days = "1")))
+        val cells = february(DayOfWeek.MONDAY, habits = listOf(habit(frequency = "weekly", days = "1")), includeHabits = true)
         val marked = cells.filter { it.entries.isNotEmpty() }
         assertEquals(6, marked.size) // Jan 26 + five Mondays inside the February grid, up to Mar 2
         assertTrue(marked.all { it.date.dayOfWeek == DayOfWeek.MONDAY })
@@ -116,25 +134,43 @@ class CalendarPlanTest {
 
     @Test fun aTimesPerWeekHabitCountsOnEveryDay() {
         // The weekly budget is spent by any day, so the habit is a candidate every day: that is HabitPlan's own rule.
-        val cells = february(DayOfWeek.MONDAY, habits = listOf(habit(frequency = "times_per_week", perWeek = 3)))
+        val cells = february(DayOfWeek.MONDAY, habits = listOf(habit(frequency = "times_per_week", perWeek = 3)), includeHabits = true)
         assertTrue(cells.all { cell -> cell.entries.any { it is CalendarEntry.Habit } })
     }
 
     @Test fun anArchivedHabitIsOnNoDay() {
-        assertTrue(february(DayOfWeek.MONDAY, habits = listOf(habit(active = false))).all { it.entries.isEmpty() })
+        assertTrue(february(DayOfWeek.MONDAY, habits = listOf(habit(active = false)), includeHabits = true).all { it.entries.isEmpty() })
+        assertTrue(CalendarPlan.dayCell(LocalDate.of(2026, 2, 10), emptyList(), listOf(habit(active = false)), now, zone, includeHabits = true).entries.isEmpty())
     }
 
-    @Test fun theAgendaNeverWalksMoreThanFourteenDays() {
-        // Business rule 10: however many days the caller asks for, the walk stops at 14.
-        val many = (0 until 30).map { task(at(2026, 2, 1) + it * 86_400_000L) }
-        val agenda = CalendarPlan.agenda(LocalDate.of(2026, 2, 1), 30, DayOfWeek.MONDAY, many, emptyList(), now, zone, max = 100)
-        assertEquals(14, agenda.size)
-        assertEquals(LocalDate.of(2026, 2, 14), agenda.last().date)
+    @Test fun aCellKeepsThreePreviewEntriesAndCountsTheRest() {
+        val tasks = (0 until 5).map { task(at(2026, 2, 10, 7 + it)) }
+        val cell = CalendarPlan.dayCell(LocalDate.of(2026, 2, 10), tasks, emptyList(), now, zone)
+        assertEquals(5, cell.entries.size)
+        assertEquals(CalendarPlan.CELL_PREVIEW, cell.preview.size)
+        assertEquals(3, cell.preview.size)
+        assertEquals(2, cell.overflow)
+        assertEquals(tasks.map { it.id }.toSet(), cell.preview.map { (it as CalendarEntry.Task).task.id }.toSet() + cell.entries.drop(3).map { (it as CalendarEntry.Task).task.id }.toSet())
+        val three = CalendarPlan.dayCell(LocalDate.of(2026, 2, 10), tasks.take(3), emptyList(), now, zone)
+        assertEquals(0, three.overflow)
+        assertEquals(3, three.preview.size)
+        val empty = CalendarPlan.dayCell(LocalDate.of(2026, 2, 11), tasks, emptyList(), now, zone)
+        assertTrue(empty.preview.isEmpty())
+        assertEquals(0, empty.overflow)
+    }
+
+    @Test fun aDayCellListsEveryEntryOfOnlyThatDay() {
+        val many = (0 until 35).map { task(at(2026, 2, 10, 0) + it * 1_800_000L) } + task(at(2026, 2, 11, 9))
+        val cell = CalendarPlan.dayCell(LocalDate.of(2026, 2, 10), many, emptyList(), now, zone)
+        assertEquals(LocalDate.of(2026, 2, 10), cell.date)
+        assertEquals(35, cell.entries.size)
+        assertTrue(cell.entries.all { it is CalendarEntry.Task && LocalDate.ofInstant(Instant.ofEpochMilli(it.task.dueAt!!), zone) == LocalDate.of(2026, 2, 10) })
+        assertTrue(CalendarPlan.dayCell(LocalDate.of(2026, 2, 12), many, emptyList(), now, zone).entries.isEmpty())
     }
 
     @Test fun aDayListsEverythingByTheInstantItHappens() {
         val tasks = listOf(task(at(2026, 2, 10, 20)), task(at(2026, 2, 10, 7)))
-        val cells = february(DayOfWeek.MONDAY, tasks = tasks, habits = listOf(habit(time = "08:00")))
+        val cells = february(DayOfWeek.MONDAY, tasks = tasks, habits = listOf(habit(time = "08:00")), includeHabits = true)
         val day = cells.single { it.date == LocalDate.of(2026, 2, 10) }
         assertEquals(3, day.entries.size)
         assertTrue(day.entries[0] is CalendarEntry.Task)
@@ -145,7 +181,7 @@ class CalendarPlanTest {
     }
 
     @Test fun anUnreadablePreferredTimeStillLandsOnItsDay() {
-        val cells = february(DayOfWeek.MONDAY, habits = listOf(habit(time = "half past eight")))
+        val cells = february(DayOfWeek.MONDAY, habits = listOf(habit(time = "half past eight")), includeHabits = true)
         val day = cells.single { it.date == LocalDate.of(2026, 2, 10) }
         val entry = day.entries.single() as CalendarEntry.Habit
         assertEquals(LocalTime.MIDNIGHT, Instant.ofEpochMilli(entry.dueAt).atZone(zone).toLocalTime())
@@ -153,7 +189,7 @@ class CalendarPlanTest {
 
     @Test fun theSpringForwardDayKeepsTheLocalTime() {
         val cells = CalendarPlan.monthCells(YearMonth.of(2026, 3), DayOfWeek.MONDAY,
-            emptyList(), listOf(habit(time = "09:00")), now, zone)
+            emptyList(), listOf(habit(time = "09:00")), now, zone, includeHabits = true)
         val slots = cells.filter { it.entries.isNotEmpty() }.map { (it.entries.single() as CalendarEntry.Habit).dueAt }
         val before = slots.single { LocalDate.ofInstant(Instant.ofEpochMilli(it), zone) == LocalDate.of(2026, 3, 28) }
         val during = slots.single { LocalDate.ofInstant(Instant.ofEpochMilli(it), zone) == LocalDate.of(2026, 3, 29) }
@@ -164,38 +200,11 @@ class CalendarPlanTest {
 
     @Test fun aWeekShowsSevenDaysFromTheAnchor() {
         val cells = CalendarPlan.weekCells(LocalDate.of(2026, 2, 11), DayOfWeek.MONDAY, emptyList(),
-            listOf(habit()), now, zone)
+            listOf(habit()), now, zone, includeHabits = true)
         assertEquals(7, cells.size)
         assertEquals(LocalDate.of(2026, 2, 9), cells.first().date)
         assertEquals(LocalDate.of(2026, 2, 15), cells.last().date)
-    }
-
-    @Test fun theAgendaStartsOnTheChosenDayAndSkipsEmptyOnes() {
-        val tasks = listOf(task(at(2026, 2, 10)), task(at(2026, 2, 12)))
-        val agenda = CalendarPlan.agenda(LocalDate.of(2026, 2, 10), 5, DayOfWeek.MONDAY, tasks, emptyList(), now, zone, max = 30)
-        assertEquals(listOf(LocalDate.of(2026, 2, 10), LocalDate.of(2026, 2, 12)), agenda.map { it.date })
-    }
-
-    @Test fun theAgendaCapHoldsEvenWhenACallerAsksForMoreThanThirty() {
-        // Business rule 10 bounds the engine itself, not only the screen that passes AGENDA_MAX.
-        val many = (0 until 5).flatMap { day ->
-            (0 until 12).map { hour -> task(at(2026, 2, 10 + day, 5) + hour * 3_600_000L) }
-        }
-        val agenda = CalendarPlan.agenda(LocalDate.of(2026, 2, 10), 14, DayOfWeek.MONDAY, many, emptyList(), now, zone, max = 100)
-        assertEquals(30, agenda.sumOf { it.entries.size })
-    }
-
-    @Test fun theAgendaIsCappedAtThirtyEntries() {
-        // Unequal days, so a whole-day drop cannot produce 30: the cut has to fall inside 12 February.
-        val many = (0 until 12).map { task(at(2026, 2, 10, 5) + it * 3_600_000L) } +
-            (0 until 12).map { task(at(2026, 2, 11, 5) + it * 3_600_000L) } +
-            (0 until 12).map { task(at(2026, 2, 12, 5) + it * 3_600_000L) }
-        val agenda = CalendarPlan.agenda(LocalDate.of(2026, 2, 10), 14, DayOfWeek.MONDAY, many, emptyList(), now, zone, max = 30)
-        assertEquals(30, agenda.sumOf { it.entries.size })
-        assertEquals(listOf(LocalDate.of(2026, 2, 10), LocalDate.of(2026, 2, 11), LocalDate.of(2026, 2, 12)), agenda.map { it.date })
-        // 12 + 12 + the first 6 of 12 February: the thirtieth entry is still that day, never a fourth one.
-        assertEquals(6, agenda.last().entries.size)
-        assertTrue(agenda.none { it.date == LocalDate.of(2026, 2, 13) })
+        assertTrue(cells.all { cell -> cell.entries.any { it is CalendarEntry.Habit } })
     }
 
     @Test fun anIntervalRoutineHasNoWallClockSlot() {
