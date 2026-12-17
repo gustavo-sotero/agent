@@ -19,27 +19,30 @@ test("migration from empty creates base tables, indices and schema_version check
   const dbPath = join(dir, "data.db");
   const db = openDb(dbPath);
   const res = runMigrations(db, { dir: migrationsDir, dbPath });
-  expect(res.applied).toEqual([1]);
-  expect(res.currentVersion).toBe(1);
+  expect(res.applied).toEqual([1, 2]);
+  expect(res.currentVersion).toBe(2);
   const tables = (db.query("SELECT name FROM sqlite_master WHERE type='table'").all() as any[]).map((r) => r.name);
   for (const t of [
     "schema_version", "users", "devices", "invites", "sync_changes", "jobs", "schedules",
-    "schedule_runs", "webhooks", "webhook_receipts", "files", "usage", "audit",
+    "schedule_runs", "webhooks", "webhook_receipts", "files", "usage", "audit", "routines", "kv_state",
   ]) {
     expect(tables).toContain(t);
   }
   const indexes = (db.query("SELECT name FROM sqlite_master WHERE type='index'").all() as any[]).map((r) => r.name);
   expect(indexes.length).toBeGreaterThan(5);
   const rows = db.query("SELECT version, checksum, applied_at FROM schema_version").all() as any[];
-  expect(rows.length).toBe(1);
+  expect(rows.length).toBe(2);
   expect(rows[0].version).toBe(1);
-  expect(rows[0].checksum).toMatch(/^[0-9a-f]{64}$/);
-  expect(rows[0].applied_at).toBeTruthy();
+  expect(rows[1].version).toBe(2);
+  for (const row of rows) {
+    expect(row.checksum).toMatch(/^[0-9a-f]{64}$/);
+    expect(row.applied_at).toBeTruthy();
+  }
 
   // Re-running is a no-op.
   const again = runMigrations(db, { dir: migrationsDir, dbPath });
   expect(again.applied).toEqual([]);
-  expect(again.currentVersion).toBe(1);
+  expect(again.currentVersion).toBe(2);
   db.close();
 });
 
@@ -51,17 +54,17 @@ test("migration makes a pre-migration backup and applies new migration transacti
   runMigrations(db, { dir: migrationsDir, dbPath });
   db.run("INSERT INTO users (id, email, password_hash, created_at) VALUES ('u1','a@b.c','hash','2026-12-16T00:00:00Z')");
 
-  // Copy migrations + add 002.
+  // Copy migrations + add 003.
   const fs = require("node:fs");
   fs.mkdirSync(migDir, { recursive: true });
   for (const f of readdirSync(migrationsDir)) fs.copyFileSync(join(migrationsDir, f), join(migDir, f));
   writeFileSync(
-    join(migDir, "002_extra.sql"),
+    join(migDir, "003_extra.sql"),
     "CREATE TABLE extra_probe (id TEXT PRIMARY KEY);\nCREATE INDEX idx_extra_probe ON extra_probe(id);\n",
   );
   const res = runMigrations(db, { dir: migDir, dbPath });
-  expect(res.applied).toEqual([2]);
-  expect(res.currentVersion).toBe(2);
+  expect(res.applied).toEqual([3]);
+  expect(res.currentVersion).toBe(3);
   expect(res.backupPath).toBeTruthy();
   expect(existsSync(res.backupPath!)).toBe(true);
   expect(res.backupPath!).toContain("data.db.bak.");

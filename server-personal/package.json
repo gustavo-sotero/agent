@@ -5,6 +5,8 @@
   "scripts": {
     "start": "bun run src/server/main.ts",
     "host": "bun run src/host/main.ts",
+    "backup": "bun run src/observability/backup.ts",
+    "restore-test": "bun run src/observability/restore.ts",
     "test": "bun test"
   }
 }

@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { readSecretFile, type SecretFileDeps } from "../security/secrets";
 
 export interface Config {
   dataDir: string;
@@ -9,17 +9,18 @@ export interface Config {
   hostInternalSecret: string;
   serverModelKeyFile?: string;
   serverModelKey?: string;
+  serverModelBaseUrl?: string;
+  serverModelName?: string;
   autoReviewKeyFile?: string;
   autoReviewKey?: string;
   serverModelDailyLimit: number;
   autoReviewDailyLimit: number;
+  backupEncryptionKey?: string;
+  backupEncryptionKeyFile?: string;
   redactValues: string[];
 }
 
-export interface ConfigDeps {
-  stat?: (path: string) => { mode: number; isFile(): boolean };
-  readFile?: (path: string) => string;
-}
+export type ConfigDeps = SecretFileDeps;
 
 function positiveInt(value: string | undefined, name: string): number {
   if (value === undefined || value === "") throw new Error(`${name} is required`);
@@ -52,29 +53,18 @@ function requireSecretValue(value: string | undefined, name: string, minLen = 32
   return value.trim();
 }
 
-function loadSecretFile(path: string, name: string, deps: ConfigDeps): string {
-  let st: { mode: number; isFile(): boolean };
-  let content: string;
+function parseHttpUrl(value: string | undefined, name: string): string | undefined {
+  if (!value || value.trim() === "") return undefined;
+  const trimmed = value.trim().replace(/\/+$/, "");
+  let parsed: URL;
   try {
-    if (deps.stat) st = deps.stat(path);
-    else st = statSync(path);
+    parsed = new URL(trimmed);
   } catch {
-    throw new Error(`${name}: secret file ${path} does not exist or is not readable`);
+    throw new Error(`${name} must be a valid http(s) URL`);
   }
-  if (!st.isFile()) throw new Error(`${name}: ${path} is not a regular file`);
-  // Node/Bun on Windows cannot express POSIX permission bits; enforce only where meaningful,
-  // or when a stat implementation is injected (used by tests).
-  const enforceMode = Boolean(deps.stat) || process.platform !== "win32";
-  if (enforceMode && (st.mode & 0o077) !== 0) {
-    throw new Error(`${name}: secret file ${path} must have 0600 permissions (found ${(st.mode & 0o777).toString(8).padStart(4, "0")})`);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`${name} must start with http:// or https://`);
   }
-  try {
-    content = deps.readFile ? deps.readFile(path) : readFileSync(path, "utf8");
-  } catch {
-    throw new Error(`${name}: could not read secret file ${path}`);
-  }
-  const trimmed = content.trim();
-  if (trimmed.length < 8) throw new Error(`${name}: secret file ${path} is empty or too short`);
   return trimmed;
 }
 
@@ -117,15 +107,33 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   let serverModelKey: string | undefined;
   if (env.SERVER_MODEL_KEY_FILE?.trim()) {
     serverModelKeyFile = env.SERVER_MODEL_KEY_FILE.trim();
-    serverModelKey = loadSecretFile(serverModelKeyFile, "SERVER_MODEL_KEY_FILE", deps);
+    serverModelKey = readSecretFile(serverModelKeyFile, "SERVER_MODEL_KEY_FILE", deps);
     redactValues.push(serverModelKey);
   }
   let autoReviewKeyFile: string | undefined;
   let autoReviewKey: string | undefined;
   if (env.AUTO_REVIEW_KEY_FILE?.trim()) {
     autoReviewKeyFile = env.AUTO_REVIEW_KEY_FILE.trim();
-    autoReviewKey = loadSecretFile(autoReviewKeyFile, "AUTO_REVIEW_KEY_FILE", deps);
+    autoReviewKey = readSecretFile(autoReviewKeyFile, "AUTO_REVIEW_KEY_FILE", deps);
     if (autoReviewKey !== serverModelKey) redactValues.push(autoReviewKey);
+  }
+
+  const serverModelBaseUrl = parseHttpUrl(
+    env.SERVER_MODEL_BASE_URL?.trim() || env.SERVER_MODEL_PROVIDER_URL?.trim(),
+    "SERVER_MODEL_BASE_URL",
+  );
+  const serverModelName = env.SERVER_MODEL_NAME?.trim() || env.SERVER_MODEL?.trim() || undefined;
+
+  let backupEncryptionKey: string | undefined;
+  let backupEncryptionKeyFile: string | undefined;
+  if (env.BACKUP_ENCRYPTION_KEY_FILE?.trim()) {
+    backupEncryptionKeyFile = env.BACKUP_ENCRYPTION_KEY_FILE.trim();
+    backupEncryptionKey = readSecretFile(backupEncryptionKeyFile, "BACKUP_ENCRYPTION_KEY_FILE", deps);
+    redactValues.push(backupEncryptionKey);
+  } else if (env.BACKUP_ENCRYPTION_KEY?.trim()) {
+    backupEncryptionKey = env.BACKUP_ENCRYPTION_KEY.trim();
+    if (backupEncryptionKey.length < 8) throw new Error("BACKUP_ENCRYPTION_KEY must be at least 8 characters");
+    redactValues.push(backupEncryptionKey);
   }
 
   return {
@@ -137,10 +145,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     hostInternalSecret,
     serverModelKeyFile,
     serverModelKey,
+    serverModelBaseUrl,
+    serverModelName,
     autoReviewKeyFile,
     autoReviewKey,
     serverModelDailyLimit,
     autoReviewDailyLimit,
+    backupEncryptionKey,
+    backupEncryptionKeyFile,
     redactValues,
   };
 }

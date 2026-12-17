@@ -1,0 +1,176 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openDb } from "../src/db/Db";
+import { migrationsDir, runMigrations } from "../src/db/migrate";
+import { Metrics } from "../src/observability/metrics";
+import { Audit } from "../src/observability/audit";
+import { createLogger } from "../src/shared/log";
+import { enqueueJob } from "../src/jobs/queue";
+import { insertChange } from "../src/sync/changes";
+import { RETENTION_RULES, purgeRule, runRetention, startRetentionLoop } from "../src/observability/retention";
+
+const DAY = 24 * 60 * 60 * 1000;
+
+function setup() {
+  const dir = mkdtempSync(join(tmpdir(), "retention-"));
+  const dbPath = join(dir, "data.db");
+  const db = openDb(dbPath);
+  runMigrations(db, { dir: migrationsDir, dbPath });
+  db.query("INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)").run(
+    "u1",
+    "u1@example.com",
+    "$argon2id$fake",
+    "2020-01-01T00:00:00Z",
+  );
+  return db;
+}
+
+test("retention rules cover the required TTLs", () => {
+  const byTable = Object.fromEntries(RETENTION_RULES.map((r) => [r.table, r.ttlDays]));
+  expect(byTable.sync_changes).toBe(30);
+  expect(byTable.jobs).toBe(90);
+  expect(byTable.webhook_receipts).toBe(7);
+  expect(byTable.audit).toBe(400);
+  expect(byTable.usage).toBe(730);
+  expect(byTable.mail_messages).toBe(180);
+  expect(byTable.approvals).toBe(400);
+});
+
+test("retention purges only rows older than each TTL, logs counts and records metrics/audit", () => {
+  const db = setup();
+  const now = new Date("2026-12-16T12:00:00Z");
+  const old = (days: number) => new Date(now.getTime() - days * DAY);
+  try {
+    // sync_changes: 30d
+    insertChange(db, "u1", { entity: "note", id: "old-sync", deleted: false, stamp: now.toISOString(), payload: {} }, old(31));
+    insertChange(db, "u1", { entity: "note", id: "new-sync", deleted: false, stamp: now.toISOString(), payload: {} }, old(29));
+    // jobs: 90d
+    enqueueJob(db, { userId: "u1", kind: "script", idempotencyKey: "old-job", now: old(91) });
+    enqueueJob(db, { userId: "u1", kind: "script", idempotencyKey: "new-job", now: old(89) });
+    // webhook_receipts: 7d
+    db.query("INSERT INTO webhooks (id, user_id, name, enabled, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)").run(
+      "w1",
+      "u1",
+      "hook",
+      old(200).toISOString(),
+      old(200).toISOString(),
+    );
+    db.query(
+      "INSERT INTO webhook_receipts (webhook_id, delivery_id, status, received_at) VALUES (?, ?, ?, ?)",
+    ).run("w1", "old-delivery", "ok", old(8).toISOString());
+    db.query(
+      "INSERT INTO webhook_receipts (webhook_id, delivery_id, status, received_at) VALUES (?, ?, ?, ?)",
+    ).run("w1", "new-delivery", "ok", old(6).toISOString());
+    // audit: 400d
+    Audit.record(db, { userId: "u1", event: "old.audit" }, old(401));
+    Audit.record(db, { userId: "u1", event: "new.audit" }, old(399));
+    // usage: 24 months (~730d)
+    db.query("INSERT INTO usage (user_id, kind, quantity, day, meta, created_at) VALUES (?, ?, 1, ?, NULL, ?)").run(
+      "u1",
+      "old.usage",
+      old(800).toISOString().slice(0, 10),
+      old(800).toISOString(),
+    );
+    db.query("INSERT INTO usage (user_id, kind, quantity, day, meta, created_at) VALUES (?, ?, 1, ?, NULL, ?)").run(
+      "u1",
+      "new.usage",
+      old(700).toISOString().slice(0, 10),
+      old(700).toISOString(),
+    );
+    // Optional future table present: mail_messages 180d.
+    db.exec("CREATE TABLE mail_messages (id TEXT PRIMARY KEY, user_id TEXT, created_at TEXT NOT NULL)");
+    db.query("INSERT INTO mail_messages (id, user_id, created_at) VALUES (?, ?, ?)").run("old-mail", "u1", old(200).toISOString());
+    db.query("INSERT INTO mail_messages (id, user_id, created_at) VALUES (?, ?, ?)").run("new-mail", "u1", old(100).toISOString());
+
+    const logLines: string[] = [];
+    const logger = createLogger({ sink: (line) => logLines.push(line), service: "test", level: "info" });
+    const metrics = new Metrics();
+    const result = runRetention(db, { now, metrics, logger });
+    expect(result.failures).toEqual([]);
+    expect(result.counts.sync_changes).toBe(1);
+    expect(result.counts.jobs).toBe(1);
+    expect(result.counts.webhook_receipts).toBe(1);
+    expect(result.counts.audit).toBe(1);
+    expect(result.counts.usage).toBe(1);
+    expect(result.counts.mail_messages).toBe(1);
+    expect(result.total).toBe(6);
+
+    // Old rows are gone, new rows remain.
+    expect(db.query("SELECT id FROM sync_changes WHERE id = 'old-sync'").get()).toBeNull();
+    expect(db.query("SELECT id FROM sync_changes WHERE id = 'new-sync'").get()).toBeTruthy();
+    expect(db.query("SELECT id FROM jobs WHERE idempotency_key = 'old-job'").get()).toBeNull();
+    expect(db.query("SELECT id FROM jobs WHERE idempotency_key = 'new-job'").get()).toBeTruthy();
+    expect(db.query("SELECT delivery_id FROM webhook_receipts WHERE delivery_id = 'old-delivery'").get()).toBeNull();
+    expect(db.query("SELECT delivery_id FROM webhook_receipts WHERE delivery_id = 'new-delivery'").get()).toBeTruthy();
+    expect(db.query("SELECT event FROM audit WHERE event = 'old.audit'").get()).toBeNull();
+    expect(db.query("SELECT event FROM audit WHERE event = 'new.audit'").get()).toBeTruthy();
+    expect(db.query("SELECT kind FROM usage WHERE kind = 'old.usage'").get()).toBeNull();
+    expect(db.query("SELECT kind FROM usage WHERE kind = 'new.usage'").get()).toBeTruthy();
+    expect(db.query("SELECT id FROM mail_messages WHERE id = 'old-mail'").get()).toBeNull();
+    expect(db.query("SELECT id FROM mail_messages WHERE id = 'new-mail'").get()).toBeTruthy();
+
+    expect(Audit.list(db).map((e) => e.event)).toContain("retention.purge");
+    const text = metrics.render();
+    expect(text).toContain("retention_runs_total");
+    expect(text).toMatch(/retention_purged_rows_total\{[^}]*table="sync_changes"[^}]*\} 1/);
+    expect(text).toMatch(/retention_purged_rows_total\{[^}]*table="mail_messages"[^}]*\} 1/);
+    expect(logLines.join("\n")).toContain("retention purge completed");
+    const kv = db.query("SELECT value FROM kv_state WHERE key = 'retention.last_purge'").get() as any;
+    expect(JSON.parse(kv.value).total).toBe(6);
+  } finally {
+    db.close();
+  }
+});
+
+test("purge batches in transactions, skips missing tables and validates identifiers", () => {
+  const db = setup();
+  const now = new Date("2026-12-16T12:00:00Z");
+  try {
+    const old = new Date(now.getTime() - 40 * DAY).toISOString();
+    for (let i = 0; i < 7; i++) {
+      db.query("INSERT INTO sync_changes (user_id, entity, id, deleted, stamp, payload, created_at) VALUES (?, ?, ?, 0, ?, '{}', ?)").run(
+        "u1",
+        "note",
+        `bulk-${i}`,
+        old,
+        old,
+      );
+    }
+    const deleted = purgeRule(db, { table: "sync_changes", timeColumn: "created_at", ttlDays: 30 }, now, 2);
+    expect(deleted).toBe(7);
+    expect((db.query("SELECT COUNT(*) AS n FROM sync_changes").get() as any).n).toBe(0);
+
+    const metrics = new Metrics();
+    const result = runRetention(db, {
+      now,
+      metrics,
+      rules: [
+        { table: "does_not_exist", timeColumn: "created_at", ttlDays: 1 },
+        { table: "approvals", timeColumn: "created_at", ttlDays: 400 },
+      ],
+    });
+    expect(result.failures).toEqual([]);
+    expect(result.counts).toEqual({ does_not_exist: 0, approvals: 0 });
+    expect(() => purgeRule(db, { table: "x; DROP TABLE users", timeColumn: "created_at", ttlDays: 1 }, now)).toThrow(
+      /invalid retention rule/i,
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test("startRetentionLoop exposes runNow and stops cleanly", () => {
+  const db = setup();
+  try {
+    const metrics = new Metrics();
+    const loop = startRetentionLoop(db, { intervalMs: 60_000, metrics, now: () => new Date("2026-12-16T12:00:00Z") });
+    const result = loop.runNow();
+    expect(result.total).toBe(0);
+    expect(metrics.render()).toContain("retention_runs_total");
+    loop.stop();
+  } finally {
+    db.close();
+  }
+});

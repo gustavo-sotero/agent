@@ -1,14 +1,148 @@
-// Internal host process placeholder for the foundation milestone.
-// B-F2.2 replaces this with the sandboxed worker runner. No public port.
-const port = Number(process.env.HOST_PORT ?? "8081");
-Bun.serve({
-  port,
-  hostname: "0.0.0.0",
-  fetch(req) {
+import { createLogger } from "../shared/log";
+import type { Logger, LoggerOptions } from "../shared/log";
+import type { Metrics } from "../observability/metrics";
+import { verifyInternalRequest } from "../security/hmac";
+import { JobRunner, type JobRunnerOptions } from "./runner";
+
+const MAX_INTERNAL_BODY = 1024 * 1024;
+
+export interface HostOptions {
+  port?: number;
+  hostname?: string;
+  dataDir?: string;
+  secret?: string;
+  allowLoopback?: boolean;
+  logger?: Logger;
+  metrics?: Metrics;
+  nowMs?: () => number;
+  fetchImpl?: typeof fetch;
+  lookup?: JobRunnerOptions["lookup"];
+}
+
+export interface HostApp {
+  server: ReturnType<typeof Bun.serve>;
+  port: number;
+  url: string;
+  runner: JobRunner;
+  logger: Logger;
+  fetch: (req: Request) => Promise<Response>;
+  stop: () => Promise<void>;
+}
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8" },
+  });
+}
+
+function errorJson(status: number, code: string, message: string): Response {
+  return json({ error: { code, message } }, status);
+}
+
+export function createHost(opts: HostOptions = {}): HostApp {
+  const secret = opts.secret ?? process.env.HOST_INTERNAL_SECRET;
+  if (!secret || secret.trim().length < 32) {
+    throw new Error("HOST_INTERNAL_SECRET is required and must be at least 32 characters");
+  }
+  const dataDir = opts.dataDir ?? process.env.DATA_DIR ?? "/data";
+  const logger =
+    opts.logger ?? createLogger({ canaries: [secret], service: "agent-host", level: "warn" } as LoggerOptions);
+  const runner = new JobRunner({
+    dataDir,
+    allowLoopback: opts.allowLoopback,
+    logger,
+    metrics: opts.metrics,
+    nowMs: opts.nowMs,
+    fetchImpl: opts.fetchImpl,
+    lookup: opts.lookup,
+  });
+
+  async function readBody(req: Request): Promise<string> {
+    const declared = req.headers.get("content-length");
+    if (declared && Number(declared) > MAX_INTERNAL_BODY) throw new Error("payload_too_large");
+    const buf = await req.arrayBuffer();
+    if (buf.byteLength > MAX_INTERNAL_BODY) throw new Error("payload_too_large");
+    return new TextDecoder().decode(buf);
+  }
+
+  function verify(req: Request, url: URL, body: string): Response | null {
+    const result = verifyInternalRequest({
+      secret,
+      method: req.method,
+      path: `${url.pathname}${url.search}`,
+      body,
+      timestamp: req.headers.get("x-agent-timestamp"),
+      signature: req.headers.get("x-agent-signature"),
+      nowMs: opts.nowMs ? opts.nowMs() : Date.now(),
+    });
+    if (result.ok) return null;
+    logger.warn("internal request rejected", { reason: result.reason, path: url.pathname });
+    return errorJson(401, "invalid_signature", "Internal request signature is missing or invalid");
+  }
+
+  async function handle(req: Request): Promise<Response> {
     const url = new URL(req.url);
-    if (url.pathname === "/health") {
-      return Response.json({ status: "ok", service: "agent-host" });
+    if (req.method === "GET" && url.pathname === "/health") {
+      return json({ status: "ok", service: "agent-host" });
     }
-    return Response.json({ error: { code: "not_found", message: "Not found" } }, { status: 404 });
-  },
-});
+    if (req.method === "POST" && (url.pathname === "/internal/run" || url.pathname === "/internal/cancel")) {
+      let body: string;
+      try {
+        body = await readBody(req);
+      } catch (err) {
+        return errorJson(413, "payload_too_large", err instanceof Error ? err.message : "body too large");
+      }
+      const rejected = verify(req, url, body);
+      if (rejected) return rejected;
+      let parsed: any;
+      try {
+        parsed = body.trim() === "" ? {} : JSON.parse(body);
+      } catch {
+        return errorJson(400, "invalid_json", "Request body must be valid JSON");
+      }
+      if (url.pathname === "/internal/run") {
+        const jobId = typeof parsed.jobId === "string" ? parsed.jobId : "";
+        const kind = typeof parsed.kind === "string" ? parsed.kind : "";
+        if (!jobId || !kind) return errorJson(422, "validation_error", "jobId and kind are required");
+        const outcome = await runner.run({ id: jobId, kind, payload: parsed.payload });
+        return json({ ok: true, jobId, kind, ...outcome });
+      }
+      const jobId = typeof parsed.jobId === "string" ? parsed.jobId : "";
+      if (!jobId) return errorJson(422, "validation_error", "jobId is required");
+      const cancelled = runner.cancel(jobId);
+      return json({ ok: true, jobId, cancelled });
+    }
+    return errorJson(404, "not_found", "Not found");
+  }
+
+  const server = Bun.serve({
+    port: opts.port ?? Number(process.env.HOST_PORT ?? "8081"),
+    hostname: opts.hostname ?? process.env.HOST_BIND ?? "0.0.0.0",
+    fetch: handle,
+  });
+
+  return {
+    server,
+    port: server.port ?? opts.port ?? 8081,
+    url: `http://127.0.0.1:${server.port}`,
+    runner,
+    logger,
+    fetch: handle,
+    stop: async () => {
+      await server.stop(true);
+    },
+  };
+}
+
+if (import.meta.main) {
+  try {
+    const host = createHost();
+    host.logger.info("agent-host listening", { port: host.port });
+  } catch (err) {
+    console.error(
+      JSON.stringify({ level: "error", msg: "host startup failed", error: err instanceof Error ? err.message : String(err) }),
+    );
+    process.exit(1);
+  }
+}

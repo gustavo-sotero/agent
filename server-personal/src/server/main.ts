@@ -13,7 +13,16 @@ import { registerAuthRoutes } from "../routes/auth";
 import { registerDeviceRoutes } from "../routes/devices";
 import { registerSyncRoutes } from "../routes/sync";
 import { registerNotifyRoutes } from "../routes/notify";
+import { registerRoutineRoutes } from "../routes/routines";
+import { registerJobRoutes } from "../routes/jobs";
+import { registerObservabilityRoutes } from "../routes/observability";
+import { registerInternalRoutes } from "../routes/internal";
 import { randomToken } from "../shared/ids";
+import { Dispatcher } from "../jobs/dispatcher";
+import type { InternalClient } from "../jobs/internalClient";
+import { Scheduler } from "../scheduler/scheduler";
+import { runRetention, startRetentionLoop } from "../observability/retention";
+import { createBackup } from "../observability/backup";
 
 export class WaiterRegistry implements ChangeNotifier {
   private waiters = new Map<string, Set<{ entity?: string; resolve: () => void }>>();
@@ -56,6 +65,9 @@ export interface ServerOptions {
   logger?: Logger;
   metrics?: Metrics;
   notifier?: ChangeNotifier;
+  dispatcher?: Dispatcher;
+  hostClient?: Pick<InternalClient, "runJob" | "cancelJob">;
+  hostUrl?: string;
 }
 
 export interface AppServer {
@@ -68,6 +80,7 @@ export interface AppServer {
   metrics: Metrics;
   router: Router;
   notifier: ChangeNotifier;
+  dispatcher: Dispatcher;
   fetch: (req: Request) => Promise<Response>;
   stop: () => Promise<void>;
 }
@@ -83,12 +96,28 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
   const metrics = opts.metrics ?? defaultMetrics;
   const notifier: ChangeNotifier = opts.notifier ?? new WaiterRegistry();
   const router = new Router();
+  const hostUrl = opts.hostUrl ?? process.env.AGENT_HOST_URL ?? "http://agent-host:8081";
+  const dispatcher =
+    opts.dispatcher ??
+    new Dispatcher({
+      db,
+      config,
+      logger,
+      metrics,
+      notifier,
+      hostClient: opts.hostClient,
+      hostUrl: opts.hostClient ? undefined : hostUrl,
+    });
 
   registerHealthRoutes(router);
   registerAuthRoutes(router, config, db);
   registerDeviceRoutes(router);
   registerSyncRoutes(router);
   registerNotifyRoutes(router);
+  registerRoutineRoutes(router);
+  registerJobRoutes(router, () => dispatcher);
+  registerObservabilityRoutes(router);
+  registerInternalRoutes(router, () => dispatcher);
 
   async function handle(req: Request): Promise<Response> {
     const started = performance.now();
@@ -119,6 +148,9 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     }
     const routeKey = url.pathname;
     metrics.inc("http_requests_total", { method: req.method, route: routeKey, status: String(res.status) });
+    if (res.status >= 400) {
+      metrics.inc("http_errors_total", { method: req.method, route: routeKey, status: String(res.status) });
+    }
     metrics.setGauge("http_last_duration_ms", Math.round(performance.now() - started), {
       method: req.method,
       route: routeKey,
@@ -151,6 +183,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     metrics,
     router,
     notifier,
+    dispatcher,
     fetch: handle,
     stop: async () => {
       await server.stop(true);
@@ -163,11 +196,96 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
   };
 }
 
+export interface BackgroundOptions {
+  schedulerIntervalMs?: number;
+  dispatcherIntervalMs?: number;
+  retentionIntervalMs?: number;
+  backupIntervalMs?: number;
+}
+
+export function startServerBackground(app: AppServer, opts: BackgroundOptions = {}): () => void {
+  const scheduler = new Scheduler({
+    db: app.db,
+    logger: app.logger,
+    metrics: app.metrics,
+    dispatch: (jobId) => {
+      void app.dispatcher.dispatchJob(jobId).catch((err) => {
+        app.logger.error("scheduler dispatch failed", { jobId, error: err instanceof Error ? err.message : String(err) });
+      });
+    },
+  });
+  const schedulerTimer = setInterval(() => {
+    void scheduler.tick().catch((err) => {
+      app.logger.error("scheduler tick failed", { error: err instanceof Error ? err.message : String(err) });
+    });
+  }, opts.schedulerIntervalMs ?? 30_000);
+  (schedulerTimer as any).unref?.();
+
+  const dispatcherTimer = setInterval(() => {
+    void app.dispatcher.runDueJobs().catch((err) => {
+      app.logger.error("dispatcher run failed", { error: err instanceof Error ? err.message : String(err) });
+    });
+  }, opts.dispatcherIntervalMs ?? 5_000);
+  (dispatcherTimer as any).unref?.();
+
+  const retention = startRetentionLoop(app.db, {
+    intervalMs: opts.retentionIntervalMs ?? 24 * 60 * 60 * 1000,
+    metrics: app.metrics,
+    logger: app.logger,
+  });
+
+  let backupTimer: ReturnType<typeof setInterval> | null = null;
+  if (app.config.backupEncryptionKey) {
+    backupTimer = setInterval(() => {
+      try {
+        const last = app.db.query("SELECT value FROM kv_state WHERE key = 'backup.last_success'").get() as
+          | { value: string }
+          | null;
+        let due = true;
+        if (last) {
+          try {
+            const parsed = JSON.parse(last.value);
+            const at = Date.parse(parsed.createdAt);
+            if (Number.isFinite(at) && Date.now() - at < 24 * 60 * 60 * 1000) due = false;
+          } catch {
+            due = true;
+          }
+        }
+        if (due) {
+          createBackup(app.db, {
+            dataDir: app.config.dataDir,
+            key: app.config.backupEncryptionKey!,
+            metrics: app.metrics,
+            logger: app.logger,
+          });
+        }
+      } catch (err) {
+        app.logger.error("scheduled backup failed", { error: err instanceof Error ? err.message : String(err) });
+      }
+    }, opts.backupIntervalMs ?? 60 * 60 * 1000);
+    (backupTimer as any).unref?.();
+  }
+
+  return () => {
+    clearInterval(schedulerTimer);
+    clearInterval(dispatcherTimer);
+    if (backupTimer) clearInterval(backupTimer);
+    retention.stop();
+  };
+}
+
 if (import.meta.main) {
   try {
     const config = loadConfig(process.env);
     const app = createServer(config);
+    const stopBackground = startServerBackground(app);
     app.logger.info("agent-server listening", { port: app.port, publicUrl: config.publicUrl });
+    const shutdown = () => {
+      stopBackground();
+      void app.stop().finally(() => process.exit(0));
+    };
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
   } catch (err) {
     console.error(
       JSON.stringify({ level: "error", msg: "startup failed", error: err instanceof Error ? err.message : String(err) }),
