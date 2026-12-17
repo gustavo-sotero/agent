@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "grantId": "vg-1",
+  "userId": "user-1",
+  "deviceId": "dev-1",
+  "browserSessionId": "bs-1",
+  "origin": "https://example.test",
+  "selector": "#password",
+  "ttlSeconds": 60
+}

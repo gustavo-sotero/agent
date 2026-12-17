@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "from": "2026-12-01T00:00:00Z",
+  "to": "2026-12-16T00:00:00Z",
+  "actions": [],
+  "costs": {
+    "tokens": 0,
+    "cents": 0
+  },
+  "denials": []
+}

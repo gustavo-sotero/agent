@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "id": "room-1",
+  "title": "Launch",
+  "agentCount": 3,
+  "maxAgents": 4,
+  "status": "active"
+}

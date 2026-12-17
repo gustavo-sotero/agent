@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "headers": {
+    "webhook-id": "wh-1",
+    "webhook-timestamp": "1765879200",
+    "webhook-signature": "sha256=canary"
+  },
+  "deliveryId": "wh-1",
+  "body": {
+    "event_type": "change",
+    "data": {
+      "id": "1"
+    }
+  }
+}

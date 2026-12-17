@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "pending": {
+    "kind": "confirm",
+    "message": "Continue?",
+    "defaultValue": ""
+  },
+  "action": "accept",
+  "result": {
+    "answered": true
+  }
+}

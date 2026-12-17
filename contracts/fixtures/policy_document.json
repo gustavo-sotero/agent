@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "r1",
+      "scope": "global",
+      "tool": "mail_send",
+      "action": "send",
+      "decision": "ask",
+      "limits": {
+        "money_cents": 0,
+        "tokens": 1000,
+        "messages": 1,
+        "jobs_per_day": 5
+      },
+      "quiet_hours": {
+        "start": "22:00",
+        "end": "07:00",
+        "timezone": "America/Sao_Paulo"
+      },
+      "approval_ttl_s": 900,
+      "on_timeout": "deny"
+    }
+  ]
+}

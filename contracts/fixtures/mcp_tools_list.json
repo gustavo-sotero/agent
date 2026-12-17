@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "tools": [
+    {
+      "name": "library_search",
+      "description": "Search library",
+      "inputSchema": {
+        "type": "object"
+      }
+    }
+  ]
+}

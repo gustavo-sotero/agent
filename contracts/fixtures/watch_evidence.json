@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "ev-1",
+  "topicId": "topic-1",
+  "changed": true,
+  "citations": [
+    {
+      "source": "https://example.test/",
+      "time": "2026-12-16T10:00:00Z",
+      "sha256": "canary-sha",
+      "digest": "abc"
+    }
+  ]
+}

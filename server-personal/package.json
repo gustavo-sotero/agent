@@ -1,0 +1,10 @@
+{
+  "name": "agent-personal-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun run src/server/main.ts",
+    "host": "bun run src/host/main.ts",
+    "test": "bun test"
+  }
+}

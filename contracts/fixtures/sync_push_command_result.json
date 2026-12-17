@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "request": {
+    "entity": "command_result",
+    "payload": {
+      "commandId": "cmd-1",
+      "state": "done",
+      "result": "ok",
+      "endedAt": "2026-12-16T10:05:00Z"
+    }
+  },
+  "response": {
+    "ok": true,
+    "seq": 3
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "name": "library_search",
+  "arguments": {
+    "q": "example"
+  }
+}

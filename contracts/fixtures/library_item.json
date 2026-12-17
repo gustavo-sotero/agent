@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "id": "lib-1",
+  "title": "Doc",
+  "origin": "upload",
+  "sha256": "canary-sha",
+  "status": "ready",
+  "chunks": 1
+}

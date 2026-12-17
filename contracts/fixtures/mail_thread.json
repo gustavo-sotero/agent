@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "id": "thr-1",
+  "subject": "Hello",
+  "label": "owner",
+  "messages": [
+    {
+      "id": "msg-1",
+      "from": "owner@example.test",
+      "untrusted": false
+    }
+  ]
+}

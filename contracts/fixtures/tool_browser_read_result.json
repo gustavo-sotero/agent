@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "mode": "auto",
+  "snapshot": {
+    "url": "https://example.test/",
+    "title": "Example",
+    "refs": [
+      {
+        "ref": "1",
+        "role": "link",
+        "name": "More"
+      }
+    ],
+    "text": "Example Domain",
+    "diff": {
+      "added": [],
+      "changed": [],
+      "removed": [],
+      "wordChanges": 0
+    }
+  }
+}

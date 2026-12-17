@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "rc-1",
+  "merchant": "Example Store",
+  "totalCents": 1200,
+  "currency": "BRL",
+  "confidence": 0.95,
+  "source": {
+    "kind": "mail",
+    "id": "msg-1"
+  }
+}

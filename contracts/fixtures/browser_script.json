@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "navigate",
+      "url": "https://example.test/"
+    },
+    {
+      "op": "click",
+      "ref": "1"
+    }
+  ],
+  "stopOnError": true,
+  "result": {
+    "ok": true,
+    "completedSteps": 2
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "id": "ob-1",
+  "kind": "renewal",
+  "dueAt": "2026-12-31T00:00:00Z",
+  "title": "Renewal",
+  "status": "open"
+}

@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "query": {
+    "since": 0,
+    "entity": "command",
+    "wait": 25
+  },
+  "response": {
+    "changes": [
+      {
+        "seq": 2,
+        "id": "cmd-1",
+        "entity": "command",
+        "deleted": false,
+        "stamp": "2026-12-16T10:00:00Z",
+        "payload": {
+          "commandId": "cmd-1",
+          "routineId": null,
+          "prompt": "Summarize",
+          "dueAt": "2026-12-16T10:05:00Z",
+          "payload": {},
+          "expiresAt": "2026-12-16T11:00:00Z"
+        }
+      }
+    ],
+    "cursor": 2
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "url": "https://example.test/",
+  "title": "Example",
+  "refs": [
+    {
+      "ref": "1",
+      "role": "link",
+      "name": "More"
+    }
+  ],
+  "text": "Example Domain"
+}

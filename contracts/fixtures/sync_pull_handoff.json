@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "query": {
+    "since": 0,
+    "entity": "handoff",
+    "wait": 25
+  },
+  "response": {
+    "changes": [
+      {
+        "seq": 1,
+        "id": "chg-1",
+        "entity": "handoff",
+        "deleted": false,
+        "stamp": "2026-12-16T10:00:00Z",
+        "payload": {
+          "jobId": "job-1",
+          "ref": "ref-1",
+          "title": "Morning brief",
+          "state": "done",
+          "result": "All clear",
+          "host": "phone",
+          "endedAt": "2026-12-16T10:00:00Z"
+        }
+      }
+    ],
+    "cursor": 1
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "state": "canary-state",
+  "code": "canary-code",
+  "provider": "example",
+  "pkceVerifier": "canary-verifier"
+}

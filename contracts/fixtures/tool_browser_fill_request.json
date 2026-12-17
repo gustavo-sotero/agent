@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "fields": [
+    {
+      "ref": "2",
+      "value": "canary-value"
+    }
+  ],
+  "submit": false
+}
