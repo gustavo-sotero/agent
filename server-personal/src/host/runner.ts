@@ -6,6 +6,7 @@ import { resolveConfined, validateSafeId, isWithinDir } from "../security/paths"
 import { getJobLimits, type JobLimits } from "./limits";
 import { runScriptWorker, type ScriptPayload } from "./workers/script";
 import { runHttpWorker, type HttpPayload } from "./workers/http";
+import { runBrowserWorker, type BrowserEngineFactory, type BrowserAction } from "./workers/browser";
 
 export interface WorkerResult {
   state: "done" | "failed" | "cancelled";
@@ -62,6 +63,9 @@ export interface JobRunnerOptions {
   nowMs?: () => number;
   fetchImpl?: typeof fetch;
   lookup?: (hostname: string) => Promise<{ address: string; family?: number }[]>;
+  isPaused?: (job: RunJobInput) => boolean;
+  browserEngineFactory?: BrowserEngineFactory;
+  chromiumBin?: string;
 }
 
 export interface RunJobInput {
@@ -79,6 +83,9 @@ export class JobRunner {
   private readonly nowMs: () => number;
   private readonly fetchImpl?: typeof fetch;
   private readonly lookup?: (hostname: string) => Promise<{ address: string; family?: number }[]>;
+  private readonly isPaused?: (job: RunJobInput) => boolean;
+  private readonly browserEngineFactory?: BrowserEngineFactory;
+  private readonly chromiumBin?: string;
 
   constructor(opts: JobRunnerOptions) {
     if (!opts.dataDir) throw new Error("dataDir is required");
@@ -89,6 +96,9 @@ export class JobRunner {
     this.nowMs = opts.nowMs ?? (() => Date.now());
     this.fetchImpl = opts.fetchImpl;
     this.lookup = opts.lookup;
+    this.isPaused = opts.isPaused;
+    this.browserEngineFactory = opts.browserEngineFactory;
+    this.chromiumBin = opts.chromiumBin;
   }
 
   workspaceFor(jobId: string): string {
@@ -120,11 +130,14 @@ export class JobRunner {
     if (!limits) {
       return { state: "failed", error: `unsupported_kind: ${String(job.kind).slice(0, 64)}`, durationMs: 0 };
     }
-    if (job.kind !== "script" && job.kind !== "http") {
+    if (job.kind !== "script" && job.kind !== "http" && job.kind !== "browser") {
       return { state: "failed", error: `worker_not_implemented: ${job.kind}`, durationMs: 0 };
     }
     if (this.active.has(jobId)) {
       return { state: "failed", error: "job_already_running", durationMs: 0 };
+    }
+    if (this.isPaused?.(job)) {
+      return { state: "cancelled", error: "paused", durationMs: 0 };
     }
     const payload = (job.payload && typeof job.payload === "object" ? job.payload : {}) as Record<string, any>;
     const timeoutMs = resolveTimeoutMs(limits, payload.timeoutMs);
@@ -152,6 +165,19 @@ export class JobRunner {
           signal: controller.signal,
           killTree: killProcessTree,
           nowMs: this.nowMs,
+        });
+      } else if (job.kind === "browser") {
+        outcome = await runBrowserWorker({
+          jobId,
+          payload: { actions: payload.actions ?? payload.steps, timeoutMs: payload.timeoutMs },
+          workspace,
+          limits,
+          timeoutMs,
+          signal: controller.signal,
+          nowMs: this.nowMs,
+          lookup: this.lookup,
+          allowLoopback: this.allowLoopback,
+          engineFactory: this.browserEngineFactory,
         });
       } else {
         outcome = await runHttpWorker({

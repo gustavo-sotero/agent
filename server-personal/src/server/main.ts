@@ -17,12 +17,31 @@ import { registerRoutineRoutes } from "../routes/routines";
 import { registerJobRoutes } from "../routes/jobs";
 import { registerObservabilityRoutes } from "../routes/observability";
 import { registerInternalRoutes } from "../routes/internal";
+import { registerPolicyRoutes } from "../routes/policies";
+import { registerApprovalRoutes } from "../routes/approvals";
+import { registerControlRoutes } from "../routes/control";
+import { registerActivityRoutes } from "../routes/activity";
+import { registerWebhookRoutes } from "../routes/webhooks";
+import { registerMailInboundRoutes } from "../routes/mailInbound";
+import { registerFileRoutes } from "../files/routes";
+import { registerPageRoutes } from "../routes/pages";
+import { registerVaultRoutes } from "../routes/vault";
+import { registerCommandRoutes } from "../routes/commands";
+import { registerMonitorRoutes } from "../routes/monitors";
+import { startMonitorLoop } from "../monitors/scheduler";
 import { randomToken } from "../shared/ids";
 import { Dispatcher } from "../jobs/dispatcher";
 import type { InternalClient } from "../jobs/internalClient";
 import { Scheduler } from "../scheduler/scheduler";
 import { runRetention, startRetentionLoop } from "../observability/retention";
 import { createBackup } from "../observability/backup";
+
+/** Keeps capability tokens in public URLs (/a/<token>, /p/<token>) out of logs and metrics. */
+export function sanitizeLogPath(pathname: string): string {
+  if (pathname.startsWith("/a/")) return "/a/[redacted]";
+  if (pathname.startsWith("/p/")) return "/p/[redacted]";
+  return pathname;
+}
 
 export class WaiterRegistry implements ChangeNotifier {
   private waiters = new Map<string, Set<{ entity?: string; resolve: () => void }>>();
@@ -118,6 +137,17 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
   registerJobRoutes(router, () => dispatcher);
   registerObservabilityRoutes(router);
   registerInternalRoutes(router, () => dispatcher);
+  registerPolicyRoutes(router);
+  registerApprovalRoutes(router, config);
+  registerControlRoutes(router, () => dispatcher);
+  registerActivityRoutes(router);
+  registerWebhookRoutes(router, () => dispatcher);
+  registerMailInboundRoutes(router);
+  registerFileRoutes(router);
+  registerPageRoutes(router);
+  registerVaultRoutes(router);
+  registerCommandRoutes(router);
+  registerMonitorRoutes(router);
 
   async function handle(req: Request): Promise<Response> {
     const started = performance.now();
@@ -146,7 +176,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
         res = errorResponse(500, "internal_error", "Internal server error");
       }
     }
-    const routeKey = url.pathname;
+    const routeKey = sanitizeLogPath(url.pathname);
     metrics.inc("http_requests_total", { method: req.method, route: routeKey, status: String(res.status) });
     if (res.status >= 400) {
       metrics.inc("http_errors_total", { method: req.method, route: routeKey, status: String(res.status) });
@@ -159,7 +189,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     logger.info("request", {
       requestId,
       method: req.method,
-      path: url.pathname,
+      path: routeKey,
       status: res.status,
       ms: Math.round(performance.now() - started),
       ip: ctx.ip,
@@ -201,6 +231,7 @@ export interface BackgroundOptions {
   dispatcherIntervalMs?: number;
   retentionIntervalMs?: number;
   backupIntervalMs?: number;
+  monitorIntervalMs?: number;
 }
 
 export function startServerBackground(app: AppServer, opts: BackgroundOptions = {}): () => void {
@@ -233,6 +264,17 @@ export function startServerBackground(app: AppServer, opts: BackgroundOptions = 
     metrics: app.metrics,
     logger: app.logger,
   });
+
+  const monitorLoop = startMonitorLoop(
+    {
+      db: app.db,
+      config: app.config,
+      logger: app.logger,
+      metrics: app.metrics,
+      notifier: app.notifier,
+    },
+    opts.monitorIntervalMs ?? 60_000,
+  );
 
   let backupTimer: ReturnType<typeof setInterval> | null = null;
   if (app.config.backupEncryptionKey) {
@@ -271,6 +313,7 @@ export function startServerBackground(app: AppServer, opts: BackgroundOptions = 
     clearInterval(dispatcherTimer);
     if (backupTimer) clearInterval(backupTimer);
     retention.stop();
+    monitorLoop.stop();
   };
 }
 

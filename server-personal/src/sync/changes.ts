@@ -80,12 +80,25 @@ function normalizePayload(value: unknown): unknown {
 
 function normalizeEntry(item: any, defaultEntity: unknown, now: Date): NormalizedChange {
   if (!item || typeof item !== "object" || Array.isArray(item)) throw validation("change must be an object");
+  const entity = normalizeEntity(item.entity, defaultEntity);
+  const payload = normalizePayload(item.payload);
+  let rawId = item.id;
+  // sync_push_command_result shape omits id and identifies command results via payload.commandId.
+  if (
+    (rawId === undefined || rawId === null || rawId === "") &&
+    entity === "command_result" &&
+    payload &&
+    typeof payload === "object" &&
+    typeof (payload as any).commandId === "string"
+  ) {
+    rawId = `command_result_${(payload as any).commandId}`;
+  }
   return {
-    entity: normalizeEntity(item.entity, defaultEntity),
-    id: normalizeId(item.id),
+    entity,
+    id: normalizeId(rawId),
     deleted: normalizeDeleted(item.deleted),
     stamp: normalizeStamp(item.stamp, now),
-    payload: normalizePayload(item.payload),
+    payload,
   };
 }
 
@@ -103,7 +116,7 @@ export function normalizePushBody(body: any, now: Date = new Date()): Normalized
     rawEntries = body.changes;
   } else if (Array.isArray(body.entries)) {
     rawEntries = body.entries;
-  } else if (body.entity !== undefined && body.id !== undefined) {
+  } else if (body.entity !== undefined && (body.id !== undefined || body.payload !== undefined)) {
     rawEntries = [body];
   } else {
     throw validation("Expected changes, entries or a single entity/id/payload change");

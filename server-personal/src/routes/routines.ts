@@ -3,6 +3,7 @@ import { HttpError, jsonResponse, readJson } from "../shared/http";
 import { authenticate } from "../auth/tokens";
 import { Audit } from "../observability/audit";
 import { withTransaction } from "../db/Db";
+import { gateIfPolicyExists } from "../policy/gate";
 import {
   deleteRoutineCore,
   emitRoutineChange,
@@ -34,6 +35,25 @@ export function registerRoutineRoutes(router: Router): void {
       input = normalizeRoutineInput(body);
     } catch (err) {
       throw new HttpError(422, "validation_error", err instanceof Error ? err.message : String(err));
+    }
+    const gate = await gateIfPolicyExists(ctx.db, ctx.config, {
+      userId: auth.userId,
+      tool: "routines",
+      action: "upsert",
+      actionData: input,
+      scope: "routine",
+      target: input.routineId,
+      context: { externalOutput: false },
+      metrics: ctx.metrics,
+    });
+    if (gate.decision !== "allow") {
+      if (gate.decision === "deny") {
+        throw new HttpError(403, "policy_denied", `Routine blocked by policy: ${gate.reason}`);
+      }
+      return jsonResponse(
+        { approvalRequired: true, approvalId: gate.approvalId, url: gate.url, gate: { decision: gate.decision, reason: gate.reason } },
+        202,
+      );
     }
     const routine = withTransaction(ctx.db, () => {
       const view = upsertRoutineCore(ctx.db, auth.userId, input, now);

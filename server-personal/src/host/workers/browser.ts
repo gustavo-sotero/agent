@@ -1,0 +1,638 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { resolveConfined } from "../../security/paths";
+import { assertSafeHttpUrl, SsrfError, type SsrfOptions } from "../../security/ssrf";
+import type { JobLimits } from "../limits";
+import type { WorkerResult } from "../runner";
+
+export interface BrowserAction {
+  type: "goto" | "click" | "type" | "waitFor" | "text" | "screenshot" | "wait" | "script" | "steps";
+  url?: string;
+  selector?: string;
+  text?: string;
+  name?: string;
+  ms?: number;
+  timeoutMs?: number;
+  script?: string;
+  steps?: BrowserAction[];
+}
+
+export interface BrowserEngine {
+  goto(url: string): Promise<void>;
+  click(selector: string): Promise<void>;
+  type(selector: string, text: string): Promise<void>;
+  waitFor(opts: { selector?: string; text?: string; timeoutMs: number }): Promise<void>;
+  text(selector?: string): Promise<string>;
+  screenshot(name?: string): Promise<string | Uint8Array>;
+  evaluate?(script: string): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+export interface BrowserEngineFactoryContext {
+  workspace: string;
+  outputDir: string;
+  limits: JobLimits;
+  timeoutMs: number;
+}
+
+export type BrowserEngineFactory = (ctx: BrowserEngineFactoryContext) => Promise<BrowserEngine>;
+
+export class BrowserTimeoutError extends Error {
+  constructor(label: string) {
+    super(`timeout: browser action ${label} exceeded deadline`);
+    this.name = "BrowserTimeoutError";
+  }
+}
+
+export const MAX_BROWSER_ACTIONS = 64;
+export const MAX_BROWSER_STEPS_DEPTH = 4;
+export const MAX_BROWSER_OUTPUT_BYTES = 10 * 1024 * 1024;
+
+const SELECTOR_MAX = 512;
+const TEXT_MAX = 16_000;
+const SCRIPT_MAX = 64 * 1024;
+
+function deadlineError(): Error {
+  const err: any = new Error("timeout");
+  err.code = "timeout";
+  return err;
+}
+
+async function withDeadline<T>(promise: Promise<T>, deadline: number, label: string): Promise<T> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new BrowserTimeoutError(label);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new BrowserTimeoutError(label)), remaining);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function validateSelector(value: unknown, label: string): string {
+  if (typeof value !== "string" || value.trim() === "" || value.length > SELECTOR_MAX) {
+    throw new Error(`invalid_action: ${label} selector must be a non-empty string up to ${SELECTOR_MAX} chars`);
+  }
+  return value;
+}
+
+function validateScreenshotName(name: unknown, index: number): string {
+  if (name === undefined || name === null || name === "") return `screenshot-${index}.png`;
+  if (typeof name !== "string" || !/^[A-Za-z0-9_.-]{1,64}$/.test(name) || name.includes("..") || name.startsWith(".")) {
+    throw new Error("invalid_screenshot_name: name must match [A-Za-z0-9_.-]{1,64}");
+  }
+  return name;
+}
+
+export interface RunBrowserActionsOptions {
+  actions: BrowserAction[];
+  engine: BrowserEngine;
+  workspace: string;
+  outputDir: string;
+  timeoutMs: number;
+  lookup?: SsrfOptions["lookup"];
+  allowLoopback?: boolean;
+  allowPorts?: number[];
+  nowMs?: () => number;
+}
+
+export interface BrowserRunOutputs {
+  texts: string[];
+  lastText: string | null;
+  screenshots: { name: string; bytes: number; path: string }[];
+  steps: number;
+}
+
+export async function runBrowserActions(opts: RunBrowserActionsOptions): Promise<BrowserRunOutputs> {
+  const nowMs = opts.nowMs ?? (() => Date.now());
+  const started = nowMs();
+  const deadline = started + Math.max(1, opts.timeoutMs);
+  if (!Array.isArray(opts.actions)) throw new Error("invalid_action: actions must be an array");
+  if (opts.actions.length > MAX_BROWSER_ACTIONS) {
+    throw new Error(`invalid_action: at most ${MAX_BROWSER_ACTIONS} actions are allowed`);
+  }
+  mkdirSync(opts.outputDir, { recursive: true });
+  const texts: string[] = [];
+  const screenshots: BrowserRunOutputs["screenshots"] = [];
+  let steps = 0;
+  let screenshotIndex = 0;
+
+  const runOne = async (action: BrowserAction, depth: number): Promise<void> => {
+    if (!action || typeof action !== "object" || Array.isArray(action)) {
+      throw new Error("invalid_action: action must be an object");
+    }
+    if (depth > MAX_BROWSER_STEPS_DEPTH) throw new Error("invalid_action: steps nesting is too deep");
+    steps += 1;
+    if (steps > MAX_BROWSER_ACTIONS * 4) throw new Error("invalid_action: too many steps");
+    switch (action.type) {
+      case "goto": {
+        if (typeof action.url !== "string" || action.url.length === 0) {
+          throw new Error("invalid_action: goto requires url");
+        }
+        const safeUrl = await assertSafeHttpUrl(action.url, {
+          lookup: opts.lookup,
+          allowLoopback: opts.allowLoopback,
+          allowPorts: opts.allowPorts,
+        });
+        await withDeadline(opts.engine.goto(safeUrl.toString()), deadline, "goto");
+        return;
+      }
+      case "click": {
+        const selector = validateSelector(action.selector, "click");
+        await withDeadline(opts.engine.click(selector), deadline, "click");
+        return;
+      }
+      case "type": {
+        const selector = validateSelector(action.selector, "type");
+        if (typeof action.text !== "string" || action.text.length > TEXT_MAX) {
+          throw new Error(`invalid_action: type text must be a string up to ${TEXT_MAX} chars`);
+        }
+        await withDeadline(opts.engine.type(selector, action.text), deadline, "type");
+        return;
+      }
+      case "waitFor": {
+        if (!action.selector && !action.text) throw new Error("invalid_action: waitFor requires selector or text");
+        if (action.selector !== undefined) validateSelector(action.selector, "waitFor");
+        const perTimeout =
+          typeof action.timeoutMs === "number" && action.timeoutMs > 0
+            ? Math.min(action.timeoutMs, Math.max(1, opts.timeoutMs))
+            : Math.max(1, opts.timeoutMs);
+        await withDeadline(
+          opts.engine.waitFor({
+            selector: action.selector,
+            text: action.text,
+            timeoutMs: perTimeout,
+          }),
+          deadline,
+          "waitFor",
+        );
+        return;
+      }
+      case "text": {
+        if (action.selector !== undefined) validateSelector(action.selector, "text");
+        const value = await withDeadline(opts.engine.text(action.selector), deadline, "text");
+        const text = String(value ?? "").slice(0, 512 * 1024);
+        texts.push(text);
+        return;
+      }
+      case "screenshot": {
+        const name = validateScreenshotName(action.name, screenshotIndex++);
+        const data = await withDeadline(opts.engine.screenshot(name), deadline, "screenshot");
+        const target = resolveConfined(opts.outputDir, name);
+        const buffer = typeof data === "string" ? Buffer.from(data, "base64") : Buffer.from(data);
+        if (buffer.byteLength > MAX_BROWSER_OUTPUT_BYTES) throw new Error("output_too_large: screenshot exceeds 10 MB");
+        writeFileSync(target, buffer);
+        screenshots.push({ name, bytes: buffer.byteLength, path: `output/${name}` });
+        return;
+      }
+      case "wait": {
+        const ms = typeof action.ms === "number" && Number.isFinite(action.ms) ? Math.max(0, Math.min(30_000, Math.trunc(action.ms))) : 0;
+        if (ms > 0) await withDeadline(Bun.sleep(ms), deadline, "wait");
+        return;
+      }
+      case "script": {
+        if (typeof action.script !== "string" || action.script.length === 0 || action.script.length > SCRIPT_MAX) {
+          throw new Error("invalid_action: script must be a non-empty string up to 64KiB");
+        }
+        if (!opts.engine.evaluate) throw new Error("unsupported_action: script evaluation is not supported by this engine");
+        const value = await withDeadline(opts.engine.evaluate(action.script), deadline, "script");
+        const text = typeof value === "string" ? value : JSON.stringify(value ?? null);
+        if (text !== null) texts.push(text.slice(0, 512 * 1024));
+        return;
+      }
+      case "steps": {
+        if (!Array.isArray(action.steps)) throw new Error("invalid_action: steps must be an array");
+        for (const step of action.steps) await runOne(step, depth + 1);
+        return;
+      }
+      default:
+        throw new Error(`invalid_action: unsupported action type ${String((action as any).type).slice(0, 32)}`);
+    }
+  };
+
+  try {
+    for (const action of opts.actions) await runOne(action, 0);
+  } finally {
+    try {
+      await opts.engine.close();
+    } catch {
+      // closing context is best effort
+    }
+  }
+  const lastText = texts.length > 0 ? texts[texts.length - 1] : null;
+  return { texts, lastText, screenshots, steps };
+}
+
+export interface BrowserWorkerContext {
+  jobId: string;
+  payload: { actions?: unknown; steps?: unknown; timeoutMs?: number };
+  workspace: string;
+  limits: JobLimits;
+  timeoutMs: number;
+  signal?: AbortSignal;
+  nowMs: () => number;
+  lookup?: SsrfOptions["lookup"];
+  allowLoopback?: boolean;
+  engineFactory?: BrowserEngineFactory;
+}
+
+export async function runBrowserWorker(ctx: BrowserWorkerContext): Promise<WorkerResult> {
+  const rawActions = ctx.payload?.actions ?? ctx.payload?.steps;
+  if (!Array.isArray(rawActions)) {
+    return { state: "failed", error: "invalid_action: payload.actions must be an array" };
+  }
+  const outputDir = join(ctx.workspace, "output");
+  mkdirSync(outputDir, { recursive: true });
+  const timeoutMs = Math.max(1, ctx.timeoutMs);
+  const started = ctx.nowMs();
+  let engine: BrowserEngine | null = null;
+  let closedOnce = false;
+  const closeEngine = async (): Promise<void> => {
+    if (closedOnce || !engine) return;
+    closedOnce = true;
+    try {
+      await engine.close();
+    } catch {
+      // closing context is best effort
+    }
+  };
+  try {
+    const factory: BrowserEngineFactory =
+      ctx.engineFactory ??
+      (async (engineCtx) =>
+        createChromiumEngine({
+          workspace: engineCtx.workspace,
+          timeoutMs: engineCtx.timeoutMs,
+        }));
+    const rawEngine = await factory({ workspace: ctx.workspace, outputDir, limits: ctx.limits, timeoutMs });
+    engine = rawEngine;
+    const actionEngine: BrowserEngine = {
+      goto: (url) => rawEngine.goto(url),
+      click: (selector) => rawEngine.click(selector),
+      type: (selector, text) => rawEngine.type(selector, text),
+      waitFor: (opts) => rawEngine.waitFor(opts),
+      text: (selector) => rawEngine.text(selector),
+      screenshot: (name) => rawEngine.screenshot(name),
+      evaluate: rawEngine.evaluate ? (script) => rawEngine.evaluate!(script) : undefined,
+      close: closeEngine,
+    };
+    if (ctx.signal?.aborted) {
+      await closeEngine();
+      return { state: "cancelled", error: "cancelled" };
+    }
+    const outputs = await runBrowserActions({
+      actions: rawActions as BrowserAction[],
+      engine: actionEngine,
+      workspace: ctx.workspace,
+      outputDir,
+      timeoutMs,
+      lookup: ctx.lookup,
+      allowLoopback: ctx.allowLoopback,
+      nowMs: ctx.nowMs,
+    });
+    const durationMs = ctx.nowMs() - started;
+    return {
+      state: "done",
+      result: {
+        texts: outputs.texts,
+        lastText: outputs.lastText,
+        screenshots: outputs.screenshots,
+        steps: outputs.steps,
+        durationMs,
+        contextClosed: true,
+      },
+    };
+  } catch (err) {
+    await closeEngine();
+    const durationMs = ctx.nowMs() - started;
+    if (ctx.signal?.aborted) return { state: "cancelled", error: "cancelled", result: { durationMs } };
+    if (err instanceof BrowserTimeoutError || (err as any)?.message === "timeout") {
+      return { state: "failed", error: "timeout", result: { durationMs, timedOut: true } };
+    }
+    if (err instanceof SsrfError) {
+      return { state: "failed", error: `${err.code}: ${err.message}`, result: { durationMs } };
+    }
+    return {
+      state: "failed",
+      error: err instanceof Error ? err.message : String(err),
+      result: { durationMs },
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Native CDP engine: spawns system Chromium (CHROMIUM_BIN) and drives it over
+// Bun WebSocket/HTTP JSON. No Playwright or npm dependency is used.
+// ---------------------------------------------------------------------------
+
+class CdpConnection {
+  private ws: WebSocket;
+  private nextId = 1;
+  private pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
+  private listeners = new Map<string, ((params: any) => void)[]>();
+  private closed = false;
+
+  constructor(ws: WebSocket) {
+    this.ws = ws;
+    ws.addEventListener("message", (event: any) => {
+      let msg: any;
+      try {
+        msg = JSON.parse(String(event.data));
+      } catch {
+        return;
+      }
+      if (msg.id !== undefined) {
+        const entry = this.pending.get(msg.id);
+        if (entry) {
+          this.pending.delete(msg.id);
+          if (msg.error) entry.reject(new Error(`cdp_error: ${msg.error.message ?? JSON.stringify(msg.error)}`));
+          else entry.resolve(msg.result ?? {});
+        }
+        return;
+      }
+      if (typeof msg.method === "string") {
+        for (const listener of this.listeners.get(msg.method) ?? []) listener(msg.params ?? {});
+      }
+    });
+    ws.addEventListener("close", () => {
+      this.closed = true;
+      for (const [, entry] of this.pending) entry.reject(new Error("cdp_closed"));
+      this.pending.clear();
+    });
+    ws.addEventListener("error", () => {
+      if (!this.closed) {
+        for (const [, entry] of this.pending) entry.reject(new Error("cdp_error"));
+        this.pending.clear();
+      }
+    });
+  }
+
+  on(method: string, listener: (params: any) => void): void {
+    const list = this.listeners.get(method) ?? [];
+    list.push(listener);
+    this.listeners.set(method, list);
+  }
+
+  send(method: string, params: Record<string, unknown> = {}): Promise<any> {
+    if (this.closed) return Promise.reject(new Error("cdp_closed"));
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      try {
+        this.ws.send(JSON.stringify({ id, method, params }));
+      } catch (err) {
+        this.pending.delete(id);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+  }
+
+  close(): void {
+    this.closed = true;
+    try {
+      this.ws.close();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+async function openWebSocket(url: string, timeoutMs: number): Promise<WebSocket> {
+  const ws = new WebSocket(url);
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout: CDP websocket connect")), Math.max(1, timeoutMs));
+    ws.addEventListener("open", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    ws.addEventListener("error", () => {
+      clearTimeout(timer);
+      reject(new Error("cdp_connect_failed"));
+    });
+  });
+  return ws;
+}
+
+async function waitForDevToolsUrl(
+  stderr: ReadableStream<Uint8Array> | undefined,
+  child: { exited: Promise<number> },
+  timeoutMs: number,
+): Promise<string> {
+  if (!stderr) throw new Error("chromium_no_stderr");
+  const reader = stderr.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const deadline = Date.now() + timeoutMs;
+  try {
+    while (true) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error("timeout: chromium devtools startup");
+      const read = reader.read();
+      const chunk = await Promise.race([
+        read,
+        new Promise<{ done: true; value?: undefined }>((resolve) =>
+          setTimeout(() => resolve({ done: true, value: undefined }), remaining),
+        ),
+      ]);
+      if (chunk.done) {
+        // Stream might not end while process runs; if timeout triggered, try parsing current buffer.
+        const match = /DevTools listening on (ws:\/\/[^\s]+)/.exec(buffer);
+        if (match) return match[1];
+        break;
+      }
+      if (chunk.value) buffer += decoder.decode(chunk.value, { stream: true });
+      const match = /DevTools listening on (ws:\/\/[^\s]+)/.exec(buffer);
+      if (match) return match[1];
+      if (buffer.length > 256 * 1024) buffer = buffer.slice(-64 * 1024);
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // ignore
+    }
+  }
+  throw new Error("chromium_no_devtools_endpoint");
+}
+
+export interface ChromiumEngineOptions {
+  workspace: string;
+  timeoutMs: number;
+  chromiumBin?: string;
+}
+
+/**
+ * Spawns system Chromium headless with a loopback-only DevTools endpoint (no public
+ * port) and drives one page context via CDP. Memory/timeout limits derive from JOB_LIMITS.
+ */
+export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise<BrowserEngine> {
+  const profileDir = join(opts.workspace, ".chromium-profile");
+  mkdirSync(profileDir, { recursive: true });
+  const bin = opts.chromiumBin ?? process.env.CHROMIUM_BIN?.trim() ?? "chromium";
+  const args = [
+    "--headless=new",
+    "--no-sandbox",
+    "--disable-gpu",
+    "--disable-dev-shm-usage",
+    "--disable-extensions",
+    "--disable-background-networking",
+    "--remote-debugging-address=127.0.0.1",
+    "--remote-debugging-port=0",
+    `--user-data-dir=${profileDir}`,
+    "--window-size=1280,800",
+    "--js-flags=--max-old-space-size=768",
+    "about:blank",
+  ];
+  const spawnOpts: any = {
+    cwd: opts.workspace,
+    env: {
+      PATH: process.env.PATH ?? "",
+      HOME: profileDir,
+      TMPDIR: opts.workspace,
+      LANG: "C.UTF-8",
+    },
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "pipe",
+  };
+  if (process.platform !== "win32") spawnOpts.detached = true;
+  let child: any;
+  try {
+    child = Bun.spawn([bin, ...args], spawnOpts);
+  } catch (err) {
+    throw new Error(
+      `chromium_unavailable: could not start Chromium binary ${bin} (${err instanceof Error ? err.message : String(err)}); set CHROMIUM_BIN`,
+    );
+  }
+  const killChild = () => {
+    try {
+      if (process.platform === "win32") {
+        Bun.spawnSync(["taskkill", "/PID", String(child.pid), "/T", "/F"], { stdout: "ignore", stderr: "ignore", stdin: "ignore" });
+      } else {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {
+          // ignore
+        }
+      }
+      child.kill("SIGKILL");
+    } catch {
+      // ignore
+    }
+  };
+  try {
+    const browserWs = await waitForDevToolsUrl(child.stderr as ReadableStream<Uint8Array>, child, Math.min(15_000, opts.timeoutMs));
+    const port = new URL(browserWs).port;
+    const httpBase = `http://127.0.0.1:${port}`;
+    let pageWsUrl: string | null = null;
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      try {
+        const res = await fetch(`${httpBase}/json/list`);
+        if (res.ok) {
+          const targets = (await res.json()) as any[];
+          const page = targets.find((t) => t.type === "page" && typeof t.webSocketDebuggerUrl === "string");
+          if (page) {
+            pageWsUrl = page.webSocketDebuggerUrl;
+            break;
+          }
+        }
+      } catch {
+        // retry until deadline
+      }
+      await Bun.sleep(50);
+    }
+    if (!pageWsUrl) throw new Error("chromium_no_page_target");
+    const ws = await openWebSocket(pageWsUrl, 5000);
+    const cdp = new CdpConnection(ws);
+    await cdp.send("Page.enable");
+    await cdp.send("Runtime.enable");
+    let closed = false;
+
+    const evaluate = async (expression: string): Promise<any> => {
+      const res = await cdp.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+      if (res.exceptionDetails) {
+        throw new Error(`page_script_error: ${res.exceptionDetails.text ?? "evaluation failed"}`);
+      }
+      return res.result?.value;
+    };
+
+    const engine: BrowserEngine = {
+      async goto(url: string) {
+        await cdp.send("Page.navigate", { url });
+        const end = Date.now() + Math.max(1000, opts.timeoutMs);
+        while (Date.now() < end) {
+          try {
+            const state = await evaluate("document.readyState");
+            if (state === "complete" || state === "interactive") return;
+          } catch {
+            // navigation in progress
+          }
+          await Bun.sleep(50);
+        }
+        throw new Error("timeout: page navigation");
+      },
+      async click(selector: string) {
+        const ok = await evaluate(
+          `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`,
+        );
+        if (!ok) throw new Error(`element_not_found: ${selector}`);
+      },
+      async type(selector: string, text: string) {
+        const focused = await evaluate(
+          `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.focus(); if ('value' in el) { el.value = ''; } return true; })()`,
+        );
+        if (!focused) throw new Error(`element_not_found: ${selector}`);
+        await cdp.send("Input.insertText", { text });
+      },
+      async waitFor(waitOpts: { selector?: string; text?: string; timeoutMs: number }) {
+        const end = Date.now() + Math.max(1, waitOpts.timeoutMs);
+        while (Date.now() < end) {
+          const found = await evaluate(
+            `(() => {
+              const selector = ${JSON.stringify(waitOpts.selector ?? null)};
+              const text = ${JSON.stringify(waitOpts.text ?? null)};
+              if (selector && !document.querySelector(selector)) return false;
+              if (text && !(document.body?.innerText ?? "").includes(text)) return false;
+              return true;
+            })()`,
+          );
+          if (found) return;
+          await Bun.sleep(100);
+        }
+        throw new Error("timeout: waitFor condition not met");
+      },
+      async text(selector?: string) {
+        const expression = selector
+          ? `(document.querySelector(${JSON.stringify(selector)})?.innerText ?? document.querySelector(${JSON.stringify(selector)})?.textContent ?? "")`
+          : `(document.body?.innerText ?? "")`;
+        return String((await evaluate(expression)) ?? "");
+      },
+      async screenshot() {
+        const res = await cdp.send("Page.captureScreenshot", { format: "png" });
+        return String(res.data ?? "");
+      },
+      evaluate: async (script: string) => evaluate(script),
+      async close() {
+        if (closed) return;
+        closed = true;
+        try {
+          await Promise.race([cdp.send("Browser.close"), Bun.sleep(250)]);
+        } catch {
+          // ignore
+        }
+        cdp.close();
+        killChild();
+      },
+    };
+    return engine;
+  } catch (err) {
+    killChild();
+    throw err;
+  }
+}

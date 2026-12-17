@@ -134,6 +134,36 @@ export class Dispatcher {
   }
 
   private async executeClaimed(job: JobRecord, claimNow: Date = this.now()): Promise<JobRecord> {
+    const pausedPayload = (job.payload && typeof job.payload === "object" ? job.payload : {}) as Record<string, any>;
+    const { isPaused } = await import("../policy/killswitch");
+    if (
+      isPaused(this.db, job.userId, {
+        jobId: job.id,
+        routineId: typeof pausedPayload.routineId === "string" ? pausedPayload.routineId : null,
+        agentId:
+          typeof pausedPayload.agentId === "string"
+            ? pausedPayload.agentId
+            : typeof pausedPayload.agent === "string"
+              ? pausedPayload.agent
+              : null,
+      }).paused
+    ) {
+      const nowPaused = this.now();
+      const finished = completeJob(this.db, job.id, {
+        state: "cancelled",
+        result: "paused",
+        error: "paused",
+        now: nowPaused,
+      });
+      Audit.record(
+        this.db,
+        { userId: job.userId, event: "job.cancelled", target: job.id, meta: { kind: job.kind, reason: "paused" } },
+        nowPaused,
+      );
+      this.metrics?.inc("jobs_cancelled_total", { kind: job.kind });
+      this.updateScheduleRun(job.id, "cancelled", "paused", nowPaused);
+      return finished ?? getJob(this.db, job.id)!;
+    }
     const startedAt = this.now().getTime();
     const heartbeat = setInterval(() => {
       try {
@@ -317,6 +347,29 @@ export class Dispatcher {
 
   private async execute(job: JobRecord): Promise<ExecutedOutcome> {
     const payload = (job.payload && typeof job.payload === "object" ? job.payload : {}) as Record<string, any>;
+    const { hasPolicy } = await import("../policy/store");
+    if (hasPolicy(this.db, job.userId)) {
+      const { gateEffect } = await import("../policy/gate");
+      const gate = await gateEffect(this.db, this.config, {
+        userId: job.userId,
+        tool: "jobs",
+        action: job.kind,
+        actionData: payload,
+        scope: "job",
+        target: job.id,
+        context: { externalOutput: job.kind === "agent" || job.kind === "model" },
+        now: this.now(),
+        metrics: this.metrics,
+      });
+      if (gate.decision !== "allow") {
+        return {
+          state: "failed",
+          result: gate.status,
+          error: `policy_${gate.decision}:${gate.reason}`,
+          retryable: false,
+        };
+      }
+    }
     if (job.kind === "agent" || job.kind === "model") {
       const res = await this.modelRunner(
         {

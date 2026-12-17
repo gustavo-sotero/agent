@@ -13,6 +13,7 @@ import {
   type NormalizedSchedule,
 } from "./slots";
 import type { RoutineExecutor, RoutineLocation } from "./routines";
+import { isPaused } from "../policy/killswitch";
 
 export const AUTO_ONLINE_WINDOW_MS = 60_000;
 
@@ -169,6 +170,16 @@ export class Scheduler {
         if (!s.routine_id) continue;
         if (s.routine_enabled === null || s.routine_enabled === undefined) continue;
         if (!s.routine_enabled || s.routine_deleted) continue;
+        if (isPaused(db, s.user_id, { routineId: s.routine_id }).paused) {
+          base.results.push({
+            scheduleId: s.id,
+            routineId: s.routine_id,
+            slot: "",
+            action: "no_due",
+            detail: "paused",
+          });
+          continue;
+        }
 
         let schedule: NormalizedSchedule;
         try {

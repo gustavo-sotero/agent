@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { withTransaction } from "../db/Db";
 import { newId } from "../shared/ids";
 import type { Metrics } from "../observability/metrics";
+import { isPaused } from "../policy/killswitch";
 
 export type JobState = "queued" | "running" | "done" | "failed" | "cancelled";
 
@@ -141,26 +142,48 @@ function dueForRunning(nowIso: string): string {
   return nowIso;
 }
 
+function jobPauseTargets(row: any): { jobId: string; routineId: string | null; agentId: string | null } {
+  let payload: any = {};
+  try {
+    payload = row.payload ? JSON.parse(row.payload) : {};
+  } catch {
+    payload = {};
+  }
+  return {
+    jobId: row.id,
+    routineId: typeof payload?.routineId === "string" ? payload.routineId : null,
+    agentId: typeof payload?.agentId === "string" ? payload.agentId : typeof payload?.agent === "string" ? payload.agent : null,
+  };
+}
+
+export function isJobPaused(db: Database, row: any): boolean {
+  const targets = jobPauseTargets(row);
+  return isPaused(db, row.user_id, { jobId: targets.jobId, routineId: targets.routineId, agentId: targets.agentId }).paused;
+}
+
 export function claimNextJob(db: Database, now: Date = new Date()): JobRecord | null {
   const nowIso = dueForRunning(now.toISOString());
   return withTransaction(db, () => {
-    const row = db
+    const candidates = db
       .query(
         `SELECT * FROM jobs
          WHERE state = 'queued' AND (not_before IS NULL OR not_before <= ?)
-         ORDER BY created_at ASC, id ASC LIMIT 1`,
+         ORDER BY created_at ASC, id ASC LIMIT 200`,
       )
-      .get(nowIso) as any;
-    if (!row) return null;
-    const res = db
-      .query(
-        `UPDATE jobs SET state = 'running', attempts = attempts + 1, started_at = ?, heartbeat_at = ?,
-           updated_at = ?, error = NULL
-         WHERE id = ? AND state = 'queued'`,
-      )
-      .run(nowIso, nowIso, nowIso, row.id);
-    if (res.changes !== 1) return null;
-    return getJob(db, row.id);
+      .all(nowIso) as any[];
+    for (const row of candidates) {
+      if (isJobPaused(db, row)) continue;
+      const res = db
+        .query(
+          `UPDATE jobs SET state = 'running', attempts = attempts + 1, started_at = ?, heartbeat_at = ?,
+             updated_at = ?, error = NULL
+           WHERE id = ? AND state = 'queued'`,
+        )
+        .run(nowIso, nowIso, nowIso, row.id);
+      if (res.changes !== 1) continue;
+      return getJob(db, row.id);
+    }
+    return null;
   });
 }
 
@@ -170,6 +193,7 @@ export function claimJobById(db: Database, id: string, now: Date = new Date()): 
     const row = db.query("SELECT * FROM jobs WHERE id = ?").get(id) as any;
     if (!row || row.state !== "queued") return null;
     if (row.not_before && row.not_before > nowIso) return null;
+    if (isJobPaused(db, row)) return null;
     const res = db
       .query(
         `UPDATE jobs SET state = 'running', attempts = attempts + 1, started_at = ?, heartbeat_at = ?,

@@ -1,10 +1,10 @@
-import { expect, test } from "bun:test";
+﻿import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "../src/db/Db";
-import { migrationsDir, runMigrations } from "../src/db/migrate";
+import { listMigrations, migrationsDir, runMigrations } from "../src/db/migrate";
 import { Metrics } from "../src/observability/metrics";
 import { createLogger } from "../src/shared/log";
 import { insertChange } from "../src/sync/changes";
@@ -73,7 +73,7 @@ test("encrypted backup roundtrip restores schema, row counts, sample data and fi
     expect(result.path).toContain(join(dir, "backups"));
     expect(result.path.endsWith(".enc")).toBe(true);
     expect(existsSync(result.path)).toBe(true);
-    expect(result.schemaVersion).toBe(2);
+    expect(result.schemaVersion).toBe(listMigrations(migrationsDir).at(-1)!.version);
     expect(result.rowCounts.users).toBe(1);
     expect(result.rowCounts.sync_changes).toBe(1);
     expect(result.filesCount).toBe(1);
@@ -103,7 +103,7 @@ test("encrypted backup roundtrip restores schema, row counts, sample data and fi
       logger: silentLogger,
     });
     expect(restored.ok).toBe(true);
-    expect(restored.schemaVersion).toBe(2);
+    expect(restored.schemaVersion).toBe(listMigrations(migrationsDir).at(-1)!.version);
     expect(restored.rowCounts.users).toBe(1);
     expect(restored.rowCounts.sync_changes).toBe(1);
     expect(restored.filesRestored).toBe(1);
@@ -116,7 +116,7 @@ test("encrypted backup roundtrip restores schema, row counts, sample data and fi
       const payload = JSON.parse((restoredDb.query("SELECT payload FROM sync_changes WHERE id = 'n1'").get() as any).payload);
       expect(payload).toEqual({ text: "hello backup" });
       const versions = restoredDb.query("SELECT MAX(version) AS v FROM schema_version").get() as any;
-      expect(versions.v).toBe(2);
+      expect(versions.v).toBe(listMigrations(migrationsDir).at(-1)!.version);
     } finally {
       restoredDb.close();
     }
@@ -254,3 +254,4 @@ test("createBackup prunes old snapshots according to retention", () => {
     db.close();
   }
 });
+

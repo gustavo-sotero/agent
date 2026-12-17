@@ -6,6 +6,7 @@ import { Audit } from "../observability/audit";
 import { getJobLimits } from "../host/limits";
 import { enqueueJob, getJob, listJobs, type JobState } from "../jobs/queue";
 import type { Dispatcher } from "../jobs/dispatcher";
+import { gateIfPolicyExists } from "../policy/gate";
 
 export interface JobRouteContext extends RequestContext {
   dispatcher?: Dispatcher;
@@ -48,6 +49,24 @@ export function registerJobRoutes(router: Router, getDispatcher: () => Dispatche
     if (idempotencyKey.length > 256) throw new HttpError(422, "validation_error", "idempotencyKey is too long");
     const payload = body.payload === undefined ? {} : body.payload;
     const maxAttempts = typeof body.maxAttempts === "number" ? body.maxAttempts : undefined;
+    const gate = await gateIfPolicyExists(ctx.db, ctx.config, {
+      userId: auth.userId,
+      tool: "jobs",
+      action: kind,
+      actionData: payload,
+      scope: "job",
+      context: { externalOutput: false },
+      metrics: ctx.metrics,
+    });
+    if (gate.decision !== "allow") {
+      if (gate.decision === "deny") {
+        throw new HttpError(403, "policy_denied", `Job blocked by policy: ${gate.reason}`);
+      }
+      return jsonResponse(
+        { approvalRequired: true, approvalId: gate.approvalId, url: gate.url, gate: { decision: gate.decision, reason: gate.reason } },
+        202,
+      );
+    }
     const result = enqueueJob(ctx.db, {
       userId: auth.userId,
       kind,

@@ -13,9 +13,13 @@ export interface SsrfOptions {
   /** Test-only escape hatch: allow loopback targets (fake local HTTP servers). Private
    * ranges, link-local/metadata and other non-loopback local networks stay blocked. */
   allowLoopback?: boolean;
+  /** Additional allowed ports beyond 80/443 (must be explicit). */
+  allowPorts?: number[];
   /** Inject a DNS lookup for tests; defaults to node:dns promises lookup. */
   lookup?: (hostname: string) => Promise<{ address: string; family?: number }[]>;
 }
+
+export const DEFAULT_SAFE_PORTS = [80, 443];
 
 function parseIpv4(host: string): number[] | null {
   if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return null;
@@ -132,6 +136,13 @@ export function assertSafeHttpUrlSync(raw: string | URL, opts: SsrfOptions = {})
   }
   const host = normalizeHost(url.hostname);
   if (!host) throw new SsrfError("invalid_host", "URL host is missing");
+  const isLoopbackHost =
+    host === "localhost" || host.endsWith(".localhost") || isLoopbackIpv4(host) || isLoopbackIpv6(host);
+  const port = url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number(url.port);
+  const allowedPorts = [...DEFAULT_SAFE_PORTS, ...(opts.allowPorts ?? [])];
+  if (!(opts.allowLoopback && isLoopbackHost) && !allowedPorts.includes(port)) {
+    throw new SsrfError("port_blocked", `Blocked URL port ${url.port || port}; only ports 80 and 443 are allowed`);
+  }
 
   if (isLocalHostname(host)) {
     if (opts.allowLoopback && (host === "localhost" || host.endsWith(".localhost"))) return url;
@@ -192,6 +203,40 @@ export async function assertSafeHttpUrl(raw: string | URL, opts: SsrfOptions = {
     }
   }
   return url;
+}
+
+/**
+ * Revalidates a redirect target against the SSRF guard (including scheme, port, host and
+ * DNS answers) so a public URL cannot redirect into a private target or file:// URL.
+ */
+export async function revalidateRedirect(
+  currentUrl: string | URL,
+  location: string,
+  opts: SsrfOptions = {},
+): Promise<URL> {
+  let next: URL;
+  try {
+    next = new URL(location, currentUrl instanceof URL ? currentUrl.toString() : currentUrl);
+  } catch {
+    throw new SsrfError("invalid_redirect", "Redirect location is invalid");
+  }
+  return assertSafeHttpUrl(next, opts);
+}
+
+/** Validates a single resolved address (exported for DNS-rebinding guard tests). */
+export function assertSafeResolvedAddress(address: string, opts: SsrfOptions = {}): void {
+  const ip = normalizeHost(address);
+  if (parseIpv4(ip)) {
+    if (opts.allowLoopback && isLoopbackIpv4(ip)) return;
+    if (isPrivateIpv4(ip)) throw new SsrfError("ssrf_blocked", `Blocked private IP ${ip}`);
+    return;
+  }
+  if (isIpv6(ip)) {
+    if (opts.allowLoopback && isLoopbackIpv6(ip)) return;
+    if (isPrivateIpv6(ip)) throw new SsrfError("ssrf_blocked", `Blocked private IPv6 ${ip}`);
+    return;
+  }
+  throw new SsrfError("ssrf_blocked", `Invalid resolved address ${address}`);
 }
 
 // Convenience aliases used by later phases/tests.

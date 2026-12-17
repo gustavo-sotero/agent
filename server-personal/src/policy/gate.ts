@@ -1,0 +1,326 @@
+import type { Database } from "bun:sqlite";
+import type { Config } from "../shared/config";
+import { Audit } from "../observability/audit";
+import type { Metrics } from "../observability/metrics";
+import { evaluate } from "./evaluate";
+import { loadPolicy } from "./store";
+import { hasPolicy } from "./store";
+import { usageSnapshot } from "./limits";
+import {
+  collectSecretValues,
+  computeActionHash,
+  consumeGrant,
+  createApproval,
+  getApprovalRow,
+  redactAction,
+} from "./approvals";
+import { runAutoReview } from "./autoReview";
+import type { ApprovalDecision, ApprovalView } from "./approvals";
+import type { PolicyCost, PolicyEvaluation } from "./schema";
+
+export interface GateContext {
+  externalOutput?: boolean;
+  text?: string;
+  context?: unknown;
+  grantId?: string;
+  approvedActionHash?: string;
+  /** Ignored on purpose: rules and callers can never disable the gate. */
+  skipPolicy?: unknown;
+  bypassGate?: unknown;
+  [key: string]: unknown;
+}
+
+export interface GateInput {
+  userId: string;
+  tool: string;
+  action: string;
+  actionData?: unknown;
+  scope?: string;
+  target?: string;
+  context?: GateContext;
+  cost?: PolicyCost;
+  now?: Date;
+  metrics?: Metrics;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}
+
+export interface GateResult {
+  decision: "allow" | "ask" | "deny";
+  status: "allowed" | "approval_required" | "denied";
+  ruleId: string | null;
+  reason: string;
+  approvalRequired: boolean;
+  approvalId?: string;
+  token?: string;
+  url?: string;
+  actionHash?: string;
+  expiresAt?: string;
+  approval?: ApprovalView;
+  evaluation?: PolicyEvaluation;
+  autoReview?: { decision: string; reason: string };
+  grantId?: string;
+}
+
+export interface GateDeps {
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  autoReviewKey?: string;
+  autoReviewDailyLimit?: number;
+  autoReviewBaseUrl?: string;
+}
+
+function denyResult(
+  db: Database,
+  input: GateInput,
+  evalResult: PolicyEvaluation | null,
+  reason: string,
+  now: Date,
+  extraMeta: Record<string, unknown> = {},
+): GateResult {
+  Audit.record(
+    db,
+    {
+      userId: input.userId,
+      event: "policy.denied",
+      target: input.tool,
+      meta: { action: input.action, ruleId: evalResult?.ruleId ?? null, reason, ...extraMeta },
+    },
+    now,
+  );
+  input.metrics?.inc("policy_denials_total", { tool: input.tool, reason });
+  return {
+    decision: "deny",
+    status: "denied",
+    ruleId: evalResult?.ruleId ?? null,
+    reason,
+    approvalRequired: false,
+    evaluation: evalResult ?? undefined,
+  };
+}
+
+function askResult(
+  db: Database,
+  config: Config,
+  input: GateInput,
+  evalResult: PolicyEvaluation,
+  now: Date,
+): GateResult {
+  const actionData = input.actionData ?? input.context?.context ?? {};
+  const canaries = [
+    ...config.redactValues,
+    ...collectSecretValues(actionData),
+    ...collectSecretValues(input.context?.context),
+  ];
+  const created = createApproval(db, {
+    userId: input.userId,
+    tool: input.tool,
+    action: input.action,
+    actionData,
+    scope: input.scope ?? input.target ?? null,
+    ttl: evalResult.ttl,
+    onTimeout: evalResult.onTimeout,
+    now,
+    key: config.approvalHmacKey,
+    canaries,
+    metrics: input.metrics,
+  });
+  Audit.record(
+    db,
+    {
+      userId: input.userId,
+      event: "policy.ask",
+      target: input.tool,
+      meta: { action: input.action, ruleId: evalResult.ruleId, approvalId: created.approval.id },
+    },
+    now,
+  );
+  input.metrics?.inc("policy_ask_total", { tool: input.tool });
+  return {
+    decision: "ask",
+    status: "approval_required",
+    ruleId: evalResult.ruleId,
+    reason: evalResult.reason,
+    approvalRequired: true,
+    approvalId: created.approval.id,
+    token: created.token,
+    url: created.url,
+    actionHash: created.action_hash,
+    expiresAt: created.expiresAt,
+    approval: created.approval,
+    evaluation: evalResult,
+  };
+}
+
+/**
+ * Policy gate called before any external effect.
+ * - deny blocks and audits;
+ * - ask creates a pending single-use approval and returns approval_required;
+ * - allow may still require the separate fail-closed auto-review for external text output.
+ */
+export async function gateEffect(
+  db: Database,
+  config: Config,
+  input: GateInput,
+  deps: GateDeps = {},
+): Promise<GateResult> {
+  const now = input.now ?? new Date();
+  try {
+    const loaded = loadPolicy(db, input.userId);
+    if (!loaded.valid) {
+      const evaluation: PolicyEvaluation = {
+        decision: "deny",
+        ruleId: null,
+        reason: `policy_invalid:${loaded.error ?? "parse_error"}`,
+        ttl: 900,
+        onTimeout: "deny",
+      };
+      return denyResult(db, input, evaluation, evaluation.reason, now);
+    }
+    const usage = usageSnapshot(db, input.userId, now);
+    const evaluation = evaluate({ version: loaded.version, rules: loaded.rules }, {
+      tool: input.tool,
+      action: input.action,
+      scope: input.scope,
+      target: input.target,
+      now,
+      cost: input.cost,
+    }, usage);
+    if (evaluation.decision === "deny") {
+      return denyResult(db, input, evaluation, evaluation.reason, now);
+    }
+    if (evaluation.decision === "ask") {
+      return askResult(db, config, input, evaluation, now);
+    }
+
+    // allow path
+    const actionData = input.actionData ?? input.context?.context ?? {};
+    const scope = input.scope ?? input.target ?? "";
+    const canaries = [
+      ...config.redactValues,
+      ...collectSecretValues(actionData),
+      ...collectSecretValues(input.context?.context),
+    ];
+    const expectedHash = computeActionHash(actionData, scope, canaries);
+
+    // If the caller presents a grant, validate it here; execution consumes it atomically.
+    if (input.context?.grantId) {
+      const row = getApprovalRow(db, String(input.context.grantId));
+      const presentedHash = typeof input.context.approvedActionHash === "string" ? input.context.approvedActionHash : expectedHash;
+      if (!row || row.user_id !== input.userId || row.state !== "approved" || row.consumed_at || row.action_hash !== presentedHash) {
+        return denyResult(db, input, evaluation, "grant_invalid", now, { grantId: input.context.grantId });
+      }
+    }
+
+    let autoReview: GateResult["autoReview"];
+    if (input.context?.externalOutput === true) {
+      const review = await runAutoReview(db, config, {
+        userId: input.userId,
+        tool: input.tool,
+        action: input.action,
+        text: input.context.text,
+        context: input.context.context,
+        actionData: input.actionData,
+        now,
+        metrics: input.metrics,
+        fetchImpl: deps.fetchImpl ?? input.fetchImpl,
+        timeoutMs: deps.timeoutMs ?? input.timeoutMs,
+        key: deps.autoReviewKey,
+        dailyLimit: deps.autoReviewDailyLimit,
+        baseUrl: deps.autoReviewBaseUrl,
+      });
+      autoReview = { decision: review.decision, reason: review.reason };
+      if (review.decision === "deny") {
+        return { ...denyResult(db, input, evaluation, `auto_review:${review.reason}`, now), autoReview };
+      }
+      if (review.decision === "ask") {
+        const res = askResult(db, config, input, evaluation, now);
+        return { ...res, reason: `auto_review:${review.reason}`, autoReview };
+      }
+    }
+
+    Audit.record(
+      db,
+      {
+        userId: input.userId,
+        event: "policy.allowed",
+        target: input.tool,
+        meta: { action: input.action, ruleId: evaluation.ruleId, grantId: input.context?.grantId ?? null },
+      },
+      now,
+    );
+    input.metrics?.inc("policy_allowed_total", { tool: input.tool });
+    return {
+      decision: "allow",
+      status: "allowed",
+      ruleId: evaluation.ruleId,
+      reason: evaluation.reason,
+      approvalRequired: false,
+      actionHash: expectedHash,
+      evaluation,
+      autoReview,
+      grantId: input.context?.grantId,
+    };
+  } catch (err) {
+    // Fail closed on any unexpected gate error.
+    return denyResult(db, input, null, `gate_error:${err instanceof Error ? err.message : "unknown"}`, now);
+  }
+}
+
+/** Compatibility helper for legacy routes: gate only when the user has saved a policy. */
+export async function gateIfPolicyExists(
+  db: Database,
+  config: Config,
+  input: GateInput,
+  deps: GateDeps = {},
+): Promise<GateResult> {
+  if (!hasPolicy(db, input.userId)) {
+    return {
+      decision: "allow",
+      status: "allowed",
+      ruleId: null,
+      reason: "no_policy_configured",
+      approvalRequired: false,
+    };
+  }
+  return gateEffect(db, config, input, deps);
+}
+
+export interface RequireGrantInput {
+  grantId: string;
+  actionHash: string;
+  userId?: string;
+  now?: Date;
+  metrics?: Metrics;
+}
+
+/** Atomically consumes an approval grant at execution time. */
+export function requireGrant(
+  db: Database,
+  input: RequireGrantInput,
+): { ok: boolean; reason?: string; approval?: ApprovalView } {
+  const res = consumeGrant(db, input.grantId, input.actionHash, { now: input.now, metrics: input.metrics });
+  if (!res.ok) {
+    Audit.record(
+      db,
+      {
+        userId: input.userId ?? null,
+        event: "policy.grant_rejected",
+        target: input.grantId,
+        meta: { reason: res.reason ?? "invalid" },
+      },
+      input.now ?? new Date(),
+    );
+    input.metrics?.inc("policy_grant_rejections_total", { reason: res.reason ?? "invalid" });
+  }
+  if (res.ok && input.userId && res.approval && res.approval.userId !== input.userId) {
+    return { ok: false, reason: "wrong_owner" };
+  }
+  return res;
+}
+
+export function describeGateDecision(result: GateResult): string {
+  return `${result.decision}:${result.reason}`;
+}
+
+export { redactAction };

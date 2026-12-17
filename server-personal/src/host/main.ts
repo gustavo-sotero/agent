@@ -17,6 +17,8 @@ export interface HostOptions {
   nowMs?: () => number;
   fetchImpl?: typeof fetch;
   lookup?: JobRunnerOptions["lookup"];
+  browserEngineFactory?: JobRunnerOptions["browserEngineFactory"];
+  chromiumBin?: string;
 }
 
 export interface HostApp {
@@ -56,6 +58,8 @@ export function createHost(opts: HostOptions = {}): HostApp {
     nowMs: opts.nowMs,
     fetchImpl: opts.fetchImpl,
     lookup: opts.lookup,
+    browserEngineFactory: opts.browserEngineFactory,
+    chromiumBin: opts.chromiumBin,
   });
 
   async function readBody(req: Request): Promise<string> {
