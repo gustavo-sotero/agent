@@ -39,6 +39,8 @@ export interface GateInput {
   target?: string;
   context?: GateContext;
   cost?: PolicyCost;
+  /** Some effects (browser takeover, guardian cancel/dispute) always require approval, even under an allow rule. */
+  forceApproval?: boolean;
   now?: Date;
   metrics?: Metrics;
   fetchImpl?: typeof fetch;
@@ -178,7 +180,7 @@ export async function gateEffect(
       return denyResult(db, input, evaluation, evaluation.reason, now);
     }
     const usage = usageSnapshot(db, input.userId, now);
-    const evaluation = evaluate({ version: loaded.version, rules: loaded.rules }, {
+    let evaluation = evaluate({ version: loaded.version, rules: loaded.rules }, {
       tool: input.tool,
       action: input.action,
       scope: input.scope,
@@ -188,6 +190,9 @@ export async function gateEffect(
     }, usage);
     if (evaluation.decision === "deny") {
       return denyResult(db, input, evaluation, evaluation.reason, now);
+    }
+    if (input.forceApproval === true && evaluation.decision === "allow") {
+      evaluation = { ...evaluation, decision: "ask", reason: "approval_always_required" };
     }
     if (evaluation.decision === "ask") {
       // An explicit approved single-use grant matching this exact action may satisfy a
@@ -202,14 +207,14 @@ export async function gateEffect(
           ...collectSecretValues(input.context?.context),
         ];
         const grantExpectedHash = computeActionHash(grantData, grantScope, grantCanaries);
-        const grantPresentedHash = typeof input.context?.approvedActionHash === "string" ? input.context.approvedActionHash : grantExpectedHash;
+        // Never trust a caller-supplied hash: it must match the action computed here.
         const grantRow = getApprovalRow(db, String(presentedGrant));
         if (
           grantRow &&
           grantRow.user_id === input.userId &&
           grantRow.state === "approved" &&
           !grantRow.consumed_at &&
-          grantRow.action_hash === grantPresentedHash &&
+          grantRow.action_hash === grantExpectedHash &&
           now.getTime() <= Date.parse(grantRow.expires_at)
         ) {
           // fall through to allow path (auto-review and atomic consume still apply)
@@ -234,8 +239,14 @@ export async function gateEffect(
     // If the caller presents a grant, validate it here; execution consumes it atomically.
     if (input.context?.grantId) {
       const row = getApprovalRow(db, String(input.context.grantId));
-      const presentedHash = typeof input.context.approvedActionHash === "string" ? input.context.approvedActionHash : expectedHash;
-      if (!row || row.user_id !== input.userId || row.state !== "approved" || row.consumed_at || row.action_hash !== presentedHash) {
+      if (
+        !row ||
+        row.user_id !== input.userId ||
+        row.state !== "approved" ||
+        row.consumed_at ||
+        row.action_hash !== expectedHash ||
+        now.getTime() > Date.parse(row.expires_at)
+      ) {
         return denyResult(db, input, evaluation, "grant_invalid", now, { grantId: input.context.grantId });
       }
     }
@@ -295,22 +306,16 @@ export async function gateEffect(
   }
 }
 
-/** Compatibility helper for legacy routes: gate only when the user has saved a policy. */
+/**
+ * Gate external effects even when the user has not saved a policy: the default policy applies
+ * (ask), never an implicit allow. Kept as a named helper for route call sites.
+ */
 export async function gateIfPolicyExists(
   db: Database,
   config: Config,
   input: GateInput,
   deps: GateDeps = {},
 ): Promise<GateResult> {
-  if (!hasPolicy(db, input.userId)) {
-    return {
-      decision: "allow",
-      status: "allowed",
-      ruleId: null,
-      reason: "no_policy_configured",
-      approvalRequired: false,
-    };
-  }
   return gateEffect(db, config, input, deps);
 }
 
@@ -327,6 +332,11 @@ export function requireGrant(
   db: Database,
   input: RequireGrantInput,
 ): { ok: boolean; reason?: string; approval?: ApprovalView } {
+  // Check ownership before consuming so a wrong user cannot burn another account's grant.
+  const pre = getApprovalRow(db, input.grantId);
+  if (input.userId && pre && pre.user_id !== input.userId) {
+    return { ok: false, reason: "wrong_owner" };
+  }
   const res = consumeGrant(db, input.grantId, input.actionHash, { now: input.now, metrics: input.metrics });
   if (!res.ok) {
     Audit.record(

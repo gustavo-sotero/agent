@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { api, makeTestApp, registerUser } from "./helpers/app";
+import { allowPolicy, api, makeTestApp, registerUser } from "./helpers/app";
 import { createStreamHub, handleStreamMessage, validateStreamFrame, createStreamHub as makeHub, type StreamConnection } from "../src/browser/stream";
 import { createInputGrant, validateInputGrant, releaseInputGrant } from "../src/browser/takeover";
 
@@ -140,6 +140,11 @@ test("WSS stream auth/owner/read-only default, takeover requires approval + paus
     expect(take1.json.approvalId).toBeTruthy();
     const flagBefore = t.app.db.query("SELECT paused FROM user_flags WHERE user_id = ? AND scope = 'agent' AND target_id = ?").get(owner.userId, sessionId) as any;
     expect(flagBefore?.paused ?? 0).toBe(0);
+    // even an allow policy cannot bypass the mandatory takeover approval
+    await allowPolicy(t.app, owner.token, [{ id: "allow-all", scope: "global", decision: "allow" }]);
+    const takeAllow = await api(t.app, "POST", `/v1/browser/sessions/${sessionId}/takeover`, owner.token, {});
+    expect(takeAllow.status).toBe(202);
+    expect(takeAllow.json.approvalRequired).toBe(true);
     const approve = await api(t.app, "POST", `/v1/approvals/${take1.json.approvalId}/respond`, owner.token, { decision: "approve" });
     expect(approve.status).toBe(200);
     const take2 = await api(t.app, "POST", `/v1/browser/sessions/${sessionId}/takeover`, owner.token, {
@@ -181,7 +186,7 @@ test("WSS stream auth/owner/read-only default, takeover requires approval + paus
     const closeInfo = await ws.closed;
     expect(closeInfo.code).toBe(4401);
     // metrics include takeover duration/release
-    const metricsText = await (await fetch(`${t.app.url}/metrics`)).text();
+    const metricsText = await (await fetch(`${t.app.url}/metrics`, { headers: { authorization: `Bearer ${owner.token}` } })).text();
     expect(metricsText).toContain("browser_takeover_releases_total");
     expect(metricsText).toContain("browser_takeover_duration_ms");
     expect(t.logs.join("\n")).not.toContain(owner.token);

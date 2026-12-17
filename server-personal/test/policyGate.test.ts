@@ -252,7 +252,7 @@ test("grants consumed atomically at execution; expired/used/wrong-hash grants ar
       userId: "u1",
       tool: "mail_send",
       action: "send",
-      actionData: { to: "a@example.test" },
+      actionData: { to: "someone-else@example.test" },
       context: { grantId: created.approval.id, approvedActionHash: "deadbeef" },
       now,
     });
@@ -295,7 +295,7 @@ test("gate applies to existing jobs, routines and dispatcher execution", async (
   const t = makeTestApp();
   try {
     const user = await registerUser(t.app, "gate-jobs@example.test");
-    // No policy: existing routes behave as before.
+    // No policy: default policy asks instead of silently allowing.
     const normal = await api(t.app, "POST", "/v1/jobs", user.token, {
       kind: "script",
       idempotencyKey: "gate-job-normal",
@@ -303,6 +303,7 @@ test("gate applies to existing jobs, routines and dispatcher execution", async (
       dispatch: false,
     });
     expect(normal.status).toBe(202);
+    expect(normal.json.approvalRequired).toBe(true);
     // Deny policy blocks job creation and audits.
     await api(t.app, "PUT", "/v1/policies", user.token, {
       version: 1,

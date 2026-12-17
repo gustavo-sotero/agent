@@ -10,6 +10,7 @@ import {
   claimJobById,
   claimNextJob,
   completeJob,
+  completeRunningJob,
   failJobOrRetry,
   getJob,
   heartbeatJob,
@@ -39,6 +40,16 @@ export interface DispatcherOptions {
   heartbeatIntervalMs?: number;
   staleMs?: number;
   modelRunner?: ModelRunnerFn;
+  browserSessionRunner?: (input: {
+    jobId: string;
+    userId: string;
+    sessionId: string;
+    actions: any[];
+    payload: Record<string, any>;
+  }) => Promise<{ ok?: boolean; state: "done" | "failed" | "cancelled"; result?: unknown; error?: string }>;
+  browserEngineFactory?: any;
+  browserLookup?: any;
+  browserAllowLoopback?: boolean;
 }
 
 interface ExecutedOutcome {
@@ -68,6 +79,10 @@ export class Dispatcher {
   private readonly heartbeatIntervalMs: number;
   private readonly staleMs: number;
   private readonly modelRunner: ModelRunnerFn;
+  private readonly browserSessionRunner?: DispatcherOptions["browserSessionRunner"];
+  private readonly browserEngineFactory?: any;
+  private readonly browserLookup?: any;
+  private readonly browserAllowLoopback?: boolean;
 
   constructor(opts: DispatcherOptions) {
     this.db = opts.db;
@@ -80,6 +95,10 @@ export class Dispatcher {
     this.retryBackoffBaseMs = opts.retryBackoffBaseMs ?? 5000;
     this.heartbeatIntervalMs = opts.heartbeatIntervalMs ?? 15_000;
     this.staleMs = opts.staleMs ?? 60_000;
+    this.browserSessionRunner = opts.browserSessionRunner;
+    this.browserEngineFactory = opts.browserEngineFactory;
+    this.browserLookup = opts.browserLookup;
+    this.browserAllowLoopback = opts.browserAllowLoopback;
     this.modelRunner = opts.modelRunner ?? ((req, deps) => runModelRoutine(this.db, this.config, req, deps));
     if (opts.hostClient) {
       this.hostClient = opts.hostClient;
@@ -149,19 +168,21 @@ export class Dispatcher {
       }).paused
     ) {
       const nowPaused = this.now();
-      const finished = completeJob(this.db, job.id, {
+      const { job: finished, transitioned } = completeRunningJob(this.db, job.id, {
         state: "cancelled",
         result: "paused",
         error: "paused",
         now: nowPaused,
       });
-      Audit.record(
-        this.db,
-        { userId: job.userId, event: "job.cancelled", target: job.id, meta: { kind: job.kind, reason: "paused" } },
-        nowPaused,
-      );
-      this.metrics?.inc("jobs_cancelled_total", { kind: job.kind });
-      this.updateScheduleRun(job.id, "cancelled", "paused", nowPaused);
+      if (transitioned) {
+        Audit.record(
+          this.db,
+          { userId: job.userId, event: "job.cancelled", target: job.id, meta: { kind: job.kind, reason: "paused" } },
+          nowPaused,
+        );
+        this.metrics?.inc("jobs_cancelled_total", { kind: job.kind });
+        this.updateScheduleRun(job.id, "cancelled", "paused", nowPaused);
+      }
       return finished ?? getJob(this.db, job.id)!;
     }
     const startedAt = this.now().getTime();
@@ -188,61 +209,67 @@ export class Dispatcher {
     const payload = (job.payload && typeof job.payload === "object" ? job.payload : {}) as Record<string, any>;
 
     if (outcome.state === "done") {
-      const finished = completeJob(this.db, job.id, {
+      const { job: finished, transitioned } = completeRunningJob(this.db, job.id, {
         state: "done",
         result: outcome.result,
         error: null,
         now,
       });
-      this.metrics?.inc("jobs_completed_total", { kind: job.kind });
-      this.metrics?.setGauge("job_last_duration_ms", durationMs, { kind: job.kind });
-      Audit.record(this.db, {
-        userId: job.userId,
-        event: "job.completed",
-        target: job.id,
-        meta: { kind: job.kind, durationMs, attempts: job.attempts },
-      }, now);
-      this.updateScheduleRun(job.id, "done", null, now);
-      this.emitResults(job, payload, "done", outcome.result, now);
+      if (transitioned) {
+        this.metrics?.inc("jobs_completed_total", { kind: job.kind });
+        this.metrics?.setGauge("job_last_duration_ms", durationMs, { kind: job.kind });
+        Audit.record(this.db, {
+          userId: job.userId,
+          event: "job.completed",
+          target: job.id,
+          meta: { kind: job.kind, durationMs, attempts: job.attempts },
+        }, now);
+        this.updateScheduleRun(job.id, "done", null, now);
+        this.emitResults(job, payload, "done", outcome.result, now);
+      }
       return finished ?? getJob(this.db, job.id)!;
     }
 
     if (outcome.state === "cancelled") {
-      const finished = completeJob(this.db, job.id, {
+      const { job: finished, transitioned } = completeRunningJob(this.db, job.id, {
         state: "cancelled",
         result: outcome.result,
         error: outcome.error ?? "cancelled",
         now,
       });
-      this.metrics?.inc("jobs_cancelled_total", { kind: job.kind });
-      Audit.record(this.db, {
-        userId: job.userId,
-        event: "job.cancelled",
-        target: job.id,
-        meta: { kind: job.kind, durationMs },
-      }, now);
-      this.updateScheduleRun(job.id, "cancelled", outcome.error ?? "cancelled", now);
-      this.emitResults(job, payload, "cancelled", outcome.result ?? outcome.error ?? "cancelled", now);
+      if (transitioned) {
+        this.metrics?.inc("jobs_cancelled_total", { kind: job.kind });
+        Audit.record(this.db, {
+          userId: job.userId,
+          event: "job.cancelled",
+          target: job.id,
+          meta: { kind: job.kind, durationMs },
+        }, now);
+        this.updateScheduleRun(job.id, "cancelled", outcome.error ?? "cancelled", now);
+        this.emitResults(job, payload, "cancelled", outcome.result ?? outcome.error ?? "cancelled", now);
+      }
       return finished ?? getJob(this.db, job.id)!;
     }
 
     const errorText = outcome.error ?? "job_failed";
     if (outcome.retryable === false) {
-      const finished = completeJob(this.db, job.id, {
+      const { job: finished, transitioned } = completeRunningJob(this.db, job.id, {
         state: "failed",
         result: outcome.result ?? errorText,
         error: errorText,
         now,
       });
-      this.metrics?.inc("jobs_failed_total", { kind: job.kind });
-      Audit.record(this.db, {
-        userId: job.userId,
-        event: "job.failed",
-        target: job.id,
-        meta: { kind: job.kind, attempts: job.attempts, error: errorText, retryable: false },
-      }, now);
-      this.updateScheduleRun(job.id, "failed", errorText, now);
-      this.emitResults(job, payload, "failed", outcome.result ?? errorText, now);
+      if (transitioned) {
+        this.metrics?.inc("jobs_failed_total", { kind: job.kind });
+        Audit.record(this.db, {
+          userId: job.userId,
+          event: "job.failed",
+          target: job.id,
+          meta: { kind: job.kind, attempts: job.attempts, error: errorText, retryable: false },
+        }, now);
+        this.updateScheduleRun(job.id, "failed", errorText, now);
+        this.emitResults(job, payload, "failed", outcome.result ?? errorText, now);
+      }
       return finished ?? getJob(this.db, job.id)!;
     }
     const failure = failJobOrRetry(this.db, job.id, {
@@ -259,7 +286,11 @@ export class Dispatcher {
         target: job.id,
         meta: { kind: job.kind, attempts: current.attempts, notBefore: current.notBefore, error: errorText },
       }, now);
-      this.emitResults(job, payload, "done", null, now, false); // no result emitted on retry
+      return current;
+    }
+    if (current.state !== "failed" || !failure?.deadLettered) {
+      // Another transition (e.g. cancellation) won while the worker was failing; do not emit a
+      // failed result that would overwrite the terminal state.
       return current;
     }
     this.metrics?.inc("jobs_failed_total", { kind: job.kind });
@@ -347,25 +378,113 @@ export class Dispatcher {
 
   private async execute(job: JobRecord): Promise<ExecutedOutcome> {
     const payload = (job.payload && typeof job.payload === "object" ? job.payload : {}) as Record<string, any>;
-    const { hasPolicy } = await import("../policy/store");
-    if (hasPolicy(this.db, job.userId)) {
-      const { gateEffect } = await import("../policy/gate");
-      const gate = await gateEffect(this.db, this.config, {
+    const { gateEffect, requireGrant } = await import("../policy/gate");
+    const grantId =
+      typeof payload._grantId === "string" && payload._grantId
+        ? payload._grantId
+        : typeof payload.grantId === "string" && payload.grantId
+          ? payload.grantId
+          : undefined;
+    const gateData: Record<string, any> = { ...payload };
+    delete gateData._grantId;
+    delete gateData.grantId;
+    // Every job kind is an external effect: default policy applies (ask) even with no saved
+    // policy. Grants are validated by the gate and consumed exactly once before execution.
+    const isSessionBrowserJob = job.kind === "browser" && typeof payload.sessionId === "string" && payload.sessionId;
+    const gate = await gateEffect(this.db, this.config, {
+      userId: job.userId,
+      tool: isSessionBrowserJob ? "browser" : "jobs",
+      action: isSessionBrowserJob ? "session_job" : job.kind,
+      actionData: isSessionBrowserJob
+        ? { sessionId: payload.sessionId, actions: payload.actions, site: payload.site }
+        : gateData,
+      scope: "job",
+      target: isSessionBrowserJob ? payload.sessionId : job.id,
+      context: {
+        externalOutput: job.kind === "agent" || job.kind === "model",
+        grantId,
+      },
+      now: this.now(),
+      metrics: this.metrics,
+    });
+    if (gate.decision !== "allow") {
+      return {
+        state: "failed",
+        result: gate.status,
+        error: `policy_${gate.decision}:${gate.reason}`,
+        retryable: false,
+      };
+    }
+    if (grantId) {
+      const consumed = requireGrant(this.db, {
+        grantId,
+        actionHash: gate.actionHash ?? "",
         userId: job.userId,
-        tool: "jobs",
-        action: job.kind,
-        actionData: payload,
-        scope: "job",
-        target: job.id,
-        context: { externalOutput: job.kind === "agent" || job.kind === "model" },
         now: this.now(),
         metrics: this.metrics,
       });
-      if (gate.decision !== "allow") {
+      if (!consumed.ok) {
         return {
           state: "failed",
-          result: gate.status,
-          error: `policy_${gate.decision}:${gate.reason}`,
+          result: "denied",
+          error: `grant_${consumed.reason ?? "invalid"}`,
+          retryable: false,
+        };
+      }
+    }
+    if (job.kind === "browser" && typeof payload.sessionId === "string" && payload.sessionId) {
+      const actions = Array.isArray(payload.actions) ? payload.actions : Array.isArray(payload.steps) ? payload.steps : null;
+      if (!actions) return { state: "failed", error: "invalid_action: payload.actions must be an array", retryable: false };
+      try {
+        let res: { ok?: boolean; state: "done" | "failed" | "cancelled"; result?: unknown; error?: string };
+        if (this.browserSessionRunner) {
+          res = await this.browserSessionRunner({
+            jobId: job.id,
+            userId: job.userId,
+            sessionId: payload.sessionId,
+            actions,
+            payload,
+          });
+        } else {
+          const { runBrowserSessionJob } = await import("../browser/worker");
+          const { join } = await import("node:path");
+          const workspace = join(this.config.dataDir, "workspaces", job.id);
+          const out = await runBrowserSessionJob(this.db, this.config, job.userId, payload.sessionId, actions, {
+            workspace,
+            outputDir: join(workspace, "output"),
+            timeoutMs: typeof payload.timeoutMs === "number" ? payload.timeoutMs : 60_000,
+            engineFactory: this.browserEngineFactory,
+            lookup: this.browserLookup,
+            allowLoopback: this.browserAllowLoopback,
+            now: this.now(),
+            metrics: this.metrics,
+          });
+          res = { ok: out.ok, state: out.state, result: out.result, error: out.error };
+        }
+        if (res.state === "done") return { state: "done", result: res.result };
+        if (res.state === "cancelled") return { state: "cancelled", result: res.result, error: res.error ?? "cancelled" };
+        return { state: "failed", result: res.result, error: res.error ?? "browser_job_failed", retryable: false };
+      } catch (err) {
+        return {
+          state: "failed",
+          error: `browser_job_failed: ${err instanceof Error ? err.message : String(err)}`,
+          retryable: false,
+        };
+      }
+    }
+    if (job.kind === "index" && typeof payload.libraryItemId === "string" && payload.libraryItemId) {
+      try {
+        const { runLibraryIndexJob } = await import("../library/jobs");
+        const item = await runLibraryIndexJob(this.db, this.config, job.userId, payload, {
+          now: this.now(),
+          metrics: this.metrics,
+        });
+        if (item.status === "ready") return { state: "done", result: { itemId: item.id, status: item.status, chunks: item.chunks } };
+        return { state: "failed", result: { itemId: item.id, status: item.status }, error: item.error ?? "library_index_failed", retryable: false };
+      } catch (err) {
+        return {
+          state: "failed",
+          error: `library_index_failed: ${err instanceof Error ? err.message : String(err)}`,
           retryable: false,
         };
       }
@@ -411,12 +530,13 @@ export class Dispatcher {
     const job = getJob(this.db, input.jobId);
     if (!job) return null;
     if (job.state !== "running") return job;
-    const finished = completeJob(this.db, job.id, {
+    const { job: finished, transitioned } = completeRunningJob(this.db, job.id, {
       state: input.state,
       result: input.result,
       error: input.error ?? (input.state === "done" ? null : input.state),
       now,
     });
+    if (!transitioned) return finished ?? getJob(this.db, job.id);
     const payload = (job.payload && typeof job.payload === "object" ? job.payload : {}) as Record<string, any>;
     if (input.state === "done") {
       this.metrics?.inc("jobs_completed_total", { kind: job.kind });

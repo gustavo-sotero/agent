@@ -172,7 +172,15 @@ test("vault payment request without issuer returns manual private form, rejects 
       const u = await registerUser(t2.app, "vault-pay-fake@example.test");
       await allowPolicy(t2.app, u.token);
       // create approved single-use approval
-      const createdApr = createApproval(t2.app.db, { userId: u.userId, tool: "vault", action: "payment_request", actionData: { merchant: "Example Store" }, key: t2.cfg.approvalHmacKey });
+      const partnerAction = (merchant: string, amountCents: number, currency: string) => ({
+        mode: "partner",
+        merchant,
+        amountCents,
+        currency,
+        privateForm: false,
+        manualPurchase: false,
+      });
+      const createdApr = createApproval(t2.app.db, { userId: u.userId, tool: "vault", action: "payment_request", scope: "vault", actionData: partnerAction("Example Store", 1250, "BRL"), key: t2.cfg.approvalHmacKey });
       t2.app.db.query("UPDATE approvals SET state='approved', decision='approve', decided_at=? WHERE id=?").run(new Date().toISOString(), createdApr.approval.id);
       const input = { merchant: "Example Store", value: 12.5, currency: "BRL", biometric: true, approvalId: createdApr.approval.id, paymentToken: "paytok_123456789" };
       const ok = await createPaymentRequest(t2.app.db, t2.cfg, u.userId, input, { now: new Date(), issuerAdapter: adapter, partnerConfig: partnerCfg, gate: () => ({ decision: "allow", status: "allowed", ruleId: "x", reason: "x", approvalRequired: false }) });
@@ -180,19 +188,19 @@ test("vault payment request without issuer returns manual private form, rejects 
       expect(ok.invoice?.mode).toBe("partner");
       expect(ok.invoice?.authorization?.status).toBe("authorized");
       // token reuse rejected (need fresh approval because approval consumed)
-      const apr2 = createApproval(t2.app.db, { userId: u.userId, tool: "vault", action: "payment_request", actionData: { merchant: "Example Store" }, key: t2.cfg.approvalHmacKey });
+      const apr2 = createApproval(t2.app.db, { userId: u.userId, tool: "vault", action: "payment_request", scope: "vault", actionData: partnerAction("Example Store", 1250, "BRL"), key: t2.cfg.approvalHmacKey });
       t2.app.db.query("UPDATE approvals SET state='approved', decision='approve', decided_at=? WHERE id=?").run(new Date().toISOString(), apr2.approval.id);
       await expect(createPaymentRequest(t2.app.db, t2.cfg, u.userId, { ...input, approvalId: apr2.approval.id }, { issuerAdapter: adapter, partnerConfig: partnerCfg, gate: () => ({ decision: "allow", status: "allowed", ruleId: "x", reason: "x", approvalRequired: false }) })).rejects.toMatchObject({ code: "token_reused" });
       // ceiling exceeded
-      const apr3 = createApproval(t2.app.db, { userId: u.userId, tool: "vault", action: "payment_request", actionData: { merchant: "Example Store" }, key: t2.cfg.approvalHmacKey });
+      const apr3 = createApproval(t2.app.db, { userId: u.userId, tool: "vault", action: "payment_request", scope: "vault", actionData: partnerAction("Example Store", 99900, "BRL"), key: t2.cfg.approvalHmacKey });
       t2.app.db.query("UPDATE approvals SET state='approved', decision='approve', decided_at=? WHERE id=?").run(new Date().toISOString(), apr3.approval.id);
       await expect(createPaymentRequest(t2.app.db, t2.cfg, u.userId, { ...input, value: 999, approvalId: apr3.approval.id }, { issuerAdapter: adapter, partnerConfig: partnerCfg, gate: () => ({ decision: "allow", status: "allowed", ruleId: "x", reason: "x", approvalRequired: false }) })).rejects.toMatchObject({ code: "ceiling_exceeded" });
       // merchant mismatch
-      const apr4 = createApproval(t2.app.db, { userId: u.userId, tool: "vault", action: "payment_request", actionData: { merchant: "Other" }, key: t2.cfg.approvalHmacKey });
+      const apr4 = createApproval(t2.app.db, { userId: u.userId, tool: "vault", action: "payment_request", scope: "vault", actionData: partnerAction("Other", 1250, "BRL"), key: t2.cfg.approvalHmacKey });
       t2.app.db.query("UPDATE approvals SET state='approved', decision='approve', decided_at=? WHERE id=?").run(new Date().toISOString(), apr4.approval.id);
       await expect(createPaymentRequest(t2.app.db, t2.cfg, u.userId, { ...input, merchant: "Other", approvalId: apr4.approval.id }, { issuerAdapter: adapter, partnerConfig: partnerCfg, gate: () => ({ decision: "allow", status: "allowed", ruleId: "x", reason: "x", approvalRequired: false }) })).rejects.toMatchObject({ code: "merchant_mismatch" });
       // unapproved/pending approval blocked
-      const apr5 = createApproval(t2.app.db, { userId: u.userId, tool: "vault", action: "payment_request", actionData: { merchant: "Example Store" }, key: t2.cfg.approvalHmacKey });
+      const apr5 = createApproval(t2.app.db, { userId: u.userId, tool: "vault", action: "payment_request", scope: "vault", actionData: partnerAction("Example Store", 1250, "BRL"), key: t2.cfg.approvalHmacKey });
       expect(getApprovalRow(t2.app.db, apr5.approval.id)?.state).toBe("pending");
       await expect(createPaymentRequest(t2.app.db, t2.cfg, u.userId, { ...input, approvalId: apr5.approval.id, paymentToken: "paytok_999999999" }, { issuerAdapter: adapter, partnerConfig: partnerCfg, gate: () => ({ decision: "allow", status: "allowed", ruleId: "x", reason: "x", approvalRequired: false }) })).rejects.toMatchObject({ code: "approval_not_approved" });
       // backup/log has no secret plaintext from vault items ciphertext

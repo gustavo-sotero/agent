@@ -86,8 +86,8 @@ export function getJob(db: Database, id: string, userId?: string): JobRecord | n
   return row ? mapJobRow(row) : null;
 }
 
-export function findJobByIdempotencyKey(db: Database, key: string): JobRecord | null {
-  const row = db.query("SELECT * FROM jobs WHERE idempotency_key = ?").get(key) as any;
+export function findJobByIdempotencyKey(db: Database, userId: string, key: string): JobRecord | null {
+  const row = db.query("SELECT * FROM jobs WHERE user_id = ? AND idempotency_key = ?").get(userId, key) as any;
   return row ? mapJobRow(row) : null;
 }
 
@@ -101,7 +101,7 @@ export function enqueueJobTx(db: Database, input: EnqueueJobInput): EnqueueResul
   const key = normalizeIdempotencyKey(input.idempotencyKey);
   if (!input.userId) throw new Error("userId is required");
   if (!input.kind || typeof input.kind !== "string") throw new Error("job kind is required");
-  const existing = findJobByIdempotencyKey(db, key);
+  const existing = findJobByIdempotencyKey(db, input.userId, key);
   if (existing) return { job: existing, existing: true };
   const now = input.now ?? new Date();
   const ts = now.toISOString();
@@ -125,7 +125,7 @@ export function enqueueJobTx(db: Database, input: EnqueueJobInput): EnqueueResul
   } catch (err: any) {
     // Another writer inserted the same idempotency key concurrently.
     if (String(err?.message ?? err).toLowerCase().includes("unique")) {
-      const raced = findJobByIdempotencyKey(db, key);
+      const raced = findJobByIdempotencyKey(db, input.userId, key);
       if (raced) return { job: raced, existing: true };
     }
     throw err;
@@ -235,6 +235,29 @@ export function completeJob(db: Database, id: string, input: CompleteJobInput): 
        WHERE id = ? AND state = 'running'`,
     ).run(input.state, resultText, input.error ?? null, ts, ts, ts, id);
     return getJob(db, id);
+  });
+}
+
+/** Terminal transition from running that reports whether this call won the transition. */
+export function completeRunningJob(
+  db: Database,
+  id: string,
+  input: CompleteJobInput,
+): { job: JobRecord | null; transitioned: boolean } {
+  const now = input.now ?? new Date();
+  const ts = now.toISOString();
+  const resultText = input.result === undefined ? null : JSON.stringify(input.result);
+  return withTransaction(db, () => {
+    const current = db.query("SELECT * FROM jobs WHERE id = ?").get(id) as any;
+    if (!current) return { job: null, transitioned: false };
+    if (current.state !== "running") return { job: mapJobRow(current), transitioned: false };
+    const res = db
+      .query(
+        `UPDATE jobs SET state = ?, result = ?, error = ?, ended_at = ?, updated_at = ?, heartbeat_at = ?
+         WHERE id = ? AND state = 'running'`,
+      )
+      .run(input.state, resultText, input.error ?? null, ts, ts, ts, id);
+    return { job: getJob(db, id), transitioned: res.changes === 1 };
   });
 }
 

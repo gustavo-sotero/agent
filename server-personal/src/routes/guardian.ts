@@ -139,7 +139,7 @@ export function registerGuardianRoutes(router: Router, deps: GuardianRouteDeps =
 
   router.get("/v1/guardian/forecast", (ctx) => {
     const auth = authenticate(ctx);
-    return jsonResponse({ forecast: computeMonthlyForecast(ctx.db, auth.userId, new Date()) });
+    return jsonResponse({ forecast: computeMonthlyForecast(ctx.db, ctx.config, auth.userId, new Date()) });
   });
 
   const handleCancelLike = async (ctx: any, subscriptionId: string, kind: "cancel" | "dispute") => {

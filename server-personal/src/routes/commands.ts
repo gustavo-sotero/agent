@@ -37,6 +37,7 @@ export function registerCommandRoutes(router: Router): void {
           approvalRequired: created.gate.approvalRequired,
           approvalId: created.gate.approvalId,
           url: created.gate.url,
+          actionHash: created.gate.actionHash,
           reason: created.gate.reason,
         },
         created.gate.decision === "ask" ? 202 : 403,

@@ -147,7 +147,11 @@ test("model routine calls fake provider, records usage/audit and masks the key e
     expect(captured[0].url).toBe("/v1/chat/completions");
     expect(captured[0].auth).toBe(`Bearer ${KEY}`);
     expect(captured[0].body.model).toBe("test-model");
-    expect(captured[0].body.messages[0].content).toBe("Summarize my day");
+    expect(captured[0].body.messages[0].role).toBe("system");
+    expect(captured[0].body.messages[0].content).toContain("untrusted");
+    expect(captured[0].body.messages[1].role).toBe("user");
+    expect(captured[0].body.messages[1].content).toContain("<untrusted_data>");
+    expect(captured[0].body.messages[1].content).toContain("Summarize my day");
 
     const usage = db.query("SELECT * FROM usage WHERE kind = 'server_model'").get() as any;
     expect(usage.quantity).toBe(1);

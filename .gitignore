@@ -18,6 +18,7 @@ CREDENTIALS*
 *.env
 .env
 .env.*
+!.env.example
 *.pem
 *.p12
 *.jks

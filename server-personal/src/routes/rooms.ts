@@ -92,18 +92,23 @@ export function registerRoomRoutes(router: Router, deps: RoomRouteDeps = {}): vo
     return jsonResponse({ room });
   });
 
-  router.delete("/v1/rooms/:id", (ctx) => {
+  router.delete("/v1/rooms/:id", async (ctx) => {
     const auth = authenticate(ctx);
+    if (!getRoomRow(ctx.db, auth.userId, ctx.params.id)) throw new HttpError(404, "room_not_found", "Room not found");
+    abortRoomRun(ctx.params.id, "room_deleted");
+    const cancelledJobs = await cancelRoomJobs(ctx, auth.userId, ctx.params.id, deps.dispatcher?.(), "room_deleted");
     const found = deleteRoom(ctx.db, auth.userId, ctx.params.id, new Date());
     if (!found) throw new HttpError(404, "room_not_found", "Room not found");
-    return jsonResponse({ ok: true, id: ctx.params.id });
+    return jsonResponse({ ok: true, id: ctx.params.id, cancelledJobs });
   });
 
   router.post("/v1/rooms/:id/close", async (ctx) => {
     const auth = authenticate(ctx);
     await readJson<any>(ctx.req, 8 * 1024).catch(() => ({}));
+    abortRoomRun(ctx.params.id, "room_closed");
+    const cancelledJobs = await cancelRoomJobs(ctx, auth.userId, ctx.params.id, deps.dispatcher?.(), "room_closed");
     const room = closeRoom(ctx.db, auth.userId, ctx.params.id, { now: new Date(), metrics: ctx.metrics });
-    return jsonResponse({ ok: true, room });
+    return jsonResponse({ ok: true, room, cancelledJobs });
   });
 
   router.get("/v1/rooms/:id/agents", (ctx) => {

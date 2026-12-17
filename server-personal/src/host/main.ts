@@ -5,7 +5,8 @@ import { verifyInternalRequest } from "../security/hmac";
 import { JobRunner, type JobRunnerOptions } from "./runner";
 import { resolveConfined, validateSafeId } from "../security/paths";
 import { runVaultRelayWorker } from "./workers/vaultRelay";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const MAX_INTERNAL_BODY = 1024 * 1024;
@@ -25,6 +26,7 @@ export interface HostOptions {
   chromiumBin?: string;
   ocrEngine?: any;
   transcribeAdapter?: JobRunnerOptions["transcribeAdapter"];
+  isPaused?: JobRunnerOptions["isPaused"];
 }
 
 export interface HostApp {
@@ -68,6 +70,7 @@ export function createHost(opts: HostOptions = {}): HostApp {
     chromiumBin: opts.chromiumBin,
     ocrEngine: opts.ocrEngine,
     transcribeAdapter: opts.transcribeAdapter,
+    isPaused: opts.isPaused,
   });
 
   async function readBody(req: Request): Promise<string> {
@@ -128,22 +131,33 @@ export function createHost(opts: HostOptions = {}): HostApp {
         } catch {
           safeId = "vault";
         }
-        const workspace = resolveConfined(join(dataDir, "vault-relay"), safeId);
-        mkdirSync(workspace, { recursive: true, mode: 0o700 });
-        const result = await runVaultRelayWorker({
-          payload: {
-            grantId: grantIdRaw,
-            origin: typeof parsed.origin === "string" ? parsed.origin : "",
-            selector: typeof parsed.selector === "string" ? parsed.selector : "",
-            kind: typeof parsed.kind === "string" ? parsed.kind : "login",
-            valueBase64: typeof parsed.valueBase64 === "string" ? parsed.valueBase64 : "",
-          },
-          workspace,
-          outputDir: workspace,
-          timeoutMs: 30_000,
-          engineFactory: opts.browserEngineFactory,
-        });
-        return json({ ok: true, grantId: grantIdRaw, ...result });
+        void safeId;
+        // Ephemeral temp workspace (never under persistent DATA_DIR); always removed in finally.
+        const workspace = mkdtempSync(join(tmpdir(), "agent-vault-relay-"));
+        try {
+          const result = await runVaultRelayWorker({
+            payload: {
+              grantId: grantIdRaw,
+              origin: typeof parsed.origin === "string" ? parsed.origin : "",
+              selector: typeof parsed.selector === "string" ? parsed.selector : "",
+              kind: typeof parsed.kind === "string" ? parsed.kind : "login",
+              valueBase64: typeof parsed.valueBase64 === "string" ? parsed.valueBase64 : "",
+            },
+            workspace,
+            outputDir: workspace,
+            timeoutMs: 30_000,
+            engineFactory: opts.browserEngineFactory
+              ? async (ctx) => opts.browserEngineFactory!({ ...ctx, workspace })
+              : undefined,
+          });
+          return json({ ok: true, grantId: grantIdRaw, ...result });
+        } finally {
+          try {
+            rmSync(workspace, { recursive: true, force: true });
+          } catch {
+            // best effort cleanup; workspace is ephemeral
+          }
+        }
       }
       const jobId = typeof parsed.jobId === "string" ? parsed.jobId : "";
       if (!jobId) return errorJson(422, "validation_error", "jobId is required");

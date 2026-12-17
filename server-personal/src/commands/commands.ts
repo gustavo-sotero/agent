@@ -4,7 +4,7 @@ import type { ChangeNotifier } from "../shared/http";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { insertChange } from "../sync/changes";
-import { gateEffect, type GateDeps, type GateInput, type GateResult } from "../policy/gate";
+import { gateEffect, requireGrant, type GateDeps, type GateInput, type GateResult } from "../policy/gate";
 import { withTransaction } from "../db/Db";
 import { newId, randomToken } from "../shared/ids";
 import { writeCommandResult } from "../jobs/handoffResult";
@@ -121,6 +121,8 @@ export interface CreateCommandInput {
   dueAt?: unknown;
   payload?: unknown;
   expiresAt?: unknown;
+  grantId?: unknown;
+  approvalId?: unknown;
 }
 
 export interface CreateCommandOptions {
@@ -179,6 +181,12 @@ export async function createCommand(
   const payload = input.payload === undefined ? {} : input.payload;
   if (JSON.stringify(payload).length > 512 * 1024) throw new CommandError(413, "payload_too_large", "payload is too large");
 
+  const grantId =
+    typeof input.grantId === "string" && input.grantId.trim()
+      ? input.grantId.trim()
+      : typeof input.approvalId === "string" && input.approvalId.trim()
+        ? input.approvalId.trim()
+        : undefined;
   const gateInput: GateInput = {
     userId,
     tool: "command",
@@ -186,13 +194,28 @@ export async function createCommand(
     actionData: { commandId, routineId, prompt, dueAt, payload, expiresAt },
     scope: "routine",
     target: routineId ?? undefined,
-    context: { externalOutput: false },
+    context: { externalOutput: false, grantId },
     now,
     metrics: opts.metrics,
   };
   const gate = opts.gate ? await opts.gate(gateInput) : await gateEffect(db, config, gateInput, opts.gateDeps ?? {});
   if (gate.decision !== "allow") {
     return { ok: false, gate };
+  }
+  if (grantId) {
+    const consumed = requireGrant(db, {
+      grantId,
+      actionHash: gate.actionHash ?? "",
+      userId,
+      now,
+      metrics: opts.metrics,
+    });
+    if (!consumed.ok) {
+      return {
+        ok: false,
+        gate: { ...gate, decision: "deny", status: "denied", reason: `grant_${consumed.reason ?? "invalid"}` },
+      };
+    }
   }
 
   const result = withTransaction(db, () => {

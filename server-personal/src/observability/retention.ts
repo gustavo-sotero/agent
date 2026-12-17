@@ -19,10 +19,11 @@ export const RETENTION_RULES: RetentionRule[] = [
   { table: "usage", timeColumn: "created_at", ttlDays: 730 },
   // Revision 2 tables added as phases land (skipped until the table/column exists).
   { table: "mail_messages", timeColumn: "created_at", ttlDays: 180 },
+  { table: "mail_inbound_messages", timeColumn: "created_at", ttlDays: 180 },
   { table: "watch_evidence", timeColumn: "captured_at", ttlDays: 90 },
-  { table: "receipts", timeColumn: "issued_at", ttlDays: 730 },
-  { table: "subscriptions", timeColumn: "renewal_at", ttlDays: 730 },
-  { table: "obligations", timeColumn: "due_at", ttlDays: 730 },
+  { table: "receipts", timeColumn: "created_at", ttlDays: 730 },
+  { table: "subscriptions", timeColumn: "created_at", ttlDays: 730 },
+  { table: "obligations", timeColumn: "created_at", ttlDays: 730 },
   { table: "room_messages", timeColumn: "created_at", ttlDays: 90 },
   { table: "mcp_requests", timeColumn: "created_at", ttlDays: 30 },
   { table: "approvals", timeColumn: "created_at", ttlDays: 400 },
@@ -90,6 +91,141 @@ export interface RetentionResult {
   failures: { table: string; error: string }[];
 }
 
+function resolveDataDir(db: Database, config?: any): string | undefined {
+  if (typeof config?.dataDir === "string" && config.dataDir) return config.dataDir;
+  const filename = (db as any).filename;
+  if (typeof filename === "string" && filename !== ":memory:") return filename.replace(/[\\/][^\\/]*$/, "");
+  return undefined;
+}
+
+function safeRemoveFile(dataDir: string | undefined, relPath: string | null | undefined): boolean {
+  if (!dataDir || !relPath) return false;
+  try {
+    const { resolveConfined } = require("../security/paths");
+    const { unlinkSync, existsSync } = require("node:fs");
+    const abs = resolveConfined(dataDir, relPath);
+    if (!existsSync(abs)) return false;
+    unlinkSync(abs);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function safeRemoveDir(dataDir: string | undefined, relPath: string): boolean {
+  if (!dataDir) return false;
+  try {
+    const { resolveConfined } = require("../security/paths");
+    const { rmSync, existsSync } = require("node:fs");
+    const abs = resolveConfined(dataDir, relPath);
+    if (!existsSync(abs)) return false;
+    rmSync(abs, { recursive: true, force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Removes files/blobs/derivatives associated with rows about to be purged by a rule. */
+function cleanupDerivativesForRule(
+  db: Database,
+  rule: RetentionRule,
+  now: Date,
+  opts: { dataDir?: string; config?: any; metrics?: Metrics },
+): { files: number; derivatives: number } {
+  let files = 0;
+  let derivatives = 0;
+  const cutoff = retentionCutoffIso(rule, now);
+  const dataDir = opts.dataDir;
+  try {
+    if (rule.table === "jobs") {
+      const rows = db.query("SELECT id FROM jobs WHERE created_at < ?").all(cutoff) as { id: string }[];
+      for (const row of rows) {
+        if (safeRemoveDir(dataDir, `workspaces/${row.id}`)) files += 1;
+      }
+    } else if (rule.table === "mail_messages") {
+      const rows = db.query("SELECT * FROM mail_messages WHERE created_at < ?").all(cutoff) as any[];
+      const { deleteFile } = require("../files/store");
+      const { deleteLibraryItem } = require("../library/retention");
+      const { forgetGuardianBySource } = require("../guardian/confirm");
+      const stubConfig = opts.config ?? (dataDir ? { dataDir } : null);
+      for (const msg of rows) {
+        let attachments: any[] = [];
+        try {
+          attachments = JSON.parse(msg.attachments_json ?? "[]");
+        } catch {
+          attachments = [];
+        }
+        if (Array.isArray(attachments)) {
+          for (const att of attachments) {
+            if (!att || typeof att !== "object") continue;
+            if (typeof att.fileId === "string" && att.fileId) {
+              try {
+                if (deleteFile(db, msg.user_id, att.fileId, dataDir, { now })) files += 1;
+              } catch {
+                // ignore
+              }
+            }
+            if (typeof att.libraryItemId === "string" && att.libraryItemId && stubConfig) {
+              try {
+                const res = deleteLibraryItem(db, stubConfig, msg.user_id, att.libraryItemId, { now });
+                if (res.deleted) derivatives += 1;
+              } catch {
+                // ignore
+              }
+            }
+          }
+        }
+        try {
+          forgetGuardianBySource(db, msg.user_id, "mail", msg.id, now);
+        } catch {
+          // ignore
+        }
+        try {
+          const inbound = db.query("SELECT * FROM mail_inbound_messages WHERE user_id = ? AND message_id = ?").all(msg.user_id, msg.message_id) as any[];
+          for (const inb of inbound) {
+            if (inb.body_file && safeRemoveFile(dataDir, inb.body_file)) files += 1;
+            db.query("DELETE FROM mail_inbound_messages WHERE id = ?").run(inb.id);
+          }
+        } catch {
+          // ignore
+        }
+      }
+    } else if (rule.table === "mail_inbound_messages") {
+      const rows = db.query("SELECT body_file FROM mail_inbound_messages WHERE created_at < ?").all(cutoff) as any[];
+      for (const row of rows) {
+        if (row.body_file && safeRemoveFile(dataDir, row.body_file)) files += 1;
+      }
+    } else if (rule.table === "watch_evidence") {
+      const rows = db.query("SELECT snapshot_path FROM watch_evidence WHERE captured_at < ?").all(cutoff) as any[];
+      for (const row of rows) {
+        if (row.snapshot_path && safeRemoveFile(dataDir, row.snapshot_path)) files += 1;
+      }
+    } else if (rule.table === "receipts") {
+      const rows = db.query("SELECT id FROM receipts WHERE issued_at < ?").all(cutoff) as { id: string }[];
+      for (const row of rows) {
+        derivatives += db.query("DELETE FROM subscriptions WHERE receipt_id = ?").run(row.id).changes;
+        derivatives += db.query("DELETE FROM obligations WHERE receipt_id = ?").run(row.id).changes;
+      }
+    } else if (rule.table === "subscriptions") {
+      const rows = db.query("SELECT id FROM subscriptions WHERE renewal_at < ?").all(cutoff) as { id: string }[];
+      for (const row of rows) {
+        derivatives += db.query("DELETE FROM obligations WHERE subscription_id = ?").run(row.id).changes;
+      }
+    } else if (rule.table === "obligations") {
+      const rows = db.query("SELECT id FROM obligations WHERE due_at < ?").all(cutoff) as { id: string }[];
+      for (const row of rows) {
+        derivatives += db.query("DELETE FROM sync_changes WHERE entity = 'obligation' AND id = ?").run(row.id).changes;
+      }
+    } else if (rule.table === "mail_drafts") {
+      // draft rows carry ciphertext only; nothing external to remove
+    }
+  } catch {
+    // derivative cleanup must not block primary row purge
+  }
+  return { files, derivatives };
+}
+
 export function runRetention(
   db: Database,
   opts: {
@@ -106,12 +242,11 @@ export function runRetention(
   const counts: Record<string, number> = {};
   const failures: { table: string; error: string }[] = [];
   let total = 0;
+  const dataDir = resolveDataDir(db, opts.config);
   // Meeting retention also purges derivative rows/files and clears stale summaries.
   try {
     const meetingsTable = db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='meetings'").get();
     if (meetingsTable) {
-      const filename = (db as any).filename;
-      const dataDir = typeof filename === "string" && filename !== ":memory:" ? filename.replace(/[\\/][^\\/]*$/, "") : undefined;
       const { purgeExpiredMeetingData } = require("../meetings/notes");
       const extra = purgeExpiredMeetingData(db, { dataDir, now, config: opts.config, metrics: opts.metrics });
       if (extra.rows > 0) {
@@ -123,8 +258,33 @@ export function runRetention(
   } catch (err) {
     failures.push({ table: "meetings", error: err instanceof Error ? err.message : String(err) });
   }
+  // Orphaned room workspaces and closed-room workspaces past 90 days.
+  try {
+    const { existsSync, readdirSync } = require("node:fs");
+    const { join } = require("node:path");
+    if (dataDir) {
+      const roomsDir = join(dataDir, "rooms");
+      if (existsSync(roomsDir)) {
+        const live = new Set(
+          (db.query("SELECT id FROM rooms").all() as { id: string }[]).map((r) => r.id),
+        );
+        const cutoff90 = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000).toISOString();
+        const closedRows = db.query("SELECT id FROM rooms WHERE status IN ('closed','cancelled') AND updated_at < ?").all(cutoff90) as { id: string }[];
+        for (const row of closedRows) live.delete(row.id);
+        for (const name of readdirSync(roomsDir)) {
+          if (!live.has(name)) {
+            if (safeRemoveDir(dataDir, `rooms/${name}`)) opts.metrics?.inc("retention_purged_files_total", { kind: "room_workspace" });
+          }
+        }
+      }
+    }
+  } catch {
+    // orphan cleanup best-effort
+  }
   for (const rule of rules) {
     try {
+      const extra = cleanupDerivativesForRule(db, rule, now, { dataDir, config: opts.config, metrics: opts.metrics });
+      if (extra.files > 0) opts.metrics?.inc("retention_purged_files_total", { table: rule.table }, extra.files);
       const n = purgeRule(db, rule, now, opts.batchSize ?? 500);
       counts[rule.table] = n;
       total += n;
@@ -172,6 +332,7 @@ export function startRetentionLoop(
     metrics?: Metrics;
     logger?: Logger;
     rules?: RetentionRule[];
+    config?: any;
   } = {},
 ): { stop: () => void; runNow: () => RetentionResult } {
   const intervalMs = Math.max(1000, opts.intervalMs ?? 24 * 60 * 60 * 1000);
@@ -185,6 +346,7 @@ export function startRetentionLoop(
         metrics: opts.metrics,
         logger: opts.logger,
         rules: opts.rules,
+        config: opts.config,
       });
     } finally {
       running = false;

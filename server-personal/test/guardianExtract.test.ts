@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { api, makeTestApp, registerUser } from "./helpers/app";
+import { allowPolicy, api, makeTestApp, registerUser } from "./helpers/app";
 import { ingestInboundMail } from "../src/mail/ingest";
 import { loadFixture } from "./helpers/fixtures";
 import { runRetention } from "../src/observability/retention";
+import { dispatchDueObligationReminders } from "../src/guardian/obligations";
 
 test("guardian extraction high confidence records sourced receipt + subscription/obligations; duplicate dedupe; encrypted fields; no bank route", async () => {
   const t = makeTestApp();
@@ -199,6 +200,12 @@ test("cancel/dispute requires approval/policy and only queues browser job after 
     expect(blocked.json.approvalId).toBeTruthy();
     expect(t.app.db.query("SELECT COUNT(*) AS n FROM jobs WHERE kind = 'browser'").get() as any).toHaveProperty("n", 0);
 
+    // an allow policy still forces approval for cancel/dispute
+    await allowPolicy(t.app, owner.token, [{ id: "allow-all", scope: "global", decision: "allow" }]);
+    const blockedAllow = await api(t.app, "POST", `/v1/subscriptions/${subId}/cancel`, owner.token, {});
+    expect(blockedAllow.status).toBe(202);
+    expect(blockedAllow.json.approvalRequired).toBe(true);
+
     const approve = await api(t.app, "POST", `/v1/approvals/${blocked.json.approvalId}/respond`, owner.token, { decision: "approve" });
     expect(approve.status).toBe(200);
     const requested = await api(t.app, "POST", `/v1/subscriptions/${subId}/cancel`, owner.token, {
@@ -213,6 +220,26 @@ test("cancel/dispute requires approval/policy and only queues browser job after 
     expect(jobPayload.guardian.kind).toBe("cancel");
     expect(jobPayload.requestOnly).toBe(true);
     expect(t.app.db.query("SELECT COUNT(*) AS n FROM jobs WHERE kind = 'browser'").get() as any).toHaveProperty("n", 1);
+  } finally {
+    await t.stop();
+  }
+});
+
+test("background obligation reminder helper dispatches due obligations once across users", async () => {
+  const t = makeTestApp();
+  try {
+    const owner = await registerUser(t.app, "guardian-bg@example.test");
+    await api(t.app, "POST", "/v1/subscriptions", owner.token, {
+      merchant: "BackgroundDue",
+      amountCents: 700,
+      currency: "BRL",
+      billingCycle: "monthly",
+      renewalAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+    });
+    const first = dispatchDueObligationReminders(t.app.db, { now: new Date() });
+    expect(first.reminded.length).toBeGreaterThanOrEqual(1);
+    const second = dispatchDueObligationReminders(t.app.db, { now: new Date() });
+    expect(second.reminded.length).toBe(0);
   } finally {
     await t.stop();
   }

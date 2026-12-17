@@ -8,7 +8,7 @@ import type { Metrics } from "../observability/metrics";
 import { Audit } from "../observability/audit";
 import { insertChange } from "../sync/changes";
 import { writeHandoffResult } from "../jobs/handoffResult";
-import { gateEffect, type GateDeps } from "../policy/gate";
+import { gateEffect, requireGrant, type GateDeps } from "../policy/gate";
 import { isPaused } from "../policy/killswitch";
 import { createChromiumEngine, type BrowserAction, type BrowserEngineFactory } from "../host/workers/browser";
 import { recordMonitorRun, listDueMonitors, mapMonitor, getMonitorRow, type MonitorRow } from "./state";
@@ -27,6 +27,7 @@ export interface MonitorRuntimeOptions {
   lookup?: (hostname: string) => Promise<{ address: string; family?: number }[]>;
   allowLoopback?: boolean;
   scriptRunner?: typeof runWatcherScript;
+  grantId?: string;
 }
 
 export interface MonitorRunResult {
@@ -37,6 +38,9 @@ export interface MonitorRunResult {
   error?: string;
   fire?: boolean;
   decision?: "allow" | "ask" | "deny";
+  approvalId?: string;
+  url?: string;
+  actionHash?: string;
   handoffSeq?: number;
   notificationSeq?: number;
 }
@@ -56,8 +60,27 @@ export class MonitorScheduler {
     this.now = opts.now ?? (() => new Date());
   }
 
-  private async fire(monitor: MonitorRow, message: string, now: Date): Promise<Pick<MonitorRunResult, "decision" | "handoffSeq" | "notificationSeq">> {
+  private async fire(monitor: MonitorRow, message: string, now: Date): Promise<Pick<MonitorRunResult, "decision" | "approvalId" | "url" | "actionHash" | "handoffSeq" | "notificationSeq">> {
     const db = this.opts.db;
+    let monitorConfig: any = {};
+    try {
+      monitorConfig = JSON.parse((monitor as any).config_json ?? "{}");
+    } catch {
+      monitorConfig = {};
+    }
+    const grantId =
+      typeof this.opts.grantId === "string" && this.opts.grantId.trim()
+        ? this.opts.grantId.trim()
+        : typeof monitorConfig.grantId === "string" && monitorConfig.grantId.trim()
+          ? monitorConfig.grantId.trim()
+          : undefined;
+    const actionData = {
+      monitorId: monitor.id,
+      name: monitor.name,
+      kind: monitor.kind,
+      message: message.slice(0, 2000),
+      untrusted: true,
+    };
     const gate = await gateEffect(
       db,
       this.opts.config,
@@ -65,16 +88,10 @@ export class MonitorScheduler {
         userId: monitor.user_id,
         tool: "monitor",
         action: "fire",
-        actionData: {
-          monitorId: monitor.id,
-          name: monitor.name,
-          kind: monitor.kind,
-          message: message.slice(0, 2000),
-          untrusted: true,
-        },
+        actionData,
         scope: "routine",
         target: monitor.id,
-        context: { externalOutput: false },
+        context: { externalOutput: false, grantId },
         now,
         metrics: this.opts.metrics,
       },
@@ -91,7 +108,24 @@ export class MonitorScheduler {
         },
         now,
       );
-      return { decision: gate.decision };
+      return { decision: gate.decision, approvalId: gate.approvalId, url: gate.url, actionHash: gate.actionHash };
+    }
+    if (grantId) {
+      const consumed = requireGrant(db, {
+        grantId,
+        actionHash: gate.actionHash ?? "",
+        userId: monitor.user_id,
+        now,
+        metrics: this.opts.metrics,
+      });
+      if (!consumed.ok) {
+        Audit.record(
+          db,
+          { userId: monitor.user_id, event: "monitor.denied", target: monitor.id, meta: { reason: `grant_${consumed.reason ?? "invalid"}` } },
+          now,
+        );
+        return { decision: "deny" };
+      }
     }
     const body = message.slice(0, 1000);
     const stamp = now.getTime();

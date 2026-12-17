@@ -57,11 +57,19 @@ export async function requestCancelOrDispute(
   } catch {
     merchant = "";
   }
+  const merchantUrl = typeof input.merchantUrl === "string" ? input.merchantUrl : null;
+  const actions = Array.isArray(input.actions)
+    ? input.actions
+    : [
+        { type: "goto", url: merchantUrl ?? "https://example.test/account" },
+        { type: "text", selector: "body" },
+      ];
   const actionData = {
     kind,
     subscriptionId: sub.id,
     merchant,
-    merchantUrl: typeof input.merchantUrl === "string" ? input.merchantUrl : null,
+    merchantUrl,
+    actions,
   };
   const grantId = typeof input.grantId === "string" ? input.grantId : typeof input.approvalId === "string" ? input.approvalId : undefined;
   const gateInput: GateInput = {
@@ -72,6 +80,7 @@ export async function requestCancelOrDispute(
     scope: "subscription",
     target: sub.id,
     context: { externalOutput: false, grantId, approvedActionHash: input.approvedActionHash },
+    forceApproval: true,
     now,
     metrics: opts.metrics,
   };
@@ -112,12 +121,6 @@ export async function requestCancelOrDispute(
     }
   }
   const idempotencyKey = (typeof input.idempotencyKey === "string" && input.idempotencyKey.trim()) || `guardian_${kind}_${sub.id}`;
-  const actions = Array.isArray(input.actions)
-    ? input.actions
-    : [
-        { type: "goto", url: input.merchantUrl ?? "https://example.test/account" },
-        { type: "text", selector: "body" },
-      ];
   const enqueued = enqueueJob(db, {
     userId,
     kind: "browser",

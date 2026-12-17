@@ -6,6 +6,7 @@ import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { HttpError } from "../shared/http";
 import { normalizeFilter, type WebhookFilter } from "./filters";
+import { assertSafeHttpUrlSync, SsrfError } from "../security/ssrf";
 
 export interface WebhookView {
   id: string;
@@ -126,7 +127,7 @@ function cleanString(value: unknown, max: number): string | null {
   return trimmed.slice(0, max);
 }
 
-function cleanUrl(value: unknown, label: string): string | null {
+function cleanUrl(value: unknown, label: string, opts: { safeDestination?: boolean } = {}): string | null {
   const text = cleanString(value, 2048);
   if (!text) return null;
   let url: URL;
@@ -137,6 +138,16 @@ function cleanUrl(value: unknown, label: string): string | null {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new HttpError(422, "validation_error", `${label} must use http or https`);
+  }
+  if (opts.safeDestination) {
+    try {
+      assertSafeHttpUrlSync(url);
+    } catch (err) {
+      if (err instanceof SsrfError) {
+        throw new HttpError(422, "validation_error", `${label} is blocked: ${err.code}`);
+      }
+      throw err;
+    }
   }
   return url.toString();
 }
@@ -154,7 +165,7 @@ export function createWebhook(
   const name = cleanString(input.name, 120) ?? "Webhook";
   const url = cleanUrl(input.url, "url");
   const kind = cleanString(input.kind, 64) ?? "inbound";
-  const destinationUrl = cleanUrl(input.destinationUrl ?? input.destination_url, "destinationUrl");
+  const destinationUrl = cleanUrl(input.destinationUrl ?? input.destination_url, "destinationUrl", { safeDestination: true });
   const filter = input.filter === undefined ? null : normalizeFilter(input.filter);
   let enabled = true;
   if (input.enabled !== undefined) {
@@ -211,7 +222,7 @@ export function updateWebhook(
   const url = input.url === undefined ? row.url : cleanUrl(input.url, "url");
   const kind = input.kind === undefined ? row.kind : cleanString(input.kind, 64) ?? row.kind;
   const destinationUrl =
-    input.destinationUrl === undefined ? row.destination_url : cleanUrl(input.destinationUrl, "destinationUrl");
+    input.destinationUrl === undefined ? row.destination_url : cleanUrl(input.destinationUrl, "destinationUrl", { safeDestination: true });
   let enabled = Boolean(row.enabled);
   if (input.enabled !== undefined) {
     if (typeof input.enabled !== "boolean") throw new HttpError(422, "validation_error", "enabled must be a boolean");

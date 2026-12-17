@@ -17,7 +17,7 @@ import {
 import { getBrowserProfile } from "../browser/profiles";
 import { closeBrowserStreams, authorizeStreamRequest, defaultStreamHub, type StreamHub } from "../browser/stream";
 import { releaseBrowserTakeover, startBrowserTakeover } from "../browser/takeover";
-import { validateSessionJobInput } from "../browser/worker";
+import { validateSessionActions, validateSessionJobInput } from "../browser/worker";
 
 export interface BrowserRouteDeps {
   gateDeps?: any;
@@ -135,20 +135,29 @@ export function registerBrowserRoutes(router: Router, deps: BrowserRouteDeps = {
     const session = getBrowserSession(ctx.db, ctx.config, auth.userId, sessionId, { now: new Date(), metrics: ctx.metrics });
     if (!session) throw new HttpError(404, "browser_session_not_found", "Browser session not found");
     if (session.status !== "active") throw new HttpError(410, "browser_session_inactive", `Browser session is ${session.status}`);
+    validateSessionActions(actions, session.origin, ctx.config, {
+      allowLoopback: deps.allowLoopback,
+      allowPorts: deps.allowPorts,
+      lookup: deps.lookup,
+    });
     const gate = await gateIfPolicyExists(ctx.db, ctx.config, {
       userId: auth.userId,
       tool: "browser",
       action: "session_job",
-      actionData: { sessionId, actions },
-      scope: "browser_session",
+      actionData: { sessionId, actions, site: session.site },
+      scope: "job",
       target: sessionId,
-      context: { externalOutput: false },
+      context: {
+        externalOutput: false,
+        grantId: typeof body?.grantId === "string" && body.grantId ? body.grantId : undefined,
+      },
       metrics: ctx.metrics,
     }, deps.gateDeps ?? {});
     if (gate.decision !== "allow") {
       if (gate.decision === "deny") throw new HttpError(403, "policy_denied", `Browser job blocked by policy: ${gate.reason}`);
       return jsonResponse({ approvalRequired: true, approvalId: gate.approvalId, url: gate.url, gate: { decision: gate.decision, reason: gate.reason } }, 202);
     }
+    const grantId = typeof body?.grantId === "string" && body.grantId ? body.grantId : undefined;
     const idempotencyKey =
       typeof body?.idempotencyKey === "string" && body.idempotencyKey.trim()
         ? body.idempotencyKey.trim()
@@ -159,7 +168,7 @@ export function registerBrowserRoutes(router: Router, deps: BrowserRouteDeps = {
       userId: auth.userId,
       kind: "browser",
       idempotencyKey,
-      payload: { actions, sessionId, site: session.site },
+      payload: { actions, sessionId, site: session.site, ...(grantId ? { _grantId: grantId } : {}) },
       now: new Date(),
       metrics: ctx.metrics,
     });

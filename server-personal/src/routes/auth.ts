@@ -82,7 +82,8 @@ export function registerAuthRoutes(router: Router, config: Config, db: Database)
     }
 
     if (findUserByEmail(db, email)) {
-      throw new HttpError(409, "email_taken", "An account with that email already exists");
+      // Generic response avoids account enumeration on the registration endpoint.
+      throw new HttpError(409, "registration_failed", "Registration could not be completed");
     }
 
     const passwordHash = await hashPassword(password);
@@ -98,7 +99,7 @@ export function registerAuthRoutes(router: Router, config: Config, db: Database)
           return false;
         })();
         if (!currentAllowed) throw new HttpError(403, "registration_closed", "Registration is closed; an invite is required");
-        if (findUserByEmail(db, email)) throw new HttpError(409, "email_taken", "An account with that email already exists");
+        if (findUserByEmail(db, email)) throw new HttpError(409, "registration_failed", "Registration could not be completed");
         const user = createUser(db, email, passwordHash, now);
         const issued = issueDeviceToken(
           db,

@@ -97,7 +97,7 @@ export function registerWatchRoutes(router: Router, deps: WatchRouteDeps = {}): 
 
   const runHandler = async (ctx: any) => {
     const auth = authenticate(ctx);
-    await readJson<any>(ctx.req, 16 * 1024).catch(() => ({}));
+    const body = await readJson<any>(ctx.req, 16 * 1024).catch(() => ({}));
     const row = ctx.db.query("SELECT * FROM watch_topics WHERE id = ? AND user_id = ?").get(ctx.params.id, auth.userId) as any;
     if (!row) throw new HttpError(404, "watch_topic_not_found", "Watch topic not found");
     const scheduler = new WatchScheduler({
@@ -115,6 +115,7 @@ export function registerWatchRoutes(router: Router, deps: WatchRouteDeps = {}): 
       model: deps.model,
       sendEmail: deps.sendEmail,
       wakeCostCents: deps.wakeCostCents,
+      grantId: typeof body?.grantId === "string" ? body.grantId : typeof body?.approvalId === "string" ? body.approvalId : undefined,
     });
     const result = await scheduler.runTopic(ctx.params.id, new Date());
     const topic = mapTopic(ctx.db.query("SELECT * FROM watch_topics WHERE id = ?").get(ctx.params.id));

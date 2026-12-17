@@ -149,6 +149,7 @@ export async function startBrowserTakeover(
     scope: "browser_session",
     target: sessionId,
     context: { externalOutput: false, grantId: input.grantId, approvedActionHash: input.approvedActionHash },
+    forceApproval: true,
     now,
     metrics: opts.metrics,
   };

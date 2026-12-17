@@ -4,6 +4,7 @@ import { HttpError } from "../shared/http";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { cryptoSecretFor, decryptString, encryptString } from "../security/crypto";
+import { gateEffect, requireGrant, type GateDeps } from "../policy/gate";
 import { getConnectionRow } from "./connections";
 import { getOAuthProviderConfig } from "./state";
 
@@ -109,5 +110,98 @@ export async function getConnectionAccessTokenForJob(
     return decryptString(row.access_ciphertext, cryptoSecretFor(config, "oauth-connection"), "oauth-connection");
   } catch {
     throw new HttpError(500, "connection_corrupt", "OAuth connection credentials could not be read");
+  }
+}
+
+export interface OAuthConnectionJobOptions extends RefreshDeps {
+  purpose?: string;
+  grantId?: string;
+  gateDeps?: GateDeps;
+}
+
+/**
+ * Policy-gated job helper: gates OAuth connection use, consumes a single-use approval grant
+ * when presented, obtains the token internally via getConnectionAccessTokenForJob and passes
+ * it only to `callApi`. The token is never returned, logged or included in audit metadata.
+ */
+export async function runOAuthConnectionJob<T>(
+  db: Database,
+  config: Config,
+  userId: string,
+  connectionId: string,
+  callApi: (accessToken: string) => Promise<T> | T,
+  opts: OAuthConnectionJobOptions = {},
+): Promise<
+  | { ok: true; result: T }
+  | {
+      ok: false;
+      status: string;
+      reason: string;
+      approvalRequired?: boolean;
+      approvalId?: string;
+      url?: string;
+      actionHash?: string;
+    }
+> {
+  const now = opts.now ?? new Date();
+  const purpose = typeof opts.purpose === "string" ? opts.purpose.slice(0, 128) : "job";
+  const grantId = typeof opts.grantId === "string" && opts.grantId.trim() ? opts.grantId.trim() : undefined;
+  const gate = await gateEffect(
+    db,
+    config,
+    {
+      userId,
+      tool: "oauth",
+      action: "connection_use",
+      actionData: { connectionId, purpose },
+      scope: "connection",
+      target: connectionId,
+      context: { externalOutput: false, grantId },
+      now,
+      metrics: opts.metrics,
+    },
+    opts.gateDeps ?? {},
+  );
+  if (gate.decision !== "allow") {
+    return {
+      ok: false,
+      status: gate.status,
+      reason: gate.reason,
+      approvalRequired: gate.decision === "ask",
+      approvalId: gate.approvalId,
+      url: gate.url,
+      actionHash: gate.actionHash,
+    };
+  }
+  if (grantId) {
+    const consumed = requireGrant(db, {
+      grantId,
+      actionHash: gate.actionHash ?? "",
+      userId,
+      now,
+      metrics: opts.metrics,
+    });
+    if (!consumed.ok) {
+      return {
+        ok: false,
+        status: "denied",
+        reason: `grant_${consumed.reason ?? "invalid"}`,
+        approvalRequired: false,
+      };
+    }
+  }
+  let token: string;
+  try {
+    token = await getConnectionAccessTokenForJob(db, config, userId, connectionId, opts);
+  } catch (err) {
+    const code = err instanceof HttpError ? err.code : "connection_unavailable";
+    return { ok: false, status: "failed", reason: code };
+  }
+  try {
+    const result = await callApi(token);
+    return { ok: true, result };
+  } catch (err) {
+    const code = err instanceof HttpError ? err.code : "connection_job_failed";
+    return { ok: false, status: "failed", reason: code };
   }
 }

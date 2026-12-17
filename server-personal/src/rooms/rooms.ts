@@ -201,6 +201,8 @@ export function cancelRoom(
   return mapRoom(fresh, agentCountForRoom(db, roomId));
 }
 
+import { abortRoomRun } from "./active";
+
 export function closeRoom(
   db: Database,
   userId: string,
@@ -210,6 +212,7 @@ export function closeRoom(
   const now = opts.now ?? new Date();
   const row = getRoomRow(db, userId, roomId);
   if (!row) throw new HttpError(404, "room_not_found", "Room not found");
+  abortRoomRun(roomId, "room_closed");
   db.query("UPDATE rooms SET status = 'closed', closed_at = COALESCE(closed_at, ?), updated_at = ? WHERE id = ? AND user_id = ?").run(
     now.toISOString(),
     now.toISOString(),
@@ -265,8 +268,15 @@ export function updateRoom(
 export function deleteRoom(db: Database, userId: string, roomId: string, now: Date = new Date()): boolean {
   const row = getRoomRow(db, userId, roomId);
   if (!row) return false;
+  abortRoomRun(roomId, "room_deleted");
   db.query("DELETE FROM rooms WHERE id = ? AND user_id = ?").run(roomId, userId);
   recordRoomSummarySync(db, userId, row, now, true);
+  try {
+    const { purgeDerivativesForTargets } = require("../sync/derivatives");
+    purgeDerivativesForTargets(db, userId, [{ entity: "room_summary", id: roomId }]);
+  } catch {
+    // derivative cleanup best-effort
+  }
   Audit.record(db, { userId, event: "room.deleted", target: roomId, meta: {} }, now);
   return true;
 }

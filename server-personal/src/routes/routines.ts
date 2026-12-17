@@ -3,7 +3,7 @@ import { HttpError, jsonResponse, readJson } from "../shared/http";
 import { authenticate } from "../auth/tokens";
 import { Audit } from "../observability/audit";
 import { withTransaction } from "../db/Db";
-import { gateIfPolicyExists } from "../policy/gate";
+import { gateIfPolicyExists, requireGrant } from "../policy/gate";
 import {
   deleteRoutineCore,
   emitRoutineChange,
@@ -43,7 +43,10 @@ export function registerRoutineRoutes(router: Router): void {
       actionData: input,
       scope: "routine",
       target: input.routineId,
-      context: { externalOutput: false },
+      context: {
+        externalOutput: false,
+        grantId: typeof body.grantId === "string" && body.grantId ? body.grantId : undefined,
+      },
       metrics: ctx.metrics,
     });
     if (gate.decision !== "allow") {
@@ -54,6 +57,17 @@ export function registerRoutineRoutes(router: Router): void {
         { approvalRequired: true, approvalId: gate.approvalId, url: gate.url, gate: { decision: gate.decision, reason: gate.reason } },
         202,
       );
+    }
+    const grantId = typeof body.grantId === "string" && body.grantId ? body.grantId : undefined;
+    if (grantId) {
+      const consumed = requireGrant(ctx.db, {
+        grantId,
+        actionHash: gate.actionHash ?? "",
+        userId: auth.userId,
+        now,
+        metrics: ctx.metrics,
+      });
+      if (!consumed.ok) throw new HttpError(403, "grant_invalid", `Approval grant rejected: ${consumed.reason ?? "invalid"}`);
     }
     const routine = withTransaction(ctx.db, () => {
       const view = upsertRoutineCore(ctx.db, auth.userId, input, now);

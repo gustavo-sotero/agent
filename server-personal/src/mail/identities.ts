@@ -4,7 +4,8 @@ import { HttpError } from "../shared/http";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { isValidMailAddress } from "./transport/outbound";
-import { normalizeAddress, setOwners } from "./owners";
+import { listOwners, normalizeAddress, setOwners } from "./owners";
+import { newId } from "../shared/ids";
 
 export interface MailIdentityView {
   address: string | null;
@@ -98,7 +99,8 @@ export function putMailIdentity(
       throw new HttpError(422, "validation_error", "alias entry is invalid");
     }
   }
-  const ownersInput = input.verifiedOwners === undefined ? [] : input.verifiedOwners;
+  // A partial update must not wipe verified owners when verifiedOwners is omitted.
+  const ownersInput = input.verifiedOwners === undefined ? listOwners(db, userId) : input.verifiedOwners;
   if (!Array.isArray(ownersInput)) throw new HttpError(422, "validation_error", "verifiedOwners must be an array");
   const owners: string[] = [];
   for (const item of ownersInput) {
@@ -145,7 +147,7 @@ export function putMailIdentity(
   db.query("DELETE FROM mail_aliases WHERE user_id = ?").run(userId);
   for (const entry of aliases) {
     db.query("INSERT INTO mail_aliases (id, user_id, alias, context, created_at) VALUES (?, ?, ?, ?, ?)").run(
-      `al_${Math.random().toString(36).slice(2, 12)}`,
+      newId("al"),
       userId,
       entry.alias,
       entry.context,

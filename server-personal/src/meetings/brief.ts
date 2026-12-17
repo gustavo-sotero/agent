@@ -8,6 +8,7 @@ import { writeHandoffResult } from "../jobs/handoffResult";
 import { getMeetingRow, meetingView, recordMeetingSummarySync, type MeetingView } from "./meetings";
 import { getAppDataSnapshot, requestAppDataCommand } from "../mcp/appData";
 import { searchLibrary } from "../library/search";
+import { messageView } from "../mail/messages";
 
 export interface BriefCitation {
   source: string;
@@ -94,7 +95,7 @@ export async function prepareMeetingBrief(
   const now = opts.now ?? new Date();
   const row = getMeetingRow(db, userId, meetingId);
   if (!row) throw new HttpError(404, "meeting_not_found", "Meeting not found");
-  const meeting = meetingView(row);
+  const meeting = meetingView(row, config);
   const { names, emails } = attendeeTokens(meeting.attendees);
   const titleTerms = meeting.title.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
   const allTerms = [...new Set([...names, ...emails, ...titleTerms])];
@@ -161,15 +162,16 @@ export async function prepareMeetingBrief(
       .query("SELECT * FROM mail_threads WHERE user_id = ? ORDER BY COALESCE(last_message_at, updated_at) DESC LIMIT 100")
       .all(userId) as any[];
     for (const th of threadRows) {
-      const latest = db.query("SELECT body_text, from_addr FROM mail_messages WHERE user_id = ? AND thread_id = ? ORDER BY COALESCE(sent_at, created_at) DESC LIMIT 1").get(userId, th.id) as any;
-      const corpus = `${th.subject ?? ""} ${latest?.body_text ?? ""} ${latest?.from_addr ?? ""}`;
+      const latest = db.query("SELECT * FROM mail_messages WHERE user_id = ? AND thread_id = ? ORDER BY COALESCE(sent_at, created_at) DESC LIMIT 1").get(userId, th.id) as any;
+      const latestBody = latest ? String(messageView(latest, config).body ?? "") : "";
+      const corpus = `${th.subject ?? ""} ${latestBody} ${latest?.from_addr ?? ""}`;
       if (!matchTerms(corpus, allTerms)) continue;
       const id = th.id;
       const title = th.subject || "(no subject)";
       threads.push({
         id,
         title,
-        text: String(latest?.body_text ?? "").slice(0, 240),
+        text: latestBody.slice(0, 240),
         citation: { source: "mail", kind: "thread", id, title, updatedAt: th.updated_at },
       });
       citationsCount += 1;
@@ -261,12 +263,12 @@ export async function prepareMeetingBrief(
     },
     { notifier: opts.notifier, metrics: opts.metrics, now },
   );
-  recordMeetingSummarySync(db, userId, fresh, now);
+  recordMeetingSummarySync(db, userId, fresh, now, { config });
   Audit.record(
     db,
     { userId, event: "meeting.brief_prepared", target: meetingId, meta: { citationsCount, empty: brief.empty, pendingSources } },
     now,
   );
   opts.metrics?.inc("meeting_briefs_prepared_total");
-  return { meeting: meetingView(fresh), brief };
+  return { meeting: meetingView(fresh, config), brief };
 }

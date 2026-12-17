@@ -178,14 +178,33 @@ export function forgetGuardianBySource(
 ): { receipts: number; subscriptions: number; obligations: number } {
   const receipts = db.query("SELECT id FROM receipts WHERE user_id = ? AND source_kind = ? AND source_id = ?").all(userId, sourceKind, sourceId) as { id: string }[];
   const ids = receipts.map((r) => r.id);
+  const receiptIds = new Set<string>([...ids, sourceId]);
+  const subIds = new Set<string>();
+  const obIds = new Set<string>();
+  for (const id of receiptIds) {
+    for (const row of db.query("SELECT id FROM subscriptions WHERE user_id = ? AND receipt_id = ?").all(userId, id) as { id: string }[]) subIds.add(row.id);
+    for (const row of db.query("SELECT id FROM obligations WHERE user_id = ? AND receipt_id = ?").all(userId, id) as { id: string }[]) obIds.add(row.id);
+  }
   let obligations = 0;
   let subscriptions = 0;
-  for (const id of ids) {
+  for (const id of receiptIds) {
     obligations += db.query("DELETE FROM obligations WHERE user_id = ? AND (receipt_id = ? OR source_id = ?)").run(userId, id, id).changes;
     subscriptions += db.query("DELETE FROM subscriptions WHERE user_id = ? AND receipt_id = ?").run(userId, id).changes;
   }
   obligations += db.query("DELETE FROM obligations WHERE user_id = ? AND source_kind = ? AND source_id = ?").run(userId, sourceKind, sourceId).changes;
   const deletedReceipts = db.query("DELETE FROM receipts WHERE user_id = ? AND source_kind = ? AND source_id = ?").run(userId, sourceKind, sourceId).changes;
+  const purgeTargets: { entity: string; id: string }[] = [
+    ...[...receiptIds].map((id) => ({ entity: "receipt", id })),
+    ...[...subIds].map((id) => ({ entity: "subscription", id })),
+    ...[...obIds].map((id) => ({ entity: "obligation", id })),
+    { entity: "receipt", id: sourceId },
+  ];
+  try {
+    const { purgeDerivativesForTargets } = require("../sync/derivatives");
+    purgeDerivativesForTargets(db, userId, purgeTargets);
+  } catch {
+    // derivative cleanup best-effort
+  }
   Audit.record(db, { userId, event: "guardian.forgotten", target: `${sourceKind}:${sourceId}`, meta: { receipts: deletedReceipts, subscriptions, obligations } }, now);
   return { receipts: deletedReceipts, subscriptions, obligations };
 }
@@ -194,6 +213,12 @@ export function forgetAllGuardianDerived(db: Database, config: Config, userId: s
   const receipts = db.query("DELETE FROM receipts WHERE user_id = ?").run(userId).changes;
   const subscriptions = db.query("DELETE FROM subscriptions WHERE user_id = ?").run(userId).changes;
   const obligations = db.query("DELETE FROM obligations WHERE user_id = ?").run(userId).changes;
+  try {
+    const { purgeGuardianDerivatives } = require("../sync/derivatives");
+    purgeGuardianDerivatives(db, userId, { all: true });
+  } catch {
+    // derivative cleanup best-effort
+  }
   Audit.record(db, { userId, event: "guardian.forgotten_all", target: "guardian", meta: { receipts, subscriptions, obligations } }, now);
   return { receipts, subscriptions, obligations };
 }

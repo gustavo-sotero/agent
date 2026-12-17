@@ -9,7 +9,8 @@ import { resolveConfined } from "../security/paths";
 import { assertSafeHttpUrl, SsrfError, type SsrfOptions } from "../security/ssrf";
 import { runBrowserActions, type BrowserAction, type BrowserEngine, type BrowserEngineFactory } from "../host/workers/browser";
 import { getBrowserSession, getBrowserSessionRow, recordBrowserSessionSync } from "./sessions";
-import { getBrowserProfile, type BrowserProfileData } from "./profiles";
+import { getBrowserProfile, saveBrowserProfile, type BrowserProfileData } from "./profiles";
+import { assertAllowedSiteSync } from "./allowlist";
 
 export interface BrowserJobOptions {
   workspace: string;
@@ -22,6 +23,97 @@ export interface BrowserJobOptions {
   now?: Date;
   metrics?: Metrics;
   applyProfile?: (engine: BrowserEngine, profile: BrowserProfileData) => Promise<void> | void;
+  captureProfile?: (engine: BrowserEngine) => Promise<BrowserProfileData | null | undefined> | BrowserProfileData | null | undefined;
+  signal?: AbortSignal;
+}
+
+/**
+ * Validates session browser actions: navigation must stay on the session origin and
+ * within the configured site allowlist; action/text/selector sizes are bounded for all
+ * input types. Throws HttpError(422/403) without touching the engine.
+ */
+export function validateSessionActions(
+  actions: unknown,
+  sessionOrigin: string,
+  config: Pick<Config, "browserSiteAllowlist">,
+  opts: { allowLoopback?: boolean; allowPorts?: number[]; lookup?: SsrfOptions["lookup"] } = {},
+): BrowserAction[] {
+  if (!Array.isArray(actions) || actions.length === 0) throw new HttpError(422, "validation_error", "actions must be a non-empty array");
+  if (actions.length > 64) throw new HttpError(422, "validation_error", "too many actions");
+  let origin: URL;
+  try {
+    origin = new URL(sessionOrigin);
+  } catch {
+    throw new HttpError(422, "validation_error", "session origin is invalid");
+  }
+  const maxDepth = 4;
+  const check = (action: any, depth: number): void => {
+    if (!action || typeof action !== "object" || Array.isArray(action)) throw new HttpError(422, "validation_error", "action must be an object");
+    if (depth > maxDepth) throw new HttpError(422, "validation_error", "steps nesting is too deep");
+    if (typeof action.type !== "string" || !action.type) throw new HttpError(422, "validation_error", "action type is required");
+    const type = action.type;
+    if (["download", "fileChooser", "uploadFile"].includes(type)) {
+      throw new HttpError(422, "downloads_vault_only", "Downloads and file choosers are only allowed through vault requests");
+    }
+    if (!["goto", "click", "type", "waitFor", "text", "screenshot", "wait", "script", "steps"].includes(type)) {
+      throw new HttpError(422, "validation_error", `unsupported action type ${type.slice(0, 32)}`);
+    }
+    if (action.selector !== undefined) {
+      if (typeof action.selector !== "string" || action.selector.length === 0 || action.selector.length > 512) {
+        throw new HttpError(422, "validation_error", "selector is invalid");
+      }
+    }
+    if (action.text !== undefined) {
+      if (typeof action.text !== "string" || action.text.length > 16_000) {
+        throw new HttpError(422, "validation_error", "text is too long (max 16000 chars)");
+      }
+    }
+    if (action.script !== undefined) {
+      if (typeof action.script !== "string" || action.script.length > 64 * 1024) {
+        throw new HttpError(422, "validation_error", "script is too long (max 64 KiB)");
+      }
+    }
+    if (action.name !== undefined && (typeof action.name !== "string" || action.name.length > 64 || !/^[A-Za-z0-9_.-]+$/.test(action.name) || action.name.includes(".."))) {
+      throw new HttpError(422, "validation_error", "screenshot name is invalid");
+    }
+    if (action.url !== undefined) {
+      if (typeof action.url !== "string" || action.url.length > 2048) throw new HttpError(422, "validation_error", "url is invalid");
+      if (type === "goto") {
+        let target: URL;
+        try {
+          target = new URL(action.url);
+        } catch {
+          throw new HttpError(422, "validation_error", "goto url is invalid");
+        }
+        if (target.protocol !== "http:" && target.protocol !== "https:") {
+          throw new HttpError(422, "validation_error", "goto url must use http or https");
+        }
+        if (target.origin !== origin.origin) {
+          throw new HttpError(403, "origin_mismatch", "Browser session jobs may only navigate within the session origin");
+        }
+        try {
+          assertAllowedSiteSync(target.toString(), config, opts);
+        } catch (err) {
+          if (err instanceof HttpError) throw err;
+          throw new HttpError(422, "validation_error", err instanceof Error ? err.message : "site is not allowed");
+        }
+      }
+    }
+    if (type === "steps") {
+      if (!Array.isArray(action.steps) || action.steps.length === 0 || action.steps.length > 64) {
+        throw new HttpError(422, "validation_error", "steps must be a non-empty array");
+      }
+      for (const step of action.steps) check(step, depth + 1);
+    }
+    if (type === "wait" && action.ms !== undefined && (typeof action.ms !== "number" || !Number.isFinite(action.ms) || action.ms < 0 || action.ms > 30_000)) {
+      throw new HttpError(422, "validation_error", "wait ms is invalid");
+    }
+    if (type === "waitFor" && action.timeoutMs !== undefined && (typeof action.timeoutMs !== "number" || !Number.isFinite(action.timeoutMs) || action.timeoutMs <= 0 || action.timeoutMs > 120_000)) {
+      throw new HttpError(422, "validation_error", "timeoutMs is invalid");
+    }
+  };
+  for (const action of actions) check(action, 0);
+  return actions as BrowserAction[];
 }
 
 /**
@@ -57,16 +149,27 @@ export async function runBrowserSessionJob(
   const started = nowMs();
   let engine: BrowserEngine | null = null;
   try {
+    const validatedActions = validateSessionActions(actions, session.origin, config, {
+      allowLoopback: opts.allowLoopback,
+      lookup: opts.lookup,
+    });
     const factory: BrowserEngineFactory =
       opts.engineFactory ??
       (async (engineCtx) => {
         const { createChromiumEngine } = await import("../host/workers/browser");
-        return createChromiumEngine({ workspace: engineCtx.workspace, timeoutMs: engineCtx.timeoutMs });
+        return createChromiumEngine({
+          workspace: engineCtx.workspace,
+          timeoutMs: engineCtx.timeoutMs,
+          memoryMb: engineCtx.limits.memoryMb,
+          lookup: opts.lookup,
+          allowLoopback: opts.allowLoopback,
+        });
       });
     engine = await factory({ workspace, outputDir, limits: { timeoutMs: 120_000, memoryMb: 1024, contexts: 1 }, timeoutMs });
     if (opts.applyProfile) await opts.applyProfile(engine, profile);
+    else if (engine.applyProfile) await engine.applyProfile(profile);
     const outputs = await runBrowserActions({
-      actions,
+      actions: validatedActions,
       engine,
       workspace,
       outputDir,
@@ -74,7 +177,27 @@ export async function runBrowserSessionJob(
       lookup: opts.lookup,
       allowLoopback: opts.allowLoopback,
       nowMs,
+      signal: opts.signal,
     });
+    // Persist the updated session profile (cookies/storage) encrypted at rest; never in job payload/API.
+    try {
+      let nextProfile: BrowserProfileData | null | undefined = null;
+      if (opts.captureProfile) nextProfile = await opts.captureProfile(engine);
+      else if (engine.exportProfile) nextProfile = (await engine.exportProfile()) as BrowserProfileData;
+      if (nextProfile && typeof nextProfile === "object" && Array.isArray((nextProfile as any).cookies)) {
+        const cookies = (nextProfile as any).cookies.slice(0, 500);
+        const storage =
+          (nextProfile as any).storage && typeof (nextProfile as any).storage === "object" && !Array.isArray((nextProfile as any).storage)
+            ? (nextProfile as any).storage
+            : {};
+        const current = getBrowserSessionRow(db, userId, sessionId);
+        if (current && current.status === "active") {
+          saveBrowserProfile(db, config, userId, sessionId, { cookies, storage }, new Date(nowMs()));
+        }
+      }
+    } catch {
+      // profile save failure must not leak secret/profile contents; keep job result honest
+    }
     const row = getBrowserSessionRow(db, userId, sessionId);
     if (row) {
       db.query("UPDATE browser_sessions SET last_used_at = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(
@@ -103,7 +226,7 @@ export async function runBrowserSessionJob(
       }
       engine = null;
     }
-    const message = err instanceof SsrfError ? `${err.code}: ${err.message}` : err instanceof Error ? err.message : String(err);
+    const message = err instanceof HttpError ? `${err.code}: ${err.message}` : err instanceof SsrfError ? `${err.code}: ${err.message}` : err instanceof Error ? err.message : String(err);
     Audit.record(db, { userId, event: "browser.session_job_failed", target: sessionId, meta: { error: message.slice(0, 120) } }, new Date(nowMs()));
     opts.metrics?.inc("browser_session_jobs_total", { outcome: "failed" });
     return { ok: false, state: "failed", sessionId, error: message };
@@ -125,11 +248,27 @@ export function validateSessionJobInput(input: any): { sessionId: string; action
   if (!sessionId) throw new HttpError(422, "validation_error", "sessionId is required");
   const actions = input.actions ?? input.steps;
   if (!Array.isArray(actions) || actions.length === 0) throw new HttpError(422, "validation_error", "actions must be a non-empty array");
+  if (actions.length > 64) throw new HttpError(422, "validation_error", "too many actions");
   for (const action of actions) {
     if (!action || typeof action !== "object") throw new HttpError(422, "validation_error", "action must be an object");
     if (typeof action.type !== "string") throw new HttpError(422, "validation_error", "action type is required");
     if (["download", "fileChooser", "uploadFile"].includes(action.type)) {
       throw new HttpError(422, "downloads_vault_only", "Downloads and file choosers are only allowed through vault requests");
+    }
+    if (action.selector !== undefined && (typeof action.selector !== "string" || action.selector.length > 512)) {
+      throw new HttpError(422, "validation_error", "selector is invalid");
+    }
+    if (action.text !== undefined && (typeof action.text !== "string" || action.text.length > 16_000)) {
+      throw new HttpError(422, "validation_error", "text is too long (max 16000 chars)");
+    }
+    if (action.script !== undefined && (typeof action.script !== "string" || action.script.length > 64 * 1024)) {
+      throw new HttpError(422, "validation_error", "script is too long (max 64 KiB)");
+    }
+    if (action.url !== undefined && (typeof action.url !== "string" || action.url.length > 2048)) {
+      throw new HttpError(422, "validation_error", "url is invalid");
+    }
+    if (action.steps !== undefined) {
+      if (!Array.isArray(action.steps) || action.steps.length > 64) throw new HttpError(422, "validation_error", "steps is invalid");
     }
   }
   return { sessionId, actions };

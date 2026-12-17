@@ -15,7 +15,7 @@ export interface Logger {
   child(fields: Record<string, unknown>): Logger;
 }
 
-const SECRET_KEY = /^(authorization|password|passwd|secret|token|api[-_]?key|signup[-_]?token|server[-_]?model[-_]?key|auto[-_]?review[-_]?key)$/i;
+const SECRET_KEY = /(token|secret|password|passwd|key|auth|cookie|credential|nonce|cipher)/i;
 const LEVELS: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 };
 
 export function redactString(input: string, canaries: string[]): string {
@@ -28,7 +28,7 @@ export function redactString(input: string, canaries: string[]): string {
 }
 
 export function redactValue(value: unknown, canaries: string[], keyHint?: string): unknown {
-  if (keyHint && SECRET_KEY.test(keyHint) && value !== null && value !== undefined && typeof value !== "object") {
+  if (keyHint && SECRET_KEY.test(keyHint) && value !== null && value !== undefined) {
     return "[REDACTED]";
   }
   if (typeof value === "string") return redactString(value, canaries);

@@ -8,6 +8,7 @@ import { hashToken } from "../shared/ids";
 import { RateLimiter } from "../shared/rateLimit";
 import { getBrowserSession } from "./sessions";
 import { validateInputGrant } from "./takeover";
+import { isPaused } from "../policy/killswitch";
 
 export const MAX_STREAM_FRAME_BYTES = 256 * 1024;
 export const MAX_STREAM_WIDTH = 1920;
@@ -75,6 +76,44 @@ export function validateStreamFrame(msg: any, state: StreamConnectionState, nowM
       bytes,
     },
   };
+}
+
+export const MAX_STREAM_INPUT_ACTION_BYTES = 64 * 1024;
+export const MAX_STREAM_INPUT_TEXT = 16_000;
+
+export function validateStreamInputAction(input: unknown): { ok: boolean; code?: string; action?: any } {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, code: "invalid_input" };
+  const action = input as any;
+  let bytes = 0;
+  try {
+    bytes = Buffer.byteLength(JSON.stringify(action), "utf8");
+  } catch {
+    return { ok: false, code: "invalid_input" };
+  }
+  if (bytes > MAX_STREAM_INPUT_ACTION_BYTES) return { ok: false, code: "input_too_large" };
+  const type = typeof action.type === "string" ? action.type : "";
+  if (!type) return { ok: false, code: "invalid_input" };
+  if (["download", "fileChooser", "uploadFile", "script", "evaluate"].includes(type)) {
+    return { ok: false, code: "input_action_forbidden" };
+  }
+  if (!["click", "type", "key", "pointer", "input", "scroll", "mouseMove", "mouseDown", "mouseUp"].includes(type)) {
+    return { ok: false, code: "invalid_input_type" };
+  }
+  if (action.selector !== undefined && (typeof action.selector !== "string" || action.selector.length === 0 || action.selector.length > 512)) {
+    return { ok: false, code: "invalid_selector" };
+  }
+  if (action.text !== undefined && (typeof action.text !== "string" || action.text.length > MAX_STREAM_INPUT_TEXT)) {
+    return { ok: false, code: "input_text_too_large" };
+  }
+  if (action.key !== undefined && (typeof action.key !== "string" || action.key.length > 64)) {
+    return { ok: false, code: "invalid_key" };
+  }
+  for (const coord of ["x", "y", "deltaX", "deltaY"]) {
+    if (action[coord] !== undefined && (typeof action[coord] !== "number" || !Number.isFinite(action[coord]) || Math.abs(action[coord]) > 100_000)) {
+      return { ok: false, code: "invalid_coordinates" };
+    }
+  }
+  return { ok: true, action };
 }
 
 export interface StreamHub {
@@ -220,6 +259,17 @@ export function handleStreamMessage(
     return { ok: true, response: { type: "ack" } };
   }
   if (msg.type === "input" || msg.type === "pointer" || msg.type === "key" || msg.type === "type" || msg.type === "click") {
+    const pausedFlags = db
+      .query(
+        "SELECT reason FROM user_flags WHERE user_id = ? AND paused = 1 AND ((scope = 'global') OR (scope IN ('agent','routine') AND (target_id = ? OR target_id = '*')))",
+      )
+      .all(state.userId, state.sessionId) as { reason: string | null }[];
+    const hardPaused = pausedFlags.some((f) => f.reason !== "browser_takeover");
+    if (state.paused || hardPaused) {
+      send({ type: "error", code: "input_paused" });
+      opts.metrics?.inc("browser_input_rejected_total", { reason: "paused" });
+      return { ok: false, code: "input_paused" };
+    }
     const grantId = typeof msg.grantId === "string" ? msg.grantId : typeof msg.grant_id === "string" ? msg.grant_id : null;
     const validation = validateInputGrant(db, grantId, { userId: state.userId, deviceId: state.deviceId, sessionId: state.sessionId }, now);
     if (!validation.ok) {
@@ -243,14 +293,21 @@ export function handleStreamMessage(
       y: msg.y,
       key: msg.key,
     };
-    opts.onInput?.({ grantId: grantId!, action, userId: state.userId, deviceId: state.deviceId, sessionId: state.sessionId });
+    const actionCheck = validateStreamInputAction(action);
+    if (!actionCheck.ok) {
+      send({ type: "error", code: actionCheck.code });
+      opts.metrics?.inc("browser_input_rejected_total", { reason: actionCheck.code ?? "invalid_input" });
+      return { ok: false, code: actionCheck.code };
+    }
+    const checkedAction = actionCheck.action;
+    opts.onInput?.({ grantId: grantId!, action: checkedAction, userId: state.userId, deviceId: state.deviceId, sessionId: state.sessionId });
     Audit.record(
       db,
-      { userId: state.userId, event: "browser.input_accepted", target: state.sessionId, meta: { grantId: grantId, actionType: String(action?.type ?? "input").slice(0, 32) } },
+      { userId: state.userId, event: "browser.input_accepted", target: state.sessionId, meta: { grantId: grantId, actionType: String(checkedAction?.type ?? "input").slice(0, 32) } },
       now,
     );
     opts.metrics?.inc("browser_input_accepted_total");
-    send({ type: "input_ack", grantId, actionType: action?.type ?? msg.type });
+    send({ type: "input_ack", grantId, actionType: checkedAction?.type ?? msg.type });
     return { ok: true, response: { type: "input_ack" } };
   }
   send({ type: "error", code: "unsupported_message" });

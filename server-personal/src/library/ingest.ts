@@ -48,7 +48,7 @@ function looksTextual(mime: string | null, title: string, data: Uint8Array): boo
 function trackJob(db: Database, userId: string, itemId: string, state: "done" | "failed", error: string | null, now: Date, retry: boolean): void {
   try {
     const key = `library:${itemId}`;
-    let job = findJobByIdempotencyKey(db, key);
+    let job = findJobByIdempotencyKey(db, userId, key);
     if (!job) {
       const enq = enqueueJob(db, {
         userId,
@@ -66,6 +66,15 @@ function trackJob(db: Database, userId: string, itemId: string, state: "done" | 
       if (state === "done") completeJob(db, job.id, { state: "done", result: { itemId }, now });
       else if (retry) failJobOrRetry(db, job.id, { error: error ?? "library_failed", now, backoffBaseMs: 0 });
       else completeJob(db, job.id, { state: "failed", error: error ?? "library_failed", now });
+    } else if (job.state === "failed" && state === "done") {
+      // Retried inline processing succeeded; keep the same job row but reflect the final state.
+      db.query("UPDATE jobs SET state = 'done', result = ?, error = NULL, ended_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND state = 'failed'").run(
+        JSON.stringify({ itemId }),
+        now.toISOString(),
+        now.toISOString(),
+        job.id,
+        userId,
+      );
     }
   } catch {
     // job visibility is best-effort and must not mask the item state
@@ -83,18 +92,6 @@ export async function processLibraryItem(
   const item = getLibraryItemRow(db, userId, itemId);
   if (!item) throw new Error("library_item_not_found");
   const jobAttempt = Number(item.retries ?? 0);
-  const scheduleJob = () => {
-    try {
-      const key = `library:${itemId}`;
-      const existing = findJobByIdempotencyKey(db, key);
-      if (!existing) {
-        enqueueJob(db, { userId, kind: "index", idempotencyKey: key, payload: { libraryItemId: itemId }, maxAttempts: 3, now });
-      }
-    } catch {
-      // ignore
-    }
-  };
-  scheduleJob();
   const fail = (code: string, retryable: boolean): LibraryItemView => {
     const retries = Number(item.retries ?? 0) + 1;
     const maxRetries = opts.maxRetries ?? 3;

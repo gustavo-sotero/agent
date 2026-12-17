@@ -32,6 +32,11 @@ test("/metrics renders Prometheus text with all required counters and gauges, no
     });
     const user = (await reg.json()) as any;
     const auth = { authorization: `Bearer ${user.token}`, "content-type": "application/json" };
+    await fetch(`${app.url}/v1/policies`, {
+      method: "PUT",
+      headers: auth,
+      body: JSON.stringify({ version: 1, rules: [{ id: "allow-all", scope: "global", decision: "allow" }] }),
+    });
 
     const secretText = "user-content-canary-should-never-be-a-metric-label";
     await fetch(`${app.url}/v1/sync/push`, {
@@ -46,7 +51,9 @@ test("/metrics renders Prometheus text with all required counters and gauges, no
     });
     await fetch(`${app.url}/health`);
 
-    const res = await fetch(`${app.url}/metrics`);
+    // /metrics requires authentication now (static METRICS_TOKEN or device bearer).
+    expect((await fetch(`${app.url}/metrics`)).status).toBe(401);
+    const res = await fetch(`${app.url}/metrics`, { headers: { authorization: `Bearer ${user.token}` } });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/plain");
     const text = await res.text();

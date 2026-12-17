@@ -9,6 +9,7 @@ import { Metrics, metrics as defaultMetrics } from "../observability/metrics";
 import { openDb } from "../db/Db";
 import { migrationsDir, runMigrations } from "../db/migrate";
 import { registerHealthRoutes } from "../routes/health";
+import { RateLimiter } from "../shared/rateLimit";
 import { registerAuthRoutes } from "../routes/auth";
 import { registerDeviceRoutes } from "../routes/devices";
 import { registerSyncRoutes } from "../routes/sync";
@@ -39,6 +40,7 @@ import { registerMeetingRoutes } from "../routes/meetings";
 import { registerRoomRoutes } from "../routes/rooms";
 import { startMonitorLoop } from "../monitors/scheduler";
 import { startWatchLoop } from "../sentinels/scheduler";
+import { dispatchDueObligationReminders } from "../guardian/obligations";
 import { randomToken } from "../shared/ids";
 import { Dispatcher } from "../jobs/dispatcher";
 import { InternalClient } from "../jobs/internalClient";
@@ -68,6 +70,7 @@ export interface CapabilityDeps {
   sentinelModel?: any;
   sentinelSendEmail?: any;
   sentinelWakeCostCents?: number;
+  browserEngineFactory?: any;
   notify?: any;
 }
 
@@ -164,13 +167,22 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
       notifier,
       hostClient: opts.hostClient,
       hostUrl: opts.hostClient ? undefined : hostUrl,
+      browserEngineFactory: capabilityDeps.browserEngineFactory,
+      browserLookup: capabilityDeps.lookup,
+      browserAllowLoopback: capabilityDeps.allowLoopback,
     });
   const streamHub: StreamHub = createStreamHub();
+  const publicLimiters = new Map<string, RateLimiter>();
+  const publicLimiterFor = (key: string, limit: number, windowMs: number): RateLimiter => {
+    let limiter = publicLimiters.get(key);
+    if (!limiter) {
+      limiter = new RateLimiter(limit, windowMs);
+      publicLimiters.set(key, limiter);
+    }
+    return limiter;
+  };
   const vaultHostClient =
-    opts.hostClient ??
-    (opts.hostUrl || process.env.AGENT_HOST_URL
-      ? new InternalClient({ baseUrl: hostUrl, secret: config.hostInternalSecret })
-      : undefined);
+    opts.hostClient ?? new InternalClient({ baseUrl: hostUrl, secret: config.hostInternalSecret });
 
   registerHealthRoutes(router);
   registerAuthRoutes(router, config, db);
@@ -201,6 +213,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     transcribeAdapter: capabilityDeps.transcribeAdapter,
     fetchImpl: capabilityDeps.fetchImpl,
     embeddingEngine: capabilityDeps.embeddingEngine,
+    dispatcher: () => dispatcher,
   });
   registerGuardianRoutes(router, {
     gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
@@ -226,7 +239,35 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     embed: capabilityDeps.embed,
     gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
     model: capabilityDeps.sentinelModel,
-    sendEmail: capabilityDeps.sentinelSendEmail,
+    sendEmail:
+      capabilityDeps.sentinelSendEmail ??
+      (async ({ userId, to, subject, text }: { userId?: string; to: string; subject: string; text: string }) => {
+        if (!userId) throw new Error("sentinel_email_user_missing");
+        const { sendMail } = await import("../mail/send");
+        return sendMail(
+          db,
+          config,
+          userId,
+          { to: [to], subject, body: text },
+          {
+            now: new Date(),
+            metrics,
+            notifier,
+            relay: capabilityDeps.relay,
+            relayOverrides: capabilityDeps.relayOverrides,
+            gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
+            // The sentinel email effect was already gated with externalOutput/auto-review
+            // immediately before this call; sendMail's own gate is satisfied by that grant.
+            gate: async () => ({
+              decision: "allow" as const,
+              status: "allowed" as const,
+              ruleId: "sentinel_email_gate",
+              reason: "sentinel_email_preapproved",
+              approvalRequired: false,
+            }),
+          },
+        );
+      }),
     wakeCostCents: capabilityDeps.sentinelWakeCostCents,
   });
   registerMeetingRoutes(router, {
@@ -252,18 +293,46 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     const started = performance.now();
     const requestId = randomToken(8);
     const url = new URL(req.url);
+    let peer: string | undefined;
+    try {
+      peer = (serverRef as any)?.requestIP?.(req)?.address ?? undefined;
+    } catch {
+      peer = undefined;
+    }
     const ctx: RequestContext = {
       req,
       url,
       params: {},
       requestId,
-      ip: clientIp(req),
+      ip: clientIp(req, { peer, trustedProxies: config.trustedProxies }),
       config,
       db,
       logger,
       metrics,
       notifier,
     };
+    // Rate limit public (unauthenticated) endpoints by IP before routing.
+    const publicRule =
+      url.pathname.startsWith("/v1/webhooks/") && req.method === "POST"
+        ? { key: "webhook_inbound", limit: 120, windowMs: 60_000 }
+        : url.pathname === "/v1/mail/inbound"
+          ? { key: "mail_inbound", limit: 60, windowMs: 60_000 }
+          : url.pathname === "/v1/oauth/callback"
+            ? { key: "oauth_callback", limit: 60, windowMs: 60_000 }
+            : url.pathname.startsWith("/v1/library/content/")
+              ? { key: "library_content", limit: 120, windowMs: 60_000 }
+              : null;
+    if (publicRule) {
+      const hit = publicLimiterFor(publicRule.key, publicRule.limit, publicRule.windowMs).hit(ctx.ip);
+      if (!hit.allowed) {
+        metrics.inc("public_rate_limited_total", { route: publicRule.key });
+        const res = errorResponse(429, "rate_limited", "Too many requests. Try again later.", {
+          "Retry-After": String(hit.retryAfterSec),
+        });
+        res.headers.set("x-request-id", requestId);
+        return res;
+      }
+    }
     let res: Response;
     try {
       res = await router.handle(ctx);
@@ -411,6 +480,7 @@ export interface BackgroundOptions {
   backupIntervalMs?: number;
   monitorIntervalMs?: number;
   watchIntervalMs?: number;
+  obligationIntervalMs?: number;
 }
 
 export function startServerBackground(app: AppServer, opts: BackgroundOptions = {}): () => void {
@@ -442,6 +512,7 @@ export function startServerBackground(app: AppServer, opts: BackgroundOptions = 
     intervalMs: opts.retentionIntervalMs ?? 24 * 60 * 60 * 1000,
     metrics: app.metrics,
     logger: app.logger,
+    config: app.config,
   });
 
   const monitorLoop = startMonitorLoop(
@@ -464,6 +535,18 @@ export function startServerBackground(app: AppServer, opts: BackgroundOptions = 
     },
     opts.watchIntervalMs ?? 60_000,
   );
+  const obligationTimer = setInterval(() => {
+    try {
+      dispatchDueObligationReminders(app.db, {
+        now: new Date(),
+        metrics: app.metrics,
+        notifier: app.notifier,
+      });
+    } catch (err) {
+      app.logger.error("obligation reminder dispatch failed", { error: err instanceof Error ? err.message : String(err) });
+    }
+  }, opts.obligationIntervalMs ?? 60_000);
+  (obligationTimer as any).unref?.();
 
   let backupTimer: ReturnType<typeof setInterval> | null = null;
   if (app.config.backupEncryptionKey) {
@@ -500,6 +583,7 @@ export function startServerBackground(app: AppServer, opts: BackgroundOptions = 
   return () => {
     clearInterval(schedulerTimer);
     clearInterval(dispatcherTimer);
+    clearInterval(obligationTimer);
     if (backupTimer) clearInterval(backupTimer);
     retention.stop();
     monitorLoop.stop();

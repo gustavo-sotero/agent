@@ -130,7 +130,8 @@ The server starts the scheduler tick (30s), job dispatcher loop, daily retention
 
 - Logs are one JSON object per line (`time`, `level`, `service`, `msg`, request fields); configured secret canaries are replaced with `[REDACTED]`.
 - `GET /health` is liveness/readiness (`status`, `db`, `migrations`); it returns 503 when the DB or migration state is unhealthy.
-- `GET /metrics` renders Prometheus text: HTTP/sync/jobs/scheduler/model/backup/retention counters, plus gauges for queue depth, oldest queued age, DB/WAL size, last backup/restore timestamp and last job timestamp. No user content or secret labels.
+- `GET /metrics` requires authentication: either a configured static `METRICS_TOKEN` (header `x-metrics-token` or Bearer) or a valid device bearer token; unauthenticated scrapes get 401. Public endpoints (`/v1/webhooks/:id` receive, `/v1/mail/inbound`, `/v1/oauth/callback`, `/v1/library/content/:token`) are IP rate limited; `X-Forwarded-For`/`X-Real-IP` are trusted only when the peer is in `TRUSTED_PROXY` (comma-separated IP/CIDR list, default loopback) so spoofed headers from direct clients are ignored.
+- `agent-host` runs in a separate compose service with its own `agent-host-data` volume (never the server `agent-data` DB/keys), no `env_file`, read-only root, tmpfs `/tmp`, dropped capabilities and `no-new-privileges`. Scripts still run in per-job workspaces with env allowlist/memory flags; full OS-level filesystem isolation (seccomp/bubblewrap/per-job container) is a deployment decision documented in the Dockerfile.
 - `GET /v1/status` (authenticated) is app-facing: server version, queue counts, last job summary, DB/migrations health, backup/restore timestamps and mail/browser/index placeholders.
 - Audit and usage records are persisted in `audit` and `usage`, redacted on log output.
 - `agent-host` has no `ports:` mapping in `docker-compose.yml`; only `agent-server` carries Traefik `websecure` labels. Healthchecks poll `/health` inside each container.
@@ -162,7 +163,8 @@ The server starts the scheduler tick (30s), job dispatcher loop, daily retention
 
 - The internal host supports `kind:"browser"` jobs via `src/host/workers/browser.ts`: system Chromium headless is spawned with `Bun.spawn`, driven over native CDP (loopback-only remote debugging, no public port, one page context, limits 120s / 1 GB / 1 context), with output confined to the job workspace `output/` directory. Every navigation is checked by the SSRF guard (`src/security/ssrf.ts`: only http(s), ports 80/443 unless explicitly allowed, no userinfo, private/loopback/link-local/metadata/multicast IPv4+IPv6, DNS resolution checks and redirect revalidation). No Playwright or other npm dependency is used.
 - The Docker image installs Chromium as a system binary (`CHROMIUM_BIN=/usr/bin/chromium`). Verify inside the image or host with `chromium --version` (or set `CHROMIUM_BIN` to your binary); if Chromium is unavailable browser jobs fail clearly with `chromium_unavailable` while all other workers keep working.
-- Migrations now include `003_policy.sql` through `010_vault_fill.sql`; all are additive and checksummed as before.
+- Sensitive at-rest fields are encrypted with AES-256-GCM AAD-bound crypto helpers (migration `012_sensitive_encryption.sql`): mail message/draft bodies, inbound raw/preview/large body files, subscription amounts/currency/price history, and meeting summaries/extractions (suggestions/transcripts were already ciphertext). Retention purges associated files/blobs/derivatives (job and room workspaces, mail attachments/inbound files, watch snapshots, meeting media per `retention_days`, guardian derivatives) and delete/forget paths remove sync/handoff/notification derivatives while preserving deleted tombstones.
+- Migrations now include `003_policy.sql` through `012_sensitive_encryption.sql`; all are additive and checksummed as before.
 
 ## Rev 2 capabilities (F8-F12)
 

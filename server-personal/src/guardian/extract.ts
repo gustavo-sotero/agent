@@ -195,9 +195,11 @@ export function extractReceiptRegex(textInput: string, sourceLabel = "", now: Da
 
 async function sourceText(db: Database, config: Config, userId: string, source: { kind: string; id: string }): Promise<{ text: string; label: string } | null> {
   if (source.kind === "mail") {
-    const row = db.query("SELECT subject, body_text FROM mail_messages WHERE id = ? AND user_id = ?").get(source.id, userId) as any;
+    const row = db.query("SELECT * FROM mail_messages WHERE id = ? AND user_id = ?").get(source.id, userId) as any;
     if (!row) return null;
-    return { text: `${row.subject ?? ""}\n\n${row.body_text ?? ""}`, label: row.subject ?? "" };
+    const { messageView } = await import("../mail/messages");
+    const body = messageView(row, config).body ?? "";
+    return { text: `${row.subject ?? ""}\n\n${body}`, label: row.subject ?? "" };
   }
   if (source.kind === "library") {
     const item = db.query("SELECT title, id FROM library_items WHERE id = ? AND user_id = ?").get(source.id, userId) as any;

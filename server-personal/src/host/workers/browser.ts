@@ -25,6 +25,8 @@ export interface BrowserEngine {
   text(selector?: string): Promise<string>;
   screenshot(name?: string): Promise<string | Uint8Array>;
   evaluate?(script: string): Promise<unknown>;
+  applyProfile?(profile: unknown): Promise<void> | void;
+  exportProfile?(): Promise<unknown> | unknown;
   close(): Promise<void>;
 }
 
@@ -58,20 +60,59 @@ function deadlineError(): Error {
   return err;
 }
 
-async function withDeadline<T>(promise: Promise<T>, deadline: number, label: string): Promise<T> {
+async function withDeadline<T>(
+  promise: Promise<T>,
+  deadline: number,
+  label: string,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (signal?.aborted) throw new Error("cancelled");
   const remaining = deadline - Date.now();
   if (remaining <= 0) throw new BrowserTimeoutError(label);
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let onAbort: (() => void) | null = null;
   try {
     return await Promise.race([
       promise,
       new Promise<T>((_, reject) => {
         timer = setTimeout(() => reject(new BrowserTimeoutError(label)), remaining);
+        if (signal) {
+          onAbort = () => reject(new Error("cancelled"));
+          signal.addEventListener("abort", onAbort, { once: true });
+        }
       }),
     ]);
   } finally {
     if (timer) clearTimeout(timer);
+    if (signal && onAbort) signal.removeEventListener("abort", onAbort);
   }
+}
+
+/**
+ * Request-level URL guard for the real browser (CDP Fetch interception). Blocks
+ * file:/data:/blob:/downloads, private/metadata targets and DNS answers to private space.
+ */
+export async function assertBrowserRequestAllowed(
+  rawUrl: string,
+  opts: { lookup?: SsrfOptions["lookup"]; allowLoopback?: boolean; allowPorts?: number[] } = {},
+): Promise<URL> {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw new SsrfError("invalid_url", "URL is invalid");
+  }
+  if (!["http:", "https:"].includes(url.protocol)) {
+    throw new SsrfError("invalid_scheme", `Blocked URL scheme ${url.protocol.replace(":", "")}`);
+  }
+  if (/^\/(downloads|download)\b/i.test(url.pathname) && url.protocol === "file:") {
+    throw new SsrfError("download_blocked", "Downloads are blocked in browser jobs");
+  }
+  return assertSafeHttpUrl(url, {
+    lookup: opts.lookup,
+    allowLoopback: opts.allowLoopback,
+    allowPorts: opts.allowPorts,
+  });
 }
 
 function validateSelector(value: unknown, label: string): string {
@@ -99,6 +140,7 @@ export interface RunBrowserActionsOptions {
   allowLoopback?: boolean;
   allowPorts?: number[];
   nowMs?: () => number;
+  signal?: AbortSignal;
 }
 
 export interface BrowserRunOutputs {
@@ -123,6 +165,7 @@ export async function runBrowserActions(opts: RunBrowserActionsOptions): Promise
   let screenshotIndex = 0;
 
   const runOne = async (action: BrowserAction, depth: number): Promise<void> => {
+    if (opts.signal?.aborted) throw new Error("cancelled");
     if (!action || typeof action !== "object" || Array.isArray(action)) {
       throw new Error("invalid_action: action must be an object");
     }
@@ -139,12 +182,12 @@ export async function runBrowserActions(opts: RunBrowserActionsOptions): Promise
           allowLoopback: opts.allowLoopback,
           allowPorts: opts.allowPorts,
         });
-        await withDeadline(opts.engine.goto(safeUrl.toString()), deadline, "goto");
+        await withDeadline(opts.engine.goto(safeUrl.toString()), deadline, "goto", opts.signal);
         return;
       }
       case "click": {
         const selector = validateSelector(action.selector, "click");
-        await withDeadline(opts.engine.click(selector), deadline, "click");
+        await withDeadline(opts.engine.click(selector), deadline, "click", opts.signal);
         return;
       }
       case "type": {
@@ -152,7 +195,7 @@ export async function runBrowserActions(opts: RunBrowserActionsOptions): Promise
         if (typeof action.text !== "string" || action.text.length > TEXT_MAX) {
           throw new Error(`invalid_action: type text must be a string up to ${TEXT_MAX} chars`);
         }
-        await withDeadline(opts.engine.type(selector, action.text), deadline, "type");
+        await withDeadline(opts.engine.type(selector, action.text), deadline, "type", opts.signal);
         return;
       }
       case "waitFor": {
@@ -170,19 +213,20 @@ export async function runBrowserActions(opts: RunBrowserActionsOptions): Promise
           }),
           deadline,
           "waitFor",
+          opts.signal,
         );
         return;
       }
       case "text": {
         if (action.selector !== undefined) validateSelector(action.selector, "text");
-        const value = await withDeadline(opts.engine.text(action.selector), deadline, "text");
+        const value = await withDeadline(opts.engine.text(action.selector), deadline, "text", opts.signal);
         const text = String(value ?? "").slice(0, 512 * 1024);
         texts.push(text);
         return;
       }
       case "screenshot": {
         const name = validateScreenshotName(action.name, screenshotIndex++);
-        const data = await withDeadline(opts.engine.screenshot(name), deadline, "screenshot");
+        const data = await withDeadline(opts.engine.screenshot(name), deadline, "screenshot", opts.signal);
         const target = resolveConfined(opts.outputDir, name);
         const buffer = typeof data === "string" ? Buffer.from(data, "base64") : Buffer.from(data);
         if (buffer.byteLength > MAX_BROWSER_OUTPUT_BYTES) throw new Error("output_too_large: screenshot exceeds 10 MB");
@@ -192,7 +236,7 @@ export async function runBrowserActions(opts: RunBrowserActionsOptions): Promise
       }
       case "wait": {
         const ms = typeof action.ms === "number" && Number.isFinite(action.ms) ? Math.max(0, Math.min(30_000, Math.trunc(action.ms))) : 0;
-        if (ms > 0) await withDeadline(Bun.sleep(ms), deadline, "wait");
+        if (ms > 0) await withDeadline(Bun.sleep(ms), deadline, "wait", opts.signal);
         return;
       }
       case "script": {
@@ -200,7 +244,7 @@ export async function runBrowserActions(opts: RunBrowserActionsOptions): Promise
           throw new Error("invalid_action: script must be a non-empty string up to 64KiB");
         }
         if (!opts.engine.evaluate) throw new Error("unsupported_action: script evaluation is not supported by this engine");
-        const value = await withDeadline(opts.engine.evaluate(action.script), deadline, "script");
+        const value = await withDeadline(opts.engine.evaluate(action.script), deadline, "script", opts.signal);
         const text = typeof value === "string" ? value : JSON.stringify(value ?? null);
         if (text !== null) texts.push(text.slice(0, 512 * 1024));
         return;
@@ -268,6 +312,9 @@ export async function runBrowserWorker(ctx: BrowserWorkerContext): Promise<Worke
         createChromiumEngine({
           workspace: engineCtx.workspace,
           timeoutMs: engineCtx.timeoutMs,
+          memoryMb: engineCtx.limits.memoryMb,
+          lookup: ctx.lookup,
+          allowLoopback: ctx.allowLoopback,
         }));
     const rawEngine = await factory({ workspace: ctx.workspace, outputDir, limits: ctx.limits, timeoutMs });
     engine = rawEngine;
@@ -279,22 +326,34 @@ export async function runBrowserWorker(ctx: BrowserWorkerContext): Promise<Worke
       text: (selector) => rawEngine.text(selector),
       screenshot: (name) => rawEngine.screenshot(name),
       evaluate: rawEngine.evaluate ? (script) => rawEngine.evaluate!(script) : undefined,
+      applyProfile: rawEngine.applyProfile ? (profile) => rawEngine.applyProfile!(profile) : undefined,
+      exportProfile: rawEngine.exportProfile ? () => rawEngine.exportProfile!() : undefined,
       close: closeEngine,
     };
     if (ctx.signal?.aborted) {
       await closeEngine();
       return { state: "cancelled", error: "cancelled" };
     }
-    const outputs = await runBrowserActions({
-      actions: rawActions as BrowserAction[],
-      engine: actionEngine,
-      workspace: ctx.workspace,
-      outputDir,
-      timeoutMs,
-      lookup: ctx.lookup,
-      allowLoopback: ctx.allowLoopback,
-      nowMs: ctx.nowMs,
-    });
+    const onAbort = () => {
+      void closeEngine();
+    };
+    ctx.signal?.addEventListener("abort", onAbort, { once: true });
+    let outputs: BrowserRunOutputs;
+    try {
+      outputs = await runBrowserActions({
+        actions: rawActions as BrowserAction[],
+        engine: actionEngine,
+        workspace: ctx.workspace,
+        outputDir,
+        timeoutMs,
+        lookup: ctx.lookup,
+        allowLoopback: ctx.allowLoopback,
+        nowMs: ctx.nowMs,
+        signal: ctx.signal,
+      });
+    } finally {
+      ctx.signal?.removeEventListener("abort", onAbort);
+    }
     const durationMs = ctx.nowMs() - started;
     return {
       state: "done",
@@ -464,6 +523,11 @@ export interface ChromiumEngineOptions {
   workspace: string;
   timeoutMs: number;
   chromiumBin?: string;
+  memoryMb?: number;
+  incognito?: boolean;
+  lookup?: SsrfOptions["lookup"];
+  allowLoopback?: boolean;
+  allowPorts?: number[];
 }
 
 /**
@@ -474,6 +538,7 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
   const profileDir = join(opts.workspace, ".chromium-profile");
   mkdirSync(profileDir, { recursive: true });
   const bin = opts.chromiumBin ?? process.env.CHROMIUM_BIN?.trim() ?? "chromium";
+  const oldSpaceMb = Math.max(32, Math.trunc(opts.memoryMb ?? 1024) - 64);
   const args = [
     "--headless=new",
     "--no-sandbox",
@@ -481,11 +546,15 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
     "--disable-dev-shm-usage",
     "--disable-extensions",
     "--disable-background-networking",
+    "--disable-sync",
+    "--disable-default-apps",
+    "--disable-component-update",
     "--remote-debugging-address=127.0.0.1",
     "--remote-debugging-port=0",
     `--user-data-dir=${profileDir}`,
     "--window-size=1280,800",
-    "--js-flags=--max-old-space-size=768",
+    `--js-flags=--max-old-space-size=${oldSpaceMb}`,
+    ...(opts.incognito ? ["--incognito"] : []),
     "about:blank",
   ];
   const spawnOpts: any = {
@@ -552,6 +621,41 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
     const cdp = new CdpConnection(ws);
     await cdp.send("Page.enable");
     await cdp.send("Runtime.enable");
+    try {
+      await cdp.send("Network.enable");
+    } catch {
+      // Network domain is optional for older targets
+    }
+    // Block downloads; browser jobs may only read/screenshot pages (vault-only downloads).
+    try {
+      await cdp.send("Page.setDownloadBehavior", { behavior: "deny" });
+    } catch {
+      // older/newer CDP targets may expose Browser.setDownloadBehavior instead
+    }
+    // Request-level SSRF guard: every navigation/subresource/redirect goes through
+    // assertBrowserRequestAllowed (blocks file:/data:/private/metadata/rebinding).
+    await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
+    cdp.on("Fetch.requestPaused", (params: any) => {
+      void (async () => {
+        const requestId = params?.requestId;
+        const requestUrl = typeof params?.request?.url === "string" ? params.request.url : "";
+        try {
+          if (!requestId) return;
+          await assertBrowserRequestAllowed(requestUrl, {
+            lookup: opts.lookup,
+            allowLoopback: opts.allowLoopback,
+            allowPorts: opts.allowPorts,
+          });
+          await cdp.send("Fetch.continueRequest", { requestId });
+        } catch {
+          try {
+            if (requestId) await cdp.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
+          } catch {
+            // request may have been closed already
+          }
+        }
+      })();
+    });
     let closed = false;
 
     const evaluate = async (expression: string): Promise<any> => {
@@ -618,6 +722,60 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
         return String(res.data ?? "");
       },
       evaluate: async (script: string) => evaluate(script),
+      async applyProfile(profile: any) {
+        if (!profile || typeof profile !== "object") return;
+        const cookies = Array.isArray(profile.cookies) ? profile.cookies.slice(0, 500) : [];
+        for (const c of cookies) {
+          if (!c || typeof c !== "object" || typeof c.name !== "string" || typeof c.value !== "string") continue;
+          try {
+            await cdp.send("Network.setCookie", {
+              name: c.name,
+              value: c.value,
+              domain: typeof c.domain === "string" ? c.domain : undefined,
+              url: typeof c.url === "string" ? c.url : undefined,
+              path: typeof c.path === "string" ? c.path : "/",
+              secure: Boolean(c.secure),
+              httpOnly: Boolean(c.httpOnly),
+              sameSite: typeof c.sameSite === "string" ? c.sameSite : undefined,
+            });
+          } catch {
+            // skip invalid cookie
+          }
+        }
+        if (profile.storage && typeof profile.storage === "object") {
+          const entries = Object.entries(profile.storage).slice(0, 200);
+          if (entries.length > 0) {
+            try {
+              const json = JSON.stringify(Object.fromEntries(entries));
+              await evaluate(
+                `(() => { const data = ${json}; for (const [k, v] of Object.entries(data)) { try { localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v)); } catch {} } })()`,
+              );
+            } catch {
+              // storage application is best effort
+            }
+          }
+        }
+      },
+      async exportProfile() {
+        let cookies: any[] = [];
+        try {
+          const res = await cdp.send("Network.getAllCookies");
+          cookies = Array.isArray(res.cookies) ? res.cookies.slice(0, 500) : [];
+        } catch {
+          cookies = [];
+        }
+        let storage: Record<string, unknown> = {};
+        try {
+          const raw = await evaluate("JSON.stringify(Object.fromEntries(Object.entries(localStorage)))");
+          if (typeof raw === "string" && raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) storage = parsed;
+          }
+        } catch {
+          storage = {};
+        }
+        return { cookies, storage };
+      },
       async close() {
         if (closed) return;
         closed = true;

@@ -24,12 +24,19 @@ export interface LibraryRouteDeps {
   transcribeAdapter?: any;
   fetchImpl?: typeof fetch;
   embeddingEngine?: string;
+  dispatcher?: () => any;
 }
 
 export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {}): void {
   router.post("/v1/library/items", async (ctx) => {
     const auth = authenticate(ctx);
     const contentType = (ctx.req.headers.get("content-type") ?? "").toLowerCase();
+    const declared = Number(ctx.req.headers.get("content-length") ?? "");
+    if (Number.isFinite(declared) && declared > LIBRARY_MAX_BYTES + 1024 * 1024) {
+      throw new HttpError(413, "file_too_large", "File exceeds the 500 MB limit");
+    }
+    const wantsAsync = ctx.url.searchParams.get("async") === "1" || ctx.url.searchParams.get("async") === "true";
+    let heavy = false;
     let input: any = {};
     if (contentType.startsWith("multipart/form-data")) {
       let form: FormData;
@@ -47,6 +54,7 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
       const file = entry as File;
       if (file.size > LIBRARY_MAX_BYTES) throw new HttpError(413, "file_too_large", "File exceeds the 500 MB limit");
       const data = new Uint8Array(await file.arrayBuffer());
+      heavy = data.byteLength > 1024 * 1024;
       input = {
         title: String(form.get("title") ?? form.get("name") ?? file.name ?? "Upload"),
         origin: form.get("origin") ?? "upload",
@@ -60,6 +68,9 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
         throw new HttpError(422, "validation_error", "Request body must be a JSON object");
       }
       input = { ...body };
+      if (body.async === true || body.async === "1") heavy = true;
+      if (typeof body.content === "string" && body.content.length > 1024 * 1024) heavy = true;
+      if (typeof body.contentBase64 === "string" && body.contentBase64.length > 1024 * 1024) heavy = true;
       if (body.fileId && !body.data) {
         input.fileId = body.fileId;
       } else if (typeof body.contentBase64 === "string") {
@@ -68,6 +79,7 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
         input.data = Buffer.from(body.content, "utf8");
       }
     }
+    const asyncMode = wantsAsync || heavy;
     const { item, existing } = await createLibraryItem(ctx.db, ctx.config, auth.userId, input, {
       now: new Date(),
       metrics: ctx.metrics,
@@ -75,8 +87,24 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
       transcribeAdapter: deps.transcribeAdapter,
       fetchImpl: deps.fetchImpl,
       embeddingEngine: deps.embeddingEngine,
-      process: true,
+      process: !asyncMode,
     });
+    if (asyncMode && !existing) {
+      const { enqueueJob } = await import("../jobs/queue");
+      const enqueued = enqueueJob(ctx.db, {
+        userId: auth.userId,
+        kind: "index",
+        idempotencyKey: `library:${item.id}`,
+        payload: { libraryItemId: item.id },
+        now: new Date(),
+        metrics: ctx.metrics,
+      });
+      const dispatcher = deps.dispatcher?.();
+      if (!enqueued.existing && dispatcher) {
+        void dispatcher.dispatchJob(enqueued.job.id).catch(() => undefined);
+      }
+      return jsonResponse({ item, existing, deduped: existing, queued: true, jobId: enqueued.job.id, job: enqueued.job }, 202);
+    }
     return jsonResponse({ item, existing, deduped: existing }, existing ? 200 : 201);
   });
 

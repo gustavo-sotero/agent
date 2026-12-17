@@ -25,6 +25,7 @@ import {
 import { deleteRoutine, getRoutine, listRoutines, upsertRoutine } from "../src/scheduler/routines";
 import { createScheduler, tick } from "../src/scheduler/scheduler";
 import { createServer } from "../src/server/main";
+import { putPolicy } from "../src/policy/store";
 
 const SECRET = "host-internal-secret-0123456789abcdef";
 const silentLogger = createLogger({ sink: () => {}, level: "error", canaries: [SECRET] });
@@ -46,6 +47,7 @@ function makeEnv() {
     SERVER_MODEL_DAILY_LIMIT: "50",
     AUTO_REVIEW_DAILY_LIMIT: "100",
   });
+  putPolicy(db, "u1", { version: 1, rules: [{ id: "allow-all", scope: "global", decision: "allow" }] });
   return { dir, dbPath, db, cfg, metrics: new Metrics() };
 }
 
@@ -558,6 +560,11 @@ test("routine HTTP API upserts, lists, emits sync change and deletes", async () 
     });
     const user = (await reg.json()) as any;
     const auth = { authorization: `Bearer ${user.token}`, "content-type": "application/json" };
+    await fetch(`${app.url}/v1/policies`, {
+      method: "PUT",
+      headers: auth,
+      body: JSON.stringify({ version: 1, rules: [{ id: "allow-all", scope: "global", decision: "allow" }] }),
+    });
     const created = await fetch(`${app.url}/v1/routines`, {
       method: "POST",
       headers: auth,

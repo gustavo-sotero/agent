@@ -62,6 +62,8 @@ export interface Config {
   }>;
   cardIssuerPartner?: string;
   meetingRetentionDays: number;
+  trustedProxies: string[];
+  metricsToken?: string;
   redactValues: string[];
 }
 
@@ -91,14 +93,28 @@ function parseBool(value: string | undefined, name: string): boolean {
   throw new Error(`${name} must be a boolean (0/1/true/false)`);
 }
 
+function looksLikePlaceholder(value: string): boolean {
+  const v = value.trim().toLowerCase();
+  if (/(change[-_ ]?me|placeholder|example|replace[-_ ]?me|changeme)/.test(v)) return true;
+  if (/^(.)\1{7,}$/.test(v.replace(/[-_ ]/g, ""))) return true;
+  return false;
+}
+
 function requireSecretValue(value: string | undefined, name: string, minLen = 32): string {
   if (!value || value.trim().length < minLen) {
     throw new Error(`${name} is required and must be at least ${minLen} characters`);
   }
+  if (looksLikePlaceholder(value)) {
+    throw new Error(`${name} looks like a placeholder; supply a real random secret`);
+  }
   return value.trim();
 }
 
-function parseHttpUrl(value: string | undefined, name: string): string | undefined {
+function isLoopbackHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]";
+}
+
+function parseHttpUrl(value: string | undefined, name: string, allowHttpLoopback = true): string | undefined {
   if (!value || value.trim() === "") return undefined;
   const trimmed = value.trim().replace(/\/+$/, "");
   let parsed: URL;
@@ -109,6 +125,9 @@ function parseHttpUrl(value: string | undefined, name: string): string | undefin
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new Error(`${name} must start with http:// or https://`);
+  }
+  if (parsed.protocol === "http:" && !(allowHttpLoopback && isLoopbackHost(parsed.hostname))) {
+    throw new Error(`${name} must use https:// (plain http is only allowed on loopback)`);
   }
   return trimmed;
 }
@@ -139,6 +158,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (env.SIGNUP_TOKEN !== undefined && env.SIGNUP_TOKEN.trim() !== "") {
     signupToken = env.SIGNUP_TOKEN.trim();
     if (signupToken.length < 8) throw new Error("SIGNUP_TOKEN must be at least 8 characters");
+    if (looksLikePlaceholder(signupToken)) throw new Error("SIGNUP_TOKEN looks like a placeholder; supply a real random secret");
   }
 
   const hostInternalSecret = requireSecretValue(env.HOST_INTERNAL_SECRET, "HOST_INTERNAL_SECRET", 32);
@@ -325,6 +345,17 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     env.MEETING_RETENTION_DAYS && env.MEETING_RETENTION_DAYS.trim() !== ""
       ? positiveInt(env.MEETING_RETENTION_DAYS, "MEETING_RETENTION_DAYS")
       : 30;
+  const trustedProxies = (env.TRUSTED_PROXY ?? env.TRUSTED_PROXIES ?? "127.0.0.1,::1,::ffff:127.0.0.1")
+    .split(",")
+    .map((v) => v.trim())
+    .filter((v) => v.length > 0);
+  let metricsToken: string | undefined;
+  if (env.METRICS_TOKEN && env.METRICS_TOKEN.trim() !== "") {
+    metricsToken = env.METRICS_TOKEN.trim();
+    if (metricsToken.length < 16) throw new Error("METRICS_TOKEN must be at least 16 characters");
+    if (looksLikePlaceholder(metricsToken)) throw new Error("METRICS_TOKEN looks like a placeholder; supply a real random secret");
+    redactValues.push(metricsToken);
+  }
 
   let backupEncryptionKey: string | undefined;
   let backupEncryptionKeyFile: string | undefined;
@@ -393,6 +424,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     oauthProviders,
     cardIssuerPartner,
     meetingRetentionDays,
+    trustedProxies,
+    metricsToken,
     redactValues,
   };
 }

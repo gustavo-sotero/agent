@@ -231,6 +231,25 @@ test("sentinel semantic relevance/noise, relevant change fires gated with mandat
     expect(qRun.fired).toBe(0);
     expect((t.app.db.query("SELECT COUNT(*) AS n FROM sync_changes WHERE user_id = ? AND entity = 'notification'").get(owner.userId) as any).n).toBe(1);
 
+    // a deferred item fires on a later run once quiet hours are over (no new evidence needed)
+    const quiet2 = await api(t.app, "POST", "/v1/watch-topics", owner.token, {
+      name: "QuietLater",
+      objective: "security vulnerability",
+      sources: [{ url: "https://example.test/q2" }],
+      schedule: "60",
+      filters: { threshold: 0.3 },
+      quietHours: { start: "09:00", end: "17:00", timezone: "UTC" },
+    });
+    pages["https://example.test/q2"] = "security vulnerability quiet later test";
+    const q2Id = quiet2.json.topic.id;
+    const q2First = await qScheduler.runTopic(q2Id, new Date("2026-12-17T12:00:00Z"));
+    expect(q2First.deferred).toBe(1);
+    expect(q2First.fired).toBe(0);
+    const q2Later = await qScheduler.runTopic(q2Id, new Date("2026-12-17T20:00:00Z"));
+    expect(q2Later.fired).toBe(1);
+    expect(q2Later.deferred).toBe(0);
+    expect((t.app.db.query("SELECT COUNT(*) AS n FROM sync_changes WHERE user_id = ? AND entity = 'notification'").get(owner.userId) as any).n).toBe(2);
+
     // budget exhausted blocks model/fire
     const budgetTopic = await api(t.app, "POST", "/v1/watch-topics", owner.token, {
       name: "Budget",

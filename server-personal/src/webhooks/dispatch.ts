@@ -8,7 +8,7 @@ import { resolveConfined } from "../security/paths";
 import { enqueueJob } from "../jobs/queue";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
-import { gateEffect, type GateDeps } from "../policy/gate";
+import { gateEffect, requireGrant, type GateDeps } from "../policy/gate";
 import { redactAction } from "../policy/approvals";
 import { matchesFilter } from "./filters";
 import type { WebhookRow } from "./store";
@@ -49,6 +49,8 @@ export interface AcceptedDeliveryResult {
   decision?: "allow" | "ask" | "deny";
   approvalRequired?: boolean;
   approvalId?: string;
+  url?: string;
+  actionHash?: string;
   jobId?: string;
   existing?: boolean;
   truncated?: boolean;
@@ -64,6 +66,7 @@ export interface AcceptDeliveryOptions {
   enqueue?: boolean;
   dispatch?: (jobId: string) => void | Promise<void>;
   notifier?: ChangeNotifier;
+  grantId?: string;
 }
 
 export async function acceptWebhookDelivery(
@@ -129,6 +132,7 @@ export async function acceptWebhookDelivery(
     payload: large ? undefined : redactAction(payload, canaries),
   };
 
+  const grantId = typeof opts.grantId === "string" && opts.grantId.trim() ? opts.grantId.trim() : undefined;
   const gate = await gateEffect(
     db,
     config,
@@ -139,7 +143,7 @@ export async function acceptWebhookDelivery(
       actionData,
       scope: "job",
       target: webhook.id,
-      context: { externalOutput: false, context: actionData },
+      context: { externalOutput: false, context: actionData, grantId },
       now,
       metrics,
     },
@@ -173,7 +177,27 @@ export async function acceptWebhookDelivery(
       decision: "ask",
       approvalRequired: true,
       approvalId: gate.approvalId,
+      url: gate.url,
+      actionHash: gate.actionHash,
     };
+  }
+  if (grantId) {
+    const consumed = requireGrant(db, {
+      grantId,
+      actionHash: gate.actionHash ?? "",
+      userId: webhook.user_id,
+      now,
+      metrics,
+    });
+    if (!consumed.ok) {
+      Audit.record(
+        db,
+        { userId: webhook.user_id, event: "webhook.denied", target: webhook.id, meta: { reason: `grant_${consumed.reason ?? "invalid"}` } },
+        now,
+      );
+      metrics?.inc("webhook_deliveries_total", { outcome: "denied" });
+      return { accepted: true, dispatched: false, decision: "deny", approvalRequired: false };
+    }
   }
 
   // Accepted payload is untrusted external data; never handed to the model as raw instruction.

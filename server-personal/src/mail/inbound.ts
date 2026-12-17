@@ -1,10 +1,11 @@
 import type { Database } from "bun:sqlite";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHmac } from "node:crypto";
 import type { Config } from "../shared/config";
 import { constantTimeEqual, sha256Hex } from "../shared/ids";
 import { resolveConfined } from "../security/paths";
+import { cryptoSecretFor, decryptString, encryptString } from "../security/crypto";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 
@@ -148,15 +149,56 @@ export interface StoreInboundResult {
   bodyFile: string | null;
 }
 
-function storeLargeMailBody(dataDir: string, userId: string, messageId: string, body: string): { relPath: string; absPath: string } {
+function storeLargeMailBody(dataDir: string, userId: string, messageId: string, body: string, config: Config): { relPath: string; absPath: string } {
   const userKey = /^[A-Za-z0-9_-]{1,128}$/.test(userId) ? userId : sha256Hex(userId).slice(0, 32);
   const key = sha256Hex(messageId).slice(0, 32);
   const relDir = join("files", userKey, `mail-${key}`);
   mkdirSync(resolveConfined(dataDir, relDir), { recursive: true });
   const relPath = join(relDir, "body.txt").split("\\").join("/");
   const absPath = resolveConfined(dataDir, relPath);
-  writeFileSync(absPath, body, { encoding: "utf8", mode: 0o600 });
+  const cipher = encryptString(body, cryptoSecretFor(config, "mail-inbound-body"), "mail-inbound-body");
+  writeFileSync(absPath, cipher, { encoding: "utf8", mode: 0o600 });
   return { relPath, absPath };
+}
+
+export function decryptInboundPreview(row: any, config: Config): string {
+  if (row?.body_preview_ciphertext) {
+    try {
+      return decryptString(row.body_preview_ciphertext, cryptoSecretFor(config, "mail-inbound-preview"), "mail-inbound-preview");
+    } catch {
+      return "";
+    }
+  }
+  return String(row?.body_preview ?? "");
+}
+
+export function decryptInboundRaw(row: any, config: Config): any {
+  if (row?.raw_ciphertext) {
+    try {
+      return JSON.parse(decryptString(row.raw_ciphertext, cryptoSecretFor(config, "mail-inbound-raw"), "mail-inbound-raw"));
+    } catch {
+      return null;
+    }
+  }
+  try {
+    return JSON.parse(row?.raw_json ?? "{}");
+  } catch {
+    return null;
+  }
+}
+
+export function decryptInboundBodyFile(dataDir: string, relPath: string, config: Config): string | null {
+  try {
+    const abs = resolveConfined(dataDir, relPath);
+    if (!existsSync(abs)) return null;
+    const raw = readFileSync(abs, "utf8");
+    if (raw.startsWith("v1:")) {
+      return decryptString(raw, cryptoSecretFor(config, "mail-inbound-body"), "mail-inbound-body");
+    }
+    return raw;
+  } catch {
+    return null;
+  }
 }
 
 export function resolveInboundUser(db: Database, raw: unknown): string {
@@ -183,14 +225,14 @@ export function storeInboundMail(
   const normalized = normalizeInboundMail(raw, now);
   const userId = opts.userId ?? resolveInboundUser(db, raw);
   const existing = db
-    .query("SELECT id, body_preview, body_file, body_chars FROM mail_inbound_messages WHERE user_id = ? AND message_id = ?")
-    .get(userId, normalized.messageId) as { id: number; body_preview: string; body_file: string | null; body_chars: number } | null;
+    .query("SELECT * FROM mail_inbound_messages WHERE user_id = ? AND message_id = ?")
+    .get(userId, normalized.messageId) as any | null;
   if (existing) {
     return {
       duplicate: true,
       id: existing.id,
       normalized,
-      preview: existing.body_preview,
+      preview: decryptInboundPreview(existing, config),
       truncated: Boolean(existing.body_file),
       bodyFile: existing.body_file,
     };
@@ -199,7 +241,7 @@ export function storeInboundMail(
   let bodyFile: string | null = null;
   let preview: string;
   if (truncated) {
-    const saved = storeLargeMailBody(config.dataDir, userId, normalized.messageId, normalized.text);
+    const saved = storeLargeMailBody(config.dataDir, userId, normalized.messageId, normalized.text, config);
     bodyFile = saved.relPath;
     preview = normalized.text.slice(0, MAIL_PREVIEW_CHARS);
   } else {
@@ -214,11 +256,13 @@ export function storeInboundMail(
     text: truncated ? undefined : normalized.text,
     raw: undefined,
   });
+  const rawCipher = encryptString(rawJson, cryptoSecretFor(config, "mail-inbound-raw"), "mail-inbound-raw");
+  const previewCipher = encryptString(preview, cryptoSecretFor(config, "mail-inbound-preview"), "mail-inbound-preview");
   const res = db
     .query(
-      `INSERT INTO mail_inbound_messages (user_id, message_id, from_addr, to_addr, subject, body_preview, body_file,
-         body_chars, raw_json, untrusted, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+      `INSERT INTO mail_inbound_messages (user_id, message_id, from_addr, to_addr, subject, body_preview, body_preview_ciphertext, body_file,
+         body_chars, raw_json, raw_ciphertext, untrusted, created_at)
+       VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, '{}', ?, 1, ?)`,
     )
     .run(
       userId,
@@ -226,10 +270,10 @@ export function storeInboundMail(
       normalized.from,
       normalized.to,
       normalized.subject,
-      preview,
+      previewCipher,
       bodyFile,
       normalized.text.length,
-      rawJson,
+      rawCipher,
       now.toISOString(),
     );
   Audit.record(

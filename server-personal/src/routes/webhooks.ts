@@ -135,7 +135,8 @@ export function registerWebhookRoutes(router: Router, getDispatcher?: () => Disp
     }
 
     const receipt = recordReceipt(ctx.db, webhook.id, deliveryId, "received", new Date());
-    if (receipt.duplicate) {
+    const continuationGrant = ctx.req.headers.get("x-agent-grant-id")?.trim() || "";
+    if (receipt.duplicate && !(receipt.status === "pending_approval" && continuationGrant)) {
       ctx.metrics.inc("webhook_duplicates_total");
       Audit.record(
         ctx.db,
@@ -156,6 +157,7 @@ export function registerWebhookRoutes(router: Router, getDispatcher?: () => Disp
       metrics: ctx.metrics,
       rawBody,
       deliveryId,
+      grantId: ctx.req.headers.get("x-agent-grant-id") ?? undefined,
     });
     let status = "dispatched";
     if (result.filtered) status = "filtered";

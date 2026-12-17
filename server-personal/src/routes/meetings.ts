@@ -28,7 +28,7 @@ export interface MeetingRouteDeps {
 export function registerMeetingRoutes(router: Router, deps: MeetingRouteDeps = {}): void {
   router.get("/v1/meetings", (ctx) => {
     const auth = authenticate(ctx);
-    return jsonResponse({ meetings: listMeetings(ctx.db, auth.userId) });
+    return jsonResponse({ meetings: listMeetings(ctx.db, auth.userId, ctx.config) });
   });
 
   router.post("/v1/meetings", async (ctx) => {

@@ -1,8 +1,6 @@
 import type { RequestContext } from "../shared/http";
 import { pullOnce, type PullParams, type PullResult } from "./pull";
 
-const POLL_INTERVAL_MS = 50;
-
 /**
  * Fetches changes after `since`. When `wait > 0` and nothing is pending, waits for a
  * new change (woken by the in-process notifier on push, with a short Bun.sleep-style
@@ -18,9 +16,9 @@ export async function longPollPull(ctx: RequestContext, params: PullParams): Pro
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
     if (ctx.req.signal?.aborted) break;
-    const step = Math.min(remaining, POLL_INTERVAL_MS);
-    if (ctx.notifier) await ctx.notifier.wait(userId, params.entity, step);
-    else await Bun.sleep(step);
+    // Wait until a change notification or the deadline, never a 50ms busy poll.
+    if (ctx.notifier) await ctx.notifier.wait(userId, params.entity, remaining);
+    else await Bun.sleep(remaining);
     if (ctx.req.signal?.aborted) break;
     const next = pullOnce(ctx.db, userId, params);
     if (next.changes.length > 0) return next;

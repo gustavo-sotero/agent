@@ -79,10 +79,15 @@ test("POST /v1/mail/inbound: disabled without secret, HMAC/window validation, de
     const row = t.app.db.query("SELECT * FROM mail_inbound_messages").get() as any;
     expect(row.user_id).toBe(owner.userId);
     expect(row.untrusted).toBe(1);
-    expect(row.body_preview).toBe("Canary body");
-    expect(row.body_file).toBeNull();
-    expect(JSON.parse(row.raw_json).untrusted).toBe(true);
-    expect(JSON.parse(row.raw_json).trust).toBe("external_data");
+    expect(row.body_preview).toBeNull();
+    expect(row.raw_json).toBe("{}");
+    expect(row.body_preview_ciphertext).toBeTruthy();
+    expect(row.raw_ciphertext).toBeTruthy();
+    expect(row.raw_ciphertext).not.toContain("Canary body");
+    const { decryptInboundPreview, decryptInboundRaw } = await import("../src/mail/inbound");
+    expect(decryptInboundPreview(row, t.cfg)).toBe("Canary body");
+    expect(decryptInboundRaw(row, t.cfg).untrusted).toBe(true);
+    expect(decryptInboundRaw(row, t.cfg).trust).toBe("external_data");
     const events = Audit.list(t.app.db, owner.userId).map((e) => e.event);
     expect(events).toContain("mail.inbound_received");
     expect(Audit.list(t.app.db).map((e) => e.event)).toContain("mail.inbound_rejected");
@@ -110,10 +115,14 @@ test("POST /v1/mail/inbound: disabled without secret, HMAC/window validation, de
     expect(large.json.message.preview.length).toBeLessThanOrEqual(500);
     const largeRow = t.app.db.query("SELECT * FROM mail_inbound_messages WHERE message_id = 'm-large'").get() as any;
     expect(largeRow.body_chars).toBe(70_000);
-    expect(largeRow.raw_json.length).toBeLessThan(5_000);
+    expect(largeRow.raw_json).toBe("{}");
+    expect(largeRow.raw_ciphertext).toBeTruthy();
+    expect(largeRow.body_preview_ciphertext).toBeTruthy();
     const filePath = join(t.dir, largeRow.body_file);
     expect(existsSync(filePath)).toBe(true);
-    expect(readFileSync(filePath, "utf8")).toBe(largeText);
+    expect(readFileSync(filePath, "utf8")).not.toContain(largeText);
+    const { decryptInboundBodyFile } = await import("../src/mail/inbound");
+    expect(decryptInboundBodyFile(t.dir, largeRow.body_file, t.cfg)).toBe(largeText);
   } finally {
     await t.stop();
   }

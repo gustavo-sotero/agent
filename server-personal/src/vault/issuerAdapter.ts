@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { Config } from "../shared/config";
-import { newId, sha256Hex } from "../shared/ids";
+import { constantTimeEqual, newId, sha256Hex } from "../shared/ids";
+import { withTransaction } from "../db/Db";
 
 export class PartnerNotConfiguredError extends Error {
   code = "partner_not_configured";
@@ -17,6 +18,7 @@ export interface IssuerAuthorizationInput {
   amountCents: number;
   currency: string;
   paymentToken?: string | null;
+  expectedActionHash?: string;
   now?: Date;
 }
 
@@ -86,6 +88,9 @@ export class PartnerIssuerAdapter implements IssuerAdapter {
     if (now.getTime() > Date.parse(approval.expires_at)) {
       throw Object.assign(new Error("approval_expired"), { code: "approval_expired" });
     }
+    if (input.expectedActionHash && !constantTimeEqual(String(approval.action_hash ?? ""), input.expectedActionHash)) {
+      throw Object.assign(new Error("action_hash_mismatch"), { code: "action_hash_mismatch" });
+    }
     if (this.merchant && input.merchant.trim().toLowerCase() !== this.merchant) {
       throw Object.assign(new Error("merchant_mismatch"), { code: "merchant_mismatch" });
     }
@@ -99,20 +104,25 @@ export class PartnerIssuerAdapter implements IssuerAdapter {
       throw Object.assign(new Error("payment_token_required"), { code: "payment_token_required" });
     }
     const tokenHash = sha256Hex(`issuer:${this.partner}:${input.paymentToken.trim()}`);
-    try {
-      db.query("INSERT INTO vault_issuer_consumed (user_id, token_hash, created_at) VALUES (?, ?, ?)").run(
-        input.userId,
-        tokenHash,
-        now.toISOString(),
-      );
-    } catch {
-      throw Object.assign(new Error("token_reused"), { code: "token_reused" });
-    }
-    // Consume the approval atomically (single-use).
-    const consumed = db
-      .query("UPDATE approvals SET consumed_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND state = 'approved' AND consumed_at IS NULL")
-      .run(now.toISOString(), now.toISOString(), input.approvalId, input.userId);
-    if (consumed.changes !== 1) throw Object.assign(new Error("approval_not_approved"), { code: "approval_not_approved" });
+    // Token consumption and approval consumption are atomic: a failed approval update
+    // rolls back the token insert, and vice versa.
+    withTransaction(db, () => {
+      try {
+        db.query("INSERT INTO vault_issuer_consumed (user_id, token_hash, created_at) VALUES (?, ?, ?)").run(
+          input.userId,
+          tokenHash,
+          now.toISOString(),
+        );
+      } catch {
+        throw Object.assign(new Error("token_reused"), { code: "token_reused" });
+      }
+      const consumed = db
+        .query(
+          "UPDATE approvals SET consumed_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND state = 'approved' AND consumed_at IS NULL AND action_hash = ?",
+        )
+        .run(now.toISOString(), now.toISOString(), input.approvalId, input.userId, String(approval.action_hash ?? ""));
+      if (consumed.changes !== 1) throw Object.assign(new Error("approval_not_approved"), { code: "approval_not_approved" });
+    });
     return { ok: true, authorizationId: newId("pay"), partner: this.partner, status: "authorized" };
   }
 }

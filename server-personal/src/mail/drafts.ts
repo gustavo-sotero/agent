@@ -8,6 +8,21 @@ import { isValidMailAddress } from "./transport/outbound";
 import { getMailIdentity } from "./identities";
 import { normalizeAddress } from "./owners";
 import { getMessageRowByMessageId, parseJsonArray, parseJsonAny } from "./messages";
+import { cryptoSecretFor, decryptString, encryptString } from "../security/crypto";
+
+export const MAIL_DRAFT_CIPHER_PURPOSE = "mail-draft";
+
+export function draftBody(row: any, config?: Config): string {
+  if (row?.body_ciphertext) {
+    if (!config) return "";
+    try {
+      return decryptString(row.body_ciphertext, cryptoSecretFor(config, MAIL_DRAFT_CIPHER_PURPOSE), MAIL_DRAFT_CIPHER_PURPOSE);
+    } catch {
+      return "";
+    }
+  }
+  return String(row?.body_text ?? "");
+}
 
 export const ASSISTANT_DISCLOSURE_LINE = "This message was sent with the help of an AI assistant.";
 
@@ -27,7 +42,7 @@ export interface MailDraftView {
   updatedAt: string;
 }
 
-export function draftView(row: any): MailDraftView {
+export function draftView(row: any, config?: Config): MailDraftView {
   return {
     id: row.id,
     threadId: row.thread_id ?? null,
@@ -36,7 +51,7 @@ export function draftView(row: any): MailDraftView {
     cc: parseJsonArray(row.cc_json),
     bcc: parseJsonArray(row.bcc_json),
     subject: row.subject ?? "",
-    body: row.body_text ?? "",
+    body: draftBody(row, config),
     assistantDisclosure: Boolean(row.assistant_disclosure),
     state: row.state,
     sentMessageId: row.sent_message_id ?? null,
@@ -122,7 +137,7 @@ export function createMailDraft(
         : null;
   if (idempotencyKey) {
     const existing = db.query("SELECT * FROM mail_drafts WHERE user_id = ? AND idempotency_key = ?").get(userId, idempotencyKey) as any;
-    if (existing) return { draft: draftView(existing), duplicate: true };
+    if (existing) return { draft: draftView(existing, config), duplicate: true };
   }
   const identity = getMailIdentity(db, userId, config);
   const selfAddress = identity.address ?? config.mailEgressFrom ?? null;
@@ -172,10 +187,11 @@ export function createMailDraft(
   const inReplyTo = parent?.message_id ?? (inReplyToRaw ? stripBrackets(String(inReplyToRaw)) : null);
   const id = newId("drf");
   const ts = now.toISOString();
+  const bodyCipher = encryptString(bodyRaw, cryptoSecretFor(config, MAIL_DRAFT_CIPHER_PURPOSE), MAIL_DRAFT_CIPHER_PURPOSE);
   db.query(
-    `INSERT INTO mail_drafts (id, user_id, thread_id, in_reply_to, to_json, cc_json, bcc_json, subject, body_text,
+    `INSERT INTO mail_drafts (id, user_id, thread_id, in_reply_to, to_json, cc_json, bcc_json, subject, body_text, body_ciphertext,
        assistant_disclosure, idempotency_key, state, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, 'draft', ?, ?)`,
   ).run(
     id,
     userId,
@@ -185,7 +201,7 @@ export function createMailDraft(
     JSON.stringify(cc),
     JSON.stringify(bcc),
     subject,
-    bodyRaw,
+    bodyCipher,
     assistantDisclosure ? 1 : 0,
     idempotencyKey,
     ts,
@@ -197,22 +213,24 @@ export function createMailDraft(
     now,
   );
   opts.metrics?.inc("mail_drafts_created_total");
-  return { draft: draftView(db.query("SELECT * FROM mail_drafts WHERE id = ?").get(id)), duplicate: false };
+  return { draft: draftView(db.query("SELECT * FROM mail_drafts WHERE id = ?").get(id), config), duplicate: false };
 }
 
 export function getMailDraftRow(db: Database, userId: string, id: string): any | null {
   return (db.query("SELECT * FROM mail_drafts WHERE id = ? AND user_id = ?").get(id, userId) as any) ?? null;
 }
 
-export function listMailDrafts(db: Database, userId: string): MailDraftView[] {
-  return (db.query("SELECT * FROM mail_drafts WHERE user_id = ? ORDER BY created_at DESC, id DESC").all(userId) as any[]).map(draftView);
+export function listMailDrafts(db: Database, userId: string, config?: Config): MailDraftView[] {
+  return (db.query("SELECT * FROM mail_drafts WHERE user_id = ? ORDER BY created_at DESC, id DESC").all(userId) as any[]).map((row) =>
+    draftView(row, config),
+  );
 }
 
-export function cancelMailDraft(db: Database, userId: string, id: string, now: Date = new Date()): MailDraftView {
+export function cancelMailDraft(db: Database, userId: string, id: string, now: Date = new Date(), config?: Config): MailDraftView {
   const row = getMailDraftRow(db, userId, id);
   if (!row) throw new HttpError(404, "mail_draft_not_found", "Draft not found");
   if (row.state !== "draft") throw new HttpError(409, "mail_draft_not_draft", `Draft is already ${row.state}`);
   db.query("DELETE FROM mail_drafts WHERE id = ? AND user_id = ?").run(id, userId);
   Audit.record(db, { userId, event: "mail.draft_cancelled", target: id, meta: {} }, now);
-  return draftView(row);
+  return draftView(row, config);
 }

@@ -7,6 +7,7 @@ import { collectTopic, type CollectOptions } from "./collect";
 import { fireSentinelEvidence, type FireOptions } from "./fire";
 import { computeNextRun, mapTopic } from "./topics";
 import { listEvidence } from "./evidence";
+import { isPaused } from "../policy/killswitch";
 
 export interface WatchRuntimeOptions {
   db: Database;
@@ -24,6 +25,7 @@ export interface WatchRuntimeOptions {
   model?: FireOptions["model"];
   sendEmail?: FireOptions["sendEmail"];
   wakeCostCents?: number;
+  grantId?: string;
 }
 
 export interface WatchTopicRunResult {
@@ -54,6 +56,9 @@ export class WatchScheduler {
     const topic = mapTopic(row);
     if (!topic.enabled) return { topicId, name: topic.name, status: "skipped", reason: "disabled" };
     if (topic.paused) return { topicId, name: topic.name, status: "skipped", reason: "paused" };
+    if (isPaused(db, row.user_id, { routineId: topicId, agentId: topicId }).paused) {
+      return { topicId, name: topic.name, status: "skipped", reason: "killswitch_paused" };
+    }
     const day = now.toISOString().slice(0, 10);
     let runsToday = topic.runsToday;
     if (row.runs_day !== day) runsToday = 0;
@@ -89,9 +94,8 @@ export class WatchScheduler {
     }
     let fired = 0;
     let deferred = 0;
-    for (const evId of collected.evidenceIds) {
-      const evRow = db.query("SELECT * FROM watch_evidence WHERE id = ?").get(evId) as any;
-      if (!evRow || evRow.fired) continue;
+    const processed = new Set<string>();
+    const fireEvidence = async (evId: string) => {
       const res = await fireSentinelEvidence(db, this.opts.config, row.user_id, topicId, evId, {
         now,
         metrics: this.opts.metrics,
@@ -100,9 +104,48 @@ export class WatchScheduler {
         model: this.opts.model,
         sendEmail: this.opts.sendEmail,
         wakeCostCents: this.opts.wakeCostCents,
+        grantId: this.opts.grantId,
       });
       if (res.fired) fired += 1;
       else if (res.deferred) deferred += 1;
+      return res;
+    };
+    for (const evId of collected.evidenceIds) {
+      processed.add(evId);
+      const evRow = db.query("SELECT * FROM watch_evidence WHERE id = ?").get(evId) as any;
+      if (!evRow || evRow.fired) continue;
+      await fireEvidence(evId);
+    }
+    // Quiet hours can defer an evidence item until after collection; retry only that deferred item.
+    const deferredRow = db.query("SELECT state_json FROM watch_topics WHERE id = ? AND user_id = ?").get(topicId, row.user_id) as
+      | { state_json?: string | null }
+      | null;
+    let stateObj: Record<string, any> = {};
+    try {
+      stateObj = JSON.parse(deferredRow?.state_json ?? "{}");
+    } catch {
+      stateObj = {};
+    }
+    const deferredId = typeof stateObj.deferredEvidenceId === "string" ? stateObj.deferredEvidenceId : null;
+    if (deferredId && !processed.has(deferredId)) {
+      const evRow = db
+        .query("SELECT * FROM watch_evidence WHERE id = ? AND topic_id = ? AND user_id = ?")
+        .get(deferredId, topicId, row.user_id) as any;
+      let clearDeferred = false;
+      if (evRow && !evRow.fired) {
+        const res = await fireEvidence(deferredId);
+        if (res.fired || !res.deferred) clearDeferred = true;
+      } else if (evRow?.fired) {
+        clearDeferred = true;
+      }
+      if (clearDeferred) {
+        db.query("UPDATE watch_topics SET state_json = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(
+          JSON.stringify({ ...stateObj, deferredEvidenceId: null, deferredAt: null }),
+          now.toISOString(),
+          topicId,
+          row.user_id,
+        );
+      }
     }
     const status = collected.status === "error" ? "error" : collected.status === "partial" ? "ok" : "ok";
     db.query(

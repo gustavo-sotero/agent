@@ -24,9 +24,14 @@ function cleanup(nowMs: number = Date.now()): void {
 export function putEphemeralPayload(grantId: string, userId: string, payload: Buffer | Uint8Array | string): number {
   cleanup();
   const buf = typeof payload === "string" ? Buffer.from(payload, "utf8") : Buffer.from(payload);
-  const copy = Buffer.from(buf);
-  ephemeral.set(grantId, { userId, payload: copy, createdAtMs: Date.now() });
-  return copy.byteLength;
+  try {
+    const copy = Buffer.from(buf);
+    ephemeral.set(grantId, { userId, payload: copy, createdAtMs: Date.now() });
+    return copy.byteLength;
+  } finally {
+    // Zero the transient copy so the secret is not left in a second heap buffer.
+    buf.fill(0);
+  }
 }
 
 export function takeEphemeralPayload(grantId: string, userId: string): Buffer | null {

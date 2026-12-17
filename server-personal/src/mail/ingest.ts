@@ -73,7 +73,7 @@ export async function ingestInboundMail(
         ownerOnly: Boolean(thread.owner_only),
         messageCount: Number(thread.message_count ?? 0),
       },
-      message: messageView(existing),
+      message: messageView(existing, config),
       ownerOnly: Boolean(existing.owner_flag),
     };
   }
@@ -178,6 +178,7 @@ export async function ingestInboundMail(
     ownerFlag: ownerOnly,
     sentAt: normalized.receivedAt,
     now,
+    config,
   });
   const updatedThread = touchThread(db, userId, threadId, { ownerOnly, lastMessageAt: now.toISOString() }, now);
   recordThreadSync(db, userId, updatedThread, now, false);
@@ -208,7 +209,7 @@ export async function ingestInboundMail(
       ownerOnly: updatedThread.ownerOnly,
       messageCount: updatedThread.messageCount,
     },
-    message: messageView(row),
+    message: messageView(row, config),
     ownerOnly,
   };
 }

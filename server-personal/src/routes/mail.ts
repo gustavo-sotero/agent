@@ -33,7 +33,7 @@ export function registerMailRoutes(router: Router, deps: MailRouteDeps = {}): vo
 
   router.get("/v1/mail/threads/:id", (ctx) => {
     const auth = authenticate(ctx);
-    const thread = getMailThread(ctx.db, auth.userId, ctx.params.id);
+    const thread = getMailThread(ctx.db, auth.userId, ctx.params.id, ctx.config);
     if (!thread) throw new HttpError(404, "mail_thread_not_found", "Mail thread not found");
     return jsonResponse({ thread });
   });
@@ -47,7 +47,7 @@ export function registerMailRoutes(router: Router, deps: MailRouteDeps = {}): vo
 
   router.get("/v1/mail/drafts", (ctx) => {
     const auth = authenticate(ctx);
-    return jsonResponse({ drafts: listMailDrafts(ctx.db, auth.userId) });
+    return jsonResponse({ drafts: listMailDrafts(ctx.db, auth.userId, ctx.config) });
   });
 
   router.post("/v1/mail/drafts", async (ctx) => {
@@ -63,13 +63,13 @@ export function registerMailRoutes(router: Router, deps: MailRouteDeps = {}): vo
 
   router.delete("/v1/mail/drafts/:id", (ctx) => {
     const auth = authenticate(ctx);
-    const draft = cancelMailDraft(ctx.db, auth.userId, ctx.params.id, new Date());
+    const draft = cancelMailDraft(ctx.db, auth.userId, ctx.params.id, new Date(), ctx.config);
     return jsonResponse({ ok: true, draft });
   });
 
   router.post("/v1/mail/drafts/:id/cancel", (ctx) => {
     const auth = authenticate(ctx);
-    const draft = cancelMailDraft(ctx.db, auth.userId, ctx.params.id, new Date());
+    const draft = cancelMailDraft(ctx.db, auth.userId, ctx.params.id, new Date(), ctx.config);
     return jsonResponse({ ok: true, draft });
   });
 

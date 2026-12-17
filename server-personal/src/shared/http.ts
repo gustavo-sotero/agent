@@ -147,19 +147,43 @@ export class Router {
   }
 }
 
-export function clientIp(req: Request): string {
-  const xff = req.headers.get("x-forwarded-for");
-  if (xff) {
-    const first = xff.split(",")[0]?.trim();
-    if (first) return first;
+function proxyMatches(peer: string, entry: string): boolean {
+  const p = peer.replace(/^::ffff:/, "").trim().toLowerCase();
+  const e = entry.trim().toLowerCase();
+  if (!e) return false;
+  if (e === "loopback") return p === "127.0.0.1" || p === "::1";
+  if (e.includes("/")) {
+    // Basic IPv4 CIDR match for trusted proxy ranges.
+    const [base, bitsRaw] = e.split("/");
+    const bits = Number(bitsRaw);
+    const pParts = p.split(".").map(Number);
+    const bParts = base.split(".").map(Number);
+    if (bits >= 0 && bits <= 32 && pParts.length === 4 && bParts.length === 4 && [...pParts, ...bParts].every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) {
+      const pInt = ((pParts[0] << 24) | (pParts[1] << 16) | (pParts[2] << 8) | pParts[3]) >>> 0;
+      const bInt = ((bParts[0] << 24) | (bParts[1] << 16) | (bParts[2] << 8) | bParts[3]) >>> 0;
+      const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+      return (pInt & mask) === (bInt & mask);
+    }
+    return false;
   }
-  const real = req.headers.get("x-real-ip")?.trim();
-  if (real) return real;
-  try {
-    const addr = (req as any).server?.requestIP?.(req);
-    if (addr?.address) return addr.address;
-  } catch {
-    // ignore
+  return p === e.replace(/^::ffff:/, "");
+}
+
+export function clientIp(
+  req: Request,
+  opts: { peer?: string; trustedProxies?: string[] } = {},
+): string {
+  const peer = opts.peer?.trim() || undefined;
+  const trusted = opts.trustedProxies ?? [];
+  const fromTrustedProxy = Boolean(peer && trusted.some((entry) => proxyMatches(peer, entry)));
+  if (fromTrustedProxy) {
+    const xff = req.headers.get("x-forwarded-for");
+    if (xff) {
+      const first = xff.split(",")[0]?.trim();
+      if (first) return first;
+    }
+    const real = req.headers.get("x-real-ip")?.trim();
+    if (real) return real;
   }
-  return "local";
+  return peer || "local";
 }

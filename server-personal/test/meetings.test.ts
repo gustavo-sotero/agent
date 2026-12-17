@@ -145,6 +145,14 @@ test("meeting notes require consent; transcribe/redact before model; suggestions
     expect(rejected.json.error.code).toBe("consent_required");
     expect((await api(t.app, "GET", `/v1/meetings/${id}`, owner.token)).json.meeting.consentAt).toBeNull();
 
+    // consent=true still requires an explicit consent_at timestamp
+    const noConsentAt = new FormData();
+    noConsentAt.set("file", new Blob(["some text notes"], { type: "text/plain" }), "notes.txt");
+    noConsentAt.set("consent", "true");
+    const missingConsentAt = await api(t.app, "POST", `/v1/meetings/${id}/notes`, owner.token, noConsentAt);
+    expect(missingConsentAt.status).toBe(422);
+    expect(missingConsentAt.json.error.code).toBe("validation_error");
+
     // with consent=true and consent_at stored -> runs job
     const consentAt = "2026-12-16T10:00:00.000Z";
     const form = new FormData();

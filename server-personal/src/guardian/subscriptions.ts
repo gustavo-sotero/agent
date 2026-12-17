@@ -30,6 +30,20 @@ function decryptField(config: Config, value: string | null): string {
   }
 }
 
+function decryptNumber(config: Config, value: string | null, fallback: number): number {
+  if (!value) return fallback;
+  try {
+    const n = Number(decryptString(value, cryptoSecretFor(config, "guardian-financial"), "guardian-financial"));
+    return Number.isFinite(n) ? n : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function encryptField(config: Config, value: string): string {
+  return encryptString(value, cryptoSecretFor(config, "guardian-financial"), "guardian-financial");
+}
+
 function parseHistory(text: string | null): { at: string; amountCents: number; currency: string }[] {
   if (!text) return [];
   try {
@@ -40,17 +54,29 @@ function parseHistory(text: string | null): { at: string; amountCents: number; c
   }
 }
 
+function historyForRow(config: Config, row: any): { at: string; amountCents: number; currency: string }[] {
+  if (row.price_history_ciphertext) {
+    try {
+      const parsed = JSON.parse(decryptString(row.price_history_ciphertext, cryptoSecretFor(config, "guardian-financial"), "guardian-financial"));
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return parseHistory(row.price_history_json);
+}
+
 export function subscriptionView(config: Config, row: any): SubscriptionView {
   return {
     id: row.id,
     merchant: decryptField(config, row.merchant_ciphertext),
     name: decryptField(config, row.name_ciphertext),
-    amountCents: Number(row.amount_cents ?? 0),
-    currency: row.currency,
+    amountCents: row.amount_ciphertext ? decryptNumber(config, row.amount_ciphertext, 0) : Number(row.amount_cents ?? 0),
+    currency: row.currency_ciphertext ? decryptField(config, row.currency_ciphertext) || "USD" : row.currency,
     billingCycle: row.billing_cycle,
     renewalAt: row.renewal_at ?? null,
     status: row.status,
-    priceHistory: parseHistory(row.price_history_json),
+    priceHistory: historyForRow(config, row),
     receiptId: row.receipt_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -112,26 +138,28 @@ export function createOrUpdateSubscription(
   }
 
   if (existing) {
-    const history = parseHistory(existing.price_history_json);
-    const prevAmount = Number(existing.amount_cents ?? 0);
+    const history = historyForRow(config, existing);
+    const prevAmount = existing.amount_ciphertext ? decryptNumber(config, existing.amount_ciphertext, 0) : Number(existing.amount_cents ?? 0);
+    const prevCurrency = existing.currency_ciphertext ? decryptField(config, existing.currency_ciphertext) || "USD" : existing.currency;
     const newMerchant = merchant || decryptField(config, existing.merchant_ciphertext);
     const newName = typeof input.name === "string" && input.name.trim() ? input.name.trim().slice(0, 128) : decryptField(config, existing.name_ciphertext) || newMerchant;
-    if (amountCents !== prevAmount || currency !== existing.currency) {
+    if (amountCents !== prevAmount || currency !== prevCurrency) {
       history.push({ at: ts, amountCents, currency });
     }
     db.query(
-      `UPDATE subscriptions SET merchant_ciphertext = ?, name_ciphertext = ?, amount_cents = ?, currency = ?, billing_cycle = ?,
-         renewal_at = ?, status = ?, price_history_json = ?, receipt_id = COALESCE(?, receipt_id), updated_at = ?
+      `UPDATE subscriptions SET merchant_ciphertext = ?, name_ciphertext = ?, amount_cents = 0, currency = 'USD', amount_ciphertext = ?,
+         currency_ciphertext = ?, billing_cycle = ?, renewal_at = ?, status = ?, price_history_json = '[]', price_history_ciphertext = ?,
+         receipt_id = COALESCE(?, receipt_id), updated_at = ?
        WHERE id = ? AND user_id = ?`,
     ).run(
-      encryptString(newMerchant, secret, "guardian-financial"),
-      encryptString(newName, secret, "guardian-financial"),
-      amountCents,
-      currency,
+      encryptField(config, newMerchant),
+      encryptField(config, newName),
+      encryptField(config, String(amountCents)),
+      encryptField(config, currency),
       billingCycle,
       renewalAt ?? existing.renewal_at ?? null,
       status,
-      JSON.stringify(history),
+      encryptField(config, JSON.stringify(history)),
       input.receiptId ?? null,
       ts,
       existing.id,
@@ -146,21 +174,21 @@ export function createOrUpdateSubscription(
   const id = newId("sub");
   const history = [{ at: ts, amountCents, currency }];
   db.query(
-    `INSERT INTO subscriptions (id, user_id, receipt_id, merchant_ciphertext, name_ciphertext, amount_cents, currency, billing_cycle,
-       renewal_at, status, price_history_json, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO subscriptions (id, user_id, receipt_id, merchant_ciphertext, name_ciphertext, amount_cents, currency,
+       amount_ciphertext, currency_ciphertext, billing_cycle, renewal_at, status, price_history_json, price_history_ciphertext, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 0, 'USD', ?, ?, ?, ?, ?, '[]', ?, ?, ?)`,
   ).run(
     id,
     userId,
     input.receiptId ?? null,
-    encryptString(merchant, secret, "guardian-financial"),
-    encryptString(typeof input.name === "string" && input.name.trim() ? input.name.trim().slice(0, 128) : merchant, secret, "guardian-financial"),
-    amountCents,
-    currency,
+    encryptField(config, merchant),
+    encryptField(config, typeof input.name === "string" && input.name.trim() ? input.name.trim().slice(0, 128) : merchant),
+    encryptField(config, String(amountCents)),
+    encryptField(config, currency),
     billingCycle,
     renewalAt ?? null,
     status,
-    JSON.stringify(history),
+    encryptField(config, JSON.stringify(history)),
     ts,
     ts,
   );

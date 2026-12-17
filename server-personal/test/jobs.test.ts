@@ -25,6 +25,7 @@ import { InternalClient } from "../src/jobs/internalClient";
 import { signInternalRequest } from "../src/security/hmac";
 import { createServer } from "../src/server/main";
 import { createLogger } from "../src/shared/log";
+import { putPolicy } from "../src/policy/store";
 
 const SECRET = "host-internal-secret-0123456789abcdef";
 const silentLogger = createLogger({ sink: () => {}, level: "error", canaries: [SECRET] });
@@ -40,6 +41,7 @@ function makeEnv(extraEnv: Record<string, string> = {}) {
     "$argon2id$fake",
     new Date().toISOString(),
   );
+  putPolicy(db, "u1", { version: 1, rules: [{ id: "allow-all", scope: "global", decision: "allow" }] });
   const cfg = loadConfig({
     DATA_DIR: dir,
     HOST_INTERNAL_SECRET: SECRET,
@@ -436,6 +438,11 @@ test("job HTTP routes enqueue idempotently, list, inspect and cancel", async () 
     });
     const user = (await reg.json()) as any;
     const auth = { authorization: `Bearer ${user.token}`, "content-type": "application/json" };
+    await fetch(`${app.url}/v1/policies`, {
+      method: "PUT",
+      headers: auth,
+      body: JSON.stringify({ version: 1, rules: [{ id: "allow-all", scope: "global", decision: "allow" }] }),
+    });
 
     const unauth = await fetch(`${app.url}/v1/jobs`);
     expect(unauth.status).toBe(401);

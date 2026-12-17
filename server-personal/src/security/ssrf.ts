@@ -81,28 +81,88 @@ function isIpv6(host: string): boolean {
   return host.includes(":");
 }
 
+function parseIpv6(host: string): Uint8Array | null {
+  let h = host.toLowerCase().split("%")[0];
+  if (!h.includes(":")) return null;
+  let tailV4: number[] | null = null;
+  if (h.includes(".")) {
+    const idx = h.lastIndexOf(":");
+    if (idx < 0) return null;
+    tailV4 = parseIpv4(h.slice(idx + 1));
+    if (!tailV4) return null;
+    h = h.slice(0, idx) + ":" + ((tailV4[0] << 8) | tailV4[1]).toString(16) + ":" + ((tailV4[2] << 8) | tailV4[3]).toString(16);
+  }
+  const halves = h.split("::");
+  if (halves.length > 2) return null;
+  const parseGroups = (part: string): number[] | null => {
+    if (part === "") return [];
+    const groups = part.split(":");
+    const out: number[] = [];
+    for (const g of groups) {
+      if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
+      out.push(parseInt(g, 16));
+    }
+    return out;
+  };
+  const left = parseGroups(halves[0]);
+  if (!left) return null;
+  let groups: number[];
+  if (halves.length === 2) {
+    const right = parseGroups(halves[1]);
+    if (!right) return null;
+    if (left.length + right.length >= 8) return null;
+    groups = [...left, ...new Array(8 - left.length - right.length).fill(0), ...right];
+  } else {
+    if (left.length !== 8) return null;
+    groups = left;
+  }
+  const bytes = new Uint8Array(16);
+  for (let i = 0; i < 8; i++) {
+    bytes[i * 2] = (groups[i] >> 8) & 0xff;
+    bytes[i * 2 + 1] = groups[i] & 0xff;
+  }
+  return bytes;
+}
+
+function embeddedV4Private(bytes: Uint8Array, offset: number): boolean {
+  return isPrivateIpv4(`${bytes[offset]}.${bytes[offset + 1]}.${bytes[offset + 2]}.${bytes[offset + 3]}`);
+}
+
 function isLoopbackIpv6(host: string): boolean {
-  const h = host.toLowerCase();
-  return h === "::1" || h === "0:0:0:0:0:0:0:1";
+  const b = parseIpv6(host);
+  if (!b) return false;
+  for (let i = 0; i < 15; i++) if (b[i] !== 0) return false;
+  return b[15] === 1;
 }
 
 function isPrivateIpv6(host: string): boolean {
-  const h = host.toLowerCase();
-  if (h === "::" || h === "::1") return true;
-  // IPv4-mapped address, dotted or hex form.
-  const mappedDotted = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(h);
-  if (mappedDotted) return isPrivateIpv4(mappedDotted[1]);
-  const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
-  if (mappedHex) {
-    const hi = parseInt(mappedHex[1], 16);
-    const lo = parseInt(mappedHex[2], 16);
-    return isPrivateIpv4(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
-  }
-  if (h.startsWith("64:ff9b:")) return true; // NAT64
-  if (h.startsWith("2001:db8:")) return true; // documentation
-  if (h.startsWith("fe8") || h.startsWith("fe9") || h.startsWith("fea") || h.startsWith("feb")) return true; // link-local fe80::/10
-  if (h.startsWith("fc") || h.startsWith("fd")) return true; // unique local fc00::/7
-  if (h.startsWith("ff")) return true; // multicast
+  const b = parseIpv6(host);
+  if (!b) return true; // fail closed on malformed IPv6 literals
+  const zeroPrefix = (n: number) => {
+    for (let i = 0; i < n; i++) if (b[i] !== 0) return false;
+    return true;
+  };
+  // ::/128 unspecified and ::1 loopback
+  if (zeroPrefix(15) && (b[15] === 0 || b[15] === 1)) return true;
+  // IPv4-mapped ::ffff:0:0/96 (dotted or hex canonical form)
+  if (zeroPrefix(10) && b[10] === 0xff && b[11] === 0xff) return embeddedV4Private(b, 12);
+  // IPv4-compatible ::/96 (deprecated, includes ::7f00:1)
+  if (zeroPrefix(12)) return true;
+  // NAT64 64:ff9b::/96
+  if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b) return true;
+  // 6to4 2002::/16 with embedded IPv4 bytes[2..5]
+  if (b[0] === 0x20 && b[1] === 0x02) return embeddedV4Private(b, 2);
+  // Teredo 2001:0000::/32
+  if (b[0] === 0x20 && b[1] === 0x01 && b[2] === 0x00 && b[3] === 0x00) return true;
+  // Documentation 2001:db8::/32
+  if (b[0] === 0x20 && b[1] === 0x01 && b[2] === 0x0d && b[3] === 0xb8) return true;
+  // Link-local fe80::/10 and site-local fec0::/10 (deprecated)
+  if (b[0] === 0xfe && (b[1] & 0xc0) === 0x80) return true;
+  if (b[0] === 0xfe && (b[1] & 0xc0) === 0xc0) return true;
+  // Unique local fc00::/7
+  if ((b[0] & 0xfe) === 0xfc) return true;
+  // Multicast ff00::/8
+  if (b[0] === 0xff) return true;
   return false;
 }
 

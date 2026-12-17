@@ -20,6 +20,7 @@ import {
   ASSISTANT_DISCLOSURE_LINE,
   cancelMailDraft,
   createMailDraft,
+  draftBody,
   draftView,
   getMailDraftRow,
   normalizeRecipients,
@@ -106,7 +107,7 @@ export async function sendMail(
         return {
           ok: true,
           duplicate: true,
-          message: messageView(sent),
+          message: messageView(sent, config),
           thread: {
             id: threadRow.id,
             subject: threadRow.subject,
@@ -140,7 +141,7 @@ export async function sendMail(
           return {
             ok: true,
             duplicate: true,
-            message: messageView(sent),
+            message: messageView(sent, config),
             thread: {
               id: threadRow.id,
               subject: threadRow.subject,
@@ -169,7 +170,7 @@ export async function sendMail(
   const subject = String(draftRow.subject ?? "");
   if (to.length === 0) throw new HttpError(422, "validation_error", "At least one recipient is required");
   const disclosure = Boolean(draftRow.assistant_disclosure);
-  const body = appendDisclosure(String(draftRow.body_text ?? ""), disclosure);
+  const body = appendDisclosure(draftBody(draftRow, config), disclosure);
   const from = identity.address ?? config.mailEgressFrom ?? "";
   const idempotencyKey =
     draftRow.idempotency_key ||
@@ -280,7 +281,7 @@ export async function sendMail(
   const recipients = [...new Set([...to, ...cc, ...bcc])];
   const headers: Record<string, string> = {};
   if (cc.length) headers.Cc = cc.join(", ");
-  if (bcc.length) headers.Bcc = bcc.join(", ");
+  // Bcc must not be exposed as a header to the relay/provider; recipients already include it.
   let relayResult: any;
   try {
     relayResult = await relay.send(
@@ -337,6 +338,7 @@ export async function sendMail(
     ownerFlag: true,
     sentAt: now.toISOString(),
     now,
+    config,
   });
   db.query("UPDATE mail_drafts SET state = 'sent', sent_message_id = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(
     row.id,
@@ -368,7 +370,7 @@ export async function sendMail(
   return {
     ok: true,
     duplicate: false,
-    message: messageView(row),
+    message: messageView(row, config),
     thread: {
       id: updatedThread.id,
       subject: updatedThread.subject,

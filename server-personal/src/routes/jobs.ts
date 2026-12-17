@@ -48,14 +48,22 @@ export function registerJobRoutes(router: Router, getDispatcher: () => Dispatche
     if (!idempotencyKey) throw new HttpError(422, "validation_error", "idempotencyKey is required");
     if (idempotencyKey.length > 256) throw new HttpError(422, "validation_error", "idempotencyKey is too long");
     const payload = body.payload === undefined ? {} : body.payload;
+    const grantId = typeof body.grantId === "string" && body.grantId ? body.grantId : undefined;
+    const payloadForGate: Record<string, any> =
+      payload && typeof payload === "object" && !Array.isArray(payload) ? { ...(payload as Record<string, any>) } : {};
+    delete payloadForGate.grantId;
+    delete payloadForGate._grantId;
     const maxAttempts = typeof body.maxAttempts === "number" ? body.maxAttempts : undefined;
     const gate = await gateIfPolicyExists(ctx.db, ctx.config, {
       userId: auth.userId,
       tool: "jobs",
       action: kind,
-      actionData: payload,
+      actionData: payloadForGate,
       scope: "job",
-      context: { externalOutput: false },
+      context: {
+        externalOutput: false,
+        grantId,
+      },
       metrics: ctx.metrics,
     });
     if (gate.decision !== "allow") {
@@ -67,11 +75,12 @@ export function registerJobRoutes(router: Router, getDispatcher: () => Dispatche
         202,
       );
     }
+    const storedPayload = grantId ? { ...payloadForGate, _grantId: grantId } : payloadForGate;
     const result = enqueueJob(ctx.db, {
       userId: auth.userId,
       kind,
       idempotencyKey,
-      payload,
+      payload: storedPayload,
       maxAttempts,
       now: new Date(),
       metrics: ctx.metrics,

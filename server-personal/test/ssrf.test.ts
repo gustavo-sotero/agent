@@ -30,6 +30,12 @@ test("SSRF vectors: private/loopback/link-local/metadata/multicast IPv4+IPv6, us
     "http://[ff02::1]/",
     "http://[::ffff:127.0.0.1]/",
     "http://[::ffff:169.254.169.254]/",
+    "http://[::ffff:7f00:1]/",
+    "http://[::7f00:1]/",
+    "http://[2002:7f00:1::]/",
+    "http://[2002:a9fe:a9fe::]/",
+    "http://[fec0::1]/",
+    "http://[2001::1]/",
     "http://[2001:db8::1]/",
     "http://user:pass@example.com/",
     "http://user@example.com/",
@@ -52,6 +58,9 @@ test("SSRF vectors: private/loopback/link-local/metadata/multicast IPv4+IPv6, us
   expect(assertSafeHttpUrlSync("http://example.com:8080/", { allowPorts: [8080] }).port).toBe("8080");
   expect(assertSafeHttpUrlSync("http://127.0.0.1:9999/x", { allowLoopback: true }).hostname).toBe("127.0.0.1");
   expect(() => assertSafeHttpUrlSync("http://10.0.0.1/", { allowLoopback: true })).toThrow();
+  // Public IPv6 (global unicast) and 6to4 with a public embedded IPv4 remain allowed.
+  expect(assertSafeHttpUrlSync("https://[2606:4700:4700::1111]/").hostname).toBe("[2606:4700:4700::1111]");
+  expect(assertSafeHttpUrlSync("https://[2002:0808:0808::]/").hostname).toBe("[2002:808:808::]");
 });
 
 test("SSRF DNS resolution rejects private answers, mixed answers and DNS rebinding re-checks", async () => {

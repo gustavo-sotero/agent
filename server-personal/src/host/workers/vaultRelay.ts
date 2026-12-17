@@ -31,8 +31,6 @@ export async function runVaultRelayWorker(ctx: VaultRelayContext): Promise<{ fil
   let engine: BrowserEngine | null = ctx.engine ?? null;
   let owned = false;
   try {
-    buffer = Buffer.from(payload.valueBase64, "base64");
-    if (buffer.byteLength === 0) return { filled: false, error: "missing_payload" };
     if (!engine) {
       if (!ctx.engineFactory) return { filled: false, error: "browser_unavailable" };
       engine = await ctx.engineFactory({
@@ -43,6 +41,8 @@ export async function runVaultRelayWorker(ctx: VaultRelayContext): Promise<{ fil
       });
       owned = true;
     }
+    buffer = Buffer.from(payload.valueBase64, "base64");
+    if (buffer.byteLength === 0) return { filled: false, error: "missing_payload" };
     if (payload.origin && typeof engine.goto === "function") {
       // Origin is bound by the grant server-side; navigation happens only to that origin.
       await engine.goto(payload.origin);
@@ -61,7 +61,7 @@ export async function runVaultRelayWorker(ctx: VaultRelayContext): Promise<{ fil
         // ignore
       }
     }
-    if (engine && (owned || !ctx.engine)) {
+    if (engine && owned) {
       try {
         await engine.close();
       } catch {

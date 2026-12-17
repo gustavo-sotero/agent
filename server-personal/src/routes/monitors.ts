@@ -54,7 +54,7 @@ export function registerMonitorRoutes(
 
   router.post("/v1/monitors/:id/run", async (ctx) => {
     const auth = authenticate(ctx);
-    await readJson<any>(ctx.req, 16 * 1024).catch(() => ({}));
+    const body = await readJson<any>(ctx.req, 16 * 1024).catch(() => ({}));
     const row = getMonitorRow(ctx.db, ctx.params.id);
     if (!row || row.user_id !== auth.userId) throw new HttpError(404, "monitor_not_found", "Monitor not found");
     const scheduler = new MonitorScheduler({
@@ -68,6 +68,7 @@ export function registerMonitorRoutes(
       lookup: runtime?.lookup,
       allowLoopback: runtime?.allowLoopback,
       gateDeps: runtime?.gateDeps,
+      grantId: typeof body?.grantId === "string" ? body.grantId : typeof body?.approvalId === "string" ? body.approvalId : undefined,
     });
     const result = await scheduler.runMonitor(row, new Date());
     return jsonResponse({ ok: true, result });

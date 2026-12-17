@@ -5,6 +5,26 @@ import { newId } from "../shared/ids";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { insertChange } from "../sync/changes";
+import { cryptoSecretFor, decryptString, encryptString } from "../security/crypto";
+
+export const MEETING_SUMMARY_CIPHER_PURPOSE = "meeting-summary";
+
+export function encryptMeetingJson(value: unknown, config: Config): string {
+  return encryptString(JSON.stringify(value), cryptoSecretFor(config, MEETING_SUMMARY_CIPHER_PURPOSE), MEETING_SUMMARY_CIPHER_PURPOSE);
+}
+
+export function decryptMeetingJson(row: any, kind: "summary" | "extraction", config?: Config): any | null {
+  const cipher = row?.[`${kind}_ciphertext`];
+  if (cipher) {
+    if (!config) return null;
+    try {
+      return JSON.parse(decryptString(cipher, cryptoSecretFor(config, MEETING_SUMMARY_CIPHER_PURPOSE), MEETING_SUMMARY_CIPHER_PURPOSE));
+    } catch {
+      return null;
+    }
+  }
+  return parseJson(row?.[`${kind}_json`], null);
+}
 
 export interface MeetingView {
   id: string;
@@ -47,7 +67,7 @@ function parseJson<T>(text: string | null | undefined, fallback: T): T {
   }
 }
 
-export function meetingView(row: any): MeetingView {
+export function meetingView(row: any, config?: Config): MeetingView {
   return {
     id: row.id,
     title: row.title,
@@ -59,18 +79,24 @@ export function meetingView(row: any): MeetingView {
     status: row.status,
     brief: parseJson(row.brief_json, null),
     consentAt: row.consent_at ?? null,
-    summary: parseJson(row.summary_json, null),
+    summary: decryptMeetingJson(row, "summary", config),
     transcriptStatus: row.transcript_status,
-    extraction: parseJson(row.extraction_json, null),
+    extraction: decryptMeetingJson(row, "extraction", config),
     retentionDays: Number(row.retention_days ?? 30),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
-export function recordMeetingSummarySync(db: Database, userId: string, row: any, now: Date, opts: { deleted?: boolean; suggestions?: { tasks: any[]; memories: any[]; followup?: any } } = {}): void {
+export function recordMeetingSummarySync(
+  db: Database,
+  userId: string,
+  row: any,
+  now: Date,
+  opts: { deleted?: boolean; suggestions?: { tasks: any[]; memories: any[]; followup?: any }; config?: Config } = {},
+): void {
   try {
-    const summary = parseJson<any>(row.summary_json, {});
+    const summary = decryptMeetingJson(row, "summary", opts.config) ?? {};
     const suggestions = opts.suggestions ?? {
       tasks: Array.isArray(summary?.suggestions?.tasks) ? summary.suggestions.tasks : [],
       memories: Array.isArray(summary?.suggestions?.memories) ? summary.suggestions.memories : [],
@@ -184,8 +210,8 @@ export function createMeeting(
   const row = db.query("SELECT * FROM meetings WHERE id = ?").get(id) as any;
   Audit.record(db, { userId, event: "meeting.created", target: id, meta: { attendees: attendees.length, hasCalendarEvent: Boolean(row.event_id) } }, now);
   opts.metrics?.inc("meetings_created_total");
-  recordMeetingSummarySync(db, userId, row, now);
-  return meetingView(row);
+  recordMeetingSummarySync(db, userId, row, now, { config });
+  return meetingView(row, config);
 }
 
 export function updateMeeting(
@@ -201,7 +227,7 @@ export function updateMeeting(
   if (!input || typeof input !== "object") throw new HttpError(422, "validation_error", "Request body must be a JSON object");
   assertNoMeetingBotFields(input);
   const now = opts.now ?? new Date();
-  const current = meetingView(row);
+  const current = meetingView(row, config);
   const title = input.title !== undefined ? String(input.title).trim().slice(0, 256) : current.title;
   if (!title) throw new HttpError(422, "validation_error", "title is required");
   const startsAt = input.startsAt !== undefined || input.starts_at !== undefined ? parseIsoOptional(input.startsAt ?? input.starts_at, "startsAt") : current.startsAt;
@@ -216,12 +242,14 @@ export function updateMeeting(
   ).run(title, startsAt, endsAt, eventId, JSON.stringify(attendees), location, status, now.toISOString(), id, userId);
   const fresh = db.query("SELECT * FROM meetings WHERE id = ?").get(id) as any;
   Audit.record(db, { userId, event: "meeting.updated", target: id, meta: { attendees: attendees.length } }, now);
-  recordMeetingSummarySync(db, userId, fresh, now);
-  return meetingView(fresh);
+  recordMeetingSummarySync(db, userId, fresh, now, { config });
+  return meetingView(fresh, config);
 }
 
-export function listMeetings(db: Database, userId: string): MeetingView[] {
-  return (db.query("SELECT * FROM meetings WHERE user_id = ? ORDER BY COALESCE(starts_at, created_at) DESC, id DESC").all(userId) as any[]).map(meetingView);
+export function listMeetings(db: Database, userId: string, config?: Config): MeetingView[] {
+  return (db.query("SELECT * FROM meetings WHERE user_id = ? ORDER BY COALESCE(starts_at, created_at) DESC, id DESC").all(userId) as any[]).map((row) =>
+    meetingView(row, config),
+  );
 }
 
 export function getMeetingRow(db: Database, userId: string, id: string): any | null {
@@ -231,5 +259,5 @@ export function getMeetingRow(db: Database, userId: string, id: string): any | n
 export function getMeeting(db: Database, config: Config, userId: string, id: string): MeetingView | null {
   void config;
   const row = getMeetingRow(db, userId, id);
-  return row ? meetingView(row) : null;
+  return row ? meetingView(row, config) : null;
 }

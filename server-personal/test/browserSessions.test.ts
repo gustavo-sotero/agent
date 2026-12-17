@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { api, makeTestApp, registerUser } from "./helpers/app";
+import { allowPolicy, api, makeTestApp, registerUser } from "./helpers/app";
 import { getBrowserProfile, saveBrowserProfile } from "../src/browser/profiles";
 import { runBrowserSessionJob } from "../src/browser/worker";
 import { loadFixture } from "./helpers/fixtures";
@@ -108,6 +108,7 @@ test("browser job integration reuses action contract, loads profile internally, 
   const t = makeTestApp();
   try {
     const owner = await registerUser(t.app, "browser-job@example.test");
+    await allowPolicy(t.app, owner.token);
     const created = await api(t.app, "POST", "/v1/browser/sessions", owner.token, { site: "https://example.test" });
     const sessionId = created.json.session.id;
     saveBrowserProfile(t.app.db, t.cfg, owner.userId, sessionId, { cookies: [{ name: "sid", value: "cookie-internal-never-in-job" }], storage: {} });

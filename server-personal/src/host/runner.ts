@@ -189,11 +189,29 @@ export class JobRunner {
           engineFactory: this.browserEngineFactory,
         });
       } else if (job.kind === "ocr") {
-        const res = await runOcrWorker({ payload, engine: this.ocrEngine ?? payload.engine });
-        outcome = res.ok ? { state: "done", result: { text: res.text, engine: res.engine } } : { state: "failed", error: res.error };
+        const res = await runOcrWorker({
+          payload,
+          engine: this.ocrEngine ?? payload.engine,
+          signal: controller.signal,
+          timeoutMs,
+          killTree: killProcessTree,
+          workspace,
+        });
+        if (!res.ok && res.error === "cancelled") outcome = { state: "cancelled", error: "cancelled" };
+        else if (!res.ok && res.error === "timeout") outcome = { state: "failed", error: "timeout" };
+        else outcome = res.ok ? { state: "done", result: { text: res.text, engine: res.engine } } : { state: "failed", error: res.error };
       } else if (job.kind === "transcribe") {
-        const res = await runTranscribeWorker({ payload, adapter: this.transcribeAdapter ?? payload.adapter });
-        outcome = res.ok ? { state: "done", result: { text: res.text, engine: res.engine } } : { state: "failed", error: res.error };
+        const res = await runTranscribeWorker({
+          payload,
+          adapter: this.transcribeAdapter ?? payload.adapter,
+          signal: controller.signal,
+          timeoutMs,
+          workspace,
+          killTree: killProcessTree,
+        });
+        if (!res.ok && res.error === "cancelled") outcome = { state: "cancelled", error: "cancelled" };
+        else if (!res.ok && res.error === "timeout") outcome = { state: "failed", error: "timeout" };
+        else outcome = res.ok ? { state: "done", result: { text: res.text, engine: res.engine } } : { state: "failed", error: res.error };
       } else if (job.kind === "index") {
         const texts = Array.isArray(payload.texts) ? payload.texts.map((t: any) => String(t)) : [];
         if (texts.length === 0) outcome = { state: "failed", error: "index_requires_texts" };

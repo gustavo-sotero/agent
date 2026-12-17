@@ -34,12 +34,24 @@ services:
       dockerfile: Dockerfile
     command: ["bun", "run", "src/host/main.ts"]
     restart: unless-stopped
-    env_file:
-      - .env
+    # Least privilege: the host never needs provider/model/backup/approval keys, and it
+    # must not mount the server database volume. Only the internal HMAC secret is passed.
     environment:
+      HOST_INTERNAL_SECRET: ${HOST_INTERNAL_SECRET:?HOST_INTERNAL_SECRET is required}
       HOST_PORT: "8081"
+      DATA_DIR: /data
+      HOME: /tmp
+      TMPDIR: /tmp
+      CHROMIUM_BIN: /usr/bin/chromium
     volumes:
-      - agent-data:/data
+      - agent-host-data:/data
+    tmpfs:
+      - /tmp:rw,size=256m,mode=1777
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     expose:
       - "8081"
     healthcheck:
@@ -51,3 +63,4 @@ services:
 
 volumes:
   agent-data:
+  agent-host-data:

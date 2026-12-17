@@ -5,9 +5,10 @@ import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { insertChange } from "../sync/changes";
 import { writeHandoffResult } from "../jobs/handoffResult";
-import { gateEffect, type GateDeps, type GateInput, type GateResult } from "../policy/gate";
+import { gateEffect, requireGrant, type GateDeps, type GateInput, type GateResult } from "../policy/gate";
 import { inQuietHours } from "../policy/evaluate";
 import { mapTopic } from "./topics";
+import { sha256Hex } from "../shared/ids";
 import { getEvidenceRow, evidenceView, type WatchEvidenceView } from "./evidence";
 import { validateCitationFields } from "./collect";
 
@@ -21,7 +22,9 @@ export interface FireOptions {
   /** Optional model/wake hook called only after relevance, budget, quiet hours and policy allow. */
   model?: (input: { topic: any; evidence: WatchEvidenceView; citations: any[] }) => Promise<unknown> | unknown;
   /** Optional email sender (e.g. sendMail); only invoked through the gate path with citations. */
-  sendEmail?: (input: { to: string; subject: string; text: string; citations: any[] }) => Promise<unknown> | unknown;
+  sendEmail?: (input: { userId?: string; to: string; subject: string; text: string; citations: any[] }) => Promise<unknown> | unknown;
+  /** Optional single-use approval grant for the fire effect. */
+  grantId?: string;
 }
 
 export interface FireResult {
@@ -34,6 +37,11 @@ export interface FireResult {
   notificationSeq?: number;
   citations?: any[];
   costCents?: number;
+  email?: "sent" | "blocked" | "none";
+  emailDecision?: string;
+  approvalId?: string;
+  url?: string;
+  actionHash?: string;
 }
 
 function updateTopicState(db: Database, userId: string, topicId: string, patch: Record<string, unknown>, now: Date): void {
@@ -127,6 +135,7 @@ export async function fireSentinelEvidence(
     untrusted: true,
     summary: evidence.summary,
   };
+  const grantId = typeof opts.grantId === "string" && opts.grantId.trim() ? opts.grantId.trim() : undefined;
   const gateInput: GateInput = {
     userId,
     tool: "sentinel",
@@ -134,7 +143,7 @@ export async function fireSentinelEvidence(
     actionData,
     scope: "watch_topic",
     target: topicId,
-    context: { externalOutput: false, untrusted: true },
+    context: { externalOutput: false, untrusted: true, grantId },
     now,
     metrics: opts.metrics,
   };
@@ -145,7 +154,24 @@ export async function fireSentinelEvidence(
       { userId, event: gate.decision === "ask" ? "sentinel.awaiting_approval" : "sentinel.denied", target: topicId, meta: { evidenceId, reason: gate.reason, approvalId: gate.approvalId ?? null } },
       now,
     );
-    return { fired: false, reason: gate.reason, decision: gate.decision, evidence, citations };
+    return { fired: false, reason: gate.reason, decision: gate.decision, evidence, citations, approvalId: gate.approvalId, url: gate.url, actionHash: gate.actionHash };
+  }
+  if (grantId) {
+    const consumed = requireGrant(db, {
+      grantId,
+      actionHash: gate.actionHash ?? "",
+      userId,
+      now,
+      metrics: opts.metrics,
+    });
+    if (!consumed.ok) {
+      Audit.record(
+        db,
+        { userId, event: "sentinel.denied", target: topicId, meta: { evidenceId, reason: `grant_${consumed.reason ?? "invalid"}` } },
+        now,
+      );
+      return { fired: false, reason: `grant_${consumed.reason ?? "invalid"}`, decision: "deny", evidence, citations };
+    }
   }
 
   let modelResult: unknown = null;
@@ -208,18 +234,64 @@ export async function fireSentinelEvidence(
     now,
   );
   let emailResult: unknown = null;
+  let emailStatus: FireResult["email"] = "none";
+  let emailDecision: string | undefined;
   const emailTo = topic.filters && typeof topic.filters.email === "string" ? topic.filters.email : null;
   if (emailTo && opts.sendEmail) {
     const citationText = citations.map((c) => `- ${c.url} (${c.time}) sha256:${c.sha256} digest:${c.digest}`).join("\n");
-    try {
-      emailResult = await opts.sendEmail({
+    const emailSubject = `Sentinel: ${topic.name}`;
+    const emailText = `${evidence.summary ?? "Relevant change detected"}\n\nCitations:\n${citationText}`;
+    // External email output is a separate effect from the in-app card: it goes through its
+    // own gate with externalOutput=true (auto-review/fail-closed) and never bypasses policy.
+    const emailGateInput: GateInput = {
+      userId,
+      tool: "sentinel",
+      action: "email",
+      actionData: {
+        topicId,
+        evidenceId,
         to: emailTo,
-        subject: `Sentinel: ${topic.name}`,
-        text: `${evidence.summary ?? "Relevant change detected"}\n\nCitations:\n${citationText}`,
+        subject: emailSubject,
+        textSha256: sha256Hex(emailText),
         citations,
-      });
-    } catch {
-      emailResult = { ok: false };
+        untrusted: true,
+      },
+      scope: "watch_topic",
+      target: topicId,
+      context: { externalOutput: true, text: `${emailSubject}\n${emailText}`, untrusted: true },
+      now,
+      metrics: opts.metrics,
+    };
+    const emailGate = opts.gate
+      ? await opts.gate(emailGateInput)
+      : await gateEffect(db, config, emailGateInput, opts.gateDeps ?? {});
+    emailDecision = emailGate.decision;
+    if (emailGate.decision === "allow") {
+      try {
+        emailResult = await opts.sendEmail({
+          userId,
+          to: emailTo,
+          subject: emailSubject,
+          text: emailText,
+          citations,
+        });
+        emailStatus = "sent";
+      } catch {
+        emailResult = { ok: false };
+        emailStatus = "blocked";
+      }
+    } else {
+      emailStatus = "blocked";
+      Audit.record(
+        db,
+        {
+          userId,
+          event: emailGate.decision === "ask" ? "sentinel.email_awaiting_approval" : "sentinel.email_denied",
+          target: topicId,
+          meta: { evidenceId, reason: emailGate.reason, approvalId: emailGate.approvalId ?? null },
+        },
+        now,
+      );
     }
   }
   const costCents = topic.costCents + wakeCost;
@@ -261,5 +333,5 @@ export async function fireSentinelEvidence(
   opts.metrics?.setGauge("sentinel_cost_cents", costCents, { topicId });
   opts.notifier?.notify(userId);
   evidence = evidenceView(getEvidenceRow(db, userId, evidenceId)!);
-  return { fired: true, reason: "fired", decision: "allow", evidence, handoffSeq: handoff.seq, notificationSeq, citations, costCents };
+  return { fired: true, reason: "fired", decision: "allow", evidence, handoffSeq: handoff.seq, notificationSeq, citations, costCents, email: emailStatus, emailDecision };
 }

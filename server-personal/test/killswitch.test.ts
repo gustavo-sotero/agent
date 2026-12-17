@@ -14,6 +14,7 @@ import { Scheduler } from "../src/scheduler/scheduler";
 import { Audit } from "../src/observability/audit";
 import { Usage } from "../src/observability/usage";
 import { isPaused, pauseFlag, resumeFlag } from "../src/policy/killswitch";
+import { putPolicy } from "../src/policy/store";
 import { api, makeTestApp, registerUser, TEST_SECRET } from "./helpers/app";
 
 const silentLogger = createLogger({ sink: () => {}, level: "error" });
@@ -25,6 +26,8 @@ function setupDb() {
   runMigrations(db, { dir: migrationsDir, dbPath });
   db.query("INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)").run("u1", "k@example.test", "x", "2026-12-16T00:00:00Z");
   db.query("INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)").run("u2", "k2@example.test", "x", "2026-12-16T00:00:00Z");
+  putPolicy(db, "u1", { version: 1, rules: [{ id: "allow-all", scope: "global", decision: "allow" }] });
+  putPolicy(db, "u2", { version: 1, rules: [{ id: "allow-all", scope: "global", decision: "allow" }] });
   const cfg = loadConfig({
     DATA_DIR: dir,
     HOST_INTERNAL_SECRET: TEST_SECRET,

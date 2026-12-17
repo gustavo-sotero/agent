@@ -68,6 +68,12 @@ export function deleteLibraryItem(
       // sync summary best-effort
     }
     try {
+      const { purgeDerivativesForTargets } = require("../sync/derivatives");
+      purgeDerivativesForTargets(db, userId, [{ entity: "library_item", id: itemId }]);
+    } catch {
+      // derivative cleanup best-effort
+    }
+    try {
       const { forgetGuardianBySource } = require("../guardian/confirm");
       forgetGuardianBySource(db, userId, "library", itemId, now);
     } catch {

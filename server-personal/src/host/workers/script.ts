@@ -35,7 +35,8 @@ const SAFE_ENV_KEYS = new Set([
   "OS",
 ]);
 
-const SECRET_KEY_RE = /(secret|token|password|passwd|api[_-]?key|model[_-]?key|encryption[_-]?key|credential)/i;
+const SECRET_KEY_RE = /(secret|token|password|passwd|api[_-]?key|model[_-]?key|encryption[_-]?key|credential|private[_-]?key|hmac)/i;
+const RESERVED_ENV_KEY_RE = /^(AGENT_|BUN_|NODE_|HOST_|SERVER_|DATA_DIR$|HOME$|TMPDIR$|TEMP$|TMP$|PATH$|PATHEXT$|LD_|DYLD_|BUN_INSPECT|NODE_OPTIONS$|CHROMIUM_BIN$|WHISPER_BIN$|OCR_BIN$)/i;
 
 export interface ScriptPayloadWithAllowlist extends ScriptPayload {
   networkAllowlist?: string[];
@@ -78,6 +79,7 @@ export function buildScriptEnv(
     for (const [key, value] of Object.entries(payloadEnv)) {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
       if (SECRET_KEY_RE.test(key)) continue;
+      if (RESERVED_ENV_KEY_RE.test(key)) continue;
       if (value === undefined || value === null) continue;
       if (typeof value === "object") throw new Error(`env value for ${key} must be a string`);
       out[key] = String(value);

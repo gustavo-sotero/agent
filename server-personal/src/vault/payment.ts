@@ -4,6 +4,7 @@ import { HttpError } from "../shared/http";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { gateEffect, requireGrant, type GateDeps, type GateInput, type GateResult } from "../policy/gate";
+import { computeActionHash } from "../policy/approvals";
 import { PartnerNotConfiguredError, createIssuerAdapter, type IssuerAdapter, type PartnerConfig } from "./issuerAdapter";
 
 export const CARD_FIELD_RE =
@@ -121,6 +122,33 @@ export async function createPaymentRequest(
     Audit.record(db, { userId, event: "vault.payment_request_denied", target: merchant, meta: { reason: gate.reason, mode } }, now);
     return { ok: false, status: "denied", approvalRequired: false, reason: gate.reason, approvalId: gate.approvalId, url: gate.url };
   }
+  if (grantId && mode === "manual") {
+    // Manual payments require the approved grant to be consumed atomically against the
+    // exact action hash computed by the gate (partner path consumes in issuerAdapter with token).
+    const consumed = requireGrant(db, {
+      grantId,
+      actionHash: gate.actionHash ?? computeActionHash(actionData, "vault", config.redactValues),
+      userId,
+      now,
+      metrics: opts.metrics,
+    });
+    if (!consumed.ok) {
+      Audit.record(
+        db,
+        { userId, event: "vault.payment_request_denied", target: merchant, meta: { reason: `grant_${consumed.reason ?? "invalid"}`, mode } },
+        now,
+      );
+      return {
+        ok: false,
+        status: "denied",
+        approvalRequired: false,
+        reason: `grant_${consumed.reason ?? "invalid"}`,
+        approvalId: grantId,
+        url: gate.url,
+        actionHash: gate.actionHash,
+      };
+    }
+  }
   if (mode === "manual") {
     const invoice = {
       mode: "manual" as const,
@@ -196,6 +224,7 @@ export async function createPaymentRequest(
   const approvalId = grantId ?? (gate.approvalId as string | undefined);
   if (!approvalId) throw new HttpError(422, "approval_required", "An approvalId is required for partner payments");
   try {
+    const expectedActionHash = computeActionHash(actionData, "vault", config.redactValues);
     const authResult = await adapter.authorize(db, {
       userId,
       approvalId,
@@ -203,6 +232,7 @@ export async function createPaymentRequest(
       amountCents,
       currency,
       paymentToken: typeof input.paymentToken === "string" ? input.paymentToken : typeof input.cardToken === "string" ? input.cardToken : null,
+      expectedActionHash,
       now,
     });
     Audit.record(

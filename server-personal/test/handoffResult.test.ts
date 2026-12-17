@@ -12,6 +12,7 @@ import { enqueueJob } from "../src/jobs/queue";
 import { Dispatcher } from "../src/jobs/dispatcher";
 import { createLogger } from "../src/shared/log";
 import { createServer } from "../src/server/main";
+import { putPolicy } from "../src/policy/store";
 
 const SECRET = "host-internal-secret-0123456789abcdef";
 const silentLogger = createLogger({ sink: () => {}, level: "error", canaries: [SECRET] });
@@ -141,6 +142,7 @@ test("failed routine job writes a failed handoff change via dispatcher", async (
     "$argon2id$fake",
     "2026-12-01T00:00:00Z",
   );
+  putPolicy(db, "u1", { version: 1, rules: [{ id: "allow-all", scope: "global", decision: "allow" }] });
   try {
     const cfg = loadConfig({
       DATA_DIR: dir,

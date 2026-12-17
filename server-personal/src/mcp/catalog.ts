@@ -134,7 +134,7 @@ export const MCP_CATALOG: McpToolDef[] = [
     inputSchema: { type: "object", properties: {} },
     scope: "read:guardian",
     kind: "read",
-    handler: (ctx) => ({ forecast: computeMonthlyForecast(ctx.db, ctx.userId, ctx.now) }),
+    handler: (ctx) => ({ forecast: computeMonthlyForecast(ctx.db, ctx.config, ctx.userId, ctx.now) }),
   },
   {
     name: "watch_topics_list",
@@ -171,7 +171,7 @@ export const MCP_CATALOG: McpToolDef[] = [
     inputSchema: { type: "object", properties: {} },
     scope: "read:meetings",
     kind: "read",
-    handler: (ctx) => ({ meetings: listMeetings(ctx.db, ctx.userId) }),
+    handler: (ctx) => ({ meetings: listMeetings(ctx.db, ctx.userId, ctx.config) }),
   },
   {
     name: "meeting_summary",

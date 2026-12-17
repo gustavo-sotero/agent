@@ -10,7 +10,14 @@ import { cryptoSecretFor, encryptString, decryptString } from "../security/crypt
 import { chunkText } from "../library/chunks";
 import { embedTexts, vectorToBlob } from "../host/workers/index";
 import { writeHandoffResult } from "../jobs/handoffResult";
-import { getMeetingRow, meetingView, recordMeetingSummarySync, type MeetingView } from "./meetings";
+import {
+  getMeetingRow,
+  meetingView,
+  recordMeetingSummarySync,
+  encryptMeetingJson,
+  decryptMeetingJson,
+  type MeetingView,
+} from "./meetings";
 import { transcribeMeetingMedia, type TranscribeAdapter } from "./transcribe";
 import { extractMeetingInsights, type MeetingModel, type MeetingExtraction } from "./extract";
 
@@ -98,15 +105,13 @@ export async function uploadMeetingNotes(
   const consent = input.consent === true || input.consent === "true" || input.consent === "1" || input.consent === 1;
   if (!consent) throw new HttpError(422, "consent_required", "Explicit consent=true is required before uploading meeting notes/audio");
   const consentRaw = input.consentAt ?? input.consent_at;
-  let consentAt: string;
-  if (consentRaw !== undefined && consentRaw !== null && consentRaw !== "") {
-    const parsed = new Date(consentRaw as any);
-    if (Number.isNaN(parsed.getTime())) throw new HttpError(422, "validation_error", "consent_at must be a valid timestamp");
-    if (parsed.getTime() > now.getTime() + 60_000) throw new HttpError(422, "validation_error", "consent_at cannot be in the future");
-    consentAt = parsed.toISOString();
-  } else {
-    consentAt = now.toISOString();
+  if (consentRaw === undefined || consentRaw === null || consentRaw === "") {
+    throw new HttpError(422, "validation_error", "consent_at is required");
   }
+  const parsed = new Date(consentRaw as any);
+  if (Number.isNaN(parsed.getTime())) throw new HttpError(422, "validation_error", "consent_at must be a valid timestamp");
+  if (parsed.getTime() > now.getTime() + 60_000) throw new HttpError(422, "validation_error", "consent_at cannot be in the future");
+  const consentAt = parsed.toISOString();
   let data: Uint8Array | null = input.data ?? null;
   let sourceFileId: string | null = null;
   if (!data && typeof input.fileId === "string" && input.fileId.trim()) {
@@ -161,7 +166,7 @@ export async function uploadMeetingNotes(
     processed = await processMeetingMedia(db, config, userId, meetingId, mediaId, opts);
   }
   const mediaRow = db.query("SELECT * FROM meeting_media WHERE id = ?").get(mediaId) as any;
-  const freshMeeting = meetingView(db.query("SELECT * FROM meetings WHERE id = ?").get(meetingId));
+  const freshMeeting = meetingView(db.query("SELECT * FROM meetings WHERE id = ?").get(meetingId), config);
   return { media: mediaView(mediaRow), meeting: freshMeeting, processed };
 }
 
@@ -304,11 +309,12 @@ export async function processMeetingMedia(
       mediaId,
     );
     db.query(
-      `UPDATE meetings SET transcript_status = 'ready', summary_json = ?, extraction_json = ?, retention_days = COALESCE(retention_days, ?), updated_at = ?
+      `UPDATE meetings SET transcript_status = 'ready', summary_json = NULL, extraction_json = NULL,
+         summary_ciphertext = ?, extraction_ciphertext = ?, retention_days = COALESCE(retention_days, ?), updated_at = ?
        WHERE id = ? AND user_id = ?`,
-    ).run(JSON.stringify(summaryObj), JSON.stringify(extraction), config.meetingRetentionDays ?? 30, ts, meetingId, userId);
+    ).run(encryptMeetingJson(summaryObj, config), encryptMeetingJson(extraction, config), config.meetingRetentionDays ?? 30, ts, meetingId, userId);
     const fresh = db.query("SELECT * FROM meetings WHERE id = ?").get(meetingId) as any;
-    recordMeetingSummarySync(db, userId, fresh, now);
+    recordMeetingSummarySync(db, userId, fresh, now, { config });
     writeHandoffResult(
       db,
       userId,
@@ -341,7 +347,7 @@ export async function processMeetingMedia(
     );
     opts.metrics?.inc("meeting_transcriptions_total", { engine: transcribed.engine });
     return {
-      meeting: meetingView(fresh),
+      meeting: meetingView(fresh, config),
       media: mediaView(db.query("SELECT * FROM meeting_media WHERE id = ?").get(mediaId)),
       transcript: { id: transcriptId, engine: transcribed.engine, text: redacted, redacted, redactionCount },
       summary: summaryObj,
@@ -460,12 +466,12 @@ export function getMeetingSummaryView(
   let summary: any = null;
   let extraction: any = null;
   try {
-    summary = meeting.summary_json ? JSON.parse(meeting.summary_json) : null;
+    summary = decryptMeetingJson(meeting, "summary", config);
   } catch {
     summary = null;
   }
   try {
-    extraction = meeting.extraction_json ? JSON.parse(meeting.extraction_json) : null;
+    extraction = decryptMeetingJson(meeting, "extraction", config);
   } catch {
     extraction = null;
   }
@@ -489,7 +495,7 @@ export function createFollowupDraft(
   }
   let summary: any = {};
   try {
-    summary = meeting.summary_json ? JSON.parse(meeting.summary_json) : {};
+    summary = decryptMeetingJson(meeting, "summary", config) ?? {};
   } catch {
     summary = {};
   }
@@ -544,7 +550,7 @@ export function deleteMeetingTranscript(
   }
   if (!pendingDelete) {
     db.query("DELETE FROM meeting_media WHERE user_id = ? AND meeting_id = ?").run(userId, meetingId);
-    db.query("UPDATE meetings SET media_file_id = NULL, summary_json = NULL, extraction_json = NULL, transcript_status = 'deleted', updated_at = ? WHERE id = ? AND user_id = ?").run(
+    db.query("UPDATE meetings SET media_file_id = NULL, summary_json = NULL, extraction_json = NULL, summary_ciphertext = NULL, extraction_ciphertext = NULL, transcript_status = 'deleted', updated_at = ? WHERE id = ? AND user_id = ?").run(
       now.toISOString(),
       meetingId,
       userId,
@@ -557,7 +563,13 @@ export function deleteMeetingTranscript(
     );
   }
   const fresh = db.query("SELECT * FROM meetings WHERE id = ?").get(meetingId) as any;
-  recordMeetingSummarySync(db, userId, fresh, now);
+  try {
+    const { purgeDerivativesForTargets } = require("../sync/derivatives");
+    purgeDerivativesForTargets(db, userId, [{ entity: "meeting_summary", id: meetingId }]);
+  } catch {
+    // derivative cleanup best-effort
+  }
+  recordMeetingSummarySync(db, userId, fresh, now, { config });
   Audit.record(
     db,
     {
@@ -613,7 +625,7 @@ export function purgeExpiredMeetingData(
       rows += db.query("DELETE FROM meeting_transcripts WHERE meeting_id = ?").run(m.id).changes;
       rows += db.query("DELETE FROM meeting_chunks WHERE meeting_id = ?").run(m.id).changes;
       rows += db.query("DELETE FROM meeting_suggestions WHERE meeting_id = ?").run(m.id).changes;
-      db.query("UPDATE meetings SET media_file_id = NULL, summary_json = NULL, extraction_json = NULL, transcript_status = 'expired', updated_at = ? WHERE id = ?").run(
+      db.query("UPDATE meetings SET media_file_id = NULL, summary_json = NULL, extraction_json = NULL, summary_ciphertext = NULL, extraction_ciphertext = NULL, transcript_status = 'expired', updated_at = ? WHERE id = ?").run(
         now.toISOString(),
         m.id,
       );

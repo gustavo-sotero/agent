@@ -66,10 +66,10 @@ export function listMailThreads(db: Database, userId: string): MailThreadView[] 
     .all(userId) as any[]).map(threadSummary);
 }
 
-export function getMailThread(db: Database, userId: string, id: string): MailThreadView | null {
+export function getMailThread(db: Database, userId: string, id: string, config?: Config): MailThreadView | null {
   const row = db.query("SELECT * FROM mail_threads WHERE id = ? AND user_id = ?").get(id, userId) as any;
   if (!row) return null;
-  return { ...threadSummary(row), messages: listMessagesForThread(db, userId, id) };
+  return { ...threadSummary(row), messages: listMessagesForThread(db, userId, id, config) };
 }
 
 export function createMailThread(
@@ -194,6 +194,15 @@ export function deleteMailThread(
     insertChange(db, userId, { entity: "email_thread", id: threadId, deleted: true, stamp: now.toISOString(), payload: { id: threadId, deleted: true, updatedAt: now.toISOString() } }, now);
   } catch {
     // ignore duplicate summary error
+  }
+  try {
+    const { purgeDerivativesForTargets } = require("../sync/derivatives");
+    purgeDerivativesForTargets(db, userId, [
+      { entity: "email_thread", id: threadId },
+      ...messages.map((m) => ({ entity: "mail_message", id: String(m.id) })),
+    ]);
+  } catch {
+    // derivative cleanup best-effort
   }
   Audit.record(
     db,

@@ -173,6 +173,20 @@ export function snoozeObligation(
   return { ok: true, duplicate: false, obligation: mapObligation(fresh) };
 }
 
+export function dispatchDueObligationReminders(
+  db: Database,
+  opts: { now?: Date; metrics?: Metrics; windowDays?: number; notifier?: any } = {},
+): { reminded: string[] } {
+  const users = db
+    .query("SELECT DISTINCT user_id FROM obligations WHERE status IN ('open','snoozed') AND reminded_at IS NULL")
+    .all() as { user_id: string }[];
+  const reminded: string[] = [];
+  for (const u of users) {
+    reminded.push(...dispatchObligationReminders(db, u.user_id, opts).reminded);
+  }
+  return { reminded };
+}
+
 export function dispatchObligationReminders(
   db: Database,
   userId: string,

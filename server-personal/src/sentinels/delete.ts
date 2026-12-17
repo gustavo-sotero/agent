@@ -20,6 +20,15 @@ export function deleteWatchTopic(
   const files = removeWatchFiles(config, topicId);
   db.query("DELETE FROM watch_evidence WHERE topic_id = ? AND user_id = ?").run(topicId, userId);
   db.query("DELETE FROM watch_topics WHERE id = ? AND user_id = ?").run(topicId, userId);
+  try {
+    const { purgeDerivativesForTargets } = require("../sync/derivatives");
+    purgeDerivativesForTargets(db, userId, [
+      { entity: "watch_evidence", id: topicId },
+      ...evidenceRows.map((r) => ({ entity: "watch_evidence", id: r.id })),
+    ]);
+  } catch {
+    // derivative cleanup best-effort
+  }
   for (const row of evidenceRows) {
     try {
       insertChange(
