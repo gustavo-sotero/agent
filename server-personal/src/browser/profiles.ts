@@ -1,0 +1,107 @@
+import type { Database } from "bun:sqlite";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Config } from "../shared/config";
+import { resolveConfined } from "../security/paths";
+import { sha256Hex } from "../shared/ids";
+import { cryptoSecretFor, decryptString, encryptString } from "../security/crypto";
+
+export interface BrowserProfileData {
+  cookies: any[];
+  storage: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+function profileRoot(dataDir: string): string {
+  return join(dataDir, "browser-profiles");
+}
+
+function safeUserKey(userId: string): string {
+  return /^[A-Za-z0-9_-]{1,128}$/.test(userId) ? userId : sha256Hex(userId).slice(0, 32);
+}
+
+function profileDir(dataDir: string, userId: string, sessionId: string): string {
+  return join(profileRoot(dataDir), safeUserKey(userId), sessionId);
+}
+
+function profileFile(dataDir: string, userId: string, sessionId: string): string {
+  return resolveConfined(profileRoot(dataDir), join(safeUserKey(userId), sessionId, "profile.enc"));
+}
+
+function profileSecret(config: Config): string {
+  return cryptoSecretFor(config, "browser-profile");
+}
+
+export function saveBrowserProfile(
+  db: Database,
+  config: Config,
+  userId: string,
+  sessionId: string,
+  data: BrowserProfileData,
+  now: Date = new Date(),
+): { stored: true; bytes: number } {
+  const secret = profileSecret(config);
+  const ciphertext = encryptString(JSON.stringify(data), secret, "browser-profile");
+  const ts = now.toISOString();
+  db.query(
+    `INSERT INTO browser_profiles (session_id, user_id, ciphertext, nonce, updated_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(session_id) DO UPDATE SET ciphertext = excluded.ciphertext, nonce = excluded.nonce, updated_at = excluded.updated_at`,
+  ).run(sessionId, userId, ciphertext, "server-encrypted", ts);
+  const dir = profileDir(config.dataDir, userId, sessionId);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = profileFile(config.dataDir, userId, sessionId);
+  writeFileSync(file, ciphertext, { encoding: "utf8", mode: 0o600 });
+  try {
+    chmodSync(file, 0o600);
+  } catch {
+    // Windows / non-POSIX
+  }
+  return { stored: true, bytes: Buffer.byteLength(ciphertext) };
+}
+
+/** Internal job-only helper: decrypts profile data for a browser engine; never exposed by API. */
+export function getBrowserProfile(db: Database, config: Config, userId: string, sessionId: string): BrowserProfileData | null {
+  const row = db.query("SELECT * FROM browser_profiles WHERE session_id = ? AND user_id = ?").get(sessionId, userId) as any;
+  if (!row) return null;
+  const secret = profileSecret(config);
+  try {
+    return JSON.parse(decryptString(row.ciphertext, secret, "browser-profile")) as BrowserProfileData;
+  } catch {
+    return null;
+  }
+}
+
+export function wipeBrowserProfile(db: Database, config: Config, userId: string, sessionId: string): { dbRemoved: number; fileRemoved: boolean } {
+  const dbRes = db.query("DELETE FROM browser_profiles WHERE session_id = ? AND user_id = ?").run(sessionId, userId);
+  let fileRemoved = false;
+  try {
+    const dir = profileDir(config.dataDir, userId, sessionId);
+    if (existsSync(dir)) {
+      rmSync(dir, { recursive: true, force: true });
+      fileRemoved = true;
+    }
+    // Remove the per-user container if it is now empty (best effort).
+    try {
+      const parent = join(profileRoot(config.dataDir), safeUserKey(userId));
+      if (existsSync(parent)) {
+        const { readdirSync, rmdirSync } = require("node:fs");
+        if (readdirSync(parent).length === 0) rmdirSync(parent);
+      }
+    } catch {
+      // ignore
+    }
+  } catch {
+    // wipe is idempotent
+  }
+  return { dbRemoved: dbRes.changes, fileRemoved };
+}
+
+export function readProfileCiphertextFile(config: Config, userId: string, sessionId: string): string | null {
+  try {
+    const file = profileFile(config.dataDir, userId, sessionId);
+    if (!existsSync(file)) return null;
+    return readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+}

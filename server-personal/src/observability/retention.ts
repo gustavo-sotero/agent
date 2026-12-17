@@ -27,6 +27,13 @@ export const RETENTION_RULES: RetentionRule[] = [
   { table: "mcp_requests", timeColumn: "created_at", ttlDays: 30 },
   { table: "approvals", timeColumn: "created_at", ttlDays: 400 },
   { table: "meeting_media", timeColumn: "created_at", ttlDays: 30 },
+  { table: "mail_drafts", timeColumn: "created_at", ttlDays: 180 },
+  { table: "meeting_transcripts", timeColumn: "created_at", ttlDays: 30 },
+  { table: "meeting_chunks", timeColumn: "created_at", ttlDays: 30 },
+  { table: "meeting_suggestions", timeColumn: "created_at", ttlDays: 30 },
+  { table: "oauth_states", timeColumn: "created_at", ttlDays: 1 },
+  { table: "vault_fill_grants", timeColumn: "created_at", ttlDays: 1 },
+  { table: "library_shares", timeColumn: "updated_at", ttlDays: 365 },
 ];
 
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -91,6 +98,7 @@ export function runRetention(
     batchSize?: number;
     metrics?: Metrics;
     logger?: Logger;
+    config?: any;
   } = {},
 ): RetentionResult {
   const now = opts.now ?? new Date();
@@ -98,6 +106,23 @@ export function runRetention(
   const counts: Record<string, number> = {};
   const failures: { table: string; error: string }[] = [];
   let total = 0;
+  // Meeting retention also purges derivative rows/files and clears stale summaries.
+  try {
+    const meetingsTable = db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='meetings'").get();
+    if (meetingsTable) {
+      const filename = (db as any).filename;
+      const dataDir = typeof filename === "string" && filename !== ":memory:" ? filename.replace(/[\\/][^\\/]*$/, "") : undefined;
+      const { purgeExpiredMeetingData } = require("../meetings/notes");
+      const extra = purgeExpiredMeetingData(db, { dataDir, now, config: opts.config, metrics: opts.metrics });
+      if (extra.rows > 0) {
+        counts.meeting_media = (counts.meeting_media ?? 0) + extra.rows;
+        total += extra.rows;
+      }
+      if (extra.files > 0) opts.metrics?.inc("retention_purged_files_total", {}, extra.files);
+    }
+  } catch (err) {
+    failures.push({ table: "meetings", error: err instanceof Error ? err.message : String(err) });
+  }
   for (const rule of rules) {
     try {
       const n = purgeRule(db, rule, now, opts.batchSize ?? 500);

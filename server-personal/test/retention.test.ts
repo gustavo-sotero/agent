@@ -79,10 +79,27 @@ test("retention purges only rows older than each TTL, logs counts and records me
       old(700).toISOString().slice(0, 10),
       old(700).toISOString(),
     );
-    // Optional future table present: mail_messages 180d.
-    db.exec("CREATE TABLE mail_messages (id TEXT PRIMARY KEY, user_id TEXT, created_at TEXT NOT NULL)");
-    db.query("INSERT INTO mail_messages (id, user_id, created_at) VALUES (?, ?, ?)").run("old-mail", "u1", old(200).toISOString());
-    db.query("INSERT INTO mail_messages (id, user_id, created_at) VALUES (?, ?, ?)").run("new-mail", "u1", old(100).toISOString());
+    // mail_messages 180d (migration 006 creates the table; keep legacy fallback for isolated schemas).
+    const mailTableInfo = db.query("PRAGMA table_info(mail_messages)").all() as { name: string }[];
+    if (mailTableInfo.length === 0) {
+      db.exec("CREATE TABLE mail_messages (id TEXT PRIMARY KEY, user_id TEXT, created_at TEXT NOT NULL)");
+      db.query("INSERT INTO mail_messages (id, user_id, created_at) VALUES (?, ?, ?)").run("old-mail", "u1", old(200).toISOString());
+      db.query("INSERT INTO mail_messages (id, user_id, created_at) VALUES (?, ?, ?)").run("new-mail", "u1", old(100).toISOString());
+    } else {
+      db.query("INSERT INTO mail_threads (id, user_id, subject, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(
+        "thr-retention",
+        "u1",
+        "Retention",
+        old(200).toISOString(),
+        old(100).toISOString(),
+      );
+      db.query(
+        "INSERT INTO mail_messages (id, user_id, thread_id, message_id, subject, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      ).run("old-mail", "u1", "thr-retention", "old-mail", "old", old(200).toISOString(), old(200).toISOString());
+      db.query(
+        "INSERT INTO mail_messages (id, user_id, thread_id, message_id, subject, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      ).run("new-mail", "u1", "thr-retention", "new-mail", "new", old(100).toISOString(), old(100).toISOString());
+    }
 
     const logLines: string[] = [];
     const logger = createLogger({ sink: (line) => logLines.push(line), service: "test", level: "info" });

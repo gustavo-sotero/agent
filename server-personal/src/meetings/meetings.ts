@@ -1,0 +1,235 @@
+import type { Database } from "bun:sqlite";
+import type { Config } from "../shared/config";
+import { HttpError } from "../shared/http";
+import { newId } from "../shared/ids";
+import { Audit } from "../observability/audit";
+import type { Metrics } from "../observability/metrics";
+import { insertChange } from "../sync/changes";
+
+export interface MeetingView {
+  id: string;
+  title: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  eventId: string | null;
+  attendees: any[];
+  location: string | null;
+  status: string;
+  brief: any | null;
+  consentAt: string | null;
+  summary: any | null;
+  transcriptStatus: string;
+  extraction: any | null;
+  retentionDays: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const FORBIDDEN_FIELDS = new Set([
+  "bot",
+  "botJoin",
+  "joinUrl",
+  "join_url",
+  "autoRecord",
+  "auto_record",
+  "recording",
+  "record",
+  "inviteBot",
+  "meetingBot",
+]);
+
+function parseJson<T>(text: string | null | undefined, fallback: T): T {
+  if (!text) return fallback;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function meetingView(row: any): MeetingView {
+  return {
+    id: row.id,
+    title: row.title,
+    startsAt: row.starts_at ?? null,
+    endsAt: row.ends_at ?? null,
+    eventId: row.event_id ?? null,
+    attendees: parseJson<any[]>(row.attendees_json, []),
+    location: row.location ?? null,
+    status: row.status,
+    brief: parseJson(row.brief_json, null),
+    consentAt: row.consent_at ?? null,
+    summary: parseJson(row.summary_json, null),
+    transcriptStatus: row.transcript_status,
+    extraction: parseJson(row.extraction_json, null),
+    retentionDays: Number(row.retention_days ?? 30),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function recordMeetingSummarySync(db: Database, userId: string, row: any, now: Date, opts: { deleted?: boolean; suggestions?: { tasks: any[]; memories: any[]; followup?: any } } = {}): void {
+  try {
+    const summary = parseJson<any>(row.summary_json, {});
+    const suggestions = opts.suggestions ?? {
+      tasks: Array.isArray(summary?.suggestions?.tasks) ? summary.suggestions.tasks : [],
+      memories: Array.isArray(summary?.suggestions?.memories) ? summary.suggestions.memories : [],
+      ...(summary?.suggestions?.followupDraft ? { followup: summary.suggestions.followupDraft } : {}),
+    };
+    insertChange(
+      db,
+      userId,
+      {
+        entity: "meeting_summary",
+        id: row.id,
+        deleted: Boolean(opts.deleted),
+        stamp: now.toISOString(),
+        payload: opts.deleted
+          ? { id: row.id, deleted: true, updatedAt: now.toISOString() }
+          : {
+              id: row.id,
+              title: row.title,
+              consentAt: row.consent_at ?? null,
+              status: row.status,
+              transcriptStatus: row.transcript_status,
+              suggestions: { tasks: suggestions.tasks, memories: suggestions.memories, ...(suggestions.followup ? { followupDraft: suggestions.followup } : {}) },
+              ...(summary?.summary ? { summary: String(summary.summary).slice(0, 1000) } : {}),
+              updatedAt: now.toISOString(),
+            },
+      },
+      now,
+    );
+  } catch {
+    // sync summary best-effort
+  }
+}
+
+function validateAttendees(raw: unknown): any[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new HttpError(422, "validation_error", "attendees must be an array");
+  if (raw.length > 100) throw new HttpError(422, "validation_error", "too many attendees");
+  const out: any[] = [];
+  for (const item of raw) {
+    if (typeof item === "string") {
+      const s = item.trim().slice(0, 256);
+      if (s) out.push(s);
+    } else if (item && typeof item === "object" && !Array.isArray(item)) {
+      const obj = item as any;
+      if (FORBIDDEN_FIELDS.has(Object.keys(obj)[0] ?? "")) continue;
+      out.push({
+        ...(typeof obj.name === "string" ? { name: obj.name.slice(0, 128) } : {}),
+        ...(typeof obj.email === "string" ? { email: obj.email.slice(0, 256) } : {}),
+      });
+    } else {
+      throw new HttpError(422, "validation_error", "attendee entry is invalid");
+    }
+  }
+  return out;
+}
+
+function assertNoMeetingBotFields(obj: any): void {
+  for (const key of Object.keys(obj ?? {})) {
+    if (FORBIDDEN_FIELDS.has(key)) throw new HttpError(422, "forbidden_field", `Field "${key}" is not supported: meetings never join calls or auto-record`);
+  }
+}
+
+function parseIsoOptional(value: unknown, label: string): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string" && typeof value !== "number") throw new HttpError(422, "validation_error", `${label} must be an ISO timestamp`);
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) throw new HttpError(422, "validation_error", `${label} must be a valid ISO timestamp`);
+  return d.toISOString();
+}
+
+export function createMeeting(
+  db: Database,
+  config: Config,
+  userId: string,
+  input: any,
+  opts: { now?: Date; metrics?: Metrics } = {},
+): MeetingView {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new HttpError(422, "validation_error", "Request body must be a JSON object");
+  assertNoMeetingBotFields(input);
+  const now = opts.now ?? new Date();
+  const title = typeof input.title === "string" ? input.title.trim().slice(0, 256) : "";
+  if (!title) throw new HttpError(422, "validation_error", "title is required");
+  const startsAt = parseIsoOptional(input.startsAt ?? input.starts_at, "startsAt");
+  const endsAt = parseIsoOptional(input.endsAt ?? input.ends_at, "endsAt");
+  if (startsAt && endsAt && Date.parse(endsAt) < Date.parse(startsAt)) throw new HttpError(422, "validation_error", "endsAt must be after startsAt");
+  const attendees = validateAttendees(input.attendees);
+  let retentionDays = config.meetingRetentionDays ?? 30;
+  if (input.retentionDays !== undefined) {
+    const n = Number(input.retentionDays);
+    if (!Number.isInteger(n) || n < 1 || n > 3650) throw new HttpError(422, "validation_error", "retentionDays must be a positive integer");
+    retentionDays = n;
+  }
+  const id = newId("mt");
+  const ts = now.toISOString();
+  db.query(
+    `INSERT INTO meetings (id, user_id, title, starts_at, ends_at, event_id, attendees_json, location, status, retention_days, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?)`,
+  ).run(
+    id,
+    userId,
+    title,
+    startsAt,
+    endsAt,
+    typeof input.eventId === "string" ? input.eventId.slice(0, 256) : typeof input.event_id === "string" ? input.event_id.slice(0, 256) : null,
+    JSON.stringify(attendees),
+    typeof input.location === "string" ? input.location.slice(0, 512) : null,
+    retentionDays,
+    ts,
+    ts,
+  );
+  const row = db.query("SELECT * FROM meetings WHERE id = ?").get(id) as any;
+  Audit.record(db, { userId, event: "meeting.created", target: id, meta: { attendees: attendees.length, hasCalendarEvent: Boolean(row.event_id) } }, now);
+  opts.metrics?.inc("meetings_created_total");
+  recordMeetingSummarySync(db, userId, row, now);
+  return meetingView(row);
+}
+
+export function updateMeeting(
+  db: Database,
+  config: Config,
+  userId: string,
+  id: string,
+  input: any,
+  opts: { now?: Date; metrics?: Metrics } = {},
+): MeetingView {
+  const row = db.query("SELECT * FROM meetings WHERE id = ? AND user_id = ?").get(id, userId) as any;
+  if (!row) throw new HttpError(404, "meeting_not_found", "Meeting not found");
+  if (!input || typeof input !== "object") throw new HttpError(422, "validation_error", "Request body must be a JSON object");
+  assertNoMeetingBotFields(input);
+  const now = opts.now ?? new Date();
+  const current = meetingView(row);
+  const title = input.title !== undefined ? String(input.title).trim().slice(0, 256) : current.title;
+  if (!title) throw new HttpError(422, "validation_error", "title is required");
+  const startsAt = input.startsAt !== undefined || input.starts_at !== undefined ? parseIsoOptional(input.startsAt ?? input.starts_at, "startsAt") : current.startsAt;
+  const endsAt = input.endsAt !== undefined || input.ends_at !== undefined ? parseIsoOptional(input.endsAt ?? input.ends_at, "endsAt") : current.endsAt;
+  const attendees = input.attendees !== undefined ? validateAttendees(input.attendees) : current.attendees;
+  const location = input.location !== undefined ? (typeof input.location === "string" ? input.location.slice(0, 512) : null) : current.location;
+  const eventId = input.eventId !== undefined ? (typeof input.eventId === "string" ? input.eventId.slice(0, 256) : null) : current.eventId;
+  const status = input.status !== undefined && ["scheduled", "completed", "cancelled"].includes(String(input.status)) ? String(input.status) : current.status;
+  db.query(
+    `UPDATE meetings SET title = ?, starts_at = ?, ends_at = ?, event_id = ?, attendees_json = ?, location = ?, status = ?, updated_at = ?
+     WHERE id = ? AND user_id = ?`,
+  ).run(title, startsAt, endsAt, eventId, JSON.stringify(attendees), location, status, now.toISOString(), id, userId);
+  const fresh = db.query("SELECT * FROM meetings WHERE id = ?").get(id) as any;
+  Audit.record(db, { userId, event: "meeting.updated", target: id, meta: { attendees: attendees.length } }, now);
+  recordMeetingSummarySync(db, userId, fresh, now);
+  return meetingView(fresh);
+}
+
+export function listMeetings(db: Database, userId: string): MeetingView[] {
+  return (db.query("SELECT * FROM meetings WHERE user_id = ? ORDER BY COALESCE(starts_at, created_at) DESC, id DESC").all(userId) as any[]).map(meetingView);
+}
+
+export function getMeetingRow(db: Database, userId: string, id: string): any | null {
+  return (db.query("SELECT * FROM meetings WHERE id = ? AND user_id = ?").get(id, userId) as any) ?? null;
+}
+
+export function getMeeting(db: Database, config: Config, userId: string, id: string): MeetingView | null {
+  void config;
+  const row = getMeetingRow(db, userId, id);
+  return row ? meetingView(row) : null;
+}

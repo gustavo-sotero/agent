@@ -190,7 +190,35 @@ export async function gateEffect(
       return denyResult(db, input, evaluation, evaluation.reason, now);
     }
     if (evaluation.decision === "ask") {
-      return askResult(db, config, input, evaluation, now);
+      // An explicit approved single-use grant matching this exact action may satisfy a
+      // policy ask; invalid/pending/mismatched grants still fall back to a fresh ask.
+      const presentedGrant = input.context?.grantId;
+      if (presentedGrant) {
+        const grantData = input.actionData ?? input.context?.context ?? {};
+        const grantScope = input.scope ?? input.target ?? "";
+        const grantCanaries = [
+          ...config.redactValues,
+          ...collectSecretValues(grantData),
+          ...collectSecretValues(input.context?.context),
+        ];
+        const grantExpectedHash = computeActionHash(grantData, grantScope, grantCanaries);
+        const grantPresentedHash = typeof input.context?.approvedActionHash === "string" ? input.context.approvedActionHash : grantExpectedHash;
+        const grantRow = getApprovalRow(db, String(presentedGrant));
+        if (
+          grantRow &&
+          grantRow.user_id === input.userId &&
+          grantRow.state === "approved" &&
+          !grantRow.consumed_at &&
+          grantRow.action_hash === grantPresentedHash &&
+          now.getTime() <= Date.parse(grantRow.expires_at)
+        ) {
+          // fall through to allow path (auto-review and atomic consume still apply)
+        } else {
+          return askResult(db, config, input, evaluation, now);
+        }
+      } else {
+        return askResult(db, config, input, evaluation, now);
+      }
     }
 
     // allow path

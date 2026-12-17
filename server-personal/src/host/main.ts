@@ -3,6 +3,10 @@ import type { Logger, LoggerOptions } from "../shared/log";
 import type { Metrics } from "../observability/metrics";
 import { verifyInternalRequest } from "../security/hmac";
 import { JobRunner, type JobRunnerOptions } from "./runner";
+import { resolveConfined, validateSafeId } from "../security/paths";
+import { runVaultRelayWorker } from "./workers/vaultRelay";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 
 const MAX_INTERNAL_BODY = 1024 * 1024;
 
@@ -19,6 +23,8 @@ export interface HostOptions {
   lookup?: JobRunnerOptions["lookup"];
   browserEngineFactory?: JobRunnerOptions["browserEngineFactory"];
   chromiumBin?: string;
+  ocrEngine?: any;
+  transcribeAdapter?: JobRunnerOptions["transcribeAdapter"];
 }
 
 export interface HostApp {
@@ -60,6 +66,8 @@ export function createHost(opts: HostOptions = {}): HostApp {
     lookup: opts.lookup,
     browserEngineFactory: opts.browserEngineFactory,
     chromiumBin: opts.chromiumBin,
+    ocrEngine: opts.ocrEngine,
+    transcribeAdapter: opts.transcribeAdapter,
   });
 
   async function readBody(req: Request): Promise<string> {
@@ -90,7 +98,7 @@ export function createHost(opts: HostOptions = {}): HostApp {
     if (req.method === "GET" && url.pathname === "/health") {
       return json({ status: "ok", service: "agent-host" });
     }
-    if (req.method === "POST" && (url.pathname === "/internal/run" || url.pathname === "/internal/cancel")) {
+    if (req.method === "POST" && (url.pathname === "/internal/run" || url.pathname === "/internal/cancel" || url.pathname === "/internal/vault/fill")) {
       let body: string;
       try {
         body = await readBody(req);
@@ -111,6 +119,31 @@ export function createHost(opts: HostOptions = {}): HostApp {
         if (!jobId || !kind) return errorJson(422, "validation_error", "jobId and kind are required");
         const outcome = await runner.run({ id: jobId, kind, payload: parsed.payload });
         return json({ ok: true, jobId, kind, ...outcome });
+      }
+      if (url.pathname === "/internal/vault/fill") {
+        const grantIdRaw = typeof parsed.grantId === "string" ? parsed.grantId : "vault";
+        let safeId = "vault";
+        try {
+          safeId = validateSafeId(grantIdRaw, "grantId");
+        } catch {
+          safeId = "vault";
+        }
+        const workspace = resolveConfined(join(dataDir, "vault-relay"), safeId);
+        mkdirSync(workspace, { recursive: true, mode: 0o700 });
+        const result = await runVaultRelayWorker({
+          payload: {
+            grantId: grantIdRaw,
+            origin: typeof parsed.origin === "string" ? parsed.origin : "",
+            selector: typeof parsed.selector === "string" ? parsed.selector : "",
+            kind: typeof parsed.kind === "string" ? parsed.kind : "login",
+            valueBase64: typeof parsed.valueBase64 === "string" ? parsed.valueBase64 : "",
+          },
+          workspace,
+          outputDir: workspace,
+          timeoutMs: 30_000,
+          engineFactory: opts.browserEngineFactory,
+        });
+        return json({ ok: true, grantId: grantIdRaw, ...result });
       }
       const jobId = typeof parsed.jobId === "string" ? parsed.jobId : "";
       if (!jobId) return errorJson(422, "validation_error", "jobId is required");

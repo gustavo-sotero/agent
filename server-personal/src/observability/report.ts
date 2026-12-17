@@ -46,6 +46,20 @@ export const REQUIRED_COUNTERS = [
   "retention_purged_rows_total",
   "retention_failures_total",
   "host_jobs_total",
+  "mail_ingested_total",
+  "mail_sent_total",
+  "library_items_created_total",
+  "library_items_deleted_total",
+  "guardian_receipts_total",
+  "browser_sessions_created_total",
+  "oauth_starts_total",
+  "mcp_requests_total",
+  "watch_topic_collect_total",
+  "sentinel_fires_total",
+  "meetings_created_total",
+  "room_model_calls_total",
+  "rooms_created_total",
+  "vault_fill_executed_total",
 ] as const;
 
 export function ensureStandardMetrics(metrics: Metrics): void {

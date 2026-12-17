@@ -1,0 +1,304 @@
+import type { Database } from "bun:sqlite";
+import type { Config } from "../shared/config";
+import { HttpError } from "../shared/http";
+import { Audit } from "../observability/audit";
+import type { Metrics } from "../observability/metrics";
+import { extractBearer } from "../auth/tokens";
+import { hashToken } from "../shared/ids";
+import { RateLimiter } from "../shared/rateLimit";
+import { getBrowserSession } from "./sessions";
+import { validateInputGrant } from "./takeover";
+
+export const MAX_STREAM_FRAME_BYTES = 256 * 1024;
+export const MAX_STREAM_WIDTH = 1920;
+export const MAX_STREAM_HEIGHT = 1080;
+export const STREAM_IDLE_TIMEOUT_MS = 30_000;
+export const STREAM_MAX_MESSAGES_PER_SEC = 30;
+
+export interface StreamConnectionState {
+  userId: string;
+  deviceId: string;
+  sessionId: string;
+  createdAt: number;
+  lastActivityAt: number;
+  messageTimes: number[];
+  lastFrameWidth?: number;
+  lastFrameHeight?: number;
+  closed: boolean;
+  paused?: boolean;
+}
+
+export interface StreamConnection {
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  state: StreamConnectionState;
+}
+
+export interface FrameValidation {
+  ok: boolean;
+  code?: string;
+  frame?: { type: "frame"; data?: string; width?: number; height?: number; compressed: boolean; bytes: number };
+}
+
+export function validateStreamFrame(msg: any, state: StreamConnectionState, nowMs: number): FrameValidation {
+  if (!msg || typeof msg !== "object") return { ok: false, code: "invalid_frame" };
+  if (msg.width !== undefined) {
+    if (typeof msg.width !== "number" || !Number.isFinite(msg.width) || msg.width <= 0) return { ok: false, code: "invalid_resolution" };
+    if (Math.round(msg.width) > MAX_STREAM_WIDTH) return { ok: false, code: "resolution_limit" };
+  }
+  if (msg.height !== undefined) {
+    if (typeof msg.height !== "number" || !Number.isFinite(msg.height) || msg.height <= 0) return { ok: false, code: "invalid_resolution" };
+    if (Math.round(msg.height) > MAX_STREAM_HEIGHT) return { ok: false, code: "resolution_limit" };
+  }
+  const data = msg.data;
+  let bytes = 0;
+  if (data !== undefined) {
+    if (typeof data !== "string") return { ok: false, code: "invalid_frame" };
+    bytes = Buffer.byteLength(data, "utf8");
+    if (bytes > MAX_STREAM_FRAME_BYTES) return { ok: false, code: "frame_too_large" };
+  }
+  const times = state.messageTimes.filter((t) => nowMs - t < 1000);
+  if (times.length >= STREAM_MAX_MESSAGES_PER_SEC) {
+    state.messageTimes = times;
+    return { ok: false, code: "rate_limited" };
+  }
+  times.push(nowMs);
+  state.messageTimes = times;
+  return {
+    ok: true,
+    frame: {
+      type: "frame",
+      data,
+      width: msg.width !== undefined ? Math.round(msg.width) : undefined,
+      height: msg.height !== undefined ? Math.round(msg.height) : undefined,
+      compressed: Boolean(msg.compressed),
+      bytes,
+    },
+  };
+}
+
+export interface StreamHub {
+  connections: Map<string, Set<StreamConnection>>;
+  register(conn: StreamConnection): void;
+  unregister(conn: StreamConnection): void;
+  closeSession(sessionId: string, code: number, reason: string): number;
+  broadcast(sessionId: string, message: unknown): number;
+}
+
+export function createStreamHub(): StreamHub {
+  const connections = new Map<string, Set<StreamConnection>>();
+  return {
+    connections,
+    register(conn) {
+      let set = connections.get(conn.state.sessionId);
+      if (!set) {
+        set = new Set();
+        connections.set(conn.state.sessionId, set);
+      }
+      set.add(conn);
+    },
+    unregister(conn) {
+      const set = connections.get(conn.state.sessionId);
+      if (!set) return;
+      set.delete(conn);
+      if (set.size === 0) connections.delete(conn.state.sessionId);
+    },
+    closeSession(sessionId, code, reason) {
+      const set = connections.get(sessionId);
+      if (!set) return 0;
+      let count = 0;
+      for (const conn of [...set]) {
+        try {
+          conn.send(JSON.stringify({ type: "error", code: reason }));
+        } catch {
+          // ignore
+        }
+        try {
+          conn.close(code, reason);
+        } catch {
+          // ignore
+        }
+        conn.state.closed = true;
+        count += 1;
+      }
+      connections.delete(sessionId);
+      return count;
+    },
+    broadcast(sessionId, message) {
+      const set = connections.get(sessionId);
+      if (!set) return 0;
+      const data = typeof message === "string" ? message : JSON.stringify(message);
+      let count = 0;
+      for (const conn of set) {
+        try {
+          conn.send(data);
+          count += 1;
+        } catch {
+          // ignore
+        }
+      }
+      return count;
+    },
+  };
+}
+
+export const defaultStreamHub = createStreamHub();
+
+export interface HandleStreamMessageOptions {
+  now?: Date;
+  nowMs?: number;
+  metrics?: Metrics;
+  hub?: StreamHub;
+  idleTimeoutMs?: number;
+  onInput?: (input: { grantId: string; action: any; userId: string; deviceId: string; sessionId: string }) => void;
+}
+
+export function handleStreamMessage(
+  db: Database,
+  config: Config,
+  conn: StreamConnection,
+  raw: string | Uint8Array | Buffer,
+  opts: HandleStreamMessageOptions = {},
+): { ok: boolean; code?: string; response?: any; close?: boolean } {
+  const nowMs = opts.nowMs ?? (opts.now ?? new Date()).getTime();
+  const now = opts.now ?? new Date(nowMs);
+  const hub = opts.hub ?? defaultStreamHub;
+  const idleTimeoutMs = opts.idleTimeoutMs ?? STREAM_IDLE_TIMEOUT_MS;
+  const state = conn.state;
+  const send = (payload: any) => {
+    try {
+      conn.send(JSON.stringify(payload));
+    } catch {
+      // ignore client gone
+    }
+  };
+  if (state.closed) return { ok: false, code: "closed" };
+  if (nowMs - state.lastActivityAt > idleTimeoutMs) {
+    send({ type: "error", code: "idle_timeout" });
+    state.closed = true;
+    hub.unregister(conn);
+    try {
+      conn.close(4408, "idle_timeout");
+    } catch {
+      // ignore
+    }
+    opts.metrics?.inc("browser_stream_rejected_total", { reason: "idle_timeout" });
+    return { ok: false, code: "idle_timeout", close: true };
+  }
+  let msg: any;
+  try {
+    msg = JSON.parse(typeof raw === "string" ? raw : Buffer.from(raw as Uint8Array).toString("utf8"));
+  } catch {
+    send({ type: "error", code: "invalid_json" });
+    opts.metrics?.inc("browser_stream_rejected_total", { reason: "invalid_json" });
+    return { ok: false, code: "invalid_json" };
+  }
+  state.lastActivityAt = nowMs;
+  if (!msg || typeof msg !== "object") {
+    send({ type: "error", code: "invalid_message" });
+    return { ok: false, code: "invalid_message" };
+  }
+  if (msg.type === "ping" || msg.type === "keepalive") {
+    send({ type: "pong", at: now.toISOString() });
+    return { ok: true, response: { type: "pong" } };
+  }
+  if (msg.type === "frame" || msg.type === "frame_ack" || msg.type === "resize") {
+    // Server-to-client frame metadata validation path (used by host/proxy and tests).
+    if (msg.type === "frame") {
+      const v = validateStreamFrame(msg, state, nowMs);
+      if (!v.ok) {
+        send({ type: "error", code: v.code });
+        opts.metrics?.inc("browser_stream_rejected_total", { reason: v.code ?? "invalid_frame" });
+        return { ok: false, code: v.code };
+      }
+      state.lastFrameWidth = v.frame?.width;
+      state.lastFrameHeight = v.frame?.height;
+      opts.metrics?.inc("browser_stream_frames_total", { compressed: String(Boolean(v.frame?.compressed)) });
+      return { ok: true, response: v.frame };
+    }
+    send({ type: "ack", type_: msg.type });
+    return { ok: true, response: { type: "ack" } };
+  }
+  if (msg.type === "input" || msg.type === "pointer" || msg.type === "key" || msg.type === "type" || msg.type === "click") {
+    const grantId = typeof msg.grantId === "string" ? msg.grantId : typeof msg.grant_id === "string" ? msg.grant_id : null;
+    const validation = validateInputGrant(db, grantId, { userId: state.userId, deviceId: state.deviceId, sessionId: state.sessionId }, now);
+    if (!validation.ok) {
+      const code = validation.code === "grant_required" ? "input_grant_required" : `input_${validation.code}`;
+      send({ type: "error", code });
+      opts.metrics?.inc("browser_input_rejected_total", { reason: validation.code ?? "invalid" });
+      return { ok: false, code };
+    }
+    if (msg.type === "input") {
+      const frameCheck = validateStreamFrame({ width: msg.width, height: msg.height, data: msg.data }, state, nowMs);
+      if (!frameCheck.ok) {
+        send({ type: "error", code: frameCheck.code });
+        return { ok: false, code: frameCheck.code };
+      }
+    }
+    const action = msg.action ?? {
+      type: msg.type,
+      selector: msg.selector,
+      text: msg.text,
+      x: msg.x,
+      y: msg.y,
+      key: msg.key,
+    };
+    opts.onInput?.({ grantId: grantId!, action, userId: state.userId, deviceId: state.deviceId, sessionId: state.sessionId });
+    Audit.record(
+      db,
+      { userId: state.userId, event: "browser.input_accepted", target: state.sessionId, meta: { grantId: grantId, actionType: String(action?.type ?? "input").slice(0, 32) } },
+      now,
+    );
+    opts.metrics?.inc("browser_input_accepted_total");
+    send({ type: "input_ack", grantId, actionType: action?.type ?? msg.type });
+    return { ok: true, response: { type: "input_ack" } };
+  }
+  send({ type: "error", code: "unsupported_message" });
+  return { ok: false, code: "unsupported_message" };
+}
+
+export interface StreamAuth {
+  userId: string;
+  deviceId: string;
+  tokenHash: string;
+}
+
+/**
+ * Authenticates a browser stream request (Authorization header or ?token= for browser
+ * WebSocket clients), checks session ownership and active state. No caching.
+ */
+export function authorizeStreamRequest(
+  db: Database,
+  url: URL,
+  headers: Headers,
+  sessionId: string,
+  config: Config,
+  now: Date = new Date(),
+): StreamAuth {
+  let token = extractBearer(new Request(url.toString(), { headers }));
+  if (!token) {
+    const q = url.searchParams.get("token");
+    if (q && q.trim()) token = q.trim();
+  }
+  if (!token) throw new HttpError(401, "unauthorized", "Authentication required");
+  const computed = hashToken(token);
+  const row = db
+    .query(
+      `SELECT d.id AS device_id, d.user_id AS user_id, d.revoked_at AS revoked_at
+       FROM devices d WHERE d.token_hash = ?`,
+    )
+    .get(computed) as { device_id: string; user_id: string; revoked_at: string | null } | null;
+  if (!row || row.revoked_at !== null) throw new HttpError(401, "unauthorized", "Invalid or revoked token");
+  const session = getBrowserSession(db, config, row.user_id, sessionId, { now });
+  if (!session) throw new HttpError(404, "browser_session_not_found", "Browser session not found");
+  if (session.status !== "active") throw new HttpError(410, "browser_session_inactive", `Browser session is ${session.status}`);
+  return { userId: row.user_id, deviceId: row.device_id, tokenHash: computed };
+}
+
+export function closeBrowserStreams(sessionId: string, hub: StreamHub = defaultStreamHub): number {
+  return hub.closeSession(sessionId, 4401, "session_revoked");
+}
+
+export function streamRateLimiter(): RateLimiter {
+  return new RateLimiter(30, 1000);
+}

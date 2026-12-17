@@ -49,6 +49,21 @@ export function registerMailInboundRoutes(router: Router): void {
     }
     try {
       const stored = storeInboundMail(ctx.db, ctx.config, payload, { now: new Date(), metrics: ctx.metrics });
+      if (!stored.duplicate) {
+        try {
+          const { ingestInboundMail } = await import("../mail/ingest");
+          const row = ctx.db.query("SELECT user_id FROM mail_inbound_messages WHERE id = ?").get(stored.id) as { user_id: string } | null;
+          if (row?.user_id) {
+            await ingestInboundMail(ctx.db, ctx.config, payload, {
+              userId: row.user_id,
+              now: new Date(),
+              metrics: ctx.metrics,
+            });
+          }
+        } catch {
+          // Threading/attachment indexing is additive; raw inbound storage remains authoritative fallback.
+        }
+      }
       const status = 202;
       return jsonResponse(
         {

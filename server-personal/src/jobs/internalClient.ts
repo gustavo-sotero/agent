@@ -99,6 +99,19 @@ export class InternalClient {
     return this.request("POST", "/internal/cancel", { jobId }, 10_000);
   }
 
+  async vaultFill(input: {
+    grantId: string;
+    userId: string;
+    deviceId: string;
+    browserSessionId: string;
+    origin: string;
+    selector: string;
+    kind: string;
+    valueBase64: string;
+  }): Promise<{ filled: boolean; error?: string }> {
+    return this.request("POST", "/internal/vault/fill", input, 30_000);
+  }
+
   async health(): Promise<{ status: string; service?: string }> {
     const res = await this.fetchImpl(`${this.baseUrl}/health`);
     if (!res.ok) throw new InternalClientError(`Host health failed with HTTP ${res.status}`, { status: res.status });

@@ -7,6 +7,9 @@ import { getJobLimits, type JobLimits } from "./limits";
 import { runScriptWorker, type ScriptPayload } from "./workers/script";
 import { runHttpWorker, type HttpPayload } from "./workers/http";
 import { runBrowserWorker, type BrowserEngineFactory, type BrowserAction } from "./workers/browser";
+import { runOcrWorker } from "./workers/ocr";
+import { runTranscribeWorker, type TranscribeAdapter } from "./workers/transcribe";
+import { localEmbed } from "./workers/index";
 
 export interface WorkerResult {
   state: "done" | "failed" | "cancelled";
@@ -66,6 +69,8 @@ export interface JobRunnerOptions {
   isPaused?: (job: RunJobInput) => boolean;
   browserEngineFactory?: BrowserEngineFactory;
   chromiumBin?: string;
+  ocrEngine?: any;
+  transcribeAdapter?: TranscribeAdapter;
 }
 
 export interface RunJobInput {
@@ -86,6 +91,8 @@ export class JobRunner {
   private readonly isPaused?: (job: RunJobInput) => boolean;
   private readonly browserEngineFactory?: BrowserEngineFactory;
   private readonly chromiumBin?: string;
+  private readonly ocrEngine?: any;
+  private readonly transcribeAdapter?: TranscribeAdapter;
 
   constructor(opts: JobRunnerOptions) {
     if (!opts.dataDir) throw new Error("dataDir is required");
@@ -99,6 +106,8 @@ export class JobRunner {
     this.isPaused = opts.isPaused;
     this.browserEngineFactory = opts.browserEngineFactory;
     this.chromiumBin = opts.chromiumBin;
+    this.ocrEngine = opts.ocrEngine;
+    this.transcribeAdapter = opts.transcribeAdapter;
   }
 
   workspaceFor(jobId: string): string {
@@ -130,7 +139,7 @@ export class JobRunner {
     if (!limits) {
       return { state: "failed", error: `unsupported_kind: ${String(job.kind).slice(0, 64)}`, durationMs: 0 };
     }
-    if (job.kind !== "script" && job.kind !== "http" && job.kind !== "browser") {
+    if (!["script", "http", "browser", "ocr", "transcribe", "index"].includes(job.kind)) {
       return { state: "failed", error: `worker_not_implemented: ${job.kind}`, durationMs: 0 };
     }
     if (this.active.has(jobId)) {
@@ -179,6 +188,16 @@ export class JobRunner {
           allowLoopback: this.allowLoopback,
           engineFactory: this.browserEngineFactory,
         });
+      } else if (job.kind === "ocr") {
+        const res = await runOcrWorker({ payload, engine: this.ocrEngine ?? payload.engine });
+        outcome = res.ok ? { state: "done", result: { text: res.text, engine: res.engine } } : { state: "failed", error: res.error };
+      } else if (job.kind === "transcribe") {
+        const res = await runTranscribeWorker({ payload, adapter: this.transcribeAdapter ?? payload.adapter });
+        outcome = res.ok ? { state: "done", result: { text: res.text, engine: res.engine } } : { state: "failed", error: res.error };
+      } else if (job.kind === "index") {
+        const texts = Array.isArray(payload.texts) ? payload.texts.map((t: any) => String(t)) : [];
+        if (texts.length === 0) outcome = { state: "failed", error: "index_requires_texts" };
+        else outcome = { state: "done", result: { vectors: texts.map((t: string) => localEmbed(t)), engine: "local" } };
       } else {
         outcome = await runHttpWorker({
           jobId,

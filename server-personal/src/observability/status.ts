@@ -53,6 +53,8 @@ export interface ServerStatus {
     mail: string;
     browser: string;
     index: string;
+    features?: Record<string, string>;
+    counts?: Record<string, number>;
   };
 }
 
@@ -128,9 +130,50 @@ export function collectStatus(db: Database, config?: Config, now: Date = new Dat
         lastRestoreTestAt: restore?.checkedAt ?? null,
       },
       retention: { lastPurgeAt: retention?.at ?? null },
-      mail: "not_configured",
-      browser: "not_configured",
-      index: "not_configured",
+      mail: config?.mailEgressUrl ? "configured" : "not_configured",
+      browser: process.env.CHROMIUM_BIN || "system_chromium",
+      index: config?.embeddingEngine === "api" ? "api" : "local",
+      features: {
+        mail: config?.mailEgressUrl ? "configured" : "not_configured",
+        browserSessions: "configured",
+        oauth: config?.oauthClientId || Object.keys(config?.oauthProviders ?? {}).length ? "configured" : "not_configured",
+        mcp: "configured",
+        sentinels: "configured",
+        meetings: "configured",
+        rooms: "configured",
+        vaultFill: "configured",
+        cardIssuer: config?.cardIssuerPartner ? "partner" : "manual_only",
+      },
+      ...(dbOk
+        ? {
+            counts: (() => {
+              const countTable = (table: string): number => {
+                try {
+                  const row = db.query(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number };
+                  return Number(row?.n ?? 0);
+                } catch {
+                  return 0;
+                }
+              };
+              return {
+                mail_threads: countTable("mail_threads"),
+                mail_messages: countTable("mail_messages"),
+                library_items: countTable("library_items"),
+                receipts: countTable("receipts"),
+                subscriptions: countTable("subscriptions"),
+                obligations: countTable("obligations"),
+                watch_topics: countTable("watch_topics"),
+                watch_evidence: countTable("watch_evidence"),
+                meetings: countTable("meetings"),
+                rooms: countTable("rooms"),
+                browser_sessions: countTable("browser_sessions"),
+                connections: countTable("connections"),
+                mcp_clients: countTable("mcp_clients"),
+                vault_fill_grants: countTable("vault_fill_grants"),
+              };
+            })(),
+          }
+        : {}),
     },
   };
 }

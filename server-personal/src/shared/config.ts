@@ -35,6 +35,33 @@ export interface Config {
   fcmServerKey?: string;
   fcmEndpoint?: string;
   shareLinkTtlSeconds: number;
+  browserMaxSessions: number;
+  browserSiteAllowlist: string[];
+  browserProfileKey?: string;
+  embeddingEngine: "local" | "api";
+  embeddingBaseUrl?: string;
+  embeddingModel?: string;
+  embeddingKey?: string;
+  embeddingDailyLimit: number;
+  transcribeEngine: "local" | "api";
+  transcribeBaseUrl?: string;
+  transcribeModel?: string;
+  transcribeKey?: string;
+  oauthClientId?: string;
+  oauthClientSecret?: string;
+  oauthRedirectBase?: string;
+  oauthAuthorizeUrl?: string;
+  oauthTokenUrl?: string;
+  oauthRevokeUrl?: string;
+  oauthProviders: Record<string, {
+    clientId?: string;
+    clientSecret?: string;
+    authorizeUrl?: string;
+    tokenUrl?: string;
+    revokeUrl?: string;
+  }>;
+  cardIssuerPartner?: string;
+  meetingRetentionDays: number;
   redactValues: string[];
 }
 
@@ -213,6 +240,91 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     env.SHARE_LINK_TTL_SECONDS && env.SHARE_LINK_TTL_SECONDS.trim() !== ""
       ? positiveInt(env.SHARE_LINK_TTL_SECONDS, "SHARE_LINK_TTL_SECONDS")
       : 7 * 24 * 60 * 60;
+  const browserMaxSessions =
+    env.BROWSER_MAX_SESSIONS && env.BROWSER_MAX_SESSIONS.trim() !== ""
+      ? positiveInt(env.BROWSER_MAX_SESSIONS, "BROWSER_MAX_SESSIONS")
+      : 4;
+  const browserSiteAllowlist = (env.BROWSER_SITE_ALLOWLIST ?? "")
+    .split(",")
+    .map((v) => v.trim().toLowerCase())
+    .filter((v) => v.length > 0);
+  let browserProfileKey: string | undefined;
+  if (env.BROWSER_PROFILE_KEY_FILE?.trim()) {
+    browserProfileKey = readSecretFile(env.BROWSER_PROFILE_KEY_FILE.trim(), "BROWSER_PROFILE_KEY_FILE", deps);
+    redactValues.push(browserProfileKey);
+  } else if (env.BROWSER_PROFILE_KEY && env.BROWSER_PROFILE_KEY.trim() !== "") {
+    browserProfileKey = env.BROWSER_PROFILE_KEY.trim();
+    if (browserProfileKey.length < 16) throw new Error("BROWSER_PROFILE_KEY must be at least 16 characters");
+    redactValues.push(browserProfileKey);
+  }
+  const embeddingEngineRaw = (env.EMBEDDING_ENGINE?.trim().toLowerCase() || "local");
+  if (embeddingEngineRaw !== "local" && embeddingEngineRaw !== "api") {
+    throw new Error("EMBEDDING_ENGINE must be local or api");
+  }
+  const embeddingEngine = embeddingEngineRaw as "local" | "api";
+  const embeddingBaseUrl = parseHttpUrl(env.EMBEDDING_BASE_URL, "EMBEDDING_BASE_URL");
+  const embeddingModel = env.EMBEDDING_MODEL?.trim() || undefined;
+  let embeddingKey: string | undefined;
+  if (env.EMBEDDING_KEY_FILE?.trim()) {
+    embeddingKey = readSecretFile(env.EMBEDDING_KEY_FILE.trim(), "EMBEDDING_KEY_FILE", deps);
+  } else if (env.EMBEDDING_KEY && env.EMBEDDING_KEY.trim() !== "") {
+    embeddingKey = env.EMBEDDING_KEY.trim();
+    if (embeddingKey.length < 8) throw new Error("EMBEDDING_KEY must be at least 8 characters");
+  }
+  if (embeddingKey) redactValues.push(embeddingKey);
+  const embeddingDailyLimit =
+    env.EMBEDDING_DAILY_LIMIT && env.EMBEDDING_DAILY_LIMIT.trim() !== ""
+      ? positiveInt(env.EMBEDDING_DAILY_LIMIT, "EMBEDDING_DAILY_LIMIT")
+      : 1000;
+  const transcribeEngineRaw = (env.TRANSCRIBE_ENGINE?.trim().toLowerCase() || "local");
+  if (transcribeEngineRaw !== "local" && transcribeEngineRaw !== "api") {
+    throw new Error("TRANSCRIBE_ENGINE must be local or api");
+  }
+  const transcribeEngine = transcribeEngineRaw as "local" | "api";
+  const transcribeBaseUrl = parseHttpUrl(env.TRANSCRIBE_BASE_URL, "TRANSCRIBE_BASE_URL");
+  const transcribeModel = env.TRANSCRIBE_MODEL?.trim() || env.WHISPER_MODEL?.trim() || undefined;
+  let transcribeKey: string | undefined;
+  if (env.TRANSCRIBE_KEY_FILE?.trim()) {
+    transcribeKey = readSecretFile(env.TRANSCRIBE_KEY_FILE.trim(), "TRANSCRIBE_KEY_FILE", deps);
+  } else if (env.TRANSCRIBE_KEY && env.TRANSCRIBE_KEY.trim() !== "") {
+    transcribeKey = env.TRANSCRIBE_KEY.trim();
+    if (transcribeKey.length < 8) throw new Error("TRANSCRIBE_KEY must be at least 8 characters");
+  }
+  if (transcribeKey) redactValues.push(transcribeKey);
+  const oauthClientId = env.OAUTH_CLIENT_ID?.trim() || undefined;
+  let oauthClientSecret: string | undefined;
+  if (env.OAUTH_CLIENT_SECRET_FILE?.trim()) {
+    oauthClientSecret = readSecretFile(env.OAUTH_CLIENT_SECRET_FILE.trim(), "OAUTH_CLIENT_SECRET_FILE", deps);
+  } else if (env.OAUTH_CLIENT_SECRET && env.OAUTH_CLIENT_SECRET.trim() !== "") {
+    oauthClientSecret = env.OAUTH_CLIENT_SECRET.trim();
+  }
+  if (oauthClientSecret) redactValues.push(oauthClientSecret);
+  const oauthRedirectBase = env.OAUTH_REDIRECT_BASE?.trim() || undefined;
+  const oauthAuthorizeUrl = parseHttpUrl(env.OAUTH_AUTHORIZE_URL, "OAUTH_AUTHORIZE_URL");
+  const oauthTokenUrl = parseHttpUrl(env.OAUTH_TOKEN_URL, "OAUTH_TOKEN_URL");
+  const oauthRevokeUrl = parseHttpUrl(env.OAUTH_REVOKE_URL, "OAUTH_REVOKE_URL");
+  const oauthProviders: Config["oauthProviders"] = {};
+  const providerPrefix = /^OAUTH_([A-Z0-9]+)_(CLIENT_ID|CLIENT_SECRET|AUTHORIZE_URL|TOKEN_URL|REVOKE_URL)$/;
+  for (const [key, value] of Object.entries(env)) {
+    if (!value || value.trim() === "") continue;
+    const m = providerPrefix.exec(key);
+    if (!m) continue;
+    const provider = m[1].toLowerCase();
+    const entry = oauthProviders[provider] ?? (oauthProviders[provider] = {});
+    if (m[2] === "CLIENT_ID") entry.clientId = value.trim();
+    else if (m[2] === "CLIENT_SECRET") {
+      entry.clientSecret = value.trim();
+      redactValues.push(entry.clientSecret);
+    } else {
+      const field = m[2] === "AUTHORIZE_URL" ? "authorizeUrl" : m[2] === "TOKEN_URL" ? "tokenUrl" : "revokeUrl";
+      entry[field] = parseHttpUrl(value, key);
+    }
+  }
+  const cardIssuerPartner = env.CARD_ISSUER_PARTNER?.trim() || undefined;
+  const meetingRetentionDays =
+    env.MEETING_RETENTION_DAYS && env.MEETING_RETENTION_DAYS.trim() !== ""
+      ? positiveInt(env.MEETING_RETENTION_DAYS, "MEETING_RETENTION_DAYS")
+      : 30;
 
   let backupEncryptionKey: string | undefined;
   let backupEncryptionKeyFile: string | undefined;
@@ -260,6 +372,27 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     fcmServerKey,
     fcmEndpoint,
     shareLinkTtlSeconds,
+    browserMaxSessions,
+    browserSiteAllowlist,
+    browserProfileKey,
+    embeddingEngine,
+    embeddingBaseUrl,
+    embeddingModel,
+    embeddingKey,
+    embeddingDailyLimit,
+    transcribeEngine,
+    transcribeBaseUrl,
+    transcribeModel,
+    transcribeKey,
+    oauthClientId,
+    oauthClientSecret,
+    oauthRedirectBase,
+    oauthAuthorizeUrl,
+    oauthTokenUrl,
+    oauthRevokeUrl,
+    oauthProviders,
+    cardIssuerPartner,
+    meetingRetentionDays,
     redactValues,
   };
 }

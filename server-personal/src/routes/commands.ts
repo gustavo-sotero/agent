@@ -68,11 +68,29 @@ export function registerCommandRoutes(router: Router): void {
     const auth = authenticate(ctx);
     const body = await readJson<any>(ctx.req, 64 * 1024);
     try {
+      const commandRow = getCommandRow(ctx.db, auth.userId, ctx.params.id);
       const result = ackCommand(ctx.db, auth.userId, ctx.params.id, body ?? {}, ctx.config, {
         now: new Date(),
         metrics: ctx.metrics,
         notifier: ctx.notifier,
       });
+      try {
+        if (commandRow) {
+          const payload = JSON.parse(commandRow.payload_json ?? "{}");
+          if (payload?.type === "app_data_read" && typeof payload.dataType === "string" && result.ack?.state === "done") {
+            let snapshotPayload: unknown = result.ack.result;
+            try {
+              snapshotPayload = JSON.parse(result.ack.result);
+            } catch {
+              snapshotPayload = result.ack.result;
+            }
+            const { storeAppDataSnapshot } = await import("../mcp/appData");
+            storeAppDataSnapshot(ctx.db, auth.userId, payload.dataType, snapshotPayload, { ttlSeconds: 300, now: new Date() });
+          }
+        }
+      } catch {
+        // snapshot storage is additive and must never fail command ack
+      }
       return jsonResponse({ ok: true, seq: result.seq, ack: result.ack, duplicate: result.duplicate });
     } catch (err) {
       if (err instanceof CommandError) {

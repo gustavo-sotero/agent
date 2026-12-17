@@ -28,18 +28,54 @@ import { registerPageRoutes } from "../routes/pages";
 import { registerVaultRoutes } from "../routes/vault";
 import { registerCommandRoutes } from "../routes/commands";
 import { registerMonitorRoutes } from "../routes/monitors";
+import { registerMailRoutes } from "../routes/mail";
+import { registerLibraryRoutes } from "../routes/library";
+import { registerGuardianRoutes } from "../routes/guardian";
+import { registerBrowserRoutes } from "../routes/browser";
+import { registerOAuthRoutes } from "../routes/oauth";
+import { registerMcpRoutes } from "../routes/mcp";
+import { registerWatchRoutes } from "../routes/watch";
+import { registerMeetingRoutes } from "../routes/meetings";
+import { registerRoomRoutes } from "../routes/rooms";
 import { startMonitorLoop } from "../monitors/scheduler";
+import { startWatchLoop } from "../sentinels/scheduler";
 import { randomToken } from "../shared/ids";
 import { Dispatcher } from "../jobs/dispatcher";
-import type { InternalClient } from "../jobs/internalClient";
+import { InternalClient } from "../jobs/internalClient";
 import { Scheduler } from "../scheduler/scheduler";
 import { runRetention, startRetentionLoop } from "../observability/retention";
 import { createBackup } from "../observability/backup";
+import { createStreamHub, authorizeStreamRequest, handleStreamMessage, type StreamConnection, type StreamHub } from "../browser/stream";
 
-/** Keeps capability tokens in public URLs (/a/<token>, /p/<token>) out of logs and metrics. */
+export interface CapabilityDeps {
+  fetchImpl?: typeof fetch;
+  oauthFetchImpl?: typeof fetch;
+  ocrEngine?: any;
+  transcribeAdapter?: any;
+  extractModel?: any;
+  modelText?: any;
+  embeddingEngine?: string;
+  embed?: (text: string) => Promise<number[]> | number[];
+  gateDeps?: any;
+  relay?: any;
+  relayOverrides?: any;
+  allowLoopback?: boolean;
+  allowPorts?: number[];
+  lookup?: any;
+  issuerAdapter?: any;
+  partnerConfig?: any;
+  vaultFillHost?: (input: { grant: any; payloadBase64: string }) => Promise<{ filled: boolean; error?: string }>;
+  sentinelModel?: any;
+  sentinelSendEmail?: any;
+  sentinelWakeCostCents?: number;
+  notify?: any;
+}
+
+/** Keeps capability tokens in public URLs (/a/<token>, /p/<token>, /v1/library/content/<token>) out of logs and metrics. */
 export function sanitizeLogPath(pathname: string): string {
   if (pathname.startsWith("/a/")) return "/a/[redacted]";
   if (pathname.startsWith("/p/")) return "/p/[redacted]";
+  if (pathname.startsWith("/v1/library/content/")) return "/v1/library/content/[redacted]";
   return pathname;
 }
 
@@ -85,8 +121,9 @@ export interface ServerOptions {
   metrics?: Metrics;
   notifier?: ChangeNotifier;
   dispatcher?: Dispatcher;
-  hostClient?: Pick<InternalClient, "runJob" | "cancelJob">;
+  hostClient?: Pick<InternalClient, "runJob" | "cancelJob"> & Partial<Pick<InternalClient, "vaultFill">>;
   hostUrl?: string;
+  deps?: CapabilityDeps;
 }
 
 export interface AppServer {
@@ -116,6 +153,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
   const notifier: ChangeNotifier = opts.notifier ?? new WaiterRegistry();
   const router = new Router();
   const hostUrl = opts.hostUrl ?? process.env.AGENT_HOST_URL ?? "http://agent-host:8081";
+  const capabilityDeps: CapabilityDeps = opts.deps ?? {};
   const dispatcher =
     opts.dispatcher ??
     new Dispatcher({
@@ -127,6 +165,12 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
       hostClient: opts.hostClient,
       hostUrl: opts.hostClient ? undefined : hostUrl,
     });
+  const streamHub: StreamHub = createStreamHub();
+  const vaultHostClient =
+    opts.hostClient ??
+    (opts.hostUrl || process.env.AGENT_HOST_URL
+      ? new InternalClient({ baseUrl: hostUrl, secret: config.hostInternalSecret })
+      : undefined);
 
   registerHealthRoutes(router);
   registerAuthRoutes(router, config, db);
@@ -145,9 +189,64 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
   registerMailInboundRoutes(router);
   registerFileRoutes(router);
   registerPageRoutes(router);
-  registerVaultRoutes(router);
   registerCommandRoutes(router);
   registerMonitorRoutes(router);
+  registerMailRoutes(router, {
+    gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
+    relay: capabilityDeps.relay,
+    relayOverrides: capabilityDeps.relayOverrides,
+  });
+  registerLibraryRoutes(router, {
+    ocrEngine: capabilityDeps.ocrEngine,
+    transcribeAdapter: capabilityDeps.transcribeAdapter,
+    fetchImpl: capabilityDeps.fetchImpl,
+    embeddingEngine: capabilityDeps.embeddingEngine,
+  });
+  registerGuardianRoutes(router, {
+    gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
+    fetchImpl: capabilityDeps.fetchImpl,
+  });
+  registerBrowserRoutes(router, {
+    gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
+    allowLoopback: capabilityDeps.allowLoopback,
+    allowPorts: capabilityDeps.allowPorts,
+    lookup: capabilityDeps.lookup,
+    dispatcher: () => dispatcher,
+    streamHub,
+  });
+  registerOAuthRoutes(router, { fetchImpl: capabilityDeps.oauthFetchImpl ?? capabilityDeps.fetchImpl });
+  registerMcpRoutes(router, {
+    gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
+    fetchImpl: capabilityDeps.fetchImpl,
+  });
+  registerWatchRoutes(router, {
+    fetchImpl: capabilityDeps.fetchImpl,
+    lookup: capabilityDeps.lookup,
+    allowLoopback: capabilityDeps.allowLoopback,
+    embed: capabilityDeps.embed,
+    gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
+    model: capabilityDeps.sentinelModel,
+    sendEmail: capabilityDeps.sentinelSendEmail,
+    wakeCostCents: capabilityDeps.sentinelWakeCostCents,
+  });
+  registerMeetingRoutes(router, {
+    fetchImpl: capabilityDeps.fetchImpl,
+    transcribeAdapter: capabilityDeps.transcribeAdapter,
+    extractModel: capabilityDeps.extractModel,
+    modelText: capabilityDeps.modelText,
+    embeddingEngine: capabilityDeps.embeddingEngine,
+  });
+  registerRoomRoutes(router, {
+    dispatcher: () => dispatcher,
+    gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
+  });
+  registerVaultRoutes(router, {
+    gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
+    hostClient: vaultHostClient,
+    vaultFillHost: capabilityDeps.vaultFillHost,
+    issuerAdapter: capabilityDeps.issuerAdapter,
+    partnerConfig: capabilityDeps.partnerConfig,
+  });
 
   async function handle(req: Request): Promise<Response> {
     const started = performance.now();
@@ -197,11 +296,90 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     return res;
   }
 
+  type WsData = { sessionId: string; userId: string; deviceId: string; tokenHash: string; conn?: StreamConnection };
+  const wsUpgrade = async (req: Request): Promise<Response | undefined> => {
+    const url = new URL(req.url);
+    const m = /^\/v1\/browser\/sessions\/([^/]+)\/stream$/.exec(url.pathname);
+    if (req.method === "GET" && m && (req.headers.get("upgrade") ?? "").toLowerCase() === "websocket") {
+      let sessionId: string;
+      try {
+        sessionId = decodeURIComponent(m[1]);
+      } catch {
+        sessionId = m[1];
+      }
+      try {
+        const auth = authorizeStreamRequest(db, url, req.headers, sessionId, config, new Date());
+        const upgraded = (serverRef as any)?.upgrade(req, { data: { sessionId, userId: auth.userId, deviceId: auth.deviceId, tokenHash: auth.tokenHash } });
+        if (upgraded) return undefined;
+        return errorResponse(400, "upgrade_failed", "WebSocket upgrade failed");
+      } catch (err) {
+        if (err instanceof HttpError) return errorResponse(err.status, err.code, err.message);
+        return errorResponse(500, "internal_error", "Internal server error");
+      }
+    }
+    return handle(req);
+  };
+  let serverRef: ReturnType<typeof Bun.serve> | null = null;
   const server = Bun.serve({
     port: opts.port ?? config.port,
     hostname: "0.0.0.0",
-    fetch: handle,
+    fetch: wsUpgrade as any,
+    websocket: {
+      maxPayloadLength: 512 * 1024,
+      perMessageDeflate: true,
+      open(ws: any) {
+        const data = ws.data as WsData;
+        const state = {
+          userId: data.userId,
+          deviceId: data.deviceId,
+          sessionId: data.sessionId,
+          createdAt: Date.now(),
+          lastActivityAt: Date.now(),
+          messageTimes: [] as number[],
+          closed: false,
+        };
+        const conn: StreamConnection = {
+          state,
+          send(text: string) {
+            ws.send(text);
+          },
+          close(code?: number, reason?: string) {
+            ws.close(code, reason);
+          },
+        };
+        data.conn = conn;
+        streamHub.register(conn);
+        metrics.inc("browser_stream_connections_total", { outcome: "open" });
+        conn.send(
+          JSON.stringify({
+            type: "ready",
+            sessionId: data.sessionId,
+            readOnly: true,
+            maxFrameBytes: 256 * 1024,
+            maxWidth: 1920,
+            maxHeight: 1080,
+            idleTimeoutMs: 30_000,
+            message: "Read-only stream by default; takeover grant required for input.",
+          }),
+        );
+      },
+      message(ws: any, raw: any) {
+        const data = ws.data as WsData;
+        const conn = data.conn;
+        if (!conn) return;
+        handleStreamMessage(db, config, conn, raw, { hub: streamHub, metrics, now: new Date() });
+      },
+      close(ws: any) {
+        const data = ws.data as WsData;
+        if (data?.conn) {
+          data.conn.state.closed = true;
+          streamHub.unregister(data.conn);
+          metrics.inc("browser_stream_connections_total", { outcome: "closed" });
+        }
+      },
+    },
   });
+  serverRef = server;
 
   return {
     server,
@@ -232,6 +410,7 @@ export interface BackgroundOptions {
   retentionIntervalMs?: number;
   backupIntervalMs?: number;
   monitorIntervalMs?: number;
+  watchIntervalMs?: number;
 }
 
 export function startServerBackground(app: AppServer, opts: BackgroundOptions = {}): () => void {
@@ -275,6 +454,16 @@ export function startServerBackground(app: AppServer, opts: BackgroundOptions = 
     },
     opts.monitorIntervalMs ?? 60_000,
   );
+  const watchLoop = startWatchLoop(
+    {
+      db: app.db,
+      config: app.config,
+      logger: app.logger,
+      metrics: app.metrics,
+      notifier: app.notifier,
+    },
+    opts.watchIntervalMs ?? 60_000,
+  );
 
   let backupTimer: ReturnType<typeof setInterval> | null = null;
   if (app.config.backupEncryptionKey) {
@@ -314,6 +503,7 @@ export function startServerBackground(app: AppServer, opts: BackgroundOptions = 
     if (backupTimer) clearInterval(backupTimer);
     retention.stop();
     monitorLoop.stop();
+    watchLoop.stop();
   };
 }
 
