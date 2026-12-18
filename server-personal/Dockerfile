@@ -6,7 +6,7 @@ COPY package.json tsconfig.json ./
 COPY src ./src
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends chromium ca-certificates \
+    && apt-get install -y --no-install-recommends chromium ca-certificates ffmpeg tesseract-ocr poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
 RUN mkdir -p /data && chown -R bun:bun /data
