@@ -9,6 +9,9 @@ import com.past9.phoneaos.tools.ServerRoute
 import com.past9.phoneaos.tools.VaultFillTool
 import com.past9.phoneaos.tools.VaultTotpTool
 import com.past9.phoneaos.vault.LocalVault
+import com.past9.phoneaos.vaultgate.BiometricGate
+import com.past9.phoneaos.vaultgate.BiometricOutcome
+import com.past9.phoneaos.vaultgate.VaultGateLogic
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -30,12 +33,20 @@ class VaultFillToolTest {
     private lateinit var settings: SettingsStore
     private val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
 
-    private class Ctx(private val answer: String?) : ToolContext {
+    private class Ctx : ToolContext {
         override val agentLabel = "main"
         override suspend fun activity(text: String, meta: JSONObject): Long = 0
         override suspend fun updateActivity(id: Long, text: String, meta: JSONObject) {}
-        override suspend fun ask(question: String, options: List<String>): String? = answer
+        override suspend fun ask(question: String, options: List<String>): String? = null
         override suspend fun notify(title: String, body: String) {}
+    }
+
+    private class Gate(var outcome: BiometricOutcome = BiometricOutcome.APPROVED) : BiometricGate {
+        val requests = mutableListOf<VaultGateLogic.Request>()
+        override suspend fun confirm(request: VaultGateLogic.Request): BiometricOutcome {
+            requests += request
+            return outcome
+        }
     }
 
     @Before fun setUp() {
@@ -50,11 +61,15 @@ class VaultFillToolTest {
         val local = LocalVault(settings)
         val secret = local.put("Shop login", "https://shop.example", "login", "canary-secret-value").getOrThrow()
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"grantId":"g1","filled":true}"""))
-        val out = VaultFillTool(ServerRoute(ServerLink(settings)), local).run(
+        val gate = Gate()
+        val out = VaultFillTool(ServerRoute(ServerLink(settings)), local, gate).run(
             JSONObject().put("item_id", secret.id).put("browser_session_id", "bs1")
                 .put("origin", "https://shop.example").put("selector", "#password").put("ttl_seconds", 60),
-            Ctx("Approve"),
+            Ctx(),
         )
+        assertEquals(1, gate.requests.size)
+        assertEquals("https://shop.example", gate.requests.single().host)
+        assertTrue(gate.requests.single().action.contains("First use"))
         assertEquals("""{"filled":true}""", out)
         assertFalse(out.contains("canary-secret-value"))
         assertFalse(out.contains("g1"))
@@ -73,18 +88,35 @@ class VaultFillToolTest {
         HandoffStore(settings).save(server.url("/").toString(), "me@example.com", "tok")
         val local = LocalVault(settings)
         val secret = local.put("Shop login", "https://shop.example", "login", "canary-secret-value").getOrThrow()
-        val tool = VaultFillTool(ServerRoute(ServerLink(settings)), local)
+        val gate = Gate()
+        val tool = VaultFillTool(ServerRoute(ServerLink(settings)), local, gate)
         val foreign = tool.run(
             JSONObject().put("item_id", secret.id).put("browser_session_id", "bs1")
                 .put("origin", "https://evil.example").put("selector", "#password"),
-            Ctx("Approve"),
+            Ctx(),
         )
         assertTrue(foreign.startsWith("forbidden"))
+        val wrongScheme = tool.run(
+            JSONObject().put("item_id", secret.id).put("browser_session_id", "bs1")
+                .put("origin", "http://shop.example").put("selector", "#password"),
+            Ctx(),
+        )
+        assertTrue(wrongScheme.startsWith("forbidden"))
+        assertEquals("origin mismatches fail before asking biometrics", 0, gate.requests.size)
+        gate.outcome = BiometricOutcome.DENIED
+        val denied = tool.run(
+            JSONObject().put("item_id", secret.id).put("browser_session_id", "bs1")
+                .put("origin", "https://shop.example").put("selector", "#password"),
+            Ctx(),
+        )
+        assertEquals("""{"filled":false}""", denied)
+        assertEquals(0, server.requestCount)
+        gate.outcome = BiometricOutcome.APPROVED
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"error":{"code":"host_unavailable","message":"host"}}"""))
         val blocked = tool.run(
             JSONObject().put("item_id", secret.id).put("browser_session_id", "bs1")
                 .put("origin", "https://shop.example").put("selector", "#password"),
-            Ctx("Approve"),
+            Ctx(),
         )
         assertEquals("""{"filled":false}""", blocked)
     }
@@ -94,12 +126,15 @@ class VaultFillToolTest {
         val local = LocalVault(settings)
         val item = local.put("Bank OTP", "https://bank.example", "totp", "JBSWY3DPEHPK3PXP").getOrThrow()
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"grantId":"g2","filled":true}"""))
-        val out = VaultTotpTool(ServerRoute(ServerLink(settings)), local).run(
+        val gate = Gate()
+        val out = VaultTotpTool(ServerRoute(ServerLink(settings)), local, gate).run(
             JSONObject().put("item_id", item.id).put("browser_session_id", "bs2")
                 .put("origin", "https://bank.example").put("selector", "#otp").put("ttl_seconds", 30)
                 .put("reason", "bank login"),
-            Ctx("Approve"),
+            Ctx(),
         )
+        assertEquals(1, gate.requests.size)
+        assertEquals("https://bank.example", gate.requests.single().host)
         assertEquals("""{"filled":true}""", out)
         assertFalse(out.contains("g2"))
         assertFalse(Regex("\\d{6}").containsMatchIn(out))
@@ -120,32 +155,37 @@ class VaultFillToolTest {
         HandoffStore(settings).save(server.url("/").toString(), "me@example.com", "tok")
         val local = LocalVault(settings)
         val login = local.put("Shop login", "https://shop.example", "login", "canary-secret-value").getOrThrow()
-        val tool = VaultTotpTool(ServerRoute(ServerLink(settings)), local)
+        val gate = Gate()
+        val tool = VaultTotpTool(ServerRoute(ServerLink(settings)), local, gate)
         val wrongKind = tool.run(
             JSONObject().put("item_id", login.id).put("browser_session_id", "bs2")
                 .put("origin", "https://shop.example").put("selector", "#otp"),
-            Ctx("Approve"),
+            Ctx(),
         )
         assertTrue(wrongKind.startsWith("invalid_input"))
         val otp = local.put("Bank OTP", "https://bank.example", "totp", "JBSWY3DPEHPK3PXP").getOrThrow()
         val foreign = tool.run(
             JSONObject().put("item_id", otp.id).put("browser_session_id", "bs2")
                 .put("origin", "https://evil.example").put("selector", "#otp"),
-            Ctx("Approve"),
+            Ctx(),
         )
         assertTrue(foreign.startsWith("forbidden"))
         val injected = tool.run(
             JSONObject().put("item_id", otp.id).put("browser_session_id", "bs2")
                 .put("origin", "https://bank.example").put("selector", "#otp").put("code", "123456"),
-            Ctx("Approve"),
+            Ctx(),
         )
         assertTrue(injected.startsWith("forbidden"))
+        assertEquals(0, gate.requests.size)
+        gate.outcome = BiometricOutcome.UNAVAILABLE
         val denied = tool.run(
             JSONObject().put("item_id", otp.id).put("browser_session_id", "bs2")
                 .put("origin", "https://bank.example").put("selector", "#otp"),
-            Ctx(null),
+            Ctx(),
         )
         assertTrue(denied.startsWith("approval_required"))
+        assertEquals(1, gate.requests.size)
+        assertFalse("denied biometric records no consent", local.hasConsent("https://bank.example"))
         assertEquals(0, server.requestCount)
     }
 }

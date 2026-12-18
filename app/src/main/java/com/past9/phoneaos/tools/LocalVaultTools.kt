@@ -11,6 +11,9 @@ import com.past9.phoneaos.agent.schema
 import com.past9.phoneaos.agent.str
 import com.past9.phoneaos.browser.BrowserService
 import com.past9.phoneaos.vault.LocalVault
+import com.past9.phoneaos.vaultgate.BiometricGate
+import com.past9.phoneaos.vaultgate.BiometricOutcome
+import com.past9.phoneaos.vaultgate.biometricRequest
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -53,7 +56,7 @@ private fun filled(v: Boolean): String = JSONObject().put("filled", v).toString(
 
 class LocalVaultListTool(private val vault: LocalVault) : Tool {
     override val spec = ToolSpec("vault_local_list",
-        "List metadata of phone-local vault items (id, label, exact registered host origin, kind, createdAt). Secrets, passwords, one-time codes and card data are never returned. Works without a server.",
+        "List metadata of phone-local vault items (id, label, exact registered origin, kind, createdAt). Secrets, passwords, one-time codes and card data are never returned. Works without a server.",
         schema(emptyList()))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val arr = JSONArray()
@@ -72,18 +75,18 @@ class LocalVaultAddTool(private val vault: LocalVault) : Tool {
         val label = input.optString("label").trim()
         if (label.isEmpty()) return "invalid_input: label is required"
         val origin = input.optString("origin").trim()
-        val host = LocalVault.hostOf(origin) ?: return "invalid_input: origin must be an http(s) URL"
+        val canonical = LocalVault.originOf(origin) ?: return "invalid_input: origin must be an http(s) URL"
         val kind = input.optString("kind").trim().lowercase().ifBlank { "generic" }
         if (listOf("card", "pan", "cvv", "cvc", "payment", "credit", "debit").any { it in kind }) return "not saved: forbidden: card data is never stored"
         if (kind !in setOf("login", "generic", "password", "secret", "totp")) return "invalid_input: kind must be login, generic, password, secret or totp"
         val fields = listOf(AskField("secret", "Secret for $label", AskFieldType.SECRET, required = true))
-        val answer = ctx.askFields("Enter the secret for $label ($host). It is stored encrypted on this phone and never shown in chat.", fields)
+        val answer = ctx.askFields("Enter the secret for $label ($canonical). It is stored encrypted on this phone and never shown in chat.", fields)
             ?: return "not saved"
         val secret = answer["secret"].orEmpty()
         if (secret.isBlank()) return "not saved"
-        return vault.put(label, origin, kind, secret).fold(
+        return vault.put(label, canonical, kind, secret).fold(
             { m ->
-                ctx.activity("Saved a vault item for $host", JSONObject().put("tool", "vault").put("vault_ref", m.id).put("origin", m.origin).put("kind", m.kind))
+                ctx.activity("Saved a vault item for ${m.origin}", JSONObject().put("tool", "vault").put("vault_ref", m.id).put("origin", m.origin).put("kind", m.kind))
                 metaJson(m).toString()
             },
             { "not saved: ${it.message ?: "invalid input"}" },
@@ -91,9 +94,10 @@ class LocalVaultAddTool(private val vault: LocalVault) : Tool {
     }
 }
 
-class LocalVaultFillTool(private val vault: LocalVault, private val bridge: LocalVaultFillBridge) : Tool {
+class LocalVaultFillTool(private val vault: LocalVault, private val bridge: LocalVaultFillBridge,
+                         private val gate: BiometricGate = BiometricGate.Unavailable) : Tool {
     override val spec = ToolSpec("vault_local_fill",
-        "Fill one login secret from the phone-local vault into the current browser field. Pass vault_ref, optional origin, and field_ref or selector; never a secret value. The item's exact registered host must equal the top-level page host; first use needs per-origin user approval, and merchant/checkout or agent-scripted fills always ask again. Scripted means the explicit scripted/agent_scripted flag, a helper/routine caller, or a browser page the bridge reports as part of an automated flow or a human handoff tab. Returns only {\"filled\":true|false}. Works without a server.",
+        "Fill one login secret from the phone-local vault into the current browser field. Pass vault_ref, optional origin, and field_ref or selector; never a secret value. The item's exact registered origin (scheme, host and port) must equal the top-level page origin; every fill requires a strong platform biometric prompt, and first use also records per-origin consent after that prompt. Merchant/checkout or agent-scripted fills always show a fresh biometric prompt with that reason. Scripted means the explicit scripted/agent_scripted flag, a helper/routine caller, or a browser page the bridge reports as part of an automated flow or a human handoff tab. Returns only {\"filled\":true|false}. Works without a server.",
         schema(listOf("vault_ref"), "vault_ref" to str("Vault item id from vault_local_list"),
             "origin" to str("Exact page origin (checked against the item and the current browser page)"),
             "field_ref" to str("Element ref from the page outline"), "selector" to str("CSS selector of the field"),
@@ -113,37 +117,36 @@ class LocalVaultFillTool(private val vault: LocalVault, private val bridge: Loca
         val originInput = input.optString("origin").trim()
         // Fail closed: never trust a model-supplied origin when the live page URL is unknown.
         val pageUrl = bridgeUrl ?: return filled(false)
-        val pageHost = LocalVault.hostOf(pageUrl) ?: return filled(false)
+        val pageOrigin = LocalVault.originOf(pageUrl) ?: return filled(false)
         if (originInput.isNotEmpty()) {
-            val askedHost = LocalVault.hostOf(originInput) ?: return filled(false)
-            if (askedHost != pageHost) return filled(false)
+            val askedOrigin = LocalVault.originOf(originInput) ?: return filled(false)
+            if (askedOrigin != pageOrigin) return filled(false)
         }
-        if (pageHost != meta.origin) return filled(false)
+        if (pageOrigin != meta.origin) return filled(false)
 
         val merchant = input.optBoolean("merchant", false) || input.optBoolean("checkout", false) || looksMerchant(pageUrl)
         val flowScripted = try { bridge.scriptedFlow(pageUrl) } catch (e: CancellationException) { throw e } catch (e: Exception) { true }
         val scripted = input.optBoolean("scripted", false) || input.optBoolean("agent_scripted", false) || ctx.agentLabel != "main" || flowScripted
-        val consent = vault.hasConsent(pageUrl)
-        var approved = false
-        if (!consent || merchant || scripted) {
-            val why = when {
-                merchant -> "Merchant/checkout page."
-                !consent -> "First use on this site."
-                else -> "Agent-scripted fill."
-            }
-            val answer = ctx.ask(
-                "APPROVAL|Fill a saved secret on $pageHost|Item ${meta.label} (${meta.kind}). $why Approve to fill one field from the phone vault; nothing is submitted.",
-                listOf("Approve", "Decline"),
-            )
-            if (answer != "Approve") return filled(false)
-            approved = true
+        val consent = vault.hasConsent(pageOrigin)
+        val why = when {
+            merchant -> "Merchant/checkout page."
+            !consent -> "First use at this origin; consent is remembered only after this biometric confirmation."
+            scripted -> "Agent-scripted fill."
+            else -> "Fill one field; nothing is submitted."
         }
-        val secret = vault.secretForFill(meta.id, pageUrl, confirmed = approved && !consent) ?: return filled(false)
+        val outcome = gate.confirm(biometricRequest(
+            kind = "use", itemId = meta.id, itemName = meta.label, action = why,
+            host = pageOrigin, fields = listOfNotNull(selector ?: fieldRef),
+            requester = ctx.agentLabel,
+        ))
+        if (outcome != BiometricOutcome.APPROVED) return filled(false)
+        if (!consent) vault.grantConsent(pageOrigin)
+        val secret = vault.secretForFill(meta.id, pageOrigin, confirmed = !consent) ?: return filled(false)
         val ok = try {
             bridge.fillSecret(fieldRef, selector, secret)
         } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
         if (ok) {
-            ctx.activity("Filled a saved secret on $pageHost", JSONObject().put("tool", "vault").put("vault_ref", meta.id).put("origin", pageHost))
+            ctx.activity("Filled a saved secret on $pageOrigin", JSONObject().put("tool", "vault").put("vault_ref", meta.id).put("origin", pageOrigin))
         }
         return filled(ok)
     }
@@ -169,10 +172,10 @@ class LocalVaultRevokeTool(private val vault: LocalVault) : Tool {
 
 object LocalVaultTools {
     /** P2.3 local vault tool set, registered by AgentRuntime only while SettingsStore.localVaultEnabled() is on. */
-    fun all(vault: LocalVault, bridge: LocalVaultFillBridge): List<Tool> = listOf(
+    fun all(vault: LocalVault, bridge: LocalVaultFillBridge, gate: BiometricGate = BiometricGate.Unavailable): List<Tool> = listOf(
         LocalVaultListTool(vault),
         LocalVaultAddTool(vault),
-        LocalVaultFillTool(vault, bridge),
+        LocalVaultFillTool(vault, bridge, gate),
         LocalVaultRevokeTool(vault),
     )
 }

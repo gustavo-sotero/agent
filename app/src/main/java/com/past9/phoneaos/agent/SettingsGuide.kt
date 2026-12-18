@@ -130,7 +130,7 @@ object SettingsGuide {
             listOf(
                 SettingNote("server-open", "Personal server", "Opens the server connection: sign in, create an account, devices, sign out and feature flags; UI-only."),
                 SettingNote("server-mail", "Postal identity and mail", "Opens the agent's postal identity and mail threads on the personal server; disabled until a server is connected; UI-only."),
-                SettingNote("server-library", "Personal library", "Opens library search, share and delete on the personal server; disabled until a server is connected; UI-only."),
+                SettingNote("server-library", "Personal library", "Opens library search, file/photo save with an offline multipart upload queue, share and delete on the personal server; disabled until a server is connected; UI-only."),
                 SettingNote("server-sentinels", "Topic sentinels", "Opens topic sentinels and cited evidence on the personal server; disabled until a server is connected; UI-only."),
                 SettingNote("server-guardian", "Receipts and obligations", "Opens receipts, subscriptions and obligations; manual entries stay encrypted on this phone; server lists need a connected server."),
                 SettingNote("server-connections", "Accounts and MCP", "Opens OAuth connections and MCP clients and tokens on the personal server; disabled until a server is connected; UI-only."),

@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -67,6 +68,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 
 /**
@@ -86,6 +88,8 @@ class ShareActivity : ComponentActivity() {
     private lateinit var input: ShareInput
     private var player: MediaPlayer? = null
     private var playingPath by mutableStateOf<String?>(null)
+    private var canSaveLibrary by mutableStateOf(false)
+    private var savedToLibrary by mutableStateOf(false)
 
     private enum class Phase { EDIT, SENDING, SENT }
 
@@ -109,6 +113,11 @@ class ShareActivity : ComponentActivity() {
                 }
             }
             withContext(Dispatchers.Main) { copying = false }
+            runCatching {
+                val g = withContext(Dispatchers.Default) { App.graph(this@ShareActivity) }
+                val linked = com.past9.phoneaos.server.ServerLink(g.settings).configured
+                withContext(Dispatchers.Main) { canSaveLibrary = linked }
+            }
         }
         setContent {
             AppTheme(accent = accent, mascot = mascot) {
@@ -156,6 +165,42 @@ class ShareActivity : ComponentActivity() {
             }
             playingPath = path
         }.onFailure { stopPlayback() }
+    }
+
+    /** Saves shared files/photos (or text/URL) to the personal library, queued offline with idempotency. */
+    private fun saveToLibrary(note: String) {
+        if (phase != Phase.EDIT) return
+        phase = Phase.SENDING; problem = null
+        lifecycleScope.launch {
+            runCatching {
+                prep?.join()
+                val text = listOfNotNull(input.text, input.subject, note.takeIf { it.isNotBlank() }).map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+                val copied = items.map { it.path }
+                if (copied.isEmpty() && text.isBlank()) error("nothing to save")
+                val g = withContext(Dispatchers.Default) { App.graph(this@ShareActivity) }
+                val queue = com.past9.phoneaos.library.LibraryUploadQueue(g.settings)
+                if (copied.isNotEmpty()) {
+                    for (path in copied) {
+                        val f = File(path)
+                        queue.enqueue(f, f.name, "upload", com.past9.phoneaos.library.LibraryUploadQueue.guessMime(f), false).getOrThrow()
+                    }
+                    com.past9.phoneaos.library.LibraryUploads.schedule(this@ShareActivity)
+                } else {
+                    val link = com.past9.phoneaos.server.ServerLink(g.settings)
+                    if (!link.configured) error("no personal server connected")
+                    com.past9.phoneaos.server.ServerClient().request(link.url!!, link.token!!, "POST", "/library/items",
+                        JSONObject().put("text", text).put("title", input.subject?.takeIf { it.isNotBlank() } ?: text.take(60)).put("origin", "page"))
+                }
+            }.onFailure { e ->
+                phase = Phase.EDIT
+                problem = e.message ?: getString(R.string.share_send_failed_why, "")
+                return@launch
+            }
+            savedToLibrary = true
+            phase = Phase.SENT
+            delay(850)
+            finish()
+        }
     }
 
     private fun send(note: String) {
@@ -226,7 +271,7 @@ class ShareActivity : ComponentActivity() {
                         Box(Modifier.align(Alignment.CenterHorizontally).width(36.dp).height(4.dp).clip(CircleShape).background(cs.outlineVariant))
                         Spacer(Modifier.height(14.dp))
                         when (phase) {
-                            Phase.SENT -> Sent(name)
+                            Phase.SENT -> SavedSent(name, savedToLibrary)
                             else -> {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     AgentAvatar(working = phase == Phase.SENDING, size = 44.dp)
@@ -256,6 +301,11 @@ class ShareActivity : ComponentActivity() {
                                             if (phase == Phase.SENDING) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = cs.onSurfaceVariant) else Text(stringResource(R.string.share_send))
                                         }
                                     }
+                                    if (canSaveLibrary && (items.isNotEmpty() || !input.text.isNullOrBlank())) {
+                                        TextButton({ saveToLibrary(note) }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("share-save-library"), enabled = phase == Phase.EDIT) {
+                                            Text(stringResource(R.string.library_title))
+                                        }
+                                    }
                                     if (copying && items.isNotEmpty()) Text(stringResource(R.string.share_still_preparing), style = MaterialTheme.typography.labelMedium,
                                         color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                                 }
@@ -279,12 +329,12 @@ class ShareActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Sent(name: String) {
+    private fun SavedSent(name: String, library: Boolean) {
         val cs = MaterialTheme.colorScheme
         Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             Box(Modifier.size(44.dp).clip(CircleShape).background(cs.primaryContainer), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Check, null, tint = cs.onPrimaryContainer) }
             Spacer(Modifier.width(12.dp))
-            Text(stringResource(R.string.share_sent_to, name), style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
+            Text(if (library) stringResource(R.string.library_title) else stringResource(R.string.share_sent_to, name), style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
         }
     }
 

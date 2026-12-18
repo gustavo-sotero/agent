@@ -16,11 +16,16 @@ class LocalVault(private val settings: SettingsStore, private val clock: () -> L
     data class Meta(val id: String, val label: String, val origin: String, val kind: String, val createdAt: Long)
 
     fun list(): List<Meta> = runCatching { JSONArray(settings.extra(META) ?: "[]") }.getOrElse { JSONArray() }.let { arr ->
-        (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { Meta(it.optString("id"), it.optString("label"), it.optString("origin"), it.optString("kind"), it.optLong("createdAt")) } }
+        (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let {
+            val raw = it.optString("origin")
+            // Older builds stored only the host; migrate it to an https origin without weakening the exact-origin rule.
+            val origin = originOf(raw) ?: originOf("https://${raw.trim().trimEnd('.').lowercase()}") ?: raw
+            Meta(it.optString("id"), it.optString("label"), origin, it.optString("kind"), it.optLong("createdAt"))
+        } }
     }
 
     fun put(label: String, origin: String, kind: String, secret: String): Result<Meta> {
-        val host = host(origin) ?: return Result.failure(IllegalArgumentException("invalid_input: origin must be an http(s) URL"))
+        val canonical = originOf(origin) ?: return Result.failure(IllegalArgumentException("invalid_input: origin must be an http(s) URL"))
         val k = kind.trim().lowercase().ifBlank { "generic" }
         if (k.any { it.isLetter() } && listOf("card", "pan", "cvv", "cvc", "payment", "credit", "debit").any { it in k }) {
             return Result.failure(IllegalArgumentException("forbidden: card data is never stored"))
@@ -29,35 +34,35 @@ class LocalVault(private val settings: SettingsStore, private val clock: () -> L
         if (secret.isBlank()) return Result.failure(IllegalArgumentException("invalid_input: secret is blank"))
         if (looksLikePan(secret)) return Result.failure(IllegalArgumentException("forbidden: card numbers are never stored"))
         val id = "v-" + java.util.UUID.randomUUID().toString().take(10)
-        val m = Meta(id, label, host, k, clock())
+        val m = Meta(id, label, canonical, k, clock())
         settings.setSecret("vault_secret_$id", secret)
         val arr = JSONArray(settings.extra(META) ?: "[]")
-        arr.put(JSONObject().put("id", id).put("label", label).put("origin", host).put("kind", k).put("createdAt", m.createdAt))
+        arr.put(JSONObject().put("id", id).put("label", label).put("origin", canonical).put("kind", k).put("createdAt", m.createdAt))
         settings.setExtra(META, arr.toString())
         return Result.success(m)
     }
 
-    /** Exact host equality (no substring/suffix trick), otherwise null. First use requires confirmed=true. */
+    /** Exact origin equality (scheme + host + port, no substring/suffix trick), otherwise null. First use requires confirmed=true. */
     fun secretForFill(id: String, pageOrigin: String, confirmed: Boolean = false): String? {
         val m = list().firstOrNull { it.id == id } ?: return null
-        val h = host(pageOrigin) ?: return null
-        if (h != m.origin) return null
-        val consent = settings.extra("vault_consent_$h") == "true"
+        val o = originOf(pageOrigin) ?: return null
+        if (o != m.origin) return null
+        val consent = settings.extra("vault_consent_$o") == "true"
         if (!consent) {
             if (!confirmed) return null
-            settings.setExtra("vault_consent_$h", "true")
+            settings.setExtra("vault_consent_$o", "true")
         }
         return settings.secret("vault_secret_$id")
     }
 
-    /** Records first-use consent for the exact host after the user approved on the phone. */
+    /** Records first-use consent for the exact origin after the user approved with biometrics on the phone. */
     fun grantConsent(origin: String): Boolean {
-        val h = host(origin) ?: return false
-        settings.setExtra("vault_consent_$h", "true")
+        val o = originOf(origin) ?: return false
+        settings.setExtra("vault_consent_$o", "true")
         return true
     }
 
-    fun hasConsent(origin: String): Boolean = host(origin)?.let { settings.extra("vault_consent_$it") == "true" } == true
+    fun hasConsent(origin: String): Boolean = originOf(origin)?.let { settings.extra("vault_consent_$it") == "true" } == true
 
     /** TOTP code is born on the phone from the encrypted seed; never stored or sent to a server. */
     fun totp(id: String, nowMs: Long = clock(), periodSec: Int = 30): String? {
@@ -85,8 +90,6 @@ class LocalVault(private val settings: SettingsStore, private val clock: () -> L
         return true
     }
 
-    private fun host(raw: String): String? = hostOf(raw)
-
     private fun base32(s: String): ByteArray? {
         val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
         val clean = s.uppercase().replace(" ", "").replace("=", "")
@@ -103,12 +106,29 @@ class LocalVault(private val settings: SettingsStore, private val clock: () -> L
         private const val META = "vault_local_meta"
         private val ALLOWED_KINDS = setOf("login", "generic", "password", "secret", "totp")
 
-        /** Exact normalized top-level host of an http(s) URL, or null. Shared with the local fill tool. */
+        /** Exact normalized top-level host of an http(s) URL, or null. Kept for display and legacy metadata. */
         fun hostOf(raw: String): String? = runCatching {
             val u = URI(raw.trim())
             val scheme = u.scheme?.lowercase()
             if (scheme != "https" && scheme != "http") return null
             u.host?.lowercase()?.trimEnd('.')?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+
+        /**
+         * Exact normalized origin of an http(s) URL: scheme://host[:port], with default ports omitted and path,
+         * query, fragment and userinfo ignored. Returns null for non-http(s) or hostless URLs.
+         */
+        fun originOf(raw: String): String? = runCatching {
+            val u = URI(raw.trim())
+            val scheme = u.scheme?.lowercase()
+            if (scheme != "https" && scheme != "http") return null
+            if (!u.userInfo.isNullOrBlank()) return null
+            val host = u.host?.lowercase()?.trimEnd('.')?.takeIf { it.isNotBlank() } ?: return null
+            val port = u.port
+            val defaultPort = if (scheme == "https") 443 else 80
+            if (port != -1 && port !in 1..65535) return null
+            val suffix = if (port != -1 && port != defaultPort) ":$port" else ""
+            "$scheme://$host$suffix"
         }.getOrNull()
 
         /** A 13-19 digit Luhn-valid number looks like a card PAN and is never accepted as a vault secret. */

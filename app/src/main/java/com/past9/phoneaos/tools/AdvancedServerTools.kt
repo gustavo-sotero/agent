@@ -179,10 +179,12 @@ class VaultItemListTool(private val route: ServerRoute, private val local: com.p
     }
 }
 
-class VaultFillTool(private val route: ServerRoute, private val local: com.past9.phoneaos.vault.LocalVault) : Tool {
-    override val spec = ToolSpec("vault_fill", "Request a secret fill into a browser field. The model never supplies or receives the secret: the phone asks for biometrics and first-use origin consent, then an ephemeral fill grant is bound to user/device/session/origin/selector with TTL <=120s; the result is only filled true/false.",
+class VaultFillTool(private val route: ServerRoute, private val local: com.past9.phoneaos.vault.LocalVault,
+                    private val gate: com.past9.phoneaos.vaultgate.BiometricGate = com.past9.phoneaos.vaultgate.BiometricGate.Unavailable) : Tool {
+    override val spec = ToolSpec("vault_fill", "Request a secret fill into a browser field. The model never supplies or receives the secret: the phone requires a strong platform BiometricPrompt/Keystore confirmation (and per-origin first-use consent), then an ephemeral fill grant is bound to user/device/session/origin/selector with TTL <=120s; the result is only filled true/false.",
         schema(listOf("item_id", "browser_session_id", "origin", "selector"), "item_id" to str("Vault item id (metadata only)"), "browser_session_id" to str("Browser session id"), "origin" to str("Exact target origin"), "selector" to str("CSS selector"), "ttl_seconds" to int("TTL 1-120 seconds")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        if (!route.configured()) return "server_not_configured: no personal server is connected. Local features keep working."
         for (k in input.keys()) if (listOf("secret", "password", "value", "code", "totp", "cvv", "pan").any { k.lowercase().contains(it) }) return "forbidden: vault_fill never accepts secret values."
         val itemId = input.optString("item_id").trim()
         val origin = input.optString("origin").trim()
@@ -191,17 +193,23 @@ class VaultFillTool(private val route: ServerRoute, private val local: com.past9
         if (itemId.isEmpty() || origin.isEmpty() || sessionId.isEmpty() || selector.isEmpty()) return "invalid_input: item_id, browser_session_id, origin and selector are required."
         val meta = local.list().firstOrNull { it.id == itemId } ?: return "not_found"
         if (meta.kind == "totp") return "invalid_input: use vault_totp for one-time code items."
-        val host = com.past9.phoneaos.vault.LocalVault.hostOf(origin) ?: return "invalid_input: origin must be an http(s) URL."
-        if (host != meta.origin) return "forbidden: origin does not match the saved item origin."
-        val firstUse = !local.hasConsent(origin)
-        val prompt = if (firstUse)
-            "APPROVAL|First use at ${meta.origin}: allow filling saved secrets here?|Item ${meta.label.ifBlank { itemId }}; selector $selector. Confirm with biometrics and first-use origin consent on this phone."
-        else "APPROVAL|Fill a saved secret into $origin|Item ${meta.label.ifBlank { itemId }}; selector $selector. Confirm with biometrics on this phone."
-        val ok = ctx.ask(prompt, listOf("Approve", "Decline"))
-        if (ok != "Approve") return if (ok == null) "approval_required: no interactive answer in a background run." else "{\"filled\":false}"
-        val secret = local.secretForFill(itemId, origin, confirmed = firstUse) ?: return "{\"filled\":false}"
+        val canonical = com.past9.phoneaos.vault.LocalVault.originOf(origin) ?: return "invalid_input: origin must be an http(s) URL."
+        if (canonical != meta.origin) return "forbidden: origin does not match the saved item origin."
+        val firstUse = !local.hasConsent(canonical)
+        val action = if (firstUse)
+            "First use at $canonical: fill saved secret and remember consent for this exact origin. Nothing is submitted."
+        else "Fill one saved secret into the selected field. Nothing is submitted."
+        val outcome = com.past9.phoneaos.vaultgate.biometricRequest(
+            kind = "use", itemId = itemId, itemName = meta.label.ifBlank { itemId }, action = action,
+            host = canonical, fields = listOf(selector), requester = ctx.agentLabel,
+        ).let { req -> gate.confirm(req) }
+        if (outcome != com.past9.phoneaos.vaultgate.BiometricOutcome.APPROVED) {
+            return if (outcome == com.past9.phoneaos.vaultgate.BiometricOutcome.UNAVAILABLE) "approval_required: biometric confirmation is unavailable on this phone or in a background run." else "{\"filled\":false}"
+        }
+        if (firstUse) local.grantConsent(canonical)
+        val secret = local.secretForFill(itemId, canonical, confirmed = firstUse) ?: return "{\"filled\":false}"
         val ttl = input.optInt("ttl_seconds", 60).coerceIn(1, 120)
-        val body = JSONObject().put("itemId", itemId).put("browserSessionId", sessionId).put("origin", origin)
+        val body = JSONObject().put("itemId", itemId).put("browserSessionId", sessionId).put("origin", canonical)
             .put("selector", selector).put("ttlSeconds", ttl).put("kind", meta.kind)
             .put("biometric", true).put("consent", true)
             .put("consentAt", java.time.Instant.now().toString())
@@ -227,14 +235,16 @@ private fun paymentSecretKey(key: String): Boolean {
  * Metadata-only payment intent request. The model never supplies or receives card data/secrets; the server
  * applies policy/approval and, without a card issuer partner, answers with a manual private-form instruction only.
  */
-class VaultPaymentRequestTool(private val route: ServerRoute) : Tool {
+class VaultPaymentRequestTool(private val route: ServerRoute,
+                              private val gate: com.past9.phoneaos.vaultgate.BiometricGate = com.past9.phoneaos.vaultgate.BiometricGate.Unavailable) : Tool {
     companion object { const val NAME = "vault_payment_request" }
 
     override val spec = ToolSpec("vault_payment_request",
-        "Request a metadata-only payment intent on the personal server (merchant, amount in minor units, currency). Never accepts or returns secrets, PAN, CVV/CVC or card data and stores no card fields; requires a configured server. With no card issuer partner the server returns only a manual private-form instruction: the user pays on the merchant's own form, never auto-paid by the agent.",
+        "Request a metadata-only payment intent on the personal server (merchant, amount in minor units, currency). Never accepts or returns secrets, PAN, CVV/CVC or card data and stores no card fields; requires a configured server and strong platform biometric approval on the phone. With no card issuer partner the server returns only a manual private-form instruction: the user pays on the merchant's own form, never auto-paid by the agent.",
         schema(listOf("merchant", "amount_cents"), "merchant" to str("Merchant name from the checkout page"),
             "amount_cents" to int("Positive amount in minor units, e.g. 1290 for 12.90"), "currency" to str("3-letter currency code, e.g. USD")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        if (!route.configured()) return "server_not_configured: no personal server is connected. Local features keep working."
         if (input.keys().asSequence().any { paymentSecretKey(it) })
             return "forbidden: vault_payment_request never accepts secrets, PAN, CVV/CVC or card data; card fields are refused and never stored."
         val merchant = input.optString("merchant").trim()
@@ -243,8 +253,17 @@ class VaultPaymentRequestTool(private val route: ServerRoute) : Tool {
         if (cents <= 0) return "invalid_input: amount_cents must be a positive integer."
         val currency = input.optString("currency", "USD").trim().uppercase().ifBlank { "USD" }
         if (!Regex("^[A-Z]{3}$").matches(currency)) return "invalid_input: currency must be a 3-letter code."
-        val ok = ctx.ask("APPROVAL|Request payment intent at $merchant|${cents / 100.0} $currency. The model cannot supply card data; the server applies policy and without an issuer partner returns a manual private-form instruction.", listOf("Approve", "Decline"))
-        if (ok != "Approve") return if (ok == null) "approval_required: no interactive answer in a background run." else "policy_denied: the user declined the payment request."
+        val total = "%d.%02d".format(cents / 100, cents % 100)
+        val outcome = gate.confirm(com.past9.phoneaos.vaultgate.biometricRequest(
+            kind = "payment", itemId = "payment-intent:$merchant", itemName = merchant.take(80),
+            action = "Approve a metadata-only payment request; no card data is stored and the agent cannot pay.",
+            merchant = merchant.take(120), amount = total, currency = currency,
+            purpose = "Manual payment request on the merchant's own private form; never auto-submitted.",
+            requester = ctx.agentLabel,
+        ))
+        if (outcome != com.past9.phoneaos.vaultgate.BiometricOutcome.APPROVED) {
+            return if (outcome == com.past9.phoneaos.vaultgate.BiometricOutcome.UNAVAILABLE) "approval_required: biometric confirmation is unavailable on this phone or in a background run." else "policy_denied: the user declined the payment request."
+        }
         val raw = route.call("POST", "/vault/payment-request", JSONObject().put("merchant", merchant.take(200)).put("amountCents", cents).put("currency", currency))
         val parsed = runCatching { JSONObject(raw) }.getOrNull() ?: return raw
         if (parsed.has("error")) return raw
@@ -274,10 +293,12 @@ class VaultPaymentRequestTool(private val route: ServerRoute) : Tool {
     }
 }
 
-class VaultTotpTool(private val route: ServerRoute, private val local: com.past9.phoneaos.vault.LocalVault) : Tool {
-    override val spec = ToolSpec("vault_totp", "Request a one-time code for a vault TOTP item. The model never supplies or receives the code: the phone asks for biometrics and first-use origin consent, generates the code from the encrypted seed and delivers it ephemerally to the bound browser session/origin/selector; the result is only filled true/false and the code is never stored on the server.",
+class VaultTotpTool(private val route: ServerRoute, private val local: com.past9.phoneaos.vault.LocalVault,
+                    private val gate: com.past9.phoneaos.vaultgate.BiometricGate = com.past9.phoneaos.vaultgate.BiometricGate.Unavailable) : Tool {
+    override val spec = ToolSpec("vault_totp", "Request a one-time code for a vault TOTP item. The model never supplies or receives the code: the phone requires strong platform BiometricPrompt/Keystore confirmation and per-origin first-use consent, generates the code from the encrypted seed and delivers it ephemerally to the bound browser session/origin/selector; the result is only filled true/false and the code is never stored on the server.",
         schema(listOf("item_id", "browser_session_id", "origin", "selector"), "item_id" to str("Vault TOTP item id (metadata only)"), "browser_session_id" to str("Browser session id"), "origin" to str("Exact target origin"), "selector" to str("CSS selector"), "ttl_seconds" to int("TTL 1-120 seconds"), "reason" to str("Why the code is needed")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        if (!route.configured()) return "server_not_configured: no personal server is connected. Local features keep working."
         for (k in input.keys()) if (listOf("secret", "password", "value", "code", "totp", "otp", "cvv", "pan").any { k.lowercase().contains(it) }) return "forbidden: vault_totp never accepts secret values."
         val itemId = input.optString("item_id").trim()
         val origin = input.optString("origin").trim()
@@ -286,18 +307,23 @@ class VaultTotpTool(private val route: ServerRoute, private val local: com.past9
         if (itemId.isEmpty() || origin.isEmpty() || sessionId.isEmpty() || selector.isEmpty()) return "invalid_input: item_id, browser_session_id, origin and selector are required."
         val meta = local.list().firstOrNull { it.id == itemId } ?: return "not_found"
         if (meta.kind != "totp") return "invalid_input: item is not a one-time code item."
-        val host = com.past9.phoneaos.vault.LocalVault.hostOf(origin) ?: return "invalid_input: origin must be an http(s) URL."
-        if (host != meta.origin) return "forbidden: origin does not match the saved item origin."
-        val firstUse = !local.hasConsent(origin)
-        val prompt = if (firstUse)
-            "APPROVAL|First use at ${meta.origin}: allow filling a one-time code here?|Item ${meta.label.ifBlank { itemId }}; selector $selector. Confirm with biometrics and first-use origin consent on this phone."
-        else "APPROVAL|Fill a one-time code into $origin|Item ${meta.label.ifBlank { itemId }}; selector $selector. Confirm with biometrics on this phone."
-        val ok = ctx.ask(prompt, listOf("Approve", "Decline"))
-        if (ok != "Approve") return if (ok == null) "approval_required: no interactive answer in a background run." else "{\"filled\":false}"
-        if (firstUse) local.grantConsent(origin)
+        val canonical = com.past9.phoneaos.vault.LocalVault.originOf(origin) ?: return "invalid_input: origin must be an http(s) URL."
+        if (canonical != meta.origin) return "forbidden: origin does not match the saved item origin."
+        val firstUse = !local.hasConsent(canonical)
+        val action = if (firstUse)
+            "First use at $canonical: fill a one-time code and remember consent for this exact origin. Nothing is submitted."
+        else "Fill a one-time code into the selected field. Nothing is submitted."
+        val outcome = gate.confirm(com.past9.phoneaos.vaultgate.biometricRequest(
+            kind = "use", itemId = itemId, itemName = meta.label.ifBlank { itemId }, action = action,
+            host = canonical, fields = listOf(selector), requester = ctx.agentLabel,
+        ))
+        if (outcome != com.past9.phoneaos.vaultgate.BiometricOutcome.APPROVED) {
+            return if (outcome == com.past9.phoneaos.vaultgate.BiometricOutcome.UNAVAILABLE) "approval_required: biometric confirmation is unavailable on this phone or in a background run." else "{\"filled\":false}"
+        }
+        if (firstUse) local.grantConsent(canonical)
         val code = local.totp(itemId) ?: return "{\"filled\":false}"
         val ttl = input.optInt("ttl_seconds", 60).coerceIn(1, 120)
-        val body = JSONObject().put("itemId", itemId).put("browserSessionId", sessionId).put("origin", origin)
+        val body = JSONObject().put("itemId", itemId).put("browserSessionId", sessionId).put("origin", canonical)
             .put("selector", selector).put("ttlSeconds", ttl).put("kind", "totp")
             .put("biometric", true).put("consent", true)
             .put("consentAt", java.time.Instant.now().toString())

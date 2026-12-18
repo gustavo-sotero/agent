@@ -9,10 +9,29 @@ import com.past9.phoneaos.agent.str
 import org.json.JSONObject
 import java.net.URLEncoder
 
-class LibrarySaveTool(private val route: ServerRoute) : Tool {
-    override val spec = ToolSpec("library_save", "Save text, a URL or an existing server file id into the personal library; indexing (OCR/transcribe/embed) runs asynchronously and dedupes by sha256. Sensitive content is encrypted and retained briefly.",
-        schema(emptyList(), "text" to str("Text to save"), "url" to str("URL to save"), "file_id" to str("Existing server file id"), "title" to str("Optional title"), "origin" to str("Where it came from: upload, email, meeting, camera, page"), "sensitive" to com.past9.phoneaos.agent.bool("Mark sensitive content for encryption and short retention")))
+class LibrarySaveTool(private val route: ServerRoute, private val queue: com.past9.phoneaos.library.LibraryUploadQueue? = null,
+                      private val scheduleUpload: () -> Unit = {}) : Tool {
+    override val spec = ToolSpec("library_save", "Save text, a URL, a local file/photo path (persisted offline upload queue, multipart with idempotency key and retry backoff) or an existing server file id into the personal library; indexing (OCR/transcribe/embed) runs asynchronously and dedupes by sha256. Sensitive content is encrypted and retained briefly.",
+        schema(emptyList(), "text" to str("Text to save"), "url" to str("URL to save"), "file_id" to str("Existing server file id"),
+            "file_path" to str("Local file, photo or audio path to queue as a multipart upload"), "title" to str("Optional title"),
+            "origin" to str("Where it came from: upload, email, meeting, camera, page"), "sensitive" to com.past9.phoneaos.agent.bool("Mark sensitive content for encryption and short retention")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val filePath = input.optString("file_path").trim()
+        if (filePath.isNotEmpty()) {
+            val q = queue ?: return "not_configured: library upload queue is unavailable."
+            val file = java.io.File(filePath)
+            val title = input.optString("title").ifBlank { file.name }
+            val origin = input.optString("origin").ifBlank { "upload" }
+            val enqueued = q.enqueue(file, title, origin, mime = com.past9.phoneaos.library.LibraryUploadQueue.guessMime(file), sensitive = input.optBoolean("sensitive", false))
+            return enqueued.fold(
+                { e ->
+                    scheduleUpload()
+                    JSONObject().put("queued", true).put("id", e.id).put("title", e.title).put("origin", e.origin)
+                        .put("mime", e.mime).put("idempotencyKey", e.idempotencyKey).toString()
+                },
+                { "not_saved: ${it.message ?: "upload queue error"}" },
+            )
+        }
         val body = JSONObject()
         listOf("text", "url", "title", "origin", "sensitive", "content", "contentBase64", "data", "mime").forEach { key ->
             if (input.has(key)) body.put(key, input.get(key))

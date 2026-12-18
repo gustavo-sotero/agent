@@ -573,9 +573,15 @@ class AgentRuntime(
         list += com.past9.phoneaos.tools.AgentResumeTool(policyStore)
         list += com.past9.phoneaos.tools.ActivityReportTool(policyStore, com.past9.phoneaos.policy.PolicyGate(policyStore))
         val localVault = com.past9.phoneaos.vault.LocalVault(settings)
-        list += com.past9.phoneaos.tools.ServerRev2Tools.all(serverLink)
-        list += com.past9.phoneaos.tools.ServerRev2Tools.advanced(serverLink, localVault)
-        list += com.past9.phoneaos.tools.CheckoutTools.all(policyStore) { receipt ->
+        val biometricGate = com.past9.phoneaos.vaultgate.PlatformBiometricGate(context)
+        val libraryQueue = com.past9.phoneaos.library.LibraryUploadQueue(settings)
+        list += com.past9.phoneaos.tools.ServerRev2Tools.all(serverLink, libraryQueue) {
+            com.past9.phoneaos.library.LibraryUploads.schedule(context)
+        }
+        list += com.past9.phoneaos.tools.ServerRev2Tools.advanced(serverLink, localVault, biometricGate)
+        list += com.past9.phoneaos.tools.CheckoutTools.all(
+            policyStore, gate = biometricGate, pageBridge = com.past9.phoneaos.checkout.BrowserCheckoutPageBridge(context),
+        ) { receipt ->
             db.chat().insert(ChatItem(kind = "notice",
                 text = "Receipt saved: ${receipt.optString("merchant")} - ${receipt.optString("total")} (manual purchase confirmed by you)",
                 meta = JSONObject().put("receipt", receipt).put("source", receipt.optString("source")).toString()))
@@ -590,7 +596,7 @@ class AgentRuntime(
         }
         if (settings.askFormsEnabled()) list += com.past9.phoneaos.tools.RequestApiKeyTool(settings)
         if (settings.crmEnabled()) list += com.past9.phoneaos.tools.CrmTools.all(db, people)
-        if (settings.localVaultEnabled()) list += com.past9.phoneaos.tools.LocalVaultTools.all(localVault, com.past9.phoneaos.tools.BrowserLocalVaultBridge(context))
+        if (settings.localVaultEnabled()) list += com.past9.phoneaos.tools.LocalVaultTools.all(localVault, com.past9.phoneaos.tools.BrowserLocalVaultBridge(context), biometricGate)
         if (settings.workflowsEnabled()) {
             val policyStore = com.past9.phoneaos.policy.PolicyStore(settings)
             list += com.past9.phoneaos.tools.WorkflowTools.all(db, workflowEngine, { settings.workflowsEnabled() }, { policyStore.paused("global") })

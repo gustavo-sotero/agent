@@ -2,11 +2,15 @@ package com.past9.phoneaos.server
 
 import com.past9.phoneaos.handoff.HandoffClient
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
@@ -73,6 +77,18 @@ class ServerClient(private val handoff: HandoffClient = HandoffClient(), private
             else -> b.post((body ?: JSONObject()).toString().toRequestBody(json))
         }
         return call(base, token, b)
+    }
+
+    /** Streams one file as multipart/form-data to a feature route (e.g. library upload); never logs content. */
+    fun uploadMultipart(base: String, token: String, path: String, file: File, mime: String, fields: Map<String, String>, idempotencyKey: String? = null): JSONObject {
+        val type = mime.takeIf { it.isNotBlank() }?.toMediaTypeOrNull() ?: "application/octet-stream".toMediaType()
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", file.name, file.asRequestBody(type))
+            .apply { fields.forEach { (k, v) -> addFormDataPart(k, v) } }
+            .build()
+        val b = Request.Builder().url("${clean(base)}/v1${if (path.startsWith("/")) path else "/$path"}")
+        if (idempotencyKey != null) b.header("Idempotency-Key", idempotencyKey)
+        return call(base, token, b.post(body))
     }
 
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")

@@ -33,7 +33,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.App
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.past9.phoneaos.R
+import com.past9.phoneaos.library.LibraryUploads
 import com.past9.phoneaos.server.ServerClient
 import com.past9.phoneaos.server.ServerLink
 import com.past9.phoneaos.ui.AppCard
@@ -69,6 +72,7 @@ data class LibraryActions(
     val onShare: (String, Int) -> Unit = { _, _ -> },
     val onDelete: (String) -> Unit = {},
     val onDismissShare: () -> Unit = {},
+    val onPickFile: () -> Unit = {},
 )
 
 @Composable
@@ -93,10 +97,16 @@ fun LibraryScreen(state: LibraryState, actions: LibraryActions, onOpenServer: ((
                 label = { Text(stringResource(R.string.library_search_hint)) }, singleLine = true,
                 leadingIcon = { Icon(Icons.Rounded.Search, null) },
             )
-            Button(
-                onClick = { actions.onSearch(query.trim()) }, enabled = query.isNotBlank() && !state.busy,
-                modifier = Modifier.heightIn(min = MinTarget).testTag("library-search"),
-            ) { Text(stringResource(R.string.library_search)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { actions.onSearch(query.trim()) }, enabled = query.isNotBlank() && !state.busy,
+                    modifier = Modifier.heightIn(min = MinTarget).testTag("library-search"),
+                ) { Text(stringResource(R.string.library_search)) }
+                TextButton(
+                    onClick = actions.onPickFile, enabled = !state.busy,
+                    modifier = Modifier.heightIn(min = MinTarget).testTag("library-pick-file"),
+                ) { Text(stringResource(R.string.settings_save)) }
+            }
             state.shareUrl?.let { url ->
                 AppCard(modifier = Modifier.testTag("library-share-card")) {
                     Text(stringResource(R.string.library_share_title), style = MaterialTheme.typography.titleSmall)
@@ -165,6 +175,19 @@ fun LibraryRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var shareUrl by remember { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            busy = true; error = null
+            val res = withContext(Dispatchers.IO) {
+                runCatching { LibraryUploads.enqueueUri(ctx, uri, "upload").getOrThrow() }
+            }
+            busy = false
+            res.fold(
+                { error = "queued: ${it.title}" },
+                { error = it.message ?: "upload queue error" },
+            )
+        }
+    }
     val loaded = rememberLoaded(bump) {
         val link = ServerLink(App.graph(ctx).settings)
         if (!link.configured) return@rememberLoaded LibraryState(configured = false, loading = false)
@@ -220,5 +243,6 @@ fun LibraryRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
             }
         },
         onDismissShare = { shareUrl = null },
+        onPickFile = { picker.launch(arrayOf("image/*", "application/pdf", "text/*", "audio/*")) },
     ), onOpenServer = onOpenServer)
 }

@@ -13,11 +13,20 @@ import org.json.JSONObject
 
 /** Shared gate: every personal-server tool is omitted when no server is configured and refuses stale calls honestly. */
 class ServerRoute(private val link: ServerLink, private val client: ServerClient = ServerClient()) {
+    fun configured(): Boolean = link.configured
     suspend fun call(method: String, path: String, body: JSONObject? = null, key: String? = null): String {
         if (!link.configured) return "server_not_configured: no personal server is connected. Local features keep working."
         val url = link.url ?: return "server_not_configured"
         val token = link.token ?: return "server_not_configured"
         return try { client.request(url, token, method, path, body, key).toString() }
+        catch (e: com.past9.phoneaos.server.ServerException) { JSONObject().put("error", JSONObject().put("code", e.code).put("message", e.message)).toString() }
+    }
+
+    suspend fun uploadMultipart(path: String, file: java.io.File, mime: String, fields: Map<String, String>, key: String? = null): String {
+        if (!link.configured) return "server_not_configured: no personal server is connected. Local features keep working."
+        val url = link.url ?: return "server_not_configured"
+        val token = link.token ?: return "server_not_configured"
+        return try { client.uploadMultipart(url, token, path, file, mime, fields, key).toString() }
         catch (e: com.past9.phoneaos.server.ServerException) { JSONObject().put("error", JSONObject().put("code", e.code).put("message", e.message)).toString() }
     }
 }

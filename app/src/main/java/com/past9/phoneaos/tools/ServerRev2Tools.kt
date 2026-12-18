@@ -8,13 +8,14 @@ import com.past9.phoneaos.server.ServerLink
  * server_not_configured if called through a stale route. Local equivalents keep working without a server.
  */
 object ServerRev2Tools {
-    fun all(link: ServerLink): List<Tool> {
+    fun all(link: ServerLink, libraryQueue: com.past9.phoneaos.library.LibraryUploadQueue? = null,
+            scheduleLibraryUpload: () -> Unit = {}): List<Tool> {
         if (!link.configured) return emptyList()
         val route = ServerRoute(link)
         return listOf(
             MailIdentityGetTool(route), MailIdentitySetTool(route), MailThreadListTool(route), MailThreadGetTool(route),
             MailReplyDraftTool(route), MailInboxTool(route), MailSendTool(route, link),
-            LibrarySaveTool(route), LibrarySearchTool(route), LibraryGetTool(route), LibraryShareTool(route), LibraryDeleteTool(route),
+            LibrarySaveTool(route, libraryQueue, scheduleLibraryUpload), LibrarySearchTool(route), LibraryGetTool(route), LibraryShareTool(route), LibraryDeleteTool(route),
             WatchTopicCreateTool(route), WatchTopicListTool(route), WatchTopicPauseTool(route), WatchTopicDeleteTool(route), WatchTopicEvidenceTool(route),
             ReceiptListTool(route), ReceiptGetTool(route), SubscriptionListTool(route), SubscriptionUpdateTool(route),
             SubscriptionCancelTool(route), SubscriptionDisputeTool(route),
@@ -22,7 +23,8 @@ object ServerRev2Tools {
         )
     }
 
-    fun advanced(link: ServerLink, local: com.past9.phoneaos.vault.LocalVault): List<Tool> {
+    fun advanced(link: ServerLink, local: com.past9.phoneaos.vault.LocalVault,
+                 gate: com.past9.phoneaos.vaultgate.BiometricGate = com.past9.phoneaos.vaultgate.BiometricGate.Unavailable): List<Tool> {
         if (!link.configured) return emptyList()
         val route = ServerRoute(link)
         val out = mutableListOf<Tool>()
@@ -43,7 +45,7 @@ object ServerRev2Tools {
             )
         }
         // Vault is covered by its own server surface, not by the optional family flags.
-        out += listOf(VaultItemListTool(route, local), VaultFillTool(route, local), VaultTotpTool(route, local), VaultPaymentRequestTool(route))
+        out += listOf(VaultItemListTool(route, local), VaultFillTool(route, local, gate), VaultTotpTool(route, local, gate), VaultPaymentRequestTool(route, gate))
         if (link.flag("remote_browser")) out += RemoteBrowserToolSet.all(com.past9.phoneaos.server.RemoteBrowserBackend(link))
         return out
     }
