@@ -133,24 +133,54 @@ export function deleteMailThread(
   let pendingDeletes = 0;
   const { deleteFile } = require("../files/store");
   const { deleteLibraryItem } = require("../library/retention");
+  const { remainingMailAttachmentRefs, isFileReferencedElsewhere } = require("../files/refs");
+  const remaining = remainingMailAttachmentRefs(db, userId, { threadId }) as { libraryItemIds: Set<string>; fileIds: Set<string> };
+  const seenLibraryItems = new Set<string>();
+  const seenFiles = new Set<string>();
+  const pendingLibraryItems = new Set<string>();
   for (const msg of messages) {
     const attachments = parseJsonAny(msg.attachments_json, []);
-    if (Array.isArray(attachments)) {
-      for (const att of attachments) {
-        if (!att || typeof att !== "object") continue;
-        if (typeof att.fileId === "string" && att.fileId) {
-          try {
-            const res = deleteFile(db, userId, att.fileId, config.dataDir, { now });
-            if (res) deletedAttachments += 1;
-          } catch {
-            // deletion failure leaves library pendingDelete; never report false success
-          }
+    if (!Array.isArray(attachments)) continue;
+    for (const att of attachments) {
+      if (!att || typeof att !== "object") continue;
+      if (typeof att.libraryItemId === "string" && att.libraryItemId && !seenLibraryItems.has(att.libraryItemId)) {
+        seenLibraryItems.add(att.libraryItemId);
+        if (remaining.libraryItemIds.has(att.libraryItemId)) continue;
+        // An item first owned outside mail (upload/room/meeting) is only referenced by
+        // mail; deleting the message must not delete the owner's item. Legacy/synthetic
+        // attachments without the deduped item's own fileId remain mail-owned.
+        const libRow = db
+          .query("SELECT origin, file_id FROM library_items WHERE id = ? AND user_id = ? AND deleted_at IS NULL")
+          .get(att.libraryItemId, userId) as { origin: string; file_id: string | null } | null;
+        if (libRow && libRow.origin !== "email" && typeof att.fileId === "string" && att.fileId === libRow.file_id) continue;
+        const res = deleteLibraryItem(db, config, userId, att.libraryItemId, {
+          now,
+          metrics: opts.metrics,
+          fileReferenceExclusions: { mailThreadId: threadId },
+        });
+        if (res.deleted) deletedDerivatives += 1;
+        else if (res.pendingDelete) {
+          pendingDeletes += 1;
+          pendingLibraryItems.add(att.libraryItemId);
         }
-        if (typeof att.libraryItemId === "string" && att.libraryItemId) {
-          const res = deleteLibraryItem(db, config, userId, att.libraryItemId, { now, metrics: opts.metrics });
-          if (res.deleted) deletedDerivatives += 1;
-          else if (res.pendingDelete) pendingDeletes += 1;
-        }
+      }
+    }
+  }
+  for (const msg of messages) {
+    const attachments = parseJsonAny(msg.attachments_json, []);
+    if (!Array.isArray(attachments)) continue;
+    for (const att of attachments) {
+      if (!att || typeof att !== "object") continue;
+      if (typeof att.fileId !== "string" || !att.fileId || seenFiles.has(att.fileId)) continue;
+      seenFiles.add(att.fileId);
+      if (typeof att.libraryItemId === "string" && pendingLibraryItems.has(att.libraryItemId)) continue;
+      if (remaining.fileIds.has(att.fileId)) continue;
+      try {
+        if (isFileReferencedElsewhere(db, userId, att.fileId, { excludeMailThreadId: threadId })) continue;
+        const res = deleteFile(db, userId, att.fileId, config.dataDir, { now });
+        if (res) deletedAttachments += 1;
+      } catch {
+        // keep shared/owned blobs; library pendingDelete reports retry state
       }
     }
     if (msg.body_file) {

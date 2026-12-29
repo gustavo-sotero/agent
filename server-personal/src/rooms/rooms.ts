@@ -104,7 +104,8 @@ export function createRoom(
 ): RoomView {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new HttpError(422, "validation_error", "Request body must be a JSON object");
   const now = opts.now ?? new Date();
-  const title = typeof input.title === "string" ? input.title.trim().slice(0, 256) : "";
+  const titleRaw = input.title ?? input.name;
+  const title = typeof titleRaw === "string" ? titleRaw.trim().slice(0, 256) : "";
   if (!title) throw new HttpError(422, "validation_error", "title is required");
   const objective = typeof input.objective === "string" ? input.objective.slice(0, 4000) : "";
   const maxAgentsRaw = input.maxAgents ?? input.max_agents ?? 4;
@@ -254,7 +255,8 @@ export function updateRoom(
   const timeLimitMs = input.timeLimitMs !== undefined || input.time_limit_ms !== undefined
     ? nonNegativeInt(input.timeLimitMs ?? input.time_limit_ms, "timeLimitMs", Number(row.time_limit_ms))
     : Number(row.time_limit_ms);
-  const title = input.title !== undefined ? String(input.title).trim().slice(0, 256) : row.title;
+  const titleRaw = input.title ?? input.name;
+  const title = titleRaw !== undefined ? String(titleRaw).trim().slice(0, 256) : row.title;
   if (!title) throw new HttpError(422, "validation_error", "title is required");
   const objective = input.objective !== undefined ? String(input.objective).slice(0, 4000) : row.objective;
   db.query(

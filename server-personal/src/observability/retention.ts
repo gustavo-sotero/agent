@@ -3,6 +3,7 @@ import type { Logger } from "../shared/log";
 import type { Metrics } from "./metrics";
 import { Audit } from "./audit";
 import { withTransaction } from "../db/Db";
+import { sha256Hex } from "../shared/ids";
 
 export interface RetentionRule {
   table: string;
@@ -52,7 +53,55 @@ export const RETENTION_RULES: RetentionRule[] = [
   { table: "vault_fill_grants", timeColumn: "expires_at", ttlDays: 1 },
   { table: "oauth_states", timeColumn: "expires_at", ttlDays: 1 },
   { table: "library_shares", timeColumn: "updated_at", ttlDays: 365 },
+  { table: "webhooks", timeColumn: "created_at", ttlDays: 730 },
+  { table: "monitors", timeColumn: "created_at", ttlDays: 365 },
+  { table: "vault_origin_consents", timeColumn: "consented_at", ttlDays: 730 },
+  { table: "vault_issuer_consumed", timeColumn: "created_at", ttlDays: 730 },
+  { table: "browser_profiles", timeColumn: "updated_at", ttlDays: 30 },
+  { table: "schedule_runs", timeColumn: "created_at", ttlDays: 90 },
+  { table: "mail_threads", timeColumn: "updated_at", ttlDays: 180 },
 ];
+
+/**
+ * Explicit dispositions for tables without a row TTL. The retention coverage test
+ * enumerates sqlite_master and requires every table to appear either in RETENTION_RULES
+ * or here with a documented reason.
+ */
+export const RETENTION_EXEMPTIONS: Record<string, string> = {
+  users: "account identity; removed only through explicit account lifecycle",
+  devices: "auth/device registry; revocation is tracked explicitly, not time-pruned",
+  policies: "live per-user policy config overwritten in place",
+  user_flags: "live kill-switch flags mutated by pause/resume",
+  kv_state: "internal status/retention bookkeeping overwritten in place",
+  schedules: "live scheduler config mirrored from routines",
+  routines: "user routine definitions with explicit delete tombstone",
+  files: "user file metadata; DELETE /v1/files removes row + blob",
+  pages: "user-owned pages; explicit DELETE route",
+  vault_items: "encrypted user vault entries; explicit DELETE route",
+  mail_identities: "mail identity configuration",
+  mail_owners: "verified owner allowlist configuration",
+  mail_aliases: "mail alias configuration",
+  library_items: "user library content; explicit delete/purge-by-origin cleans chunks/derivatives/shares",
+  library_chunks: "derived rows cascade from library_items deletion",
+  library_derivatives: "derived rows cascade from library_items deletion",
+  library_chunks_fts: "FTS5 virtual index maintained with library_items deletion",
+  library_chunks_fts_config: "FTS5 shadow table for library_chunks_fts",
+  library_chunks_fts_content: "FTS5 shadow table for library_chunks_fts",
+  library_chunks_fts_data: "FTS5 shadow table for library_chunks_fts",
+  library_chunks_fts_docsize: "FTS5 shadow table for library_chunks_fts",
+  library_chunks_fts_idx: "FTS5 shadow table for library_chunks_fts",
+  connections: "OAuth provider connections; explicit revoke/delete route",
+  mcp_clients: "MCP client config; explicit delete route",
+  mcp_tokens: "MCP bearer tokens; explicit revoke route",
+  watch_topics: "live sentinel topic config; explicit delete route",
+  meetings: "meeting metadata; retention hook purges media/transcripts/chunks/suggestions per retention_days",
+  rooms: "live room state; explicit close/delete lifecycle",
+  room_agents: "room child rows cascade from rooms deletion",
+  room_tasks: "room child rows cascade from rooms deletion",
+  room_shared_files: "room child rows cascade from rooms deletion",
+  room_agent_memory: "room child rows cascade from rooms deletion",
+  schema_version: "migration ledger; never pruned",
+};
 
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -145,6 +194,25 @@ function safeRemoveDir(dataDir: string | undefined, relPath: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Removes large webhook body directories for deleted deliveries of one user. */
+export function cleanupWebhookPayloadFiles(dataDir: string | undefined, userId: string, deliveryIds: string[]): number {
+  if (!dataDir || deliveryIds.length === 0) return 0;
+  const userKey = /^[A-Za-z0-9_-]{1,128}$/.test(userId) ? userId : sha256Hex(userId).slice(0, 32);
+  let removed = 0;
+  for (const deliveryId of deliveryIds) {
+    const deliveryKey = sha256Hex(deliveryId).slice(0, 32);
+    if (safeRemoveDir(dataDir, `files/${userKey}/webhook-${deliveryKey}`)) removed += 1;
+  }
+  return removed;
+}
+
+/** Removes a monitor's persistent workspace directory (${DATA_DIR}/monitors/<safeId>). */
+export function cleanupMonitorWorkspace(dataDir: string | undefined, monitorId: string): boolean {
+  if (!dataDir || !monitorId) return false;
+  const safeId = monitorId.replace(/[^A-Za-z0-9_-]/g, "_");
+  return safeRemoveDir(dataDir, `monitors/${safeId}`);
 }
 
 /** Removes files/blobs/derivatives associated with rows about to be purged by a rule. */
@@ -240,6 +308,33 @@ function cleanupDerivativesForRule(
       }
     } else if (rule.table === "mail_drafts") {
       // draft rows carry ciphertext only; nothing external to remove
+    } else if (rule.table === "webhook_receipts") {
+      const rows = db
+        .query(
+          `SELECT r.delivery_id, w.user_id FROM webhook_receipts r JOIN webhooks w ON w.id = r.webhook_id
+           WHERE r.received_at < ?`,
+        )
+        .all(cutoff) as any[];
+      for (const row of rows) {
+        if (!row?.user_id || !row?.delivery_id) continue;
+        const userKey = /^[A-Za-z0-9_-]{1,128}$/.test(row.user_id) ? row.user_id : sha256Hex(row.user_id).slice(0, 32);
+        const deliveryKey = sha256Hex(row.delivery_id).slice(0, 32);
+        if (safeRemoveDir(dataDir, `files/${userKey}/webhook-${deliveryKey}`)) files += 1;
+      }
+    } else if (rule.table === "webhooks") {
+      const webhooks = db.query("SELECT id, user_id FROM webhooks WHERE created_at < ?").all(cutoff) as { id: string; user_id: string }[];
+      for (const wh of webhooks) {
+        const receipts = db.query("SELECT delivery_id FROM webhook_receipts WHERE webhook_id = ?").all(wh.id) as { delivery_id: string }[];
+        const userKey = /^[A-Za-z0-9_-]{1,128}$/.test(wh.user_id) ? wh.user_id : sha256Hex(wh.user_id).slice(0, 32);
+        for (const receipt of receipts) {
+          const deliveryKey = sha256Hex(receipt.delivery_id).slice(0, 32);
+          if (safeRemoveDir(dataDir, `files/${userKey}/webhook-${deliveryKey}`)) files += 1;
+        }
+        derivatives += db.query("DELETE FROM webhook_receipts WHERE webhook_id = ?").run(wh.id).changes;
+      }
+    } else if (rule.table === "monitors") {
+      const rows = db.query("SELECT id FROM monitors WHERE created_at < ?").all(cutoff) as { id: string }[];
+      for (const row of rows) cleanupMonitorWorkspace(dataDir, row.id);
     } else if (rule.table === "browser_sessions") {
       const whereSql = rule.where ? ` AND (${rule.where})` : "";
       const rows = db
@@ -312,6 +407,25 @@ export function runRetention(
     }
   } catch {
     // orphan cleanup best-effort
+  }
+  try {
+    const { existsSync, readdirSync } = require("node:fs");
+    const { join } = require("node:path");
+    if (dataDir) {
+      const monitorsDir = join(dataDir, "monitors");
+      if (existsSync(monitorsDir)) {
+        const liveMonitors = new Set(
+          (db.query("SELECT id FROM monitors").all() as { id: string }[]).map((r) => r.id.replace(/[^A-Za-z0-9_-]/g, "_")),
+        );
+        for (const name of readdirSync(monitorsDir)) {
+          if (!liveMonitors.has(name)) {
+            if (safeRemoveDir(dataDir, `monitors/${name}`)) opts.metrics?.inc("retention_purged_files_total", { kind: "monitor_workspace" });
+          }
+        }
+      }
+    }
+  } catch {
+    // orphan monitor cleanup best-effort
   }
   for (const rule of rules) {
     try {

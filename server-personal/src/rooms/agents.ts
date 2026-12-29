@@ -17,6 +17,7 @@ export interface RoomAgentView {
   memoryScope: string;
   model: string | null;
   status: string;
+  budgetCents: number;
   costCents: number;
   tokens: number;
   turns: number;
@@ -35,6 +36,7 @@ export function mapAgent(row: any): RoomAgentView {
     memoryScope: row.memory_scope ?? "room",
     model: row.model ?? null,
     status: row.status,
+    budgetCents: Number(row.budget_cents ?? 0),
     costCents: Number(row.cost_cents ?? 0),
     tokens: Number(row.tokens ?? 0),
     turns: Number(row.turns ?? 0),
@@ -90,17 +92,26 @@ export function addRoomAgent(
     role = existingLeader ? "specialist" : "leader";
   }
   const instructions = typeof input.instructions === "string" ? input.instructions.slice(0, 8000) : "";
-  const memoryScope = typeof input.memoryScope === "string" && input.memoryScope.trim() ? input.memoryScope.trim().slice(0, 64) : "room";
+  const memoryScopeRaw = input.memoryScope ?? input.memory_scope;
+  const memoryScope = typeof memoryScopeRaw === "string" && memoryScopeRaw.trim() ? memoryScopeRaw.trim().slice(0, 64) : "room";
   const model = typeof input.model === "string" ? input.model.trim().slice(0, 128) : null;
+  let budgetCents = 0;
+  if (input.budgetCents !== undefined || input.budget_cents !== undefined) {
+    const n = Number(input.budgetCents ?? input.budget_cents);
+    if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
+      throw new HttpError(422, "validation_error", "budgetCents must be a non-negative integer");
+    }
+    budgetCents = n;
+  }
   if (db.query("SELECT id FROM room_agents WHERE room_id = ? AND name = ?").get(roomId, name)) {
     throw new HttpError(409, "room_agent_exists", "An agent with that name already exists in this room");
   }
   const id = newId("rag");
   const ts = now.toISOString();
   db.query(
-    `INSERT INTO room_agents (id, room_id, user_id, name, role, instructions, memory_scope, model, status, cost_cents, tokens, turns, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', 0, 0, 0, ?, ?)`,
-  ).run(id, roomId, userId, name, role, instructions, memoryScope, model, ts, ts);
+    `INSERT INTO room_agents (id, room_id, user_id, name, role, instructions, memory_scope, model, status, budget_cents, cost_cents, tokens, turns, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, 0, 0, 0, ?, ?)`,
+  ).run(id, roomId, userId, name, role, instructions, memoryScope, model, budgetCents, ts, ts);
   ensureRoomWorkspace(config.dataDir, roomId, id);
   const fresh = getRoomRow(db, userId, roomId)!;
   recordRoomSummarySync(db, userId, fresh, now);
@@ -151,7 +162,9 @@ export async function updateRoomAgent(
     patch.name = name;
   }
   if (input.instructions !== undefined) patch.instructions = String(input.instructions).slice(0, 8000);
-  if (input.memoryScope !== undefined) patch.memoryScope = String(input.memoryScope).trim().slice(0, 64) || "room";
+  if (input.memoryScope !== undefined || input.memory_scope !== undefined) {
+    patch.memoryScope = String(input.memoryScope ?? input.memory_scope).trim().slice(0, 64) || "room";
+  }
   if (input.model !== undefined) patch.model = input.model === null ? null : String(input.model).trim().slice(0, 128);
   if (input.role !== undefined) {
     if (input.role !== "leader" && input.role !== "specialist") throw new HttpError(422, "validation_error", "role must be leader or specialist");
@@ -160,11 +173,13 @@ export async function updateRoomAgent(
   if (input.status !== undefined) {
     if (!["active", "paused", "disabled"].includes(String(input.status))) throw new HttpError(422, "validation_error", "status is invalid");
     patch.status = String(input.status);
+  } else if (typeof input.enabled === "boolean") {
+    patch.status = input.enabled ? "active" : "disabled";
   }
-  if (input.budgetCents !== undefined) {
-    const n = Number(input.budgetCents);
-    if (!Number.isFinite(n) || n < 0) throw new HttpError(422, "validation_error", "budgetCents must be non-negative");
-    patch.budgetCents = Math.trunc(n);
+  if (input.budgetCents !== undefined || input.budget_cents !== undefined) {
+    const n = Number(input.budgetCents ?? input.budget_cents);
+    if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) throw new HttpError(422, "validation_error", "budgetCents must be a non-negative integer");
+    patch.budgetCents = n;
   }
   const expanding = isExpansion(row, patch);
   const grantId = typeof input.grantId === "string" ? input.grantId : typeof input.approvalId === "string" ? input.approvalId : undefined;
@@ -178,6 +193,7 @@ export async function updateRoomAgent(
       scope: "room_agent",
       target: agentId,
       context: { externalOutput: false, grantId, approvedActionHash: input.approvedActionHash ?? input.actionHash },
+      forceApproval: true,
       now,
       metrics: opts.metrics,
     };
@@ -210,6 +226,7 @@ export async function updateRoomAgent(
     memory_scope: patch.memoryScope ?? row.memory_scope,
     model: patch.model !== undefined ? patch.model : row.model,
     status: patch.status ?? row.status,
+    budget_cents: patch.budgetCents !== undefined ? patch.budgetCents : Number(row.budget_cents ?? 0),
   };
   if (next.role === "leader") {
     const otherLeader = db.query("SELECT id FROM room_agents WHERE room_id = ? AND role = 'leader' AND id != ?").get(roomId, agentId);
@@ -219,9 +236,9 @@ export async function updateRoomAgent(
     db.query("UPDATE rooms SET updated_at = ? WHERE id = ?").run(now.toISOString(), roomId);
   }
   db.query(
-    `UPDATE room_agents SET name = ?, role = ?, instructions = ?, memory_scope = ?, model = ?, status = ?, updated_at = ?
+    `UPDATE room_agents SET name = ?, role = ?, instructions = ?, memory_scope = ?, model = ?, status = ?, budget_cents = ?, updated_at = ?
      WHERE id = ? AND room_id = ? AND user_id = ?`,
-  ).run(next.name, next.role, next.instructions, next.memory_scope, next.model, next.status, now.toISOString(), agentId, roomId, userId);
+  ).run(next.name, next.role, next.instructions, next.memory_scope, next.model, next.status, next.budget_cents, now.toISOString(), agentId, roomId, userId);
   const fresh = getAgentRow(db, userId, roomId, agentId)!;
   const room = getRoomRow(db, userId, roomId)!;
   recordRoomSummarySync(db, userId, room, now);
