@@ -67,6 +67,20 @@ function parseJson<T>(text: string | null | undefined, fallback: T): T {
   }
 }
 
+function decryptBrief(row: any, config?: Config): any | null {
+  const raw = row?.brief_json;
+  if (!raw) return null;
+  if (typeof raw === "string" && raw.startsWith("v1:")) {
+    if (!config) return null;
+    try {
+      return JSON.parse(decryptString(raw, cryptoSecretFor(config, MEETING_SUMMARY_CIPHER_PURPOSE), MEETING_SUMMARY_CIPHER_PURPOSE));
+    } catch {
+      return null;
+    }
+  }
+  return parseJson(raw, null);
+}
+
 export function meetingView(row: any, config?: Config): MeetingView {
   return {
     id: row.id,
@@ -77,7 +91,7 @@ export function meetingView(row: any, config?: Config): MeetingView {
     attendees: parseJson<any[]>(row.attendees_json, []),
     location: row.location ?? null,
     status: row.status,
-    brief: parseJson(row.brief_json, null),
+    brief: decryptBrief(row, config),
     consentAt: row.consent_at ?? null,
     summary: decryptMeetingJson(row, "summary", config),
     transcriptStatus: row.transcript_status,
@@ -96,12 +110,26 @@ export function recordMeetingSummarySync(
   opts: { deleted?: boolean; suggestions?: { tasks: any[]; memories: any[]; followup?: any }; config?: Config } = {},
 ): void {
   try {
-    const summary = decryptMeetingJson(row, "summary", opts.config) ?? {};
-    const suggestions = opts.suggestions ?? {
-      tasks: Array.isArray(summary?.suggestions?.tasks) ? summary.suggestions.tasks : [],
-      memories: Array.isArray(summary?.suggestions?.memories) ? summary.suggestions.memories : [],
-      ...(summary?.suggestions?.followupDraft ? { followup: summary.suggestions.followupDraft } : {}),
-    };
+    const summary = opts.config ? decryptMeetingJson(row, "summary", opts.config) ?? {} : {};
+    // Sync/handoff summaries carry identifiers/counts/titles only; meeting content stays
+    // encrypted in meeting_transcripts/meeting_suggestions/meetings.*_ciphertext and is
+    // served behind the authenticated meeting endpoints.
+    const suggestionRows = db
+      .query("SELECT id, kind, status FROM meeting_suggestions WHERE user_id = ? AND meeting_id = ? ORDER BY created_at ASC, id ASC")
+      .all(userId, row.id) as { id: string; kind: string; status: string }[];
+    const fallbackTasks = Array.isArray(opts.suggestions?.tasks) ? opts.suggestions!.tasks.length : 0;
+    const fallbackMemories = Array.isArray(opts.suggestions?.memories) ? opts.suggestions!.memories.length : 0;
+    const fallbackFollowup = Boolean(opts.suggestions?.followup);
+    const tasks = suggestionRows.filter((s) => s.kind === "task").map((s) => ({ id: s.id, kind: "task", status: s.status }));
+    const memories = suggestionRows.filter((s) => s.kind === "memory").map((s) => ({ id: s.id, kind: "memory", status: s.status }));
+    const followup = suggestionRows.find((s) => s.kind === "followup");
+    while (tasks.length < fallbackTasks) tasks.push({ id: `task_${tasks.length}`, kind: "task", status: "suggested" });
+    while (memories.length < fallbackMemories) memories.push({ id: `memory_${memories.length}`, kind: "memory", status: "suggested" });
+    const followupDescriptor = followup
+      ? { id: followup.id, kind: "followup", status: followup.status }
+      : fallbackFollowup
+        ? { id: "followup", kind: "followup", status: "suggested" }
+        : null;
     insertChange(
       db,
       userId,
@@ -118,8 +146,12 @@ export function recordMeetingSummarySync(
               consentAt: row.consent_at ?? null,
               status: row.status,
               transcriptStatus: row.transcript_status,
-              suggestions: { tasks: suggestions.tasks, memories: suggestions.memories, ...(suggestions.followup ? { followupDraft: suggestions.followup } : {}) },
-              ...(summary?.summary ? { summary: String(summary.summary).slice(0, 1000) } : {}),
+              suggestions: {
+                tasks,
+                memories,
+                ...(followupDescriptor ? { followupDraft: followupDescriptor } : {}),
+              },
+              hasSummary: Boolean(summary?.summary),
               updatedAt: now.toISOString(),
             },
       },
@@ -236,10 +268,17 @@ export function updateMeeting(
   const location = input.location !== undefined ? (typeof input.location === "string" ? input.location.slice(0, 512) : null) : current.location;
   const eventId = input.eventId !== undefined ? (typeof input.eventId === "string" ? input.eventId.slice(0, 256) : null) : current.eventId;
   const status = input.status !== undefined && ["scheduled", "completed", "cancelled"].includes(String(input.status)) ? String(input.status) : current.status;
+  let retentionDays = current.retentionDays;
+  const retentionInput = input.retentionDays ?? input.retention_days;
+  if (retentionInput !== undefined) {
+    const n = Number(retentionInput);
+    if (!Number.isInteger(n) || n < 1 || n > 3650) throw new HttpError(422, "validation_error", "retentionDays must be a positive integer");
+    retentionDays = n;
+  }
   db.query(
-    `UPDATE meetings SET title = ?, starts_at = ?, ends_at = ?, event_id = ?, attendees_json = ?, location = ?, status = ?, updated_at = ?
+    `UPDATE meetings SET title = ?, starts_at = ?, ends_at = ?, event_id = ?, attendees_json = ?, location = ?, status = ?, retention_days = ?, updated_at = ?
      WHERE id = ? AND user_id = ?`,
-  ).run(title, startsAt, endsAt, eventId, JSON.stringify(attendees), location, status, now.toISOString(), id, userId);
+  ).run(title, startsAt, endsAt, eventId, JSON.stringify(attendees), location, status, retentionDays, now.toISOString(), id, userId);
   const fresh = db.query("SELECT * FROM meetings WHERE id = ?").get(id) as any;
   Audit.record(db, { userId, event: "meeting.updated", target: id, meta: { attendees: attendees.length } }, now);
   recordMeetingSummarySync(db, userId, fresh, now, { config });
@@ -260,4 +299,49 @@ export function getMeeting(db: Database, config: Config, userId: string, id: str
   void config;
   const row = getMeetingRow(db, userId, id);
   return row ? meetingView(row, config) : null;
+}
+
+export function deleteMeeting(
+  db: Database,
+  config: Config,
+  userId: string,
+  id: string,
+  opts: { now?: Date; metrics?: Metrics } = {},
+): { ok: true; id: string; deleted: { media: number; transcripts: number; chunks: number; suggestions: number; files: number } } | null {
+  const row = getMeetingRow(db, userId, id);
+  if (!row) return null;
+  const now = opts.now ?? new Date();
+  const mediaRows = db.query("SELECT * FROM meeting_media WHERE user_id = ? AND meeting_id = ?").all(userId, id) as any[];
+  const transcripts = db.query("DELETE FROM meeting_transcripts WHERE user_id = ? AND meeting_id = ?").run(userId, id).changes;
+  const chunks = db.query("DELETE FROM meeting_chunks WHERE user_id = ? AND meeting_id = ?").run(userId, id).changes;
+  const suggestions = db.query("DELETE FROM meeting_suggestions WHERE user_id = ? AND meeting_id = ?").run(userId, id).changes;
+  let files = 0;
+  for (const media of mediaRows) {
+    if (!media.file_id) continue;
+    try {
+      const { isFileReferencedElsewhere } = require("../files/refs");
+      if (isFileReferencedElsewhere(db, userId, media.file_id, { excludeMeetingId: id })) continue;
+      const { deleteFile } = require("../files/store");
+      const res = deleteFile(db, userId, media.file_id, config.dataDir, { now, metrics: opts.metrics });
+      if (res) files += 1;
+    } catch {
+      // A referenced or already-missing blob must not block deleting the meeting rows.
+    }
+  }
+  const media = db.query("DELETE FROM meeting_media WHERE user_id = ? AND meeting_id = ?").run(userId, id).changes;
+  db.query("DELETE FROM meetings WHERE id = ? AND user_id = ?").run(id, userId);
+  recordMeetingSummarySync(db, userId, row, now, { deleted: true, config });
+  try {
+    const { purgeDerivativesForTargets } = require("../sync/derivatives");
+    purgeDerivativesForTargets(db, userId, [{ entity: "meeting_summary", id }]);
+  } catch {
+    // derivative cleanup best-effort
+  }
+  Audit.record(
+    db,
+    { userId, event: "meeting.deleted", target: id, meta: { media, transcripts, chunks, suggestions, files } },
+    now,
+  );
+  opts.metrics?.inc("meetings_deleted_total");
+  return { ok: true, id, deleted: { media, transcripts, chunks, suggestions, files } };
 }

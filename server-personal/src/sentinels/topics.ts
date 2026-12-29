@@ -130,6 +130,24 @@ export interface CreateWatchTopicOptions {
   allowlist?: string[];
 }
 
+function parseBudgetCents(value: unknown, fallback: number): number {
+  if (value === undefined || value === null) return fallback;
+  const n = Number(value);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
+    throw new HttpError(422, "validation_error", "budget must be a non-negative integer");
+  }
+  return n;
+}
+
+function parseMaxPerDay(value: unknown, fallback: number): number {
+  if (value === undefined || value === null) return fallback;
+  const n = Number(value);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || n > 1000) {
+    throw new HttpError(422, "validation_error", "maxPerDay must be a positive integer");
+  }
+  return n;
+}
+
 export function createWatchTopic(
   db: Database,
   config: Config,
@@ -150,13 +168,8 @@ export function createWatchTopic(
   });
   const schedule = typeof input.schedule === "string" && input.schedule.trim() ? input.schedule.trim().slice(0, 128) : "30";
   const filters = input.filters && typeof input.filters === "object" && !Array.isArray(input.filters) ? input.filters : {};
-  const budgetCents = input.budget !== undefined || input.budgetCents !== undefined || input.budget_cents !== undefined
-    ? Math.trunc(Number(input.budget ?? input.budgetCents ?? input.budget_cents))
-    : 0;
-  if (!Number.isFinite(budgetCents) || budgetCents < 0) throw new HttpError(422, "validation_error", "budget must be a non-negative integer");
-  const maxPerDayRaw = input.maxPerDay ?? input.frequency ?? 24;
-  const maxPerDay = Math.trunc(Number(maxPerDayRaw));
-  if (!Number.isFinite(maxPerDay) || maxPerDay < 1 || maxPerDay > 1000) throw new HttpError(422, "validation_error", "maxPerDay must be a positive integer");
+  const budgetCents = parseBudgetCents(input.budget ?? input.budgetCents ?? input.budget_cents, 0);
+  const maxPerDay = parseMaxPerDay(input.maxPerDay ?? input.frequency ?? 24, 24);
   const quietHours = validateQuietHours(input.quietHours ?? input.quiet_hours);
   const enabled = input.enabled === undefined ? true : Boolean(input.enabled);
   const id = newId("wt");
@@ -221,11 +234,12 @@ export function updateWatchTopic(
     : current.sources;
   const schedule = input.schedule !== undefined ? String(input.schedule).trim().slice(0, 128) : current.schedule;
   const filters = input.filters !== undefined && input.filters && typeof input.filters === "object" ? input.filters : current.filters;
-  const budgetCents = input.budget !== undefined || input.budgetCents !== undefined ? Math.trunc(Number(input.budget ?? input.budgetCents)) : current.budgetCents;
-  if (!Number.isFinite(budgetCents) || budgetCents < 0) throw new HttpError(422, "validation_error", "budget must be a non-negative integer");
-  const maxPerDay = input.maxPerDay !== undefined ? Math.trunc(Number(input.maxPerDay)) : current.maxPerDay;
-  if (!Number.isFinite(maxPerDay) || maxPerDay < 1) throw new HttpError(422, "validation_error", "maxPerDay must be positive");
-  const quietHours = input.quietHours !== undefined ? validateQuietHours(input.quietHours) : current.quietHours;
+  const budgetRaw = input.budget ?? input.budgetCents ?? input.budget_cents;
+  const budgetCents = budgetRaw !== undefined ? parseBudgetCents(budgetRaw, current.budgetCents) : current.budgetCents;
+  const maxPerDayRaw = input.maxPerDay ?? input.max_per_day ?? input.frequency;
+  const maxPerDay = maxPerDayRaw !== undefined ? parseMaxPerDay(maxPerDayRaw, current.maxPerDay) : current.maxPerDay;
+  const quietHoursRaw = input.quietHours ?? input.quiet_hours;
+  const quietHours = quietHoursRaw !== undefined ? validateQuietHours(quietHoursRaw) : current.quietHours;
   const enabled = input.enabled !== undefined ? Boolean(input.enabled) : current.enabled;
   const paused = input.paused !== undefined ? Boolean(input.paused) : current.paused;
   const nextRunAt = schedule !== current.schedule ? computeNextRun(schedule, now).toISOString() : current.nextRunAt;

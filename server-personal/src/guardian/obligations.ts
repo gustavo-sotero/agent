@@ -203,48 +203,54 @@ export function dispatchObligationReminders(
     .all(userId, dueBy, now.toISOString()) as any[];
   const reminded: string[] = [];
   for (const row of rows) {
-    const handoff = writeHandoffResult(
-      db,
-      userId,
-      {
-        jobId: `obligation_${row.id}`,
-        ref: row.id,
-        title: row.title,
-        state: "done",
-        result: JSON.stringify({ type: "guardian_obligation_reminder", obligationId: row.id, kind: row.kind, dueAt: row.due_at, title: row.title }),
-        host: "server",
-        endedAt: now,
-      },
-      { now, metrics: opts.metrics, notifier: opts.notifier },
-    );
-    db.query("UPDATE obligations SET reminded_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND reminded_at IS NULL").run(
-      now.toISOString(),
-      now.toISOString(),
-      row.id,
-      userId,
-    );
-    try {
-      insertChange(
+    // Claim the reminder atomically before writing handoff/notification derivatives so
+    // overlapping scheduler ticks cannot emit duplicate reminders for the same obligation.
+    const claimed = withTransaction(db, () => {
+      const res = db
+        .query(
+          `UPDATE obligations SET reminded_at = ?, updated_at = ?
+           WHERE id = ? AND user_id = ? AND reminded_at IS NULL AND status IN ('open','snoozed')`,
+        )
+        .run(now.toISOString(), now.toISOString(), row.id, userId);
+      if (res.changes !== 1) return false;
+      const handoff = writeHandoffResult(
         db,
         userId,
         {
-          entity: "notification",
-          id: `obligation_notify_${row.id}`,
-          deleted: false,
-          stamp: now.toISOString(),
-          payload: { id: `obligation_notify_${row.id}`, title: row.title, body: `Due ${row.due_at}`, source: "guardian", obligationId: row.id, createdAt: now.toISOString() },
+          jobId: `obligation_${row.id}`,
+          ref: row.id,
+          title: row.title,
+          state: "done",
+          result: JSON.stringify({ type: "guardian_obligation_reminder", obligationId: row.id, kind: row.kind, dueAt: row.due_at, title: row.title }),
+          host: "server",
+          endedAt: now,
         },
+        { now, metrics: opts.metrics, notifier: opts.notifier },
+      );
+      try {
+        insertChange(
+          db,
+          userId,
+          {
+            entity: "notification",
+            id: `obligation_notify_${row.id}`,
+            deleted: false,
+            stamp: now.toISOString(),
+            payload: { id: `obligation_notify_${row.id}`, title: row.title, body: `Due ${row.due_at}`, source: "guardian", obligationId: row.id, createdAt: now.toISOString() },
+          },
+          now,
+        );
+      } catch {
+        // ignore
+      }
+      Audit.record(
+        db,
+        { userId, event: "guardian.obligation_reminder", target: row.id, meta: { kind: row.kind, dueAt: row.due_at, handoffSeq: handoff.seq } },
         now,
       );
-    } catch {
-      // ignore
-    }
-    Audit.record(
-      db,
-      { userId, event: "guardian.obligation_reminder", target: row.id, meta: { kind: row.kind, dueAt: row.due_at, handoffSeq: handoff.seq } },
-      now,
-    );
-    reminded.push(row.id);
+      return true;
+    });
+    if (claimed) reminded.push(row.id);
   }
   if (reminded.length) opts.metrics?.inc("guardian_obligation_reminders_total", {}, reminded.length);
   return { reminded };

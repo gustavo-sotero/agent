@@ -52,7 +52,9 @@ class PhoneAutomation(
                 else -> {
                     val outcome = gate.check(com.past9.phoneaos.policy.PolicyRequest("webhook", "trigger",
                         scope = "tool", target = "webhook_${record.id}", external = true))
-                    if (outcome.decision == "allow") null else outcome.reason.ifBlank { "approval_required: the policy requires approval for webhook runs." }
+                    if (outcome.decision == "allow") null
+                    else if (outcome.ruleId == "kill_switch" || outcome.ruleId == "invalid_policy") outcome.reason
+                    else "policy_required: webhook runs need an explicit allow rule in the autonomy policy (scope tool, tool webhook, action trigger); ${outcome.reason.ifBlank { "approval cannot be answered from a webhook." }}"
                 }
             }
         },

@@ -4,8 +4,9 @@ import { HttpError } from "../shared/http";
 import { newId } from "../shared/ids";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
-import { saveFile, deleteFile, readFileContent } from "../files/store";
+import { saveFile, deleteFile, readFileContent, getFileRow, cloneFileReference } from "../files/store";
 import { sha256Bytes } from "../files/hash";
+import type { HostJobClient } from "../host/workers/remote";
 import { cryptoSecretFor, encryptString, decryptString } from "../security/crypto";
 import { chunkText } from "../library/chunks";
 import { embedTexts, vectorToBlob } from "../host/workers/index";
@@ -77,12 +78,15 @@ export interface UploadNotesInput {
   mime?: string;
   kind?: string;
   fileId?: string;
+  /** True when the route just persisted an upload owned by this meeting (no clone needed). */
+  sourceFileOwned?: boolean;
 }
 
 export interface UploadNotesOptions {
   now?: Date;
   metrics?: Metrics;
   transcribeAdapter?: TranscribeAdapter;
+  hostClient?: HostJobClient;
   model?: MeetingModel;
   modelText?: (redacted: string) => Promise<string> | string;
   fetchImpl?: typeof fetch;
@@ -114,31 +118,39 @@ export async function uploadMeetingNotes(
   const consentAt = parsed.toISOString();
   let data: Uint8Array | null = input.data ?? null;
   let sourceFileId: string | null = null;
+  let sourceMeta: { sizeBytes: number; sha256: string } | null = null;
   if (!data && typeof input.fileId === "string" && input.fileId.trim()) {
-    const content = readFileContent(db, userId, input.fileId.trim(), config.dataDir);
-    if (!content) throw new HttpError(404, "file_not_found", "File not found");
-    data = content.data;
-    sourceFileId = input.fileId.trim();
+    const row = getFileRow(db, userId, input.fileId.trim());
+    if (!row) throw new HttpError(404, "file_not_found", "File not found");
+    sourceFileId = row.id;
+    sourceMeta = { sizeBytes: Number(row.size_bytes ?? 0), sha256: row.sha256 ?? sha256Bytes(Buffer.alloc(0)) };
   }
   if (!data && typeof input.text === "string") {
     data = Buffer.from(input.text, "utf8");
   }
-  if (!data || data.byteLength === 0) throw new HttpError(422, "validation_error", "Meeting notes or audio data is required");
-  if (data.byteLength > (opts.maxBytes ?? 500 * 1024 * 1024)) throw new HttpError(413, "file_too_large", "Meeting media exceeds size limit");
+  const effectiveSize = data ? data.byteLength : sourceMeta?.sizeBytes ?? 0;
+  if (!data && !sourceFileId) throw new HttpError(422, "validation_error", "Meeting notes or audio data is required");
+  if (effectiveSize === 0) throw new HttpError(422, "validation_error", "Meeting notes or audio data is required");
+  if (effectiveSize > (opts.maxBytes ?? 2 * 1024 * 1024 * 1024)) throw new HttpError(413, "file_too_large", "Meeting media exceeds size limit");
 
   const fileNameRaw = input.fileName ?? input.name ?? (input.text !== undefined && !input.data ? "notes.txt" : "notes.bin");
   const safeName = String(fileNameRaw).replace(/[^A-Za-z0-9_.-]+/g, "_").replace(/^[._]+/, "").slice(0, 120) || "notes.bin";
   const mime = (input.mime ?? (input.text !== undefined && !input.data ? "text/plain" : "application/octet-stream")).slice(0, 128);
   const kind = input.kind === "audio" || mime.startsWith("audio/") || mime.startsWith("video/") ? "audio" : "notes";
-  const sizeBytes = data.byteLength;
-  const sha256 = sha256Bytes(data);
+  const sizeBytes = effectiveSize;
+  const sha256 = data ? sha256Bytes(data) : sourceMeta!.sha256;
   let fileId = sourceFileId;
+  if (fileId && !input.sourceFileOwned) {
+    // Existing user file attached as meeting media gets its own reference row so deleting
+    // the transcript never deletes the user's original file or shared blob.
+    fileId = cloneFileReference(db, userId, fileId, { now, metrics: opts.metrics }).id;
+  }
   if (!fileId) {
     const saved = saveFile(
       db,
       userId,
-      { name: safeName.includes(".") ? safeName : `${safeName}.${kind === "audio" ? "audio" : "txt"}`, mime, data },
-      { dataDir: config.dataDir, now, metrics: opts.metrics, maxFileBytes: 500 * 1024 * 1024, maxUserBytes: 5 * 1024 * 1024 * 1024 },
+      { name: safeName.includes(".") ? safeName : `${safeName}.${kind === "audio" ? "audio" : "txt"}`, mime, data: data! },
+      { dataDir: config.dataDir, now, metrics: opts.metrics, maxFileBytes: 2 * 1024 * 1024 * 1024, maxUserBytes: 5 * 1024 * 1024 * 1024 },
     );
     fileId = saved.id;
   }
@@ -198,13 +210,31 @@ export async function processMeetingMedia(
   if (!mediaRow) throw new HttpError(404, "meeting_media_not_found", "Meeting media not found");
   try {
     db.query("UPDATE meeting_media SET status = 'processing', updated_at = ? WHERE id = ?").run(now.toISOString(), mediaId);
-    const content = mediaRow.file_id ? readFileContent(db, userId, mediaRow.file_id, config.dataDir) : null;
-    if (!content) throw new Error("meeting_media_content_missing");
+    const mediaFile = mediaRow.file_id
+      ? (db.query("SELECT * FROM files WHERE id = ? AND user_id = ? AND deleted_at IS NULL").get(mediaRow.file_id, userId) as any)
+      : null;
+    const content = opts.transcribeAdapter && mediaFile
+      ? readFileContent(db, userId, mediaRow.file_id, config.dataDir)
+      : null;
+    if (!mediaFile || (opts.transcribeAdapter && !content)) throw new Error("meeting_media_content_missing");
     let transcribed: { text: string; engine: string };
     try {
       transcribed = await transcribeMeetingMedia(
-        { data: content.data, mime: mediaRow.mime, fileName: mediaRow.file_name },
-        { config, adapter: opts.transcribeAdapter, fetchImpl: opts.fetchImpl },
+        {
+          data: content?.data,
+          filePath: mediaFile.path as string,
+          mime: mediaRow.mime,
+          fileName: mediaRow.file_name,
+        },
+        {
+          config,
+          adapter: opts.transcribeAdapter,
+          hostClient: opts.hostClient,
+          fetchImpl: opts.fetchImpl,
+          db,
+          userId,
+          now,
+        },
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -288,15 +318,18 @@ export async function processMeetingMedia(
       );
     }
     // Suggestions are stored only; never auto-create tasks/memories, never send follow-up.
+    // The key is an opaque index, never the suggestion text (payload stays encrypted).
+    let taskIndex = 0;
     for (const task of extraction.suggestions.tasks) {
       db.query(
         "INSERT INTO meeting_suggestions (id, user_id, meeting_id, kind, key, payload_ciphertext, status, created_at, updated_at) VALUES (?, ?, ?, 'task', ?, ?, 'suggested', ?, ?)",
-      ).run(newId("msg"), userId, meetingId, task.title.slice(0, 128), encryptString(JSON.stringify(task), secret, "meeting-transcript"), ts, ts);
+      ).run(newId("msg"), userId, meetingId, `task:${taskIndex++}`, encryptString(JSON.stringify(task), secret, "meeting-transcript"), ts, ts);
     }
+    let memoryIndex = 0;
     for (const mem of extraction.suggestions.memories) {
       db.query(
         "INSERT INTO meeting_suggestions (id, user_id, meeting_id, kind, key, payload_ciphertext, status, created_at, updated_at) VALUES (?, ?, ?, 'memory', ?, ?, 'suggested', ?, ?)",
-      ).run(newId("msg"), userId, meetingId, mem.text.slice(0, 128), encryptString(JSON.stringify(mem), secret, "meeting-transcript"), ts, ts);
+      ).run(newId("msg"), userId, meetingId, `memory:${memoryIndex++}`, encryptString(JSON.stringify(mem), secret, "meeting-transcript"), ts, ts);
     }
     if (extraction.suggestions.followupDraft) {
       db.query(
@@ -315,6 +348,10 @@ export async function processMeetingMedia(
     ).run(encryptMeetingJson(summaryObj, config), encryptMeetingJson(extraction, config), config.meetingRetentionDays ?? 30, ts, meetingId, userId);
     const fresh = db.query("SELECT * FROM meetings WHERE id = ?").get(meetingId) as any;
     recordMeetingSummarySync(db, userId, fresh, now, { config });
+    const suggestionCount =
+      extraction.suggestions.tasks.length +
+      extraction.suggestions.memories.length +
+      (extraction.suggestions.followupDraft ? 1 : 0);
     writeHandoffResult(
       db,
       userId,
@@ -323,7 +360,18 @@ export async function processMeetingMedia(
         ref: meetingId,
         title: `Meeting summary: ${fresh.title}`,
         state: "done",
-        result: JSON.stringify({ meetingId, title: fresh.title, summary: summaryObj, suggestionsStoredOnly: true }),
+        // Content stays behind authenticated GET /summary; sync/handoff carry metadata only.
+        result: JSON.stringify({
+          meetingId,
+          title: fresh.title,
+          transcriptStatus: "ready",
+          summaryAvailable: true,
+          decisionsCount: extraction.decisions.length,
+          commitmentsCount: extraction.commitments.length,
+          questionsCount: extraction.questions.length,
+          suggestionsCount: suggestionCount,
+          suggestionsStoredOnly: true,
+        }),
         host: "server",
         endedAt: now,
       },
@@ -447,6 +495,8 @@ export function getMeetingTranscript(
   return {
     meetingId,
     transcriptStatus: meeting.transcript_status,
+    // Intentional: raw transcripts stay encrypted at rest; both response fields expose only
+    // the redacted text so sensitive patterns never leave the server.
     transcript: redacted,
     redacted,
     engine: row.engine,
@@ -540,6 +590,8 @@ export function deleteMeetingTranscript(
     for (const media of mediaRows) {
       if (media.file_id) {
         try {
+          const { isFileReferencedElsewhere } = require("../files/refs");
+          if (isFileReferencedElsewhere(db, userId, media.file_id, { excludeMeetingId: meetingId })) continue;
           const res = deleteFile(db, userId, media.file_id, config.dataDir, { now, metrics: opts.metrics });
           if (res) files += 1;
         } catch {
@@ -548,19 +600,26 @@ export function deleteMeetingTranscript(
       }
     }
   }
+  // Transcripts/summaries/brief are deleted immediately even if blob deletion must retry;
+  // pending_delete only tracks the remaining media/blob cleanup.
   if (!pendingDelete) {
     db.query("DELETE FROM meeting_media WHERE user_id = ? AND meeting_id = ?").run(userId, meetingId);
-    db.query("UPDATE meetings SET media_file_id = NULL, summary_json = NULL, extraction_json = NULL, summary_ciphertext = NULL, extraction_ciphertext = NULL, transcript_status = 'deleted', updated_at = ? WHERE id = ? AND user_id = ?").run(
-      now.toISOString(),
-      meetingId,
-      userId,
-    );
+    db.query(
+      `UPDATE meetings SET media_file_id = NULL, summary_json = NULL, extraction_json = NULL,
+         summary_ciphertext = NULL, extraction_ciphertext = NULL, brief_json = NULL,
+         transcript_status = 'deleted', updated_at = ? WHERE id = ? AND user_id = ?`,
+    ).run(now.toISOString(), meetingId, userId);
   } else {
-    db.query("UPDATE meetings SET transcript_status = 'pending_delete', updated_at = ? WHERE id = ? AND user_id = ?").run(
+    db.query("UPDATE meeting_media SET status = 'pending_delete', updated_at = ? WHERE user_id = ? AND meeting_id = ?").run(
       now.toISOString(),
-      meetingId,
       userId,
+      meetingId,
     );
+    db.query(
+      `UPDATE meetings SET summary_json = NULL, extraction_json = NULL, summary_ciphertext = NULL,
+         extraction_ciphertext = NULL, brief_json = NULL, transcript_status = 'pending_delete', updated_at = ?
+       WHERE id = ? AND user_id = ?`,
+    ).run(now.toISOString(), meetingId, userId);
   }
   const fresh = db.query("SELECT * FROM meetings WHERE id = ?").get(meetingId) as any;
   try {
@@ -612,8 +671,11 @@ export function purgeExpiredMeetingData(
     for (const mediaRow of oldMedia) {
       if (mediaRow.file_id && dataDir) {
         try {
-          const { deleteFile } = require("../files/store");
-          if (deleteFile(db, mediaRow.user_id, mediaRow.file_id, dataDir, { now })) files += 1;
+          const { isFileReferencedElsewhere } = require("../files/refs");
+          if (!isFileReferencedElsewhere(db, mediaRow.user_id, mediaRow.file_id, { excludeMeetingId: m.id })) {
+            const { deleteFile } = require("../files/store");
+            if (deleteFile(db, mediaRow.user_id, mediaRow.file_id, dataDir, { now })) files += 1;
+          }
         } catch {
           // ignore
         }
@@ -625,10 +687,17 @@ export function purgeExpiredMeetingData(
       rows += db.query("DELETE FROM meeting_transcripts WHERE meeting_id = ?").run(m.id).changes;
       rows += db.query("DELETE FROM meeting_chunks WHERE meeting_id = ?").run(m.id).changes;
       rows += db.query("DELETE FROM meeting_suggestions WHERE meeting_id = ?").run(m.id).changes;
-      db.query("UPDATE meetings SET media_file_id = NULL, summary_json = NULL, extraction_json = NULL, summary_ciphertext = NULL, extraction_ciphertext = NULL, transcript_status = 'expired', updated_at = ? WHERE id = ?").run(
-        now.toISOString(),
-        m.id,
-      );
+      db.query(
+        `UPDATE meetings SET media_file_id = NULL, summary_json = NULL, extraction_json = NULL,
+           summary_ciphertext = NULL, extraction_ciphertext = NULL, brief_json = NULL,
+           transcript_status = 'expired', updated_at = ? WHERE id = ?`,
+      ).run(now.toISOString(), m.id);
+      try {
+        const { purgeDerivativesForTargets } = require("../sync/derivatives");
+        purgeDerivativesForTargets(db, m.user_id, [{ entity: "meeting_summary", id: m.id }]);
+      } catch {
+        // derivative cleanup best-effort
+      }
     }
   }
   if (purgedMeetings > 0 && opts.metrics) opts.metrics.inc("meeting_retention_purges_total", {}, purgedMeetings);

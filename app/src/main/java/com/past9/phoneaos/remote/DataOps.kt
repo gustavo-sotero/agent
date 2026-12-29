@@ -141,11 +141,13 @@ class DataOps(
         val linked = link ?: return MemoryMutations.save(m, allowDuplicate, g.db)
         return try {
             val mirror = linked.db.memory()
+            val existing = if (m.id == 0L) null else mirror.get(m.id)
+            val next = MemoryMutations.revised(m.copy(title = m.title.trim(), body = m.body.trim()), existing)
             if (!allowDuplicate) {
-                val matches = mirror.titleMatches(m.title.trim(), MemoryLimits.TITLE_MATCHES).filter { it.id != m.id }
+                val matches = mirror.titleMatches(next.title, MemoryLimits.TITLE_MATCHES).filter { it.id != next.id }
                 if (matches.isNotEmpty()) return MemorySaveResult.Collision(matches)
             }
-            val answered = linked.call("data.upsert", listOf("memory", RemoteRows.memoryInput(m, linked.ids))) as? JSONObject
+            val answered = linked.call("data.upsert", listOf("memory", RemoteRows.memoryInput(next, linked.ids))) as? JSONObject
                 ?: return MemorySaveResult.Failed(MemoryFailure.REMOTE_WRITE)
             // Throws when the answer has no id: a row nobody can address is not a saved row.
             val local = RemoteRows.memory(answered, linked.ids)

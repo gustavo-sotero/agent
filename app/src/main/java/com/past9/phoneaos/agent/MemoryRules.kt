@@ -13,8 +13,10 @@ object MemoryRules {
 
     /** Host plus parent domain, lowercased: shop.example.co.za -> example.co.za; app.foo.com -> foo.com. */
     fun normalizeSite(raw: String): String {
-        val host = raw.trim().lowercase().trimEnd('.').removePrefix("www.")
-            .removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore(':')
+        val host = raw.trim().lowercase()
+            .removePrefix("https://").removePrefix("http://").removePrefix("//")
+            .substringBefore('/').substringBefore('?').substringBefore('#').substringBefore(':')
+            .removePrefix("www.").trimEnd('.')
         if (host.isEmpty()) return ""
         val parts = host.split('.').filter { it.isNotBlank() }
         if (parts.size <= 2) return host

@@ -1,3 +1,4 @@
+import { runWatcherScript } from "../src/monitors/watchers";
 import { expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -185,7 +186,7 @@ test("monitor scheduler runs script, persists state, fires gated notification/ha
       intervalSeconds: 60,
     }, new Date("2026-12-16T10:00:00Z"));
     // Default policy -> gate ask -> no handoff/notification, approval created.
-    const scheduler = new MonitorScheduler({ db: t.app.db, config: t.cfg });
+    const scheduler = new MonitorScheduler({ db: t.app.db, config: t.cfg, scriptRunner: runWatcherScript });
     const tick1 = await scheduler.tick(new Date("2026-12-16T10:01:00Z"));
     expect(tick1.checked).toBe(1);
     expect(tick1.results[0].status).toBe("ok");

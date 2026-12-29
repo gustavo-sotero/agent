@@ -1,5 +1,11 @@
 package com.past9.phoneaos.ui.screens
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -43,6 +49,7 @@ import com.past9.phoneaos.data.MemoryRow
 import com.past9.phoneaos.data.TaskRow
 import com.past9.phoneaos.server.ServerClient
 import com.past9.phoneaos.server.ServerLink
+import com.past9.phoneaos.share.MeetingShare
 import com.past9.phoneaos.ui.AgentSheet
 import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.AppTextField
@@ -57,6 +64,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 
 data class MeetingCitationView(val source: String, val kind: String, val title: String, val url: String)
 data class MeetingBriefItemView(val section: String, val title: String, val text: String, val status: String, val citation: MeetingCitationView?)
@@ -91,6 +99,9 @@ data class MeetingActions(
     val onConfirmMemory: (MeetingSuggestionView) -> Unit = {},
     val onDeleteTranscript: (String) -> Unit = {},
     val onUploadNotes: (String, String) -> Unit = { _, _ -> },
+    val onUploadFile: (String, Uri, String, String) -> Unit = { _, _, _, _ -> },
+    val onShare: (MeetingDetailView) -> Unit = {},
+    val onAddCalendar: (MeetingDetailView) -> Unit = {},
 )
 
 @Composable
@@ -163,6 +174,14 @@ private fun MeetingDetail(state: MeetingState, m: MeetingDetailView, actions: Me
                 Text(stringResource(R.string.meetings_delete_transcript), color = MaterialTheme.colorScheme.error)
             }
         }
+        Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = { actions.onShare(m) }, enabled = !state.busy && m.summaryText.isNotBlank(), modifier = Modifier.heightIn(min = MinTarget).testTag("meeting-share")) {
+                Text(stringResource(R.string.meetings_share))
+            }
+            TextButton(onClick = { actions.onAddCalendar(m) }, enabled = !state.busy && m.startsAt.isNotBlank(), modifier = Modifier.heightIn(min = MinTarget).testTag("meeting-calendar")) {
+                Text(stringResource(R.string.meetings_add_calendar))
+            }
+        }
     }
     SectionHeader(stringResource(R.string.meetings_brief_title), if (m.briefCitations > 0) stringResource(R.string.meetings_citations_count, m.briefCitations) else null, Modifier.padding(start = 4.dp, top = 6.dp))
     AppCard(padding = PaddingValues(vertical = 4.dp), modifier = Modifier.testTag("meeting-brief")) {
@@ -211,7 +230,7 @@ private fun MeetingDetail(state: MeetingState, m: MeetingDetailView, actions: Me
                     Text(stringResource(R.string.meetings_suggestion_kind, s.kind), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     Text(s.title.ifBlank { s.body }, style = MaterialTheme.typography.titleSmall)
                     if (s.body.isNotBlank() && s.body != s.title) Text(s.body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val confirmed = s.id in state.confirmed || s.status != "pending"
+                    val confirmed = s.id in state.confirmed || s.status !in setOf("pending", "suggested")
                     when {
                         confirmed -> Text(stringResource(R.string.meetings_suggestion_confirmed), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                         s.kind == "task" -> Button(onClick = { actions.onConfirmTask(s) }, enabled = !state.busy, modifier = Modifier.heightIn(min = MinTarget).padding(top = 4.dp).testTag("meeting-confirm-task-${s.id}")) { Text(stringResource(R.string.meetings_confirm_task)) }
@@ -222,13 +241,33 @@ private fun MeetingDetail(state: MeetingState, m: MeetingDetailView, actions: Me
             }
         }
     }
-    NotesUpload(m.id, !state.busy, actions.onUploadNotes)
+    NotesUpload(m.id, !state.busy, actions.onUploadNotes, actions.onUploadFile)
+}
+
+private data class PickedMeetingFile(val uri: Uri, val name: String, val mime: String)
+
+private fun pickedDisplayName(ctx: Context, uri: Uri): String {
+    var name = uri.lastPathSegment?.substringAfterLast('/') ?: "attachment"
+    runCatching {
+        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() }?.let { name = it }
+        }
+    }
+    return name.replace(Regex("[\\\\/\\r\\n]"), "_").take(120).ifBlank { "attachment" }
 }
 
 @Composable
-private fun NotesUpload(meetingId: String, enabled: Boolean, onUpload: (String, String) -> Unit) {
+private fun NotesUpload(meetingId: String, enabled: Boolean, onUpload: (String, String) -> Unit, onUploadFile: (String, Uri, String, String) -> Unit) {
+    val ctx = LocalContext.current
     var text by remember(meetingId) { mutableStateOf("") }
     var consent by remember(meetingId) { mutableStateOf(false) }
+    var picked by remember(meetingId) { mutableStateOf<PickedMeetingFile?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val mime = ctx.contentResolver.getType(uri) ?: "application/octet-stream"
+            picked = PickedMeetingFile(uri, pickedDisplayName(ctx, uri), mime.replace(Regex("[^A-Za-z0-9/+.\\-]"), "_"))
+        }
+    }
     SectionHeader(stringResource(R.string.meetings_notes_title), stringResource(R.string.meetings_notes_sub), Modifier.padding(start = 4.dp, top = 6.dp))
     AppCard(modifier = Modifier.testTag("meeting-notes")) {
         AppTextField(text, { text = it }, Modifier.fillMaxWidth().testTag("meeting-notes-text"), label = { Text(stringResource(R.string.meetings_notes_label)) })
@@ -237,8 +276,27 @@ private fun NotesUpload(meetingId: String, enabled: Boolean, onUpload: (String, 
             Text(stringResource(R.string.meetings_notes_consent), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         }
         Text(stringResource(R.string.meetings_notes_consent_required), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = { onUpload(meetingId, text.trim()) }, enabled = enabled && consent && text.isNotBlank(),
-            modifier = Modifier.fillMaxWidth().heightIn(min = MinTarget).padding(top = 6.dp).testTag("meeting-notes-upload")) { Text(stringResource(R.string.meetings_notes_upload)) }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { picker.launch(arrayOf("audio/*", "text/plain", "application/pdf", "image/*")) }, enabled = enabled,
+                modifier = Modifier.heightIn(min = MinTarget).testTag("meeting-notes-attach")) {
+                Text(stringResource(R.string.meetings_attach_file))
+            }
+            picked?.let { p ->
+                Text(stringResource(R.string.meetings_file_selected, p.name), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).testTag("meeting-notes-file-name"))
+                TextButton(onClick = { picked = null }, enabled = enabled, modifier = Modifier.heightIn(min = MinTarget).testTag("meeting-notes-file-clear")) {
+                    Text(stringResource(R.string.ui_cancel))
+                }
+            }
+        }
+        Button(
+            onClick = {
+                val file = picked
+                if (file != null) onUploadFile(meetingId, file.uri, file.name, file.mime) else onUpload(meetingId, text.trim())
+            },
+            enabled = enabled && consent && (picked != null || text.isNotBlank()),
+            modifier = Modifier.fillMaxWidth().heightIn(min = MinTarget).padding(top = 6.dp).testTag("meeting-notes-upload"),
+        ) { Text(stringResource(if (picked != null) R.string.meetings_file_upload else R.string.meetings_notes_upload)) }
     }
 }
 
@@ -293,7 +351,7 @@ object MeetingParse {
                 val title: String; val body: String
                 when (kind) {
                     "task" -> { title = payload.optString("title").ifBlank { payload.optString("text") }; body = payload.optString("notes") }
-                    "memory" -> { title = payload.optString("text").ifBlank { payload.optString("content") }; body = payload.optString("kind") }
+                    "memory" -> { title = payload.optString("text").ifBlank { payload.optString("content") }; body = payload.optString("body") }
                     else -> { title = payload.optString("subject").ifBlank { payload.optString("title") }; body = payload.optString("body").ifBlank { payload.optString("text") } }
                 }
                 if (title.isBlank() && body.isBlank()) null
@@ -418,6 +476,46 @@ fun MeetingRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
         },
         onUploadNotes = { id, text ->
             op(uploaded) { c, base, token -> c.request(base, token, "POST", "/meetings/${java.net.URLEncoder.encode(id, "UTF-8")}/notes", JSONObject().put("consent", true).put("consentAt", System.currentTimeMillis()).put("text", text)); null }
+        },
+        onUploadFile = { id, uri, name, mime ->
+            op(uploaded) { c, base, token ->
+                val tmp = File(ctx.cacheDir, "meeting-upload-${System.currentTimeMillis()}-${name.replace(Regex("[^A-Za-z0-9._-]"), "_")}")
+                try {
+                    val input = ctx.contentResolver.openInputStream(uri) ?: error("file_unreadable")
+                    input.use { src -> tmp.outputStream().use { dst -> src.copyTo(dst) } }
+                    c.uploadMultipart(
+                        base, token, "/meetings/${java.net.URLEncoder.encode(id, "UTF-8")}/notes", tmp, mime,
+                        mapOf(
+                            "consent" to "true",
+                            "consentAt" to System.currentTimeMillis().toString(),
+                            "fileName" to name,
+                            "mime" to mime,
+                            "kind" to if (mime.startsWith("audio/")) "audio" else "notes",
+                        ),
+                    )
+                    null
+                } finally {
+                    runCatching { tmp.delete() }
+                }
+            }
+        },
+        onShare = { m ->
+            val text = MeetingShare.summaryText(m.title, m.summaryText, m.decisions, m.commitments, m.questions)
+            runCatching {
+                val chooser = Intent.createChooser(MeetingShare.shareIntent(text), ctx.getString(R.string.meetings_share_chooser))
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(chooser)
+            }.onFailure { error = it.message ?: ctx.getString(R.string.meetings_share_chooser) }
+        },
+        onAddCalendar = { m ->
+            val description = MeetingShare.summaryText(m.title, m.summaryText, m.decisions, m.commitments, m.questions)
+            val intent = MeetingShare.calendarIntent(m.title, m.startsAt, description)
+            if (intent == null) {
+                error = ctx.getString(R.string.meetings_calendar_failed)
+            } else {
+                runCatching { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    .onFailure { error = ctx.getString(R.string.meetings_calendar_failed) }
+            }
         },
     ), onOpenServer = onOpenServer)
 }

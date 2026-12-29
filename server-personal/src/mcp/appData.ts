@@ -45,16 +45,29 @@ export function getAppDataSnapshot(
   const row = db
     .query("SELECT * FROM app_data_snapshots WHERE user_id = ? AND kind = ? ORDER BY created_at DESC, id DESC LIMIT 1")
     .get(userId, kind) as any;
-  if (!row) return { available: false, source: "snapshot", stale: false, reason: "no_snapshot" };
+  // Expired snapshots are deleted on read (and by retention) instead of lingering with payloads,
+  // while still reporting stale:true to the caller that observed the expiry.
+  const purgeExpired = () => {
+    db.query("DELETE FROM app_data_snapshots WHERE user_id = ? AND expires_at <= ?").run(userId, now.toISOString());
+  };
+  if (!row) {
+    purgeExpired();
+    return { available: false, source: "snapshot", stale: false, reason: "no_snapshot" };
+  }
   if (now.getTime() >= Date.parse(row.expires_at)) {
+    db.query("DELETE FROM app_data_snapshots WHERE id = ?").run(row.id);
+    purgeExpired();
     return { available: false, source: "snapshot", stale: true, reason: "snapshot_expired", expiresAt: row.expires_at };
   }
   if (opts.maxAgeSeconds !== undefined && Number.isFinite(opts.maxAgeSeconds)) {
     const ageMs = now.getTime() - Date.parse(row.created_at);
     if (ageMs > Math.max(1, opts.maxAgeSeconds) * 1000) {
+      db.query("DELETE FROM app_data_snapshots WHERE id = ?").run(row.id);
+      purgeExpired();
       return { available: false, source: "snapshot", stale: true, reason: "snapshot_expired", expiresAt: row.expires_at };
     }
   }
+  purgeExpired();
   let payload: unknown = null;
   try {
     payload = JSON.parse(row.payload_json);

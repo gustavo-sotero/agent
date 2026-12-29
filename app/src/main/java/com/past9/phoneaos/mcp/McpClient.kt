@@ -47,17 +47,25 @@ object McpConfigValidator {
         if (config.id.isNotBlank() && !ID.matches(config.id)) return "id is invalid"
         val transport = config.transport.trim().lowercase()
         if (transport !in setOf("http", "sse", "stdio")) return "transport must be http, sse or stdio"
-        if (transport == "stdio") return "stdio_unavailable: stdio MCP servers are not supported in this build; use an http or sse server"
-        val url = config.url?.trim().orEmpty()
-        if (url.isEmpty()) return "url is required for an $transport MCP server"
-        if (url.length > 2048) return "url is too long"
-        val uri = runCatching { URI(url) }.getOrNull() ?: return "url is not a valid address"
-        if (uri.scheme?.lowercase() !in setOf("http", "https")) return "url must start with http:// or https://"
-        if (uri.host.isNullOrBlank()) return "url needs a host"
-        if (uri.userInfo != null) return "url must not include credentials"
-        if (uri.fragment != null) return "url must not include a fragment"
-        // Plain http is only allowed for this phone itself (loopback), matching the app's provider HTTP policy.
-        HttpPolicy.blockReason(url, HttpPolicy.isLoopback(url))?.let { return it }
+        if (transport == "stdio") {
+            val command = config.command?.trim().orEmpty()
+            if (command.isEmpty()) return "command is required for a stdio MCP server"
+            if (command.length > 512) return "command is too long"
+            if (command.any { it == '\u0000' || it == '\r' || it == '\n' }) return "command is invalid"
+            if (config.url?.isNotBlank() == true) return "url is not used for a stdio MCP server"
+            if (config.headers.isNotEmpty()) return "headers are not used for a stdio MCP server"
+        } else {
+            val url = config.url?.trim().orEmpty()
+            if (url.isEmpty()) return "url is required for an $transport MCP server"
+            if (url.length > 2048) return "url is too long"
+            val uri = runCatching { URI(url) }.getOrNull() ?: return "url is not a valid address"
+            if (uri.scheme?.lowercase() !in setOf("http", "https")) return "url must start with http:// or https://"
+            if (uri.host.isNullOrBlank()) return "url needs a host"
+            if (uri.userInfo != null) return "url must not include credentials"
+            if (uri.fragment != null) return "url must not include a fragment"
+            // Plain http is only allowed for this phone itself (loopback), matching the app's provider HTTP policy.
+            HttpPolicy.blockReason(url, HttpPolicy.isLoopback(url))?.let { return it }
+        }
         if (config.headers.size > 32) return "too many headers"
         var headerBytes = 0
         config.headers.forEach { (k, v) ->
@@ -103,10 +111,69 @@ class McpClient(
     private val config: McpConfig,
     private val http: OkHttpClient = defaultHttp(),
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val commandLine: (McpConfig) -> List<String> = { c -> listOf(c.command?.trim().orEmpty()) + c.args },
+    private val processStarter: (List<String>, Map<String, String>) -> Process = { cmd, env ->
+        val pb = ProcessBuilder(cmd)
+        pb.environment().putAll(env)
+        val exeDir = cmd.firstOrNull()?.let { File(it).parentFile }
+        if (exeDir != null) pb.environment()["PATH"] = exeDir.path + File.pathSeparator + pb.environment()["PATH"].orEmpty()
+        pb.start()
+    },
 ) : java.io.Closeable {
     private var sessionId: String? = null
     private var initialized = false
     private var nextId = 1
+    private var stdio: StdioSession? = null
+
+    private inner class StdioSession {
+        val process: Process = run {
+            val cmd = commandLine(config)
+            if (cmd.isEmpty() || cmd.first().isBlank()) throw McpClientException("invalid_config", "stdio MCP server has no command")
+            val env = LinkedHashMap<String, String>()
+            config.envPassthrough.forEach { name -> System.getenv(name)?.let { env[name] = it } }
+            env.putAll(config.env)
+            try { processStarter(cmd, env) } catch (e: Exception) {
+                throw McpClientException("stdio_start_failed", "could not start stdio MCP server: ${e.message?.take(200) ?: "process error"}")
+            }
+        }
+        private val writer = process.outputStream.bufferedWriter()
+        private val lines = java.util.concurrent.LinkedBlockingQueue<String>()
+        @Volatile private var stderrTail = ""
+        private val reader = Thread {
+            runCatching { process.inputStream.bufferedReader().forEachLine { lines.offer(it) } }
+        }.apply { isDaemon = true; name = "mcp-stdio-reader"; start() }
+        private val errReader = Thread {
+            runCatching { process.errorStream.bufferedReader().forEachLine { line ->
+                stderrTail = (stderrTail + line + "\n").takeLast(2000)
+            } }
+        }.apply { isDaemon = true; name = "mcp-stdio-stderr"; start() }
+
+        @Synchronized
+        fun rpc(method: String, params: JSONObject, id: Int): JSONObject {
+            val payload = JSONObject().put("jsonrpc", "2.0").put("id", id).put("method", method).put("params", params)
+            try {
+                writer.write(payload.toString()); writer.newLine(); writer.flush()
+            } catch (e: Exception) {
+                throw McpClientException("stdio_write_failed", "could not write to stdio MCP server: ${e.message?.take(200) ?: "write error"}")
+            }
+            val deadline = System.currentTimeMillis() + 60_000
+            while (true) {
+                val left = deadline - System.currentTimeMillis()
+                if (left <= 0) throw McpClientException("timeout", "stdio MCP server did not answer in time")
+                val line = lines.poll(left.coerceAtMost(500), java.util.concurrent.TimeUnit.MILLISECONDS)
+                if (line == null) {
+                    if (!process.isAlive) throw McpClientException("stdio_exited", "stdio MCP server exited${if (stderrTail.isNotBlank()) ": ${stderrTail.take(300)}" else ""}")
+                    continue
+                }
+                if (line.isBlank()) continue
+                val msg = runCatching { JSONObject(line) }.getOrNull() ?: continue
+                if (msg.optInt("id", -1) != id) continue
+                return msg
+            }
+        }
+
+        fun close() = runCatching { runCatching { writer.close() }; process.destroy(); if (process.isAlive) process.destroyForcibly() }.let { }
+    }
 
     fun initialize(): JSONObject {
         val result = rpc("initialize", JSONObject()
@@ -210,6 +277,10 @@ class McpClient(
 
     private fun rpc(method: String, params: JSONObject): JSONObject {
         val id = nextId++
+        if (config.transport.trim().lowercase() == "stdio") {
+            val session = stdio ?: StdioSession().also { stdio = it }
+            return unwrap(session.rpc(method, params, id))
+        }
         val payload = JSONObject().put("jsonrpc", "2.0").put("id", id).put("method", method).put("params", params)
         val builder = Request.Builder().url(config.url!!)
             .post(payload.toString().toRequestBody(JSON_MEDIA))
@@ -277,7 +348,10 @@ class McpClient(
         return message.optJSONObject("result") ?: JSONObject()
     }
 
-    override fun close() { /* HTTP client is shared; nothing to close per session */ }
+    override fun close() {
+        stdio?.close()
+        stdio = null
+    }
 }
 
 /** Metadata and encrypted-secret store for outbound MCP servers. */

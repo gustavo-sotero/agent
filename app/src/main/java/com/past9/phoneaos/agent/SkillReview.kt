@@ -112,33 +112,34 @@ object SkillReview {
         return chat.insert(item)
     }
 
-    data class Applied(val skills: Int, val memories: Int)
+    data class Applied(val skills: Int, val memories: Int, val refused: Int = 0)
 
     /** Approval path: saves every draft through the same validation/dedupe as skill_save and memory_save. */
     suspend fun approve(dao: MemoryDao, draft: SkillReviewDraft): Applied {
         val stage = TurnMemoryStage()
         val ctx = ReviewContext(stage)
-        var skills = 0; var memories = 0
+        var skills = 0; var memories = 0; var refused = 0
         try {
             for (s in draft.skills) {
                 if (s.name.isBlank() || s.body.isBlank()) continue
-                // Same-name updates merge; an identical existing body is left as it is.
-                SkillStore.save(dao, s.name, s.description, s.body, stage = stage)
-                skills++
+                // Same-name updates merge; a user-controlled skill is refused and left untouched.
+                val saved = SkillStore.save(dao, s.name, s.description, s.body, stage = stage)
+                if (saved.refused != null) refused++ else skills++
             }
             val memTool = MemorySaveTool(dao)
             for (m in draft.memories) {
                 if (m.title.isBlank() || m.body.isBlank()) continue
                 val out = memTool.run(JSONObject().put("title", m.title).put("body", m.body)
                     .put("kind", m.kind.ifBlank { "fact" }).put("tags", m.tags), ctx)
-                if (!out.startsWith("Not saved") && !out.startsWith("Already remembered")) memories++
+                if (out.startsWith("{\"error\"")) refused++
+                else if (!out.startsWith("Not saved") && !out.startsWith("Already remembered")) memories++
             }
             stage.commit()
         } catch (e: Throwable) {
             stage.discard()
             throw e
         }
-        return Applied(skills, memories)
+        return Applied(skills, memories, refused)
     }
 
     private class ReviewContext(override val memoryStaging: MemoryStaging) : ToolContext {

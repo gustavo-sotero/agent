@@ -84,9 +84,13 @@ object ScreenLearned {
             val live = current.stats.optLong("liveMs")
             val names = (0 until current.steps.length()).map { current.steps.getJSONObject(it).optString("do") }
             val times = r.stepMs.mapIndexed { i, ms -> "${i + 1} ${names.getOrElse(i) { "step" }} ${if (i in r.skipped) "skipped" else "$ms ms"}" }.joinToString(", ")
+            val fragility = r.teachReplay?.fragile?.takeIf { it.isNotEmpty() }?.let {
+                "; fragile step(s) ${it.joinToString { i -> (i + 1).toString() }} may need repair next time"
+            }.orEmpty()
             return "Done the learned way in ${secs(r.tookMs)}" + (if (r.approvalMs > 0) ", of which ${secs(r.approvalMs)} was waiting for the user's approval" else "") + ". Steps: $times" + (if (live > 0) " (working it out by hand the first time took ${secs(live)})" else "") +
                 (if (r.skipped.isNotEmpty()) "; ${r.skipped.size} step(s) were no longer needed and were dropped" else "") +
                 (if (r.usedPicture) "; one step was found by reading the picture, because the app's list had changed" else "") +
+                fragility +
                 ". The app is kept ready on the background screen for a few minutes and closes by itself (no screen_close needed).\n" +
                 (if (r.values.length() > 0) "RESULT: ${r.values}\n" else "") + r.text
         }
@@ -94,7 +98,8 @@ object ScreenLearned {
         runCatching { ctx.updateActivity(id, "$line (stopped)", JSONObject().put("tool", "screen").put("app", ref.pkg)) }
         if (r.failedAt < 0) return r.text
         return "The learned way stopped part of the way. ${r.text}\n\nThe app is still open at that point. Carry on by hand with the screen tools from here. " +
-            "When the job is done, call screen_skill_save with name \"${tool.name}\" again to repair the learned tool: the old steps are kept and can be brought back."
+            "When the job is done, call screen_skill_save with name \"${tool.name}\" again to repair the learned tool: the old steps are kept and can be brought back. " +
+            "Review and revise this learned skill (screen_skill_save); this is a suggestion only and nothing is changed automatically."
     }
 
     /**

@@ -17,7 +17,7 @@ class WebhookCreateTool(
     private val baseUrl: () -> String = { "http://127.0.0.1:${com.past9.phoneaos.automation.AutomationServer.PORT}" },
 ) : Tool {
     override val spec = ToolSpec("webhook_create",
-        "Create an app webhook endpoint on this phone's automation server (127.0.0.1, local only; not public internet). External local tools POST to the returned URL with webhook-id, webhook-timestamp and webhook-signature (sha256=base64 HMAC-SHA256 of timestamp.deliveryId.rawBody). The secret is returned once here and then never again. target kind routine fires a routine (fixed note, body text ignored) or instruction runs the declared prompt (body text never becomes an instruction). Optional events/filter restrict deliveries. Feature-flagged off by default.",
+        "Create an app webhook endpoint on this phone's automation server (127.0.0.1, local only; not public internet). External local tools POST to the returned URL with webhook-id, webhook-timestamp and webhook-signature (sha256=base64 HMAC-SHA256 of timestamp.deliveryId.rawBody). The secret is returned once here and then never again. target kind routine fires a routine (fixed note, body text ignored) or instruction runs the declared prompt (body text never becomes an instruction). Deliveries require an explicit allow rule in the autonomy policy (scope tool, tool webhook, action trigger); the default ask policy or any pause refuses with 403 and does not consume the delivery. Optional events/filter restrict deliveries. Feature-flagged off by default.",
         schema(listOf("name"),
             "name" to str("A short unique name for this webhook"),
             "kind" to enumOf("What the webhook triggers", "routine", "instruction"),

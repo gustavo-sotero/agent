@@ -21,21 +21,25 @@ const val SKILL_READ_CAP = 8_000
 
 /** Shared save path for skill_save and approved overnight skill drafts: same name updates, never duplicates. */
 object SkillStore {
-    /** Returns the skill row id and whether an existing skill was updated. */
-    suspend fun save(dao: MemoryDao, name: String, description: String, body: String, topics: List<String> = emptyList(), stage: MemoryStaging? = null): Pair<Long, Boolean> {
+    data class SaveResult(val id: Long, val updated: Boolean, val refused: String? = null)
+
+    /** Returns the skill row id, whether an existing skill was updated, and a refusal for user-controlled skills. */
+    suspend fun save(dao: MemoryDao, name: String, description: String, body: String, topics: List<String> = emptyList(), stage: MemoryStaging? = null): SaveResult {
         val title = name.trim().take(120)
         val use = description.trim().take(200)
         val steps = body.trim().take(12_000)
         val text = "**Use when:** $use\n\n$steps"
         val tags = (listOf("skill") + topics.map { it.trim() }.filter { it.isNotEmpty() }).distinct().joinToString(", ")
         val old = (stage?.byTitle(dao, title) ?: dao.byTitle(title))?.takeIf { it.kind == SKILL }
+        if (old?.userControlled == true)
+            return SaveResult(old.id, false, "Skill #${old.id} is user-controlled; ask the user to edit it.")
         return if (old != null) {
             val next = old.copy(body = text, topics = tags.ifBlank { old.topics }, updatedAt = maxOf(System.currentTimeMillis(), old.updatedAt + 1), revision = old.revision + 1)
             stage?.update(dao, next) ?: dao.update(next)
-            old.id to true
+            SaveResult(old.id, true)
         } else {
             val row = MemoryRow(title = title, body = text, kind = SKILL, topics = tags)
-            (stage?.insert(dao, row) ?: dao.insert(row)) to false
+            SaveResult(stage?.insert(dao, row) ?: dao.insert(row), false)
         }
     }
 }
@@ -47,9 +51,10 @@ class SkillSaveTool(private val dao: MemoryDao) : Tool {
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val name = input.optString("name").trim().ifBlank { return "A skill needs a name." }
         val topics = (0 until (input.optJSONArray("topics")?.length() ?: 0)).joinToString(", ") { input.getJSONArray("topics").getString(it) }
-        val (id, updated) = SkillStore.save(dao, name, input.optString("when"), input.optString("steps"), topics.split(',').map { it.trim() }.filter { it.isNotEmpty() }, ctx.memoryStaging)
-        ctx.activity("${if (updated) "Updated" else "Saved"} a skill: $name", JSONObject().put("tool", "memory"))
-        return "Skill #$id saved. The next helper doing this will see it."
+        val saved = SkillStore.save(dao, name, input.optString("when"), input.optString("steps"), topics.split(',').map { it.trim() }.filter { it.isNotEmpty() }, ctx.memoryStaging)
+        if (saved.refused != null) return JSONObject().put("error", JSONObject().put("code", "forbidden").put("message", saved.refused)).toString()
+        ctx.activity("${if (saved.updated) "Updated" else "Saved"} a skill: $name", JSONObject().put("tool", "memory"))
+        return "Skill #${saved.id} saved. The next helper doing this will see it."
     }
 }
 

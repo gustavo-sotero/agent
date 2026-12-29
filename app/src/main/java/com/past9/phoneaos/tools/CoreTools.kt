@@ -74,13 +74,17 @@ class WebFetchTool : Tool {
     override suspend fun run(input: JSONObject, ctx: ToolContext): String = withContext(Dispatchers.IO) {
         val url = input.optString("url")
         val id = ctx.activity("Reading $url", JSONObject().put("tool", "web"))
-        val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Mobile").build()
-        sharedHttp.newCall(req).execute().use { res ->
-            val body = res.body?.string().orEmpty()
-            val type = res.header("Content-Type").orEmpty()
+        val headers = mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Mobile")
+        val res = try { WebSearch.safeExecute(url, headers, allowPrivate = false) } catch (e: Exception) {
+            ctx.updateActivity(id, "Blocked")
+            return@withContext "Blocked: ${e.message ?: "not an allowed public URL"}"
+        }
+        res.use { r ->
+            val body = r.body?.string().orEmpty()
+            val type = r.header("Content-Type").orEmpty()
             val text = if (type.contains("html")) htmlToText(body) else body
-            ctx.updateActivity(id, "Read ${res.request.url.host} · ${res.code}")
-            "HTTP ${res.code}\n" + text.take(20_000)
+            ctx.updateActivity(id, "Read ${r.request.url.host} · ${r.code}")
+            "HTTP ${r.code}\n" + text.take(20_000)
         }
     }
 

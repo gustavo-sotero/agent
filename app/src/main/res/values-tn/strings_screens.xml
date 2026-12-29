@@ -672,4 +672,7 @@
     <string name="places_action_help_remind">E romela kitsiso fela fa o goroga kgotsa o tsamaya. Ga e tlhole tiro kgotsa go tsoga.</string>
     <string name="places_action_help_task">E tlhama tiro e e tshwanetseng go dirwa ka yone nako eo, bontsi gangwe ka letsatsi.</string>
     <string name="places_action_help_wake">O rulaganyetsa go tsoga ka nako eo.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

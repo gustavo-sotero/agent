@@ -4,7 +4,7 @@ import { authenticate } from "../auth/tokens";
 import type { Dispatcher } from "../jobs/dispatcher";
 import { enqueueJob } from "../jobs/queue";
 import { gateIfPolicyExists } from "../policy/gate";
-import { resumeFlag } from "../policy/killswitch";
+import { cancelJobsForPause, resumeFlag } from "../policy/killswitch";
 import { sha256Hex } from "../shared/ids";
 import { Audit } from "../observability/audit";
 import {
@@ -26,6 +26,11 @@ export interface BrowserRouteDeps {
   lookup?: any;
   dispatcher?: () => Dispatcher | undefined;
   streamHub?: StreamHub;
+  hostControl?: {
+    pause(input: { userId?: string; scope: "global" | "agent" | "routine" | "job"; id?: string; reason?: string }): Promise<unknown>;
+    resume(input: { userId?: string; scope: "global" | "agent" | "routine" | "job"; id?: string; reason?: string }): Promise<unknown>;
+  };
+  logger?: { warn(msg: string, meta?: Record<string, unknown>): void };
 }
 
 export function registerBrowserRoutes(router: Router, deps: BrowserRouteDeps = {}): void {
@@ -58,12 +63,26 @@ export function registerBrowserRoutes(router: Router, deps: BrowserRouteDeps = {
     return jsonResponse({ session });
   });
 
-  router.delete("/v1/browser/sessions/:id", (ctx) => {
+  router.delete("/v1/browser/sessions/:id", async (ctx) => {
     const auth = authenticate(ctx);
-    const res = revokeBrowserSession(ctx.db, ctx.config, auth.userId, ctx.params.id, { now: new Date(), metrics: ctx.metrics });
+    const now = new Date();
+    // Cancel queued/running session jobs (through the dispatcher so host-side browsers abort)
+    // before revoking the session and its grants/profile.
+    await cancelJobsForPause(ctx.db, auth.userId, "agent", ctx.params.id, {
+      now,
+      dispatcher: deps.dispatcher?.(),
+    });
+    const res = revokeBrowserSession(ctx.db, ctx.config, auth.userId, ctx.params.id, { now, metrics: ctx.metrics });
     if (!res) throw new HttpError(404, "browser_session_not_found", "Browser session not found");
     closeBrowserStreams(ctx.params.id, deps.streamHub ?? defaultStreamHub);
-    resumeFlag(ctx.db, { userId: auth.userId, scope: "agent", id: ctx.params.id, now: new Date(), metrics: ctx.metrics });
+    resumeFlag(ctx.db, { userId: auth.userId, scope: "agent", id: ctx.params.id, now, metrics: ctx.metrics });
+    if (deps.hostControl) {
+      try {
+        await deps.hostControl.resume({ userId: auth.userId, scope: "agent", id: ctx.params.id });
+      } catch (err) {
+        deps.logger?.warn("host resume sync failed", { error: err instanceof Error ? err.message : String(err) });
+      }
+    }
     return jsonResponse(res);
   });
 
@@ -97,8 +116,20 @@ export function registerBrowserRoutes(router: Router, deps: BrowserRouteDeps = {
         approvedActionHash: body?.approvedActionHash ?? body?.actionHash,
         ttlSeconds: body?.ttlSeconds,
       },
-      { now: new Date(), metrics: ctx.metrics, gateDeps: deps.gateDeps },
+      { now: new Date(), metrics: ctx.metrics, gateDeps: deps.gateDeps, dispatcher: deps.dispatcher?.() },
     );
+    if (result.ok && deps.hostControl) {
+      try {
+        await deps.hostControl.pause({
+          userId: auth.userId,
+          scope: "agent",
+          id: ctx.params.id,
+          reason: "browser_takeover",
+        });
+      } catch (err) {
+        deps.logger?.warn("host pause sync failed", { error: err instanceof Error ? err.message : String(err) });
+      }
+    }
     if (!result.ok) {
       return jsonResponse(
         {
@@ -117,6 +148,7 @@ export function registerBrowserRoutes(router: Router, deps: BrowserRouteDeps = {
       ok: true,
       grant: result.grant,
       paused: result.paused,
+      cancelledJobs: result.cancelledJobs ?? [],
       readOnly: false,
     });
   });
@@ -125,6 +157,13 @@ export function registerBrowserRoutes(router: Router, deps: BrowserRouteDeps = {
     const auth = authenticate(ctx);
     await readJson<any>(ctx.req, 8 * 1024).catch(() => ({}));
     const res = releaseBrowserTakeover(ctx.db, auth.userId, ctx.params.id, { now: new Date(), metrics: ctx.metrics });
+    if (deps.hostControl) {
+      try {
+        await deps.hostControl.resume({ userId: auth.userId, scope: "agent", id: ctx.params.id });
+      } catch (err) {
+        deps.logger?.warn("host resume sync failed", { error: err instanceof Error ? err.message : String(err) });
+      }
+    }
     return jsonResponse(res);
   });
 
@@ -145,7 +184,7 @@ export function registerBrowserRoutes(router: Router, deps: BrowserRouteDeps = {
       tool: "browser",
       action: "session_job",
       actionData: { sessionId, actions, site: session.site },
-      scope: "job",
+      scope: "tool",
       target: sessionId,
       context: {
         externalOutput: false,

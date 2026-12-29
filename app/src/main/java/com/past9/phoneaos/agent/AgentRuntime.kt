@@ -48,6 +48,8 @@ interface SubscriptionEngine {
     /** Like [turn] but forked off `parent`: the new session starts with everything `parent` has done so far. */
     fun forkTurn(prompt: String, system: String, parent: String, mcpUrl: String, mcpToken: String, images: List<String> = emptyList(),
                  model: String? = null, role: String = "main"): kotlinx.coroutines.flow.Flow<JSONObject> = turn(prompt, system, null, mcpUrl, mcpToken, images, model, role)
+    /** One small text-only check call (optional finish check); null when this engine cannot provide one. */
+    suspend fun oneShot(system: String, prompt: String, model: String?): String? = null
 }
 
 /** Who a system prompt is for. */
@@ -154,6 +156,18 @@ class AgentRuntime(
         })
     }
     private fun policyWrap(tools: List<Tool>): List<Tool> = tools.map { com.past9.phoneaos.policy.PolicyGuardedTool(it, policyEnforcer) }
+
+    /** Kill-switch poll for an in-flight AgentLoop: global, scope target (and main for helpers) or a routine. */
+    private fun pauseCheckFor(routine: TriggerRow? = null, agentTarget: String = "main", routineScoped: Boolean = false): () -> Boolean {
+        val store = com.past9.phoneaos.policy.PolicyStore(settings)
+        return {
+            if (store.paused("global")) true
+            else if (routineScoped) {
+                (routine != null && (store.paused("routine", routine.id.toString()) || store.paused("routine", routine.name))) ||
+                    (routine == null && store.paused("tool", "routine"))
+            } else store.paused("agent", agentTarget) || (agentTarget != "main" && store.paused("agent", "main"))
+        }
+    }
     /** Per-run staging for subscription/MCP pushes (the AgentLoop path stages inside AgentLoop instead). */
     @Volatile private var mainSubStage: TurnMemoryStage? = null
     private val helperStages = ConcurrentHashMap<Long, TurnMemoryStage>()
@@ -167,6 +181,8 @@ class AgentRuntime(
     private val pending = ConcurrentHashMap<Long, CompletableDeferred<String>>()
     /** Structured field answers (raw values, including secrets) for a live tool call. Never persisted or logged. */
     private val pendingFields = ConcurrentHashMap<Long, CompletableDeferred<Map<String, String>>>()
+    /** Chat row showing each assisted-checkout approval card, keyed by checkout id. */
+    private val checkoutCards = ConcurrentHashMap<String, Long>()
     /** Serialises question answer validation, claim and meta write so one question can be answered once. */
     private val answerLock = Mutex()
     private val _pendingIds = MutableStateFlow<Set<Long>>(emptySet())
@@ -526,7 +542,7 @@ class AgentRuntime(
 
     private fun rawWorkerTools(): List<Tool> {
         val list = mutableListOf<Tool>(
-            NowTool(), WebFetchTool(), com.past9.phoneaos.tools.WebSearchTool(providerKey = { settings.extra("web_search_key") }), com.past9.phoneaos.tools.CalendarReadTool(context),
+            NowTool(), WebFetchTool(), com.past9.phoneaos.tools.WebSearchTool(providerKey = { settings.secret("web_search_key") }), com.past9.phoneaos.tools.CalendarReadTool(context),
             MemorySearchTool(db.memory()), MemoryGetTool(db.memory()),
             TaskListTool(db.tasks()), TaskUpdateTool(db.tasks(), quiet = { com.past9.phoneaos.triggers.Wakes.state(context) }),
             NotificationsTool(db.notifications()) { settings.state.value.notifApps }, com.past9.phoneaos.tools.NotificationActTool { settings.state.value.notifApps },
@@ -554,42 +570,33 @@ class AgentRuntime(
         if (settings.paypal() != null) list += com.past9.phoneaos.paypal.paypalTools(paypalApi, paypalLedger)
         val serverLink = com.past9.phoneaos.server.ServerLink(settings)
         val policyStore = com.past9.phoneaos.policy.PolicyStore(settings)
-        list += com.past9.phoneaos.tools.PolicyGetTool(policyStore)
+        list += com.past9.phoneaos.tools.PolicyGetTool(policyStore, serverLink)
         list += com.past9.phoneaos.tools.PolicySetTool(policyStore) { doc ->
-            if (!serverLink.configured) "not_configured"
-            else try {
-                val rules = com.past9.phoneaos.policy.PolicyStore.toJson(doc).optJSONArray("rules") ?: org.json.JSONArray()
-                com.past9.phoneaos.server.ServerClient().putPolicy(serverLink.url!!, serverLink.token!!, doc.version, rules, null)
-                "synced"
-            } catch (e: com.past9.phoneaos.server.ServerException) {
-                if (e.code.contains("conflict")) "conflict: ${e.message}" else "server_error: ${e.code}: ${e.message}"
-            } catch (e: Exception) {
-                "server_unavailable: ${e.message ?: e.javaClass.simpleName}"
-            }
+            com.past9.phoneaos.tools.ServerPolicySync.push(serverLink, doc)
         }
-        list += com.past9.phoneaos.tools.ApprovalListTool(com.past9.phoneaos.policy.ApprovalStore(settings))
-        list += com.past9.phoneaos.tools.ApprovalRespondTool(com.past9.phoneaos.policy.ApprovalStore(settings))
-        list += com.past9.phoneaos.tools.AgentPauseTool(policyStore)
-        list += com.past9.phoneaos.tools.AgentResumeTool(policyStore)
-        list += com.past9.phoneaos.tools.ActivityReportTool(policyStore, com.past9.phoneaos.policy.PolicyGate(policyStore))
+        val localApprovals = com.past9.phoneaos.policy.ApprovalStore(settings)
+        list += com.past9.phoneaos.tools.ApprovalListTool(localApprovals, serverLink)
+        list += com.past9.phoneaos.tools.ApprovalRespondTool(localApprovals, serverLink)
+        list += com.past9.phoneaos.tools.AgentPauseTool(policyStore, serverLink)
+        list += com.past9.phoneaos.tools.AgentResumeTool(policyStore, serverLink)
+        list += com.past9.phoneaos.tools.ActivityReportTool(policyStore, com.past9.phoneaos.policy.PolicyGate(policyStore), serverLink)
         val localVault = com.past9.phoneaos.vault.LocalVault(settings)
         val biometricGate = com.past9.phoneaos.vaultgate.PlatformBiometricGate(context)
         val libraryQueue = com.past9.phoneaos.library.LibraryUploadQueue(settings)
-        list += com.past9.phoneaos.tools.ServerRev2Tools.all(serverLink, libraryQueue) {
-            com.past9.phoneaos.library.LibraryUploads.schedule(context)
-        }
+        val watchEvidence = com.past9.phoneaos.server.WatchEvidenceSync(settings, com.past9.phoneaos.server.ServerLink.cache(context))
+        list += com.past9.phoneaos.tools.ServerRev2Tools.all(serverLink, libraryQueue,
+            scheduleLibraryUpload = { com.past9.phoneaos.library.LibraryUploads.schedule(context) },
+            onWatchTopicForgotten = { topicId -> watchEvidence.forgetTopic(topicId) },
+            watchEvidence = watchEvidence)
         list += com.past9.phoneaos.tools.ServerRev2Tools.advanced(serverLink, localVault, biometricGate)
         list += com.past9.phoneaos.tools.CheckoutTools.all(
             policyStore, gate = biometricGate, pageBridge = com.past9.phoneaos.checkout.BrowserCheckoutPageBridge(context),
-        ) { receipt ->
-            db.chat().insert(ChatItem(kind = "notice",
-                text = "Receipt saved: ${receipt.optString("merchant")} - ${receipt.optString("total")} (manual purchase confirmed by you)",
-                meta = JSONObject().put("receipt", receipt).put("source", receipt.optString("source")).toString()))
-            runCatching { com.past9.phoneaos.system.AgentLog.record(db, "checkout", 0, "checkout", "manual purchase confirmed: ${receipt.optString("merchant")} ${receipt.optString("total")}", "ok", context) }
-        }
+            onCard = { card -> upsertCheckoutCard(card) },
+            contact = { com.past9.phoneaos.checkout.CheckoutContacts.load(settings, serverLink) },
+        ) { receipt -> persistCheckoutReceipt(receipt) }
         list += AskUserTool { settings.askFormsEnabled() }; list += ApprovalTool(); list += NotifyTool()
         // P2 on-demand capabilities: each is off until its SettingsStore flag is explicitly enabled.
-        if (settings.mcpClientEnabled()) list += com.past9.phoneaos.tools.McpClientTools.all(settings)
+        if (settings.mcpClientEnabled()) list += com.past9.phoneaos.tools.McpClientTools.all(settings, context)
         if (settings.webhooksEnabled()) {
             val webhooks = com.past9.phoneaos.automation.WebhookStore(settings)
             list += com.past9.phoneaos.tools.WebhookTools.all(webhooks) { "http://127.0.0.1:${settings.automationPort()}" }
@@ -728,12 +735,13 @@ class AgentRuntime(
             appendLine("- Phone permissions are OFF until needed. Their location (delivery, 'near me'): location_get. A document from the phone: files_pick. Their latest photo or screenshot: photos_recent. A one-time code during sign-in: notifications_wait_code. Watching an app's notifications: notifications_allow, a 'notification' routine, then notifications_stop when done.")
             appendLine("- run_code runs JavaScript (Node) on the phone: maths, data crunching, building files (CSV, HTML, SVG, images).")
             appendLine("- Images can be seen: photos the user sends, gallery photos (photos_recent), page screenshots (browser_look), scanned PDFs, and images code makes.")
+            appendLine("- To find something on the web (news, prices, current facts), prefer web_search when it is available; it returns titles, URLs and snippets only. Use web_fetch or the browser tools to read a page.")
             appendLine("- The browser_* tools drive a background browser that keeps going while the user is in other apps. If a page needs the user (sign-in, captcha), browser_handoff.")
             appendLine("- 'Sign in with Google' on other sites works best once the browser profile is signed in to Google: if it fails, open accounts.google.com first (handoff so the user signs in), then retry. Read any NOTE at the top of a page outline: it tells you about blocked sign-ins, downloads and app links.")
             appendLine("- Be proactive, but only for a reason. Nothing wakes you on a timer: you are woken only by a WAKE you (or the calendar) scheduled, each with a reason, a job and a cheap check. Any to-do with a due time rings by itself at that minute (no wake needed). The phone's calendar adds its own wakes: for each meeting it arms three marks: get ready (prep minutes before, 20 by default), leave (travel minutes before, 25 by default, the only urgent one) and start (at the beginning); both minutes can be changed per event and 0 turns that mark off, and once the leave mark is dismissed one late notice follows ten minutes later; after the meeting ends a check for the transcript or notes wakes you only once they arrive, to pull out the user's action items.")
             appendLine("- After every conversation, finished helper result or wake, ask yourself: what needs following up, and when? Schedule each with wake_schedule: a reason, a time that fits (a reply to an email: next morning; an application: in 5 days; a deadline: the day before), the job, and the CHEAPEST check that tells, in code, whether it is worth waking you: notification (an app's notification mentioning words, e.g. Gmail + 'Brightwater'), task_open (only if that to-do is still not done), script (a watcher-style script for a page or an API), or none (only when you must act regardless). Look at wake_list first and merge into a wake already near that time instead of adding another. Never schedule repeating wakes 'to check in'.")
             appendLine("- A wake's reply becomes a notification. If nothing needs the user, reply QUIET and they hear nothing. Quiet hours (quiet_hours) hold back reminders, wakes and habits: non-urgent items wait for the window to end, and in Silence everything mode urgent items wait too. The live quiet line above each turn states whether now is inside the window and when it ends; scheduling tools append a warning when an attempt will wait, and a deferred wake says when it was held. Inbox triage, routine results without a reminder and watcher notices are not posted during the window; routine and watcher reminders follow the reminder rules.")
-            appendLine("- Recurring or later work becomes a routine (routine_create); an existing one is changed in place with routine_update, never recreated. When a personal server is linked, a routine's location can be 'server' or 'auto' (phone while online, server when away) for at/daily/weekly/interval; without a linked server only 'phone' works. To keep an eye on something with no API (a price on Takealot or Amazon, stock, a page changing), build a WATCHER (watcher_save): find the data source, write and test a small script, save it. It only wakes the agent when it fires.")
+            appendLine("- Recurring or later work becomes a routine (routine_create); an existing one is changed in place with routine_update, never recreated. When a personal server is linked, a routine's location can be 'server' or 'auto' (phone while online, server when away) for at/daily/weekly/interval; without a linked server only 'phone' works. To keep an eye on something with no API (a price on Takealot or Amazon, stock, a page changing), build a WATCHER (watcher_save): find the data source, write and test a small script, save it. It only wakes the agent when it fires; an optional predicate script can skip a tick silently ({wakeAgent:false}). With a linked personal server the phone pulls handoffs/commands while on screen; the optional FCM build (-Pfcm=true, off by default) only wakes that same pull with a data-only sync hint and never receives content or secrets.")
             appendLine("- The browser shares the phone's location with sites that ask, and sites can send web notifications (they arrive from 'web:<site>').")
             appendLine("- For ANY file on the user's phone (recordings, downloads, WhatsApp statuses, screenshots) use phone_files, never run_code. If phone_files says access isn't given, ask once, then files_pick.")
             if (!main) appendLine("- To build or change a CARD: card_guide first (cards are OpenUI, drawn in the user's accent and theme), then card_save with an openui body. Never write HTML for a new card.")
@@ -1259,7 +1267,8 @@ class AgentRuntime(
         history += msg; db.chat().insertTurn(TurnRow(thread = thread, json = msg.toJson().toString())); b.line.snapshot = history.toList()
         val ctx = branchCtx.getValue(b.item)
         onRoute(route) { AgentLoop(provider, route?.model ?: settings.state.value.model, tools(turn = b.turn),
-            finishCheck = finishCheckHook(routine = false, provider = provider, route = route)).run(systemPrompt(b.userText), history, ctx,
+            finishCheck = finishCheckHook(routine = false, provider = provider, route = route),
+            pauseCheck = pauseCheckFor(agentTarget = "main")).run(systemPrompt(b.userText), history, ctx,
             onEvent = { e ->
                 when (e) {
                     is AgentEvent.Thinking -> _status.value = _status.value.copy(working = true, label = if (e.step == 1) "Thinking" else "Working")
@@ -1444,6 +1453,7 @@ class AgentRuntime(
         val earlyMeta = runCatching { db.chat().get(itemId)?.let { JSONObject(it.meta) } }.getOrNull()
         if (earlyMeta?.has("skillReview") == true) return submitSkillReviewAnswer(itemId, answer)
         if (earlyMeta?.has("teachDraft") == true) return submitTeachDraftAnswer(itemId, answer)
+        if (earlyMeta?.has("checkout") == true) return submitCheckoutAnswer(itemId, answer)
         val otherLabel = context.getString(com.past9.phoneaos.R.string.person_date_other)
         var waiting: CompletableDeferred<String>? = null
         var waitingFields: CompletableDeferred<Map<String, String>>? = null
@@ -1525,6 +1535,132 @@ class AgentRuntime(
             runCatching { com.past9.phoneaos.system.AgentLog.record(db, "review", itemId, "Overnight review", "declined: nothing saved", "skipped", context) }
         }
         return outcome
+    }
+
+    /** Shows or updates the checkout approval card in the chat from a non-secret quote result. */
+    private suspend fun upsertCheckoutCard(card: JSONObject) {
+        val id = card.optString("id")
+        if (id.isBlank()) return
+        val quote = card.optJSONObject("quote") ?: return
+        val merchant = quote.optString("merchant").ifBlank { "Checkout" }
+        val total = quote.optString("total").ifBlank { "%d.%02d %s".format(java.util.Locale.US, quote.optInt("totalCents") / 100, quote.optInt("totalCents") % 100, quote.optString("currency", "USD")) }
+        val kind = when (card.optString("stage")) {
+            "MANUAL_PURCHASE" -> "Ready to pay"
+            "DONE" -> "Done"
+            "BLOCKED" -> "Blocked"
+            else -> "Awaiting approval"
+        }
+        val text = "Purchase at $merchant ($total) - $kind"
+        val meta = JSONObject().put("checkout", JSONObject(card.toString())).put("options", org.json.JSONArray().put("Approve").put("Deny"))
+        val existing = checkoutCards[id]?.let { runCatching { db.chat().get(it) }.getOrNull() }
+        if (existing != null) {
+            db.chat().update(existing.copy(meta = meta.toString(), text = text))
+        } else {
+            checkoutCards[id] = db.chat().insert(ChatItem(kind = "approval", text = text, meta = meta.toString()))
+        }
+    }
+
+    /** Saves the manual purchase receipt to the local guardian and mirrors it to the configured server guardian/library. */
+    private suspend fun persistCheckoutReceipt(receipt: JSONObject) {
+        val link = com.past9.phoneaos.server.ServerLink(settings)
+        val route = if (link.configured) com.past9.phoneaos.tools.ServerRoute(link) else null
+        val saved = com.past9.phoneaos.checkout.CheckoutReceipts(settings, route).save(receipt)
+        db.chat().insert(ChatItem(kind = "notice",
+            text = "Receipt saved: ${receipt.optString("merchant")} - ${receipt.optString("total")} (manual purchase confirmed by you; ${saved.backend})",
+            meta = JSONObject().put("receipt", receipt).put("source", receipt.optString("source"))
+                .put("receiptBackend", saved.backend).put("guardianEntryId", saved.localId ?: "")
+                .put("serverItemId", saved.serverItemId ?: "").put("serverReceiptId", saved.serverReceiptId ?: "").toString()))
+        runCatching { com.past9.phoneaos.system.AgentLog.record(db, "checkout", 0, "checkout", "manual purchase confirmed: ${receipt.optString("merchant")} ${receipt.optString("total")} (${saved.backend})", "ok", context) }
+    }
+
+    /**
+     * Approve, deny or confirm manual purchase from the checkout approval card. Approve and confirm always pass
+     * through the platform-biometric gate; nothing here submits a payment or stores card data.
+     */
+    private suspend fun submitCheckoutAnswer(itemId: Long, answer: QuestionAnswer): AnswerOutcome {
+        val option = answer.selected.singleOrNull()?.trim() ?: answer.customText?.trim()
+        if (option != "Approve" && option != "Deny" && option != "Confirm manual purchase") {
+            return AnswerOutcome.Invalid("Choose Approve, Deny or Confirm manual purchase.")
+        }
+        val row = runCatching { db.chat().get(itemId) }.getOrNull() ?: return AnswerOutcome.Conflict
+        val meta = runCatching { JSONObject(row.meta) }.getOrDefault(JSONObject())
+        val card = meta.optJSONObject("checkout") ?: return AnswerOutcome.Conflict
+        val id = card.optString("id")
+        val flow = com.past9.phoneaos.checkout.CheckoutSessionStore.shared.get(id)
+            ?: return AnswerOutcome.Invalid("This checkout session has expired; start checkout again.")
+        val quote = flow.currentQuote ?: return AnswerOutcome.Invalid("No checkout quote is available.")
+        val gate = com.past9.phoneaos.vaultgate.PlatformBiometricGate(context)
+        val amount = "%d.%02d".format(java.util.Locale.US, quote.totalCents / 100, quote.totalCents % 100)
+        suspend fun save(stageExtra: JSONObject = JSONObject()) {
+            card.put("stage", flow.currentStage.name)
+            flow.blocked?.let { card.put("blocked", it) } ?: card.remove("blocked")
+            meta.put("checkout", card)
+            val total = com.past9.phoneaos.checkout.CheckoutQuotes.totalLine(quote)
+            val kind = when (flow.currentStage) {
+                com.past9.phoneaos.checkout.CheckoutFlow.Stage.MANUAL_PURCHASE -> "Ready to pay"
+                com.past9.phoneaos.checkout.CheckoutFlow.Stage.DONE -> "Done"
+                com.past9.phoneaos.checkout.CheckoutFlow.Stage.BLOCKED -> "Blocked"
+                else -> "Awaiting approval"
+            }
+            db.chat().update(row.copy(meta = meta.toString(), text = "Purchase at ${quote.merchant} ($total) - $kind"))
+        }
+        when (option) {
+            "Deny" -> {
+                if (flow.currentStage == com.past9.phoneaos.checkout.CheckoutFlow.Stage.AWAIT_APPROVAL) {
+                    flow.apply(com.past9.phoneaos.checkout.CheckoutFlow.Event.DENY)
+                }
+                save()
+                return AnswerOutcome.Accepted("Deny")
+            }
+            "Approve" -> {
+                if (flow.currentStage != com.past9.phoneaos.checkout.CheckoutFlow.Stage.AWAIT_APPROVAL || flow.blocked != null) {
+                    return AnswerOutcome.Invalid("This checkout is not waiting for approval.")
+                }
+                val outcome = gate.confirm(com.past9.phoneaos.vaultgate.biometricRequest(
+                    kind = "payment", itemId = "checkout:$id", itemName = quote.merchant,
+                    action = "Approve purchase at ${quote.merchant} for ${com.past9.phoneaos.checkout.CheckoutQuotes.totalLine(quote)}. No automatic payment or card storage; you pay manually in the merchant's private form.",
+                    merchant = quote.merchant, amount = amount, currency = quote.currency,
+                    purpose = "Approve this exact quote; no automatic payment or card storage.",
+                    fields = quote.items, requester = "phone",
+                ))
+                if (outcome == com.past9.phoneaos.vaultgate.BiometricOutcome.UNAVAILABLE) {
+                    return AnswerOutcome.Invalid("Approval requires strong biometric confirmation on this phone.")
+                }
+                if (outcome != com.past9.phoneaos.vaultgate.BiometricOutcome.APPROVED) return AnswerOutcome.Invalid("Checkout was not approved.")
+                val stage = flow.apply(com.past9.phoneaos.checkout.CheckoutFlow.Event.APPROVE, biometric = true)
+                save()
+                return if (stage == com.past9.phoneaos.checkout.CheckoutFlow.Stage.BLOCKED)
+                    AnswerOutcome.Invalid(flow.blocked ?: "Checkout is blocked.") else AnswerOutcome.Accepted("Approve")
+            }
+            else -> {
+                if (flow.currentStage != com.past9.phoneaos.checkout.CheckoutFlow.Stage.MANUAL_PURCHASE) {
+                    return AnswerOutcome.Invalid("Confirm manual purchase is only available after approving the quote.")
+                }
+                val outcome = gate.confirm(com.past9.phoneaos.vaultgate.biometricRequest(
+                    kind = "payment", itemId = id, itemName = quote.merchant,
+                    action = "Confirm you paid ${quote.merchant} ${com.past9.phoneaos.checkout.CheckoutQuotes.totalLine(quote)} yourself in the merchant's private form. The agent never submits payments.",
+                    merchant = quote.merchant, amount = amount, currency = quote.currency,
+                    purpose = "Manual purchase confirmation after explicit approval; creates the order receipt only.",
+                    fields = quote.items, requester = "phone",
+                ))
+                if (outcome == com.past9.phoneaos.vaultgate.BiometricOutcome.UNAVAILABLE) {
+                    return AnswerOutcome.Invalid("Confirmation requires strong biometric confirmation on this phone.")
+                }
+                if (outcome != com.past9.phoneaos.vaultgate.BiometricOutcome.APPROVED) return AnswerOutcome.Invalid("Purchase confirmation was not approved.")
+                val stage = flow.apply(com.past9.phoneaos.checkout.CheckoutFlow.Event.CONFIRM_MANUAL_PURCHASE)
+                if (stage == com.past9.phoneaos.checkout.CheckoutFlow.Stage.DONE) {
+                    val receipt = JSONObject().put("merchant", quote.merchant)
+                        .put("total", com.past9.phoneaos.checkout.CheckoutQuotes.totalLine(quote))
+                        .put("totalCents", quote.totalCents).put("currency", quote.currency)
+                        .put("items", org.json.JSONArray(quote.items)).put("source", "user_confirmed_manual_purchase")
+                    save()
+                    persistCheckoutReceipt(receipt)
+                    return AnswerOutcome.Accepted("Confirm manual purchase")
+                }
+                save()
+                return AnswerOutcome.Invalid(flow.blocked ?: "Purchase could not be confirmed.")
+            }
+        }
     }
 
     /** Posts a teach-me draft as an approval card in the chat; nothing is saved until the user approves. */
@@ -1702,7 +1838,8 @@ class AgentRuntime(
             try {
                 val s = settings.state.value
                 onRoute(route) { AgentLoop(provider, route?.model ?: s.model, tools(),
-                    finishCheck = finishCheckHook(routine = false, provider = provider, route = route)).run(systemPrompt(userText), history, ctx,
+                    finishCheck = finishCheckHook(routine = false, provider = provider, route = route),
+                    pauseCheck = pauseCheckFor(agentTarget = "main")).run(systemPrompt(userText), history, ctx,
                     onEvent = { e ->
                         when (e) {
                             is AgentEvent.Thinking -> _status.value = _status.value.copy(working = true, label = if (e.step == 1) "Thinking" else "Working")
@@ -1764,7 +1901,10 @@ class AgentRuntime(
     }
 
     /** What one run of the harness came to. */
-    private class SubResult { var newSession: String? = null; var ok = false; var retry = false; var error: String? = null }
+    private class SubResult {
+        var newSession: String? = null; var ok = false; var retry = false; var error: String? = null
+        val recent = ArrayList<String>(); var toolCalls = 0
+    }
 
     /** Stream a harness turn into the chat, for the main line or a branch (`turn` says whose replies and steps these are). */
     private suspend fun consumeSub(flow: kotlinx.coroutines.flow.Flow<JSONObject>, engine: SubscriptionEngine, turn: Turn, resumed: Boolean): SubResult {
@@ -1778,11 +1918,13 @@ class AgentRuntime(
                         t.contains("API Error: 401") || t.startsWith("Failed to authenticate") -> {}
                         // The harness's own error, not the agent talking: one plain line, not raw JSON.
                         t.trimStart().startsWith("API Error:") -> { r.error = subError(t); db.chat().insert(ChatItem(kind = "notice", text = subError(t), meta = tag(JSONObject().put("error", true)).toString())) }
-                        else -> say(t, turn)
+                        else -> { say(t, turn); r.recent += "said: ${t.take(300)}" }
                     }
                 }
                 "tool" -> {
                     val name = e.optString("name")
+                    r.toolCalls++
+                    r.recent += "called $name ${e.optString("detail").take(200)}"
                     _status.value = _status.value.copy(label = labelFor(name))
                     // Our own phone tools log themselves; show everything else (web search, the
                     // user's Claude connectors, Codex commands) as a live step too.
@@ -1820,6 +1962,7 @@ class AgentRuntime(
         mainSubStage = memoryStage
         try {
             var resume = settings.extra("claude_session")
+            var continued = false
             for (attempt in 1..2) {
                 mainLine.session = resume
                 // What finished branches did, written in front of this prompt (a harness session can't be edited from outside).
@@ -1833,6 +1976,22 @@ class AgentRuntime(
                 if (r.ok && r.newSession != null) settings.setExtra("claude_session", r.newSession)
                 if (r.ok) pendingDrop(merged.size)
                 if (r.retry && attempt == 1) { settings.setExtra("claude_session", null); resume = null; ok = false; continue }
+                // Optional finish check on the subscription too: at most one bounded continuation turn.
+                if (ok && !continued) {
+                    val hook = finishCheckHook(routine = false, provider = null, route = null, engine = engine)
+                    val verdict = try { hook?.verdict(r.recent.takeLast(FinishCheck.MAX_WINDOW), r.toolCalls, 1) }
+                        catch (e: CancellationException) { throw e } catch (e: Throwable) { null }
+                    val more = FinishCheck.continuePrompt(verdict ?: "done", 1)
+                    if (more != null) {
+                        continued = true
+                        val nextResume = r.newSession ?: resume
+                        val r2 = kotlinx.coroutines.withTimeoutOrNull(45 * 60_000) {
+                            consumeSub(engine.turn(more, systemPrompt(userText), nextResume, mcp.url, settings.localToken(), emptyList(), role = "main"), engine, mainTurn, resumed = nextResume != null)
+                        } ?: throw TurnStalled(Stall.TOO_LONG, "ran longer than 45 min", 45 * 60_000)
+                        if (r2.newSession != null) settings.setExtra("claude_session", r2.newSession)
+                        ok = r2.ok
+                    }
+                }
                 break
             }
         } catch (e: CancellationException) {
@@ -1882,10 +2041,11 @@ class AgentRuntime(
      * routines and long turns; disabled or paused scopes make no call at all. It only classifies the turn and
      * can never approve a tool or bypass policy/pause.
      */
-    private fun finishCheckHook(routine: Boolean, provider: LlmProvider?, route: ModelRouting.Pick.Routed?, routineId: Long? = null): FinishCheckHook? {
-        if (provider == null) return null
+    private fun finishCheckHook(routine: Boolean, provider: LlmProvider?, route: ModelRouting.Pick.Routed?, routineId: Long? = null,
+                                engine: SubscriptionEngine? = null): FinishCheckHook? {
+        if (provider == null && engine == null) return null
         val store = com.past9.phoneaos.policy.PolicyStore(settings)
-        val model = finishCheckModel(route)
+        val model = if (engine != null) settings.state.value.subHelperModel.ifBlank { "" } else finishCheckModel(route)
         return FinishCheckHook { recent, toolCalls, stepsLeft ->
             val configured = settings.extra("finish_check") == "true"
             if (!FinishCheck.enabled(configured, routine, toolCalls)) return@FinishCheckHook null
@@ -1893,7 +2053,8 @@ class AgentRuntime(
             if (store.paused("global")) return@FinishCheckHook null
             if (routineId != null && store.paused("routine", routineId.toString())) return@FinishCheckHook null
             if (store.paused("agent", "main")) return@FinishCheckHook null
-            FinishCheck.ask(provider, model, recent, FinishCheck.TIMEOUT_MS)
+            if (provider != null) FinishCheck.ask(provider, model, recent, FinishCheck.TIMEOUT_MS)
+            else FinishCheck.ask(engine!!, model.ifBlank { null }, recent, FinishCheck.TIMEOUT_MS)
         }
     }
 
@@ -2150,7 +2311,8 @@ class AgentRuntime(
             if (sub == null) HelperCheckpoint.replace(db, itemId, history)
             result = if (sub != null) runSubHelper(itemId, prompt, sys, resume, sub, model) else
                 AgentLoop(provider!!, model, tools(forHelper = true), maxSteps = 120,
-                    finishCheck = finishCheckHook(routine = false, provider = provider, route = null)).run(sys, history, ctx, onEvent = { e ->
+                    finishCheck = finishCheckHook(routine = false, provider = provider, route = null),
+                    pauseCheck = pauseCheckFor(agentTarget = "helper-$itemId")).run(sys, history, ctx, onEvent = { e ->
                     if (e is AgentEvent.ToolStarted) setMeta(itemId) { it.put("now", labelFor(e.call.name)) }
                     if (e is AgentEvent.Thinking) setMeta(itemId) { it.put("steps", it.optInt("steps") + 1).put("lastStepAt", System.currentTimeMillis()) }
                 }, onAppend = { m -> HelperCheckpoint.append(db, itemId, m) }, incoming = { steerInbox[itemId]?.let { q -> generateSequence { q.poll() }.toList() }.orEmpty() })
@@ -2321,9 +2483,12 @@ class AgentRuntime(
         return try {
             // A routine is work, not conversation: it runs with the helpers' tools.
             val sys = systemPrompt(prompt, role = role)
-            val out = if (sub != null) runRoutineOnSubscription(sub, "Routine \"$name\": $prompt", sys, ctx)
+            val hook = if (sub != null) finishCheckHook(routine = true, provider = null, route = null, routineId = routine?.id, engine = sub)
+                else finishCheckHook(routine = true, provider = provider, route = picked, routineId = routine?.id)
+            val out = if (sub != null) runRoutineOnSubscription(sub, "Routine \"$name\": $prompt", sys, ctx, hook)
                 else onRoute(picked) { AgentLoop(provider!!, picked?.model ?: settings.state.value.model, routineTools(),
-                    finishCheck = finishCheckHook(routine = true, provider = provider, route = picked, routineId = routine?.id))
+                    finishCheck = hook,
+                    pauseCheck = pauseCheckFor(routine = routine, routineScoped = true))
                     .run(sys, mutableListOf(Msg.user("Routine \"$name\": $prompt")), ctx) }
             // Subscription routine tools use the context's stage; API routines already committed inside AgentLoop.
             (ctx.memoryStaging as? TurnMemoryStage)?.let { stage -> kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { stage.commit() } }
@@ -2345,7 +2510,8 @@ class AgentRuntime(
             val msg = friendlyError(e, context)
             Crashes.record(context, "background \"$name\": ${e::class.java.simpleName} ${e.message}", e)
             if (post == Post.CHAT_AND_NOTIFY) db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_routine_failed, name, msg)))
-            else if (notifyFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), msg)
+            // A failed run is always announced (even alongside the chat notice); failures are never quiet.
+            if (notifyFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), msg)
             onError?.invoke(msg)
             msg
         } finally { phone.workFinished() }
@@ -2369,34 +2535,75 @@ class AgentRuntime(
         return e.takeIf { it.ready }
     }
 
-    private suspend fun runRoutineOnSubscription(engine: SubscriptionEngine, prompt: String, sys: String, ctx: ToolContext): String {
-        val id = routineIds.incrementAndGet()
-        helperCtx[id] = ctx
-        var last = ""; var error: String? = null; var ok = false
-        try {
-            kotlinx.coroutines.withTimeoutOrNull(45 * 60_000) {
-                engine.turn(prompt, sys, null, mcp.url + "/h/$id", settings.localToken(), emptyList(), null, role = "helper").collect { e ->
-                    when (e.optString("type")) {
-                        "text" -> e.optString("text").takeIf { it.isNotBlank() }?.let { last = it }
-                        "done" -> ok = e.optBoolean("ok", true)
-                        "error" -> error = e.optString("message").takeIf { it.isNotBlank() }
+    private suspend fun runRoutineOnSubscription(engine: SubscriptionEngine, prompt: String, sys: String, ctx: ToolContext,
+                                                 finishCheck: FinishCheckHook? = null): String {
+        var currentPrompt = prompt
+        var resume: String? = null
+        var continued = false
+        while (true) {
+            val id = routineIds.incrementAndGet()
+            helperCtx[id] = ctx
+            var last = ""; var error: String? = null; var ok = false; var session: String? = null
+            val recent = ArrayList<String>()
+            var toolCalls = 0
+            try {
+                kotlinx.coroutines.withTimeoutOrNull(45 * 60_000) {
+                    engine.turn(currentPrompt, sys, resume, mcp.url + "/h/$id", settings.localToken(), emptyList(), null, role = "helper").collect { e ->
+                        when (e.optString("type")) {
+                            "session" -> session = e.optString("id").takeIf { it.isNotBlank() }
+                            "text" -> e.optString("text").takeIf { it.isNotBlank() }?.let {
+                                last = it
+                                recent += "said: ${it.take(300)}"
+                            }
+                            "tool" -> {
+                                toolCalls++
+                                recent += "called ${e.optString("name")} ${e.optString("detail").take(200)}"
+                            }
+                            "done" -> ok = e.optBoolean("ok", true)
+                            "error" -> error = e.optString("message").takeIf { it.isNotBlank() }
+                        }
                     }
+                } ?: throw TurnStalled(Stall.TOO_LONG, "ran longer than 45 min", 45 * 60_000)
+            } finally { helperCtx.remove(id) }
+            if (!ok && last.isBlank()) throw IllegalStateException(error?.take(300) ?: "The routine stopped without an answer")
+            if (!continued && ok && finishCheck != null) {
+                val verdict = try { finishCheck.verdict(recent.takeLast(FinishCheck.MAX_WINDOW), toolCalls, 1) }
+                    catch (e: CancellationException) { throw e } catch (e: Throwable) { null }
+                val more = FinishCheck.continuePrompt(verdict ?: "done", 1)
+                if (more != null) {
+                    continued = true
+                    if (session != null) { resume = session; currentPrompt = more }
+                    else currentPrompt = "$prompt\n\n$more"
+                    continue
                 }
-            } ?: throw TurnStalled(Stall.TOO_LONG, "ran longer than 45 min", 45 * 60_000)
-        } finally { helperCtx.remove(id) }
-        if (!ok && last.isBlank()) throw IllegalStateException(error?.take(300) ?: "The routine stopped without an answer")
-        return last
+            }
+            return last
+        }
     }
 
     /**
      * A run nobody sees: no chat rows, no notifications. The night shift uses it. Returns the model's
      * final text, or null when no AI is set up.
      */
+    /** Why a quiet (no chat, no notification) model run must not start, or null when allowed. */
+    fun quietPauseReason(): String? {
+        val p = com.past9.phoneaos.policy.PolicyStore(settings)
+        return when {
+            p.paused("global") -> "The agent is paused. Resume it in Settings > Autonomy."
+            p.paused("agent", "main") -> "This agent is paused. Resume it in Settings > Autonomy."
+            p.paused("agent", "overnight") -> "Overnight is paused. Resume it in Settings > Autonomy."
+            p.paused("tool", "overnight") -> "Overnight is paused. Resume it in Settings > Autonomy."
+            else -> null
+        }
+    }
+
     suspend fun quietRun(prompt: String, withMemoryTools: Boolean): String? {
+        if (quietPauseReason() != null) return null
         val sys = systemPrompt(prompt, background = true)
         providerFactory(settings)?.let { provider ->
             val tools = if (withMemoryTools) tools().filter { it.spec.name.startsWith("memory_") || it.spec.name == "task_list" } else emptyList()
-            return AgentLoop(provider, settings.state.value.model, tools, maxSteps = 40).run(sys, mutableListOf(Msg.user(prompt)), QuietContext())
+            return AgentLoop(provider, settings.state.value.model, tools, maxSteps = 40, pauseCheck = { quietPauseReason() != null })
+                .run(sys, mutableListOf(Msg.user(prompt)), QuietContext())
         }
         val engine = subscription?.takeIf { settings.state.value.mode == PowerMode.SUBSCRIPTION && it.ready } ?: return null
         // The night run only writes notes: spend the action budget so the main route's action tools refuse.
@@ -2724,6 +2931,7 @@ class AgentRuntime(
             e is TurnStalled -> when (e.stall) {
                 Stall.NO_PROGRESS -> context?.getString(com.past9.phoneaos.R.string.rt_turn_stalled) ?: "The AI stopped responding (no progress for 4 min)."
                 Stall.TOO_LONG -> context?.getString(com.past9.phoneaos.R.string.rt_turn_too_long) ?: "This turn ran too long and was stopped (45 min)."
+                Stall.PAUSED -> "The agent is paused. Resume it in Settings > Autonomy."
                 Stall.REPEATED -> {
                     val tool = e.detail.substringAfterLast(": ").trim().ifBlank { "a step" }
                     context?.getString(com.past9.phoneaos.R.string.rt_turn_stalled_repeated, tool) ?: "The AI repeated the same step ($tool)."

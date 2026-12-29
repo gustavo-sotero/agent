@@ -152,7 +152,14 @@ function jobPauseTargets(row: any): { jobId: string; routineId: string | null; a
   return {
     jobId: row.id,
     routineId: typeof payload?.routineId === "string" ? payload.routineId : null,
-    agentId: typeof payload?.agentId === "string" ? payload.agentId : typeof payload?.agent === "string" ? payload.agent : null,
+    agentId:
+      typeof payload?.agentId === "string"
+        ? payload.agentId
+        : typeof payload?.agent === "string"
+          ? payload.agent
+          : typeof payload?.sessionId === "string"
+            ? payload.sessionId
+            : null,
   };
 }
 

@@ -50,6 +50,8 @@ data class BrowserActions(
     /** Teach-me browser recording: starts only after the consent sheet; stop posts the draft for approval. */
     val onTeachStart: (String) -> Unit = {},
     val onTeachStop: (String) -> Unit = {},
+    /** Open the Remote browser route; null when no server/remote-browser flag is ready, so no dead link is shown. */
+    val onRemoteBrowser: (() -> Unit)? = null,
 )
 
 @Composable
@@ -154,6 +156,11 @@ internal fun BrowserUi(
                             Icon(Icons.Rounded.Refresh, reloadDesc)
                         }
                         TextButton(onClick = { opening = !opening; urlError = null }, modifier = Modifier.heightIn(min = MinTarget)) { Text(openUrlDesc) }
+                        actions.onRemoteBrowser?.let { openRemote ->
+                            IconButton(onClick = openRemote, modifier = Modifier.size(MinTarget).testTag("browser-remote-open")) {
+                                Icon(Icons.Rounded.Computer, stringResource(R.string.settings_server_remote_browser_title))
+                            }
+                        }
                     }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         profiles.forEach { p ->

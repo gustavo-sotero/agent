@@ -69,6 +69,14 @@ object NeedsYouEmail {
         val out = mutableListOf<Pair<String, String>>(); val seen = HashSet<String>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
+            // A thread whose latest message is ours (sent/answered) is not unanswered.
+            val last = o.optJSONArray("messages")?.let { m -> if (m.length() > 0) m.optJSONObject(m.length() - 1) else null }
+            val labels = o.optString("labelIds") + " " + (last?.optString("labelIds") ?: "")
+            val ours = o.optBoolean("fromMe", false) || o.optBoolean("from_me", false) || o.optBoolean("answered", false) ||
+                o.optString("direction").equals("outbound", true) || o.optString("lastMessageFrom").equals("me", true) ||
+                (last != null && (last.optBoolean("fromMe", false) || last.optString("direction").equals("outbound", true) ||
+                    last.optString("from").equals("me", true) || labels.contains("SENT", ignoreCase = true)))
+            if (ours) continue
             val id = o.optString("threadId").ifBlank { o.optString("id") }.trim()
             val subject = o.optString("subject").ifBlank { o.optString("snippet") }.trim()
             if (id.isBlank() || !seen.add(id)) continue
@@ -127,6 +135,8 @@ object NeedsYouAudit {
         rank: (suspend (String) -> String?)? = null,
     ): List<NeedsYouRow> {
         if (quiet) return emptyList()
+        val policy = com.past9.phoneaos.policy.PolicyStore(settings)
+        if (policy.paused("global") || policy.paused("agent", "main") || policy.paused("agent", "overnight") || policy.paused("tool", "overnight")) return emptyList()
         if (rank == null && db.needsYou().forDay(day).size >= NeedsYouEngine.MAX_PER_DAY) return emptyList()
         val tasks = runCatching { db.tasks().openTasks() }.getOrDefault(emptyList())
             .filter { it.status != "done" && it.dueAt != null && it.dueAt < now }

@@ -8,6 +8,7 @@ import { gateEffect, requireGrant, type GateDeps, type GateInput, type GateResul
 import { withTransaction } from "../db/Db";
 import { newId, randomToken } from "../shared/ids";
 import { writeCommandResult } from "../jobs/handoffResult";
+import { flushWakeNotifier, wakeSyncBestEffort } from "../fcm/wake";
 
 export const COMMAND_ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 
@@ -181,6 +182,26 @@ export async function createCommand(
   const payload = input.payload === undefined ? {} : input.payload;
   if (JSON.stringify(payload).length > 512 * 1024) throw new CommandError(413, "payload_too_large", "payload is too large");
 
+  // Idempotent retry: an existing commandId must return the original command before
+  // policy/grant checks run, so retries under a now-ask policy or with a burned grant
+  // still succeed as duplicates instead of failing or consuming another grant.
+  const prior = getCommandRow(db, userId, commandId);
+  if (prior) {
+    return {
+      ok: true,
+      duplicate: true,
+      command: commandView(prior),
+      gate: {
+        decision: "allow",
+        status: "allowed",
+        ruleId: "command_duplicate",
+        reason: "duplicate_command_id",
+        approvalRequired: false,
+      },
+      seq: undefined,
+    };
+  }
+
   const grantId =
     typeof input.grantId === "string" && input.grantId.trim()
       ? input.grantId.trim()
@@ -256,7 +277,20 @@ export async function createCommand(
     opts.metrics?.inc("commands_created_total");
     return { duplicate: false as const, row: getCommandRow(db, userId, commandId)!, seq };
   });
-  if (!result.duplicate) opts.notifier?.notify(userId);
+  if (!result.duplicate) {
+    if (opts.notifier) {
+      opts.notifier.notify(userId);
+      if (typeof (opts.notifier as any).flush === "function") {
+        await flushWakeNotifier(opts.notifier);
+      } else {
+        await wakeSyncBestEffort(db, config, userId, { metrics: opts.metrics, now });
+      }
+    } else {
+      // Direct server-authored callers (MCP catalog/app-data/guardian/confirm) have no
+      // notifier; still send the best-effort data-only wake and await it.
+      await wakeSyncBestEffort(db, config, userId, { metrics: opts.metrics, now });
+    }
+  }
   return {
     ok: true,
     duplicate: result.duplicate,
@@ -334,6 +368,13 @@ export function expireCommands(
         .query("UPDATE commands SET state = 'expired', ack_state = 'expired', result = 'expired', ended_at = ?, updated_at = ? WHERE user_id = ? AND command_id = ? AND state = 'pending'")
         .run(ts, ts, userId, row.command_id);
       if (res.changes !== 1) return false;
+      // Withdraw the still-undelivered pending command change so phones do not receive
+      // an expired command; only the terminal command_result should be pulled.
+      try {
+        db.query("DELETE FROM sync_changes WHERE user_id = ? AND entity = 'command' AND id = ?").run(userId, row.command_id);
+      } catch {
+        // sync_changes table may not exist in isolated tests
+      }
       writeResult(db, userId, current, "expired", "expired", ts, now, opts);
       Audit.record(db, { userId, event: "command.expired", target: row.command_id, meta: { commandId: row.command_id } }, now);
       opts.metrics?.inc("commands_expired_total");
@@ -406,6 +447,11 @@ export function ackCommand(
       db.query(
         "UPDATE commands SET state = 'expired', ack_state = 'expired', result = 'expired', ended_at = ?, updated_at = ? WHERE user_id = ? AND command_id = ? AND state = 'pending'",
       ).run(ts, ts, userId, commandId);
+      try {
+        db.query("DELETE FROM sync_changes WHERE user_id = ? AND entity = 'command' AND id = ?").run(userId, commandId);
+      } catch {
+        // sync_changes table may not exist in isolated tests
+      }
       writeResult(db, userId, current, "expired", "expired", ts, now, opts);
       Audit.record(db, { userId, event: "command.expired", target: commandId, meta: { commandId } }, now);
       opts.metrics?.inc("commands_expired_total");

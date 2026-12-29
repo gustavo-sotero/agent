@@ -23,6 +23,8 @@ export interface SchedulerOptions {
   metrics?: Metrics;
   now?: () => Date;
   dispatch?: (jobId: string) => Promise<unknown> | unknown;
+  /** Bounded background dispatch concurrency; claiming never waits on dispatch. */
+  maxConcurrentDispatch?: number;
 }
 
 export interface TickItemResult {
@@ -119,12 +121,56 @@ export class Scheduler {
   private readonly metrics?: Metrics;
   private readonly now: () => Date;
   private readonly dispatch?: (jobId: string) => Promise<unknown> | unknown;
+  private readonly maxConcurrentDispatch: number;
+  private pendingDispatch: string[] = [];
+  private inFlightDispatch = 0;
+  private idleWaiters: (() => void)[] = [];
 
   constructor(opts: SchedulerOptions) {
     this.db = opts.db;
     this.metrics = opts.metrics;
     this.now = opts.now ?? (() => new Date());
     this.dispatch = opts.dispatch;
+    this.maxConcurrentDispatch = Math.max(1, Math.min(Math.trunc(opts.maxConcurrentDispatch ?? 4), 32));
+  }
+
+  private enqueueDispatch(jobId: string): void {
+    if (!this.dispatch) return;
+    this.pendingDispatch.push(jobId);
+    this.pumpDispatch();
+  }
+
+  private pumpDispatch(): void {
+    if (!this.dispatch) {
+      if (this.inFlightDispatch === 0) this.resolveIdle();
+      return;
+    }
+    while (this.inFlightDispatch < this.maxConcurrentDispatch && this.pendingDispatch.length > 0) {
+      const jobId = this.pendingDispatch.shift()!;
+      this.inFlightDispatch += 1;
+      Promise.resolve()
+        .then(() => this.dispatch!(jobId))
+        .catch(() => {
+          // dispatcher records job failure/retry; scheduler still owns the claim
+        })
+        .finally(() => {
+          this.inFlightDispatch -= 1;
+          this.pumpDispatch();
+        });
+    }
+    if (this.inFlightDispatch === 0 && this.pendingDispatch.length === 0) this.resolveIdle();
+  }
+
+  private resolveIdle(): void {
+    if (this.inFlightDispatch > 0 || this.pendingDispatch.length > 0) return;
+    const waiters = this.idleWaiters.splice(0);
+    for (const resolve of waiters) resolve();
+  }
+
+  /** Resolves when all queued background dispatch callbacks have settled (tests/graceful shutdown). */
+  waitForIdle(): Promise<void> {
+    if (this.inFlightDispatch === 0 && this.pendingDispatch.length === 0) return Promise.resolve();
+    return new Promise((resolve) => this.idleWaiters.push(resolve));
   }
 
   async tick(nowArg?: Date | string | number): Promise<TickResult> {
@@ -407,15 +453,11 @@ export class Scheduler {
             missed: txResult.missed,
             detail: txResult.detail,
           });
-          if (this.dispatch) {
-            try {
-              await this.dispatch(txResult.jobId!);
-            } catch {
-              // dispatcher records the job failure/retry; scheduler still owns the claim
-            }
-          }
         }
       }
+      // Claiming is complete and committed for every schedule/user; dispatching runs
+      // outside the tick loop with bounded concurrency so a slow job cannot stall claims.
+      for (const jobId of base.jobs) this.enqueueDispatch(jobId);
       return base;
     } finally {
       activeTicks.delete(db);

@@ -5,6 +5,7 @@ import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { consumeFillGrant, markFillResult, type FillGrantView } from "./grants";
 import { clearEphemeralPayload, putEphemeralPayload, takeEphemeralPayload } from "./relay";
+import { getBrowserSession } from "../browser/sessions";
 
 export interface FillHostResult {
   filled: boolean;
@@ -108,6 +109,12 @@ export async function executeEphemeralFill(
   if (opts.selector && opts.selector !== grant.selector) throw new HttpError(403, "binding_mismatch", "Fill grant selector binding mismatch");
   if (opts.browserSessionId && opts.browserSessionId !== grant.browserSessionId) throw new HttpError(403, "binding_mismatch", "Fill grant session binding mismatch");
 
+  if (grant.browserSessionId) {
+    const session = getBrowserSession(db, config, userId, grant.browserSessionId, { now, metrics: opts.metrics });
+    if (!session || session.status !== "active") {
+      throw new HttpError(410, "browser_session_inactive", "Browser session is not active");
+    }
+  }
   const consumed = consumeFillGrant(db, userId, grantId, {
     deviceId,
     browserSessionId: opts.browserSessionId ?? grant.browserSessionId,
@@ -171,6 +178,6 @@ export async function executeEphemeralFill(
     return { filled: false, error: code };
   } finally {
     payload.fill(0);
-    clearEphemeralPayload(grantId);
+    clearEphemeralPayload(grantId, userId);
   }
 }

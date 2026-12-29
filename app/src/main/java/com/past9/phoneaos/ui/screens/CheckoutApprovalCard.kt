@@ -43,6 +43,28 @@ data class CheckoutApprovalState(
     val totalLine: String get() = String.format(java.util.Locale.US, "%.2f %s", totalCents / 100.0, currency)
     val canApprove: Boolean get() = blocked == null && stage == "AWAIT_APPROVAL"
     val canAutoSubmitPayment: Boolean get() = false
+
+    companion object {
+        /** Reads the non-secret card state written from a checkout tool result (quote metadata only). */
+        fun from(json: org.json.JSONObject?): CheckoutApprovalState? {
+            if (json == null) return null
+            val quote = json.optJSONObject("quote") ?: json
+            val id = json.optString("id").ifBlank { quote.optString("id") }
+            val merchant = quote.optString("merchant").trim()
+            if (id.isEmpty() || merchant.isEmpty()) return null
+            val items = quote.optJSONArray("items")?.let { a -> (0 until a.length()).mapNotNull { i -> a.optString(i).trim().takeIf { it.isNotEmpty() } } }.orEmpty()
+            val blocked = json.optString("blocked").takeIf { it.isNotBlank() && it != "null" }
+            return CheckoutApprovalState(
+                id = id,
+                merchant = merchant,
+                totalCents = quote.optInt("totalCents", 0),
+                currency = quote.optString("currency", "USD").ifBlank { "USD" },
+                items = items,
+                stage = json.optString("stage").ifBlank { "AWAIT_APPROVAL" },
+                blocked = blocked,
+            )
+        }
+    }
 }
 
 @Composable

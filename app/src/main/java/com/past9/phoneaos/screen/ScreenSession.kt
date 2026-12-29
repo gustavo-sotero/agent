@@ -60,7 +60,7 @@ data class ScreenState(
 class ScreenBlocked(val pkg: String, message: String) : Exception(message)
 
 /** How a replay of learned steps went. */
-class Replay(val ok: Boolean, val text: String, val failedAt: Int, val tookMs: Long, val stepMs: List<Long>, val skipped: Set<Int>, val usedPicture: Boolean, val approvalMs: Long = 0, val values: JSONObject = JSONObject())
+class Replay(val ok: Boolean, val text: String, val failedAt: Int, val tookMs: Long, val stepMs: List<Long>, val skipped: Set<Int>, val usedPicture: Boolean, val approvalMs: Long = 0, val values: JSONObject = JSONObject(), val teachReplay: TeachReplayResult? = null)
 
 /**
  * The background screen: one hidden display where the agent uses other apps while the person keeps their own screen.
@@ -172,6 +172,7 @@ class ScreenSession(
         note("blocked", "Blocked: a banking or money app")
         e.message ?: ScreenBlocklist.REASON
     } catch (e: HelperAbsent) {
+        if (teaching) teachPermissionLost()
         forget(); "The background screen stopped: ${e.message}. Whatever was open on it is closed. Start again with screen_open_app."
     }
 
@@ -185,10 +186,10 @@ class ScreenSession(
         if (ping == null) {
             if (displayId != 0) forget()
             val why = runCatching { start() }.getOrElse { it.message ?: "it could not be started" }
-            if (why != null) { needSetup(why); return notReady(why) }
+            if (why != null) { if (teaching) teachPermissionLost(); needSetup(why); return notReady(why) }
             var tries = 0
             while (ping == null && tries++ < 25) { delay(200); ping = runCatching { backend.call(op("ping"), 2_000).json }.getOrNull() }
-            if (ping == null) { val w = "the helper was started but did not answer"; needSetup(w); return notReady(w) }
+            if (ping == null) { val w = "the helper was started but did not answer"; if (teaching) teachPermissionLost(); needSetup(w); return notReady(w) }
         }
         val p = ping!!
         if (p.optInt("sdk") in 1..29) return "The background screen needs Android 11 or newer. This phone is older, so it cannot be used here."
@@ -201,7 +202,7 @@ class ScreenSession(
         displayId = 0; elements = emptyList(); borrowed.clear(); jobOwner = ""; ownerLabel = ""
         teaching = false
         endRun()
-        if (_state.value.open) { _state.value = _state.value.copy(open = false, pkg = "", app = "", step = "", takenOver = false, steps = 0, shown = 0); active(false) }
+        if (_state.value.open || _state.value.teaching) { _state.value = _state.value.copy(open = false, pkg = "", app = "", step = "", takenOver = false, steps = 0, shown = 0, teaching = false); active(false) }
     }
 
     /** The run so far is written once, here. A failed write keeps the run and says why; it is never dropped in silence. */
@@ -851,7 +852,18 @@ class ScreenSession(
             }
             // The last screen is what is handed back: give it a moment to finish drawing, no longer than it needs.
             runCatching { ask(op("idle").put("quiet", 200).put("timeout", 1_500), 4_000) }.onFailure { if (it is ScreenBlocked) throw it }
-            Replay(true, read(), -1, now() - t0, stepMs, skipped, usedPicture, approvalMs, values)
+            val finalText = read()
+            // Production replay revalidation through TeachMe: expectations and fragile selectors are reported honestly.
+            val draft = TeachMe.fromSavedSteps(steps, args)
+            val visible = (screenWords() + finalText.lines()).map { it.trim() }.filter { it.isNotEmpty() }
+            val teach = TeachMe.replayCheck(draft, "", visible)
+            if (!teach.ok) {
+                return Replay(false, "${teach.error}\n$finalText", -1, now() - t0, stepMs, skipped, usedPicture, approvalMs, values, teach)
+            }
+            val fragile = if (teach.fragile.isNotEmpty()) {
+                "\nNOTE: fragile step(s) ${teach.fragile.joinToString { (it + 1).toString() }} may not be found again on another day; consider repairing it."
+            } else ""
+            Replay(true, finalText + fragile, -1, now() - t0, stepMs, skipped, usedPicture, approvalMs, values, teach)
         } catch (e: ScreenBlocked) {
             note("blocked", "Blocked: a banking or money app"); fail(-1, e.message ?: ScreenBlocklist.REASON)
         } catch (e: HelperAbsent) {

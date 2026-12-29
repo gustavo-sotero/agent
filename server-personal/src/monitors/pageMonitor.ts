@@ -48,7 +48,9 @@ async function withDeadline<T>(promise: Promise<T>, deadline: number, label: str
 
 /**
  * Page monitor action DSL: goto/click/type/waitFor/text over the browser worker engine.
- * Every goto URL is validated by the SSRF guard before navigation.
+ * Every goto URL is validated by the SSRF guard before navigation. The default Chromium
+ * engine additionally routes connections through the pinned loopback proxy
+ * (`src/browser/pinnedProxy.ts`), so DNS is not re-resolved with a rebinding TOCTOU.
  */
 export async function runPageMonitor(input: RunPageMonitorInput): Promise<PageMonitorResult> {
   const nowMs = input.nowMs ?? (() => Date.now());

@@ -40,6 +40,9 @@
     <string name="server_password">Password</string>
     <string name="server_sign_in">Sign in</string>
     <string name="server_create_account">Create account</string>
+    <string name="server_invite_token" translatable="false">Invite token</string>
+    <string name="server_create_with_invite" translatable="false">Create with invite</string>
+    <string name="server_create_invite" translatable="false">Create invite</string>
     <string name="server_signing_in">Working...</string>
     <string name="server_signed_in">Connected</string>
     <string name="server_signed_in_as">Signed in as %1$s</string>
@@ -326,6 +329,19 @@
     <string name="remote_browser_forget">Forget</string>
     <string name="remote_browser_forget_title">Forget this browser session?</string>
     <string name="remote_browser_forget_body">The session is revoked on the server, its cookies and storage are wiped and any takeover grant is cleared.</string>
+    <string name="remote_browser_watch">Watch</string>
+    <string name="remote_browser_stop">Stop</string>
+    <string name="remote_browser_stream_connecting">Connecting to the live stream…</string>
+    <string name="remote_browser_stream_connected">Live stream connected</string>
+    <string name="remote_browser_read_only_badge">Read-only · agent is driving</string>
+    <string name="remote_browser_human_control_badge">Human control · agent paused</string>
+    <string name="remote_browser_takeover">Take over</string>
+    <string name="remote_browser_release">Release control</string>
+    <string name="remote_browser_approval_pending">Takeover needs approval before input is enabled.</string>
+    <string name="remote_browser_input_hint">Type into the focused field</string>
+    <string name="remote_browser_send_type">Send text</string>
+    <string name="remote_browser_key_enter">Enter</string>
+    <string name="remote_browser_stream_error">Stream error: %1$s</string>
 
     <string name="checkout_approval_title">Checkout approval</string>
     <string name="checkout_total">Total %1$s</string>
@@ -337,4 +353,32 @@
     <string name="checkout_done">Completed; the order receipt is recorded with its source.</string>
     <string name="checkout_deny">Decline</string>
     <string name="checkout_approve">Approve</string>
+
+    <!-- P2 on-demand flags: stable technical feature names (not translated), off until the user enables each one. -->
+    <string name="p2_flag_mcp_client" translatable="false">Outbound MCP client</string>
+    <string name="p2_flag_webhooks" translatable="false">Signed webhooks</string>
+    <string name="p2_flag_ask_forms" translatable="false">Ask forms and API keys</string>
+    <string name="p2_flag_routine_flows" translatable="false">Routine flows</string>
+    <string name="p2_flag_crm" translatable="false">Lightweight CRM</string>
+    <string name="p2_flag_local_vault" translatable="false">Local vault autofill</string>
+    <string name="p2_flag_workflows" translatable="false">Workflow DAGs</string>
+    <string name="p2_flag_channels" translatable="false">Channels mailbox</string>
+    <string name="meetings_attach_file">Choose audio or file</string>
+    <string name="meetings_file_upload">Upload file with consent</string>
+    <string name="meetings_file_uploaded">File uploaded with consent</string>
+    <string name="meetings_share">Share summary</string>
+    <string name="meetings_add_calendar">Add to calendar</string>
+    <string name="meetings_share_chooser">Share meeting summary</string>
+    <string name="meetings_calendar_failed">Could not parse the meeting start time</string>
+    <string name="meetings_file_selected">Selected: %1$s</string>
+    <string name="rooms_create">Create room</string>
+    <string name="rooms_title_label">Room title</string>
+    <string name="rooms_objective_label">Objective</string>
+    <string name="rooms_max_agents_label">Max agents (3-4)</string>
+    <string name="rooms_create_submit">Create room</string>
+    <string name="rooms_compose_label">Message the room</string>
+    <string name="rooms_send">Send</string>
+    <string name="rooms_add_agent">Add agent</string>
+    <string name="rooms_agent_name">Agent name</string>
+    <string name="rooms_agent_role">Role (leader or specialist)</string>
 </resources>

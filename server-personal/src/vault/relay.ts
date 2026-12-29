@@ -4,6 +4,7 @@
  */
 
 interface EphemeralEntry {
+  grantId: string;
   userId: string;
   payload: Buffer;
   createdAtMs: number;
@@ -12,21 +13,31 @@ interface EphemeralEntry {
 const ephemeral = new Map<string, EphemeralEntry>();
 const EPHEMERAL_TTL_MS = 120_000;
 
+/** Composite key: grant ids are server-generated, but user scoping prevents cross-account reads/overwrites anyway. */
+function entryKey(grantId: string, userId: string): string {
+  return `${userId}\u0000${grantId}`;
+}
+
 function cleanup(nowMs: number = Date.now()): void {
-  for (const [grantId, entry] of ephemeral) {
+  for (const [key, entry] of ephemeral) {
     if (nowMs - entry.createdAtMs > EPHEMERAL_TTL_MS) {
       entry.payload.fill(0);
-      ephemeral.delete(grantId);
+      ephemeral.delete(key);
     }
   }
 }
 
 export function putEphemeralPayload(grantId: string, userId: string, payload: Buffer | Uint8Array | string): number {
   cleanup();
+  const key = entryKey(grantId, userId);
+  if (ephemeral.has(key)) {
+    // Never overwrite an existing in-flight secret (same user or cross-user probe).
+    return 0;
+  }
   const buf = typeof payload === "string" ? Buffer.from(payload, "utf8") : Buffer.from(payload);
   try {
     const copy = Buffer.from(buf);
-    ephemeral.set(grantId, { userId, payload: copy, createdAtMs: Date.now() });
+    ephemeral.set(key, { grantId, userId, payload: copy, createdAtMs: Date.now() });
     return copy.byteLength;
   } finally {
     // Zero the transient copy so the secret is not left in a second heap buffer.
@@ -36,18 +47,28 @@ export function putEphemeralPayload(grantId: string, userId: string, payload: Bu
 
 export function takeEphemeralPayload(grantId: string, userId: string): Buffer | null {
   cleanup();
-  const entry = ephemeral.get(grantId);
+  const key = entryKey(grantId, userId);
+  const entry = ephemeral.get(key);
   if (!entry) return null;
-  if (entry.userId !== userId) return null;
-  ephemeral.delete(grantId);
+  ephemeral.delete(key);
   return entry.payload;
 }
 
-export function clearEphemeralPayload(grantId: string): void {
-  const entry = ephemeral.get(grantId);
-  if (!entry) return;
-  entry.payload.fill(0);
-  ephemeral.delete(grantId);
+export function clearEphemeralPayload(grantId: string, userId?: string): void {
+  if (typeof userId === "string") {
+    const key = entryKey(grantId, userId);
+    const entry = ephemeral.get(key);
+    if (!entry) return;
+    entry.payload.fill(0);
+    ephemeral.delete(key);
+    return;
+  }
+  for (const [key, entry] of ephemeral) {
+    if (entry.grantId === grantId) {
+      entry.payload.fill(0);
+      ephemeral.delete(key);
+    }
+  }
 }
 
 export function ephemeralPayloadCount(): number {

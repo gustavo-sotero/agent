@@ -653,4 +653,7 @@
     <string name="places_action_help_remind">ផ្ញើតែការជូនដំណឹងនៅពេលដែលអ្នកមកដល់ ឬចាកចេញ។ វា​មិន​បង្កើត​កិច្ចការ ឬ​ការ​ភ្ញាក់​ឡើង​ទេ។</string>
     <string name="places_action_help_task">បង្កើត​កិច្ចការ​ដែល​ត្រូវ​កំណត់​នៅ​ពេល​នោះ ច្រើន​បំផុត​ម្តង​ក្នុង​មួយ​ថ្ងៃ។</string>
     <string name="places_action_help_wake">កំណត់ពេលភ្ញាក់នៅពេលនោះ។</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

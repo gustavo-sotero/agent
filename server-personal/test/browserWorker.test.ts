@@ -6,6 +6,7 @@ import { createLogger } from "../src/shared/log";
 import { createHost } from "../src/host/main";
 import { JOB_LIMITS } from "../src/host/limits";
 import { runBrowserWorker, type BrowserEngine } from "../src/host/workers/browser";
+import { validateSessionActions, validateSessionJobInput } from "../src/browser/worker";
 
 const silentLogger = createLogger({ sink: () => {}, level: "error" });
 
@@ -174,6 +175,51 @@ test("browser worker rejects output path traversal and invalid actions", async (
   });
   expect(notArray.state).toBe("failed");
   expect(String(notArray.error)).toContain("invalid_action");
+});
+
+test("browser session DSL supports dialog accept/dismiss and validates dialog actions", async () => {
+  const workspace = mkdtempSync(join(tmpdir(), "browser-dialog-"));
+  const handled: any[] = [];
+  const fake = fakeEngine({
+    async handleDialog(dialog) {
+      handled.push(dialog);
+      return { ok: true, answered: true, kind: "prompt", action: dialog.action, promptText: dialog.action === "accept" ? (dialog.promptText ?? "default") : "", result: { answered: true } };
+    },
+  });
+  const res = await runBrowserWorker({
+    jobId: "browser_dialog",
+    payload: { actions: [{ type: "dialog", action: "accept", promptText: "answer" }, { type: "dialog", dialogAction: "dismiss" }] as any },
+    workspace,
+    limits: JOB_LIMITS.browser,
+    timeoutMs: 2000,
+    nowMs: () => Date.now(),
+    engineFactory: async () => fake.engine,
+  });
+  expect(res.state).toBe("done");
+  expect(handled).toEqual([{ action: "accept", promptText: "answer" }, { action: "dismiss", promptText: undefined }]);
+  const result = res.result as any;
+  expect(JSON.parse(result.texts[0])).toMatchObject({ ok: true, answered: true, kind: "prompt", action: "accept", promptText: "answer" });
+
+  // Engine without dialog support fails honestly.
+  const unsupported = await runBrowserWorker({
+    jobId: "browser_dialog_unsupported",
+    payload: { actions: [{ type: "dialog", action: "accept" }] as any },
+    workspace: mkdtempSync(join(tmpdir(), "browser-dialog-no-")),
+    limits: JOB_LIMITS.browser,
+    timeoutMs: 1000,
+    nowMs: () => Date.now(),
+    engineFactory: async () => fakeEngine().engine,
+  });
+  expect(unsupported.state).toBe("failed");
+  expect(String(unsupported.error)).toContain("unsupported_action");
+
+  const cfg = { browserSiteAllowlist: [] as string[] };
+  expect(validateSessionActions([{ type: "dialog", action: "accept", promptText: "x" }], "https://example.test", cfg)).toHaveLength(1);
+  expect(validateSessionActions([{ type: "dialog", action: "dismiss" }], "https://example.test", cfg)).toHaveLength(1);
+  expect(() => validateSessionActions([{ type: "dialog", action: "maybe" }], "https://example.test", cfg)).toThrow();
+  expect(() => validateSessionActions([{ type: "dialog", action: "accept", promptText: "x".repeat(4001) }], "https://example.test", cfg)).toThrow();
+  expect(validateSessionJobInput({ sessionId: "s1", actions: [{ type: "dialog", action: "accept" }] }).actions).toHaveLength(1);
+  expect(() => validateSessionJobInput({ sessionId: "s1", actions: [{ type: "dialog", action: "bad" }] })).toThrow();
 });
 
 test("host runner wires browser kind with injected fake engine", async () => {

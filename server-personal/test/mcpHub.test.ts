@@ -10,6 +10,7 @@ test("MCP client/token CRUD owner-only, plaintext once/hash stored, revoke immed
   const t = makeTestApp();
   try {
     const owner = await registerUser(t.app, "mcp-owner@example.test");
+    await allowPolicy(t.app, owner.token);
     const other = await registerUser(t.app, "mcp-other@example.test");
     expect((await api(t.app, "GET", "/v1/mcp/clients", undefined)).status).toBe(401);
     const client = await api(t.app, "POST", "/v1/mcp/clients", owner.token, { name: "Laptop", scopes: ["read:*", "write:*", "run:*"] });
@@ -92,6 +93,32 @@ test("MCP client/token CRUD owner-only, plaintext once/hash stored, revoke immed
     expect(rows.length).toBeGreaterThan(3);
     expect(rows.some((r) => r.tool_name === "library_search" && r.status === "ok")).toBe(true);
     expect(JSON.stringify(rows)).not.toContain(plaintext);
+  } finally {
+    await t.stop();
+  }
+});
+
+test("MCP invalid JSON and oversized bodies record mcp_requests error audit rows", async () => {
+  resetMcpRateLimit();
+  const t = makeTestApp();
+  try {
+    const owner = await registerUser(t.app, "mcp-badjson@example.test");
+    const client = await api(t.app, "POST", "/v1/mcp/clients", owner.token, { name: "BadJson", scopes: ["read:*"] });
+    const tok = await api(t.app, "POST", `/v1/mcp/clients/${client.json.client.id}/tokens`, owner.token, {});
+    const plain = tok.json.token;
+    const bad = await api(t.app, "POST", "/v1/mcp", plain, "{not valid json");
+    expect(bad.status).toBe(400);
+    const rowBad = t.app.db.query("SELECT * FROM mcp_requests ORDER BY rowid DESC LIMIT 1").get() as any;
+    expect(rowBad.method).toBe("invalid");
+    expect(rowBad.status).toBe("error");
+    expect(rowBad.error_code).toBe("invalid_json");
+
+    const huge = await api(t.app, "POST", "/v1/mcp", plain, JSON.stringify({ pad: "x".repeat(513 * 1024) }));
+    expect(huge.status).toBe(413);
+    const rowHuge = t.app.db.query("SELECT * FROM mcp_requests ORDER BY rowid DESC LIMIT 1").get() as any;
+    expect(rowHuge.method).toBe("invalid");
+    expect(rowHuge.status).toBe("error");
+    expect(rowHuge.error_code).toBe("payload_too_large");
   } finally {
     await t.stop();
   }

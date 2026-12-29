@@ -137,6 +137,43 @@ function roomStatusPausedOrClosed(db: Database, userId: string, roomId: string):
   return null;
 }
 
+/**
+ * Re-checks room/agent caps before every model call (leader, each specialist, review):
+ * status, kill switch, room budget, max turns, wall-clock limit and per-agent budget.
+ */
+function checkTurnLimits(
+  db: Database,
+  userId: string,
+  roomId: string,
+  agentId: string | null,
+  now: Date,
+): string | null {
+  const status = roomStatusPausedOrClosed(db, userId, roomId);
+  if (status) return status;
+  if (isPaused(db, userId, { routineId: roomId, agentId: roomId }).paused) return "killswitch_paused";
+  const row = db
+    .query("SELECT budget_cents, spent_cents, max_turns, turns_used, time_limit_ms, started_at FROM rooms WHERE id = ? AND user_id = ?")
+    .get(roomId, userId) as any;
+  if (!row) return "room_not_found";
+  if (Number(row.budget_cents ?? 0) > 0 && Number(row.spent_cents ?? 0) >= Number(row.budget_cents ?? 0)) {
+    return "budget_exceeded";
+  }
+  if (Number(row.max_turns ?? 0) > 0 && Number(row.turns_used ?? 0) >= Number(row.max_turns ?? 0)) {
+    return "turn_cap_exceeded";
+  }
+  if (Number(row.time_limit_ms ?? 0) > 0 && row.started_at) {
+    const started = Date.parse(row.started_at);
+    if (Number.isFinite(started) && now.getTime() - started > Number(row.time_limit_ms)) return "time_limit_exceeded";
+  }
+  if (agentId) {
+    const agent = db.query("SELECT budget_cents, cost_cents FROM room_agents WHERE id = ? AND room_id = ? AND user_id = ?").get(agentId, roomId, userId) as any;
+    if (agent && Number(agent.budget_cents ?? 0) > 0 && Number(agent.cost_cents ?? 0) >= Number(agent.budget_cents ?? 0)) {
+      return "agent_budget_exceeded";
+    }
+  }
+  return null;
+}
+
 export async function runRoomTurn(
   db: Database,
   config: Config,
@@ -181,7 +218,32 @@ export async function runRoomTurn(
   let costCents = 0;
   let tokens = 0;
   let modelCalls = 0;
+  const wallNow = () => opts.now ?? new Date();
+  const blockIfLimited = (agentId: string | null): RunRoomTurnResult | null => {
+    const reason = checkTurnLimits(db, userId, roomId, agentId, wallNow());
+    if (!reason) return null;
+    if (reason === "budget_exceeded" || reason === "agent_budget_exceeded") opts.metrics?.inc("room_budget_blocks_total");
+    Audit.record(db, { userId, event: "room.turn_blocked", target: roomId, meta: { reason, agentId } }, now);
+    return { ok: false, error: reason, costCents, tokens, modelCalls };
+  };
+  let timeLimitTimer: ReturnType<typeof setTimeout> | null = null;
+  const startedAtRaw = row.started_at ? Date.parse(row.started_at) : NaN;
+  const timeLimitMs = Number(row.time_limit_ms ?? 0);
+  if (timeLimitMs > 0 && Number.isFinite(startedAtRaw)) {
+    const remaining = startedAtRaw + timeLimitMs - wallNow().getTime();
+    if (remaining <= 0) return { ok: false, error: "time_limit_exceeded" };
+    timeLimitTimer = setTimeout(() => {
+      try {
+        controller.abort(new Error("room_time_limit"));
+      } catch {
+        // already aborted
+      }
+    }, remaining);
+    (timeLimitTimer as any).unref?.();
+  }
   try {
+    const initialBlocked = blockIfLimited(leader.id);
+    if (initialBlocked) return initialBlocked;
     const roomLite = { id: roomId, title: row.title as string, objective: (row.objective ?? "") as string };
     appendRoomMessage(db, userId, roomId, { senderType: "user", channel: "room", content: prompt }, { now, metrics: opts.metrics });
     const history = listRoomMessages(db, userId, roomId, { limit: 50 }).map((m) => ({
@@ -207,8 +269,8 @@ export async function runRoomTurn(
     costCents += lu.costCents;
     tokens += lu.tokens;
     if (signal.aborted) throw abortError();
-    const pausedCheck = roomStatusPausedOrClosed(db, userId, roomId);
-    if (pausedCheck) return { ok: false, error: pausedCheck, costCents, tokens, modelCalls };
+    const afterLeader = blockIfLimited(leader.id);
+    if (afterLeader) return afterLeader;
     if ((leaderRes as any).expandScope || (leaderRes as any).addAgents) suppressed.push("scope_expansion");
 
     const parsedPlan = parseLeaderPlan(leaderRes);
@@ -252,9 +314,9 @@ export async function runRoomTurn(
     const reviewItems: { title: string; ownerName: string; result: string }[] = [];
     for (const task of tasks) {
       if (signal.aborted) throw abortError();
-      const pausedNow = roomStatusPausedOrClosed(db, userId, roomId);
-      if (pausedNow) return { ok: false, error: pausedNow, costCents, tokens, modelCalls };
       const owner = agents.find((a) => a.id === task.ownerAgentId) ?? leader;
+      const blockedBefore = blockIfLimited(owner.id);
+      if (blockedBefore) return blockedBefore;
       const memory = listAgentMemory(db, userId, roomId, owner.id);
       const res = await runSpecialist({
         room: roomLite,
@@ -271,8 +333,8 @@ export async function runRoomTurn(
       costCents += u.costCents;
       tokens += u.tokens;
       if (signal.aborted) throw abortError();
-      const pausedAfter = roomStatusPausedOrClosed(db, userId, roomId);
-      if (pausedAfter) return { ok: false, error: pausedAfter, costCents, tokens, modelCalls };
+      const blockedAfter = blockIfLimited(owner.id);
+      if (blockedAfter) return blockedAfter;
       const suppressedDirect = Boolean((res as any).toUser) || ((res as any).channel && (res as any).channel !== "room") || Boolean((res as any).handoff) || Boolean((res as any).notification);
       if (suppressedDirect) suppressed.push("specialist_direct_channel");
       if ((res as any).expandScope || (res as any).addAgents || (res as any).createRoom) suppressed.push("specialist_scope_expansion");
@@ -308,6 +370,8 @@ export async function runRoomTurn(
     }
 
     // Leader reviews specialist results and is the only path that responds to the user.
+    const blockedBeforeReview = blockIfLimited(leader.id);
+    if (blockedBeforeReview) return blockedBeforeReview;
     const leaderMemoryFresh = listAgentMemory(db, userId, roomId, leader.id);
     const reviewRes = await runLeaderReview({
       room: roomLite,
@@ -324,8 +388,8 @@ export async function runRoomTurn(
     costCents += ru.costCents;
     tokens += ru.tokens;
     if (signal.aborted) throw abortError();
-    const pausedFinal = roomStatusPausedOrClosed(db, userId, roomId);
-    if (pausedFinal) return { ok: false, error: pausedFinal, costCents, tokens, modelCalls };
+    const blockedAfterReview = blockIfLimited(leader.id);
+    if (blockedAfterReview) return blockedAfterReview;
     if ((reviewRes as any).expandScope || (reviewRes as any).addAgents) suppressed.push("review_scope_expansion");
     const finalText = (reviewRes.text || reviewItems.map((r) => r.result).join("\n\n")).slice(0, 8000);
     appendRoomMessage(
@@ -376,6 +440,12 @@ export async function runRoomTurn(
     };
   } catch (err) {
     if ((err as any)?.name === "AbortError" || signal.aborted) {
+      const reason = signal.reason;
+      const reasonMessage = reason && typeof reason === "object" && typeof (reason as any).message === "string" ? (reason as any).message : "";
+      if (reasonMessage === "room_time_limit") {
+        Audit.record(db, { userId, event: "room.turn_blocked", target: roomId, meta: { reason: "time_limit_exceeded", costCents, tokens, modelCalls } }, now);
+        return { ok: false, error: "time_limit_exceeded", costCents, tokens, modelCalls };
+      }
       Audit.record(db, { userId, event: "room.turn_cancelled", target: roomId, meta: { costCents, tokens, modelCalls } }, now);
       return { ok: false, error: "cancelled", costCents, tokens, modelCalls };
     }
@@ -387,6 +457,7 @@ export async function runRoomTurn(
     Audit.record(db, { userId, event: "room.turn_failed", target: roomId, meta: { error: message.slice(0, 120) } }, now);
     return { ok: false, error: "room_turn_failed", costCents, tokens, modelCalls };
   } finally {
+    if (timeLimitTimer) clearTimeout(timeLimitTimer);
     finishRoomRun(roomId, controller);
   }
 }

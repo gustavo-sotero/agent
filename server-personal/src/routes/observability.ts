@@ -5,6 +5,7 @@ import { extractBearer } from "../auth/tokens";
 import { constantTimeEqual } from "../shared/ids";
 import { renderReport } from "../observability/report";
 import { collectStatus } from "../observability/status";
+import { insertChange } from "../sync/changes";
 
 export function registerObservabilityRoutes(router: Router): void {
   router.get("/metrics", (ctx) => {
@@ -35,8 +36,40 @@ export function registerObservabilityRoutes(router: Router): void {
   });
 
   router.get("/v1/status", (ctx) => {
-    authenticate(ctx);
-    const status = collectStatus(ctx.db, ctx.config, new Date());
+    const auth = authenticate(ctx);
+    const now = new Date();
+    const status = collectStatus(ctx.db, ctx.config, now);
+    try {
+      const key = `server_health_sync:${auth.userId}`;
+      const row = ctx.db.query("SELECT updated_at FROM kv_state WHERE key = ?").get(key) as { updated_at: string } | null;
+      const last = row ? Date.parse(row.updated_at) : 0;
+      if (!Number.isFinite(last) || now.getTime() - last >= 60_000) {
+        insertChange(
+          ctx.db,
+          auth.userId,
+          {
+            entity: "server_health",
+            id: "status",
+            deleted: false,
+            stamp: now.toISOString(),
+            payload: {
+              status: status.status,
+              version: status.version,
+              queue: status.queue,
+              health: { db: status.health.db, migrations: status.health.migrations, features: status.health.features },
+            },
+          },
+          now,
+        );
+        ctx.db
+          .query(
+            "INSERT INTO kv_state (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+          )
+          .run(key, JSON.stringify({ at: now.toISOString() }), now.toISOString());
+      }
+    } catch {
+      // Status must stay available even if the sync summary cannot be written.
+    }
     return jsonResponse(status, status.status === "ok" ? 200 : 503);
   });
 }

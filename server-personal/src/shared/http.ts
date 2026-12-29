@@ -63,19 +63,66 @@ export function errorResponse(status: number, code: string, message: string, hea
   return jsonResponse({ error: { code, message } }, status, headers);
 }
 
-export async function readJson<T = any>(req: Request, maxBytes = BODY_LIMIT): Promise<T> {
+/**
+ * Reads a request body with a hard streaming cap. Checking only content-length is insufficient:
+ * chunked/HTTP2 bodies can omit it and would otherwise allocate unbounded memory before rejection.
+ */
+export async function readRawBodyBytes(req: Request, maxBytes = BODY_LIMIT): Promise<Uint8Array> {
   const declared = req.headers.get("content-length");
   if (declared && Number(declared) > maxBytes) {
     throw new HttpError(413, "payload_too_large", `Request body exceeds ${maxBytes} bytes`);
   }
-  const buf = await req.arrayBuffer();
-  if (buf.byteLength > maxBytes) {
-    throw new HttpError(413, "payload_too_large", `Request body exceeds ${maxBytes} bytes`);
+  if (!req.body) return new Uint8Array(0);
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try {
+          await reader.cancel();
+        } catch {
+          // stream may already be closed
+        }
+        throw new HttpError(413, "payload_too_large", `Request body exceeds ${maxBytes} bytes`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // releaseLock is best effort after cancel/close
+    }
   }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+export async function readRawBody(req: Request, maxBytes = BODY_LIMIT): Promise<string> {
+  const buf = await readRawBodyBytes(req, maxBytes);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
+  } catch {
+    throw new HttpError(400, "invalid_json", "Request body must be UTF-8");
+  }
+}
+
+export async function readJson<T = any>(req: Request, maxBytes = BODY_LIMIT): Promise<T> {
+  const buf = await readRawBodyBytes(req, maxBytes);
   if (buf.byteLength === 0) return {} as T;
   let text: string;
   try {
-    text = new TextDecoder().decode(buf);
+    text = new TextDecoder("utf-8", { fatal: true }).decode(buf);
   } catch {
     throw new HttpError(400, "invalid_json", "Request body must be UTF-8 JSON");
   }

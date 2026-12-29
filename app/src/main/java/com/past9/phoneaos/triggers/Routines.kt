@@ -194,9 +194,45 @@ fun parseWeekly(spec: String): Triple<Set<Int>, Int, Int>? = runCatching {
         }
     }
 
-    fun runNow(context: Context, id: Long, context_: String = "") {
+    /**
+     * The explicit manual flag is separate from the event context: a manual run may still carry a note explaining
+     * why (automation source), and is still manual (loud, bypasses predicate/loop guard).
+     */
+    fun isManualRun(data: androidx.work.Data): Boolean = data.getBoolean("manual", false)
+
+    /** Structural origin tokens (not free-form wording) plus the legacy wording fallback. */
+    fun triggerIsSelfCaused(origin: String, context: String): Boolean =
+        origin in com.past9.phoneaos.agent.LoopGuard.SELF_ORIGINS || Regex("(?i)\\b(self|routine)\\b").containsMatchIn(context)
+
+    fun runNow(context: Context, id: Long, context_: String = "", origin: String = "", chain: String = "") {
+        val automatic = context_.isNotBlank()
+        val selfCaused = automatic && triggerIsSelfCaused(origin, context_)
         WorkManager.getInstance(context).enqueueUniqueWork("$id-now-${System.currentTimeMillis() / 60_000}", ExistingWorkPolicy.KEEP,
-            OneTimeWorkRequestBuilder<RoutineWorker>().setInputData(workDataOf("id" to id, "manual" to true, "context" to context_)).build())
+            OneTimeWorkRequestBuilder<RoutineWorker>().setInputData(
+                workDataOf("id" to id, "manual" to !automatic, "context" to context_, "selfCaused" to selfCaused,
+                    "origin" to origin, "chain" to chain),
+            ).build())
+    }
+
+    /** Pre-check predicate (automatic runs only): wakeAgent:false skips; invalid/failing predicates fail open with warning. */
+    sealed interface PredicateCheck {
+        data class Skip(val line: String) : PredicateCheck
+        data class FailedOpen(val warning: String) : PredicateCheck
+        data object Wake : PredicateCheck
+    }
+
+    suspend fun evaluatePredicate(t: TriggerRow, manual: Boolean, evaluate: suspend (String) -> Watchers.Outcome): PredicateCheck {
+        if (manual || t.predicate.isBlank()) return PredicateCheck.Wake
+        val invalid = com.past9.phoneaos.agent.RoutinePredicate.validateScript(t.predicate)
+        if (invalid != null) return PredicateCheck.FailedOpen("Predicate refused (failed open): $invalid")
+        val pre = evaluate(t.predicate)
+        return when (val d = com.past9.phoneaos.agent.RoutinePredicate.decide(pre.ok, pre.json?.toString(), pre.raw.take(200))) {
+            is com.past9.phoneaos.agent.RoutinePredicate.Decision.Skip ->
+                PredicateCheck.Skip("Skipped by predicate" + (if (d.reason.isNotBlank()) ": ${d.reason}" else "."))
+            is com.past9.phoneaos.agent.RoutinePredicate.Decision.WakeOnError ->
+                PredicateCheck.FailedOpen("Predicate failed open: ${d.why}")
+            else -> PredicateCheck.Wake
+        }
     }
 
     /** The application context, set once by the App graph, so an outside caller can fire without holding one. */
@@ -222,7 +258,8 @@ fun parseWeekly(spec: String): Triple<Set<Int>, Int, Int>? = runCatching {
         val runId = com.past9.phoneaos.automation.AutomationRuns.start("run")
         WorkManager.getInstance(ctx).enqueue(
             OneTimeWorkRequestBuilder<RoutineWorker>()
-                .setInputData(workDataOf("id" to routine.id, "manual" to true, "context" to source.trim(), "run" to runId))
+                .setInputData(workDataOf("id" to routine.id, "manual" to true, "context" to source.trim(), "run" to runId,
+                    "origin" to "automation", "chain" to com.past9.phoneaos.agent.LoopGuard.currentChain()))
                 .build())
         return runId
     }
@@ -263,7 +300,7 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val id = inputData.getLong("id", -1)
         val t = g.db.triggers().get(id) ?: return Result.success()
         if (t.kind == Wakes.KIND && !inputData.getBoolean("manual", false)) return Result.success() // fired by Wakes, never here
-        val manual = inputData.getBoolean("manual", false) && inputData.getString("context").isNullOrEmpty()
+        val manual = Routines.isManualRun(inputData)
         if (!t.enabled && !inputData.getBoolean("manual", false)) return Result.success()
         // Kill switch and routine pause are checked before any predicate, flow, script or model call.
         val policy = com.past9.phoneaos.policy.PolicyStore(g.settings)
@@ -299,12 +336,6 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             payload = out
             g.db.triggers().get(id)?.let { g.db.triggers().upsert(it.copy(lastRunAt = System.currentTimeMillis(), lastResult = out.take(300))) }
             com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, out, if (ok.isSuccess) "ok" else "failed", g.app)
-            return Result.success()
-        }
-        if (t.kind == Watchers.KIND) {
-            val out = runCatching { Watchers.tick(applicationContext, t) }.getOrElse { applicationContext.getString(com.past9.phoneaos.R.string.svc_routine_check_failed, it.message) }
-            payload = out
-            g.db.triggers().get(id)?.let { g.db.triggers().upsert(it.copy(lastRunAt = System.currentTimeMillis(), lastResult = out.take(300))) }
             return Result.success()
         }
         if (t.kind == Overnight.KIND) {
@@ -364,42 +395,48 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             prompt = flowPrefix + t.prompt
         }
 
-        // Pre-check predicate (automatic runs only): wakeAgent:false skips the model silently; errors fail open.
-        if (!manual && t.predicate.isNotBlank()) {
-            val invalid = com.past9.phoneaos.agent.RoutinePredicate.validateScript(t.predicate)
-            if (invalid != null) {
-                com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, "Predicate refused (failed open): $invalid", "failed", g.app)
-            } else {
-                val pre = Watchers.execute(applicationContext, t.predicate, "{}", timeoutSeconds = com.past9.phoneaos.agent.RoutinePredicate.TIMEOUT_SECONDS)
-                when (val d = com.past9.phoneaos.agent.RoutinePredicate.decide(pre.ok, pre.json?.toString(), pre.raw.take(200))) {
-                    is com.past9.phoneaos.agent.RoutinePredicate.Decision.Skip -> {
-                        val line = "Skipped by predicate" + (if (d.reason.isNotBlank()) ": ${d.reason}" else ".")
-                        g.db.triggers().get(id)?.let { g.db.triggers().upsert(it.copy(lastRunAt = System.currentTimeMillis(), lastResult = line, cursor = cursor)) }
-                        com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, line, "skipped", g.app)
-                        if (timedRun) RunLedger.done(store, id, slot)
-                        if ((t.kind == "daily" || t.kind == "weekly") && !manual) g.db.triggers().get(id)?.let { Routines.schedule(applicationContext, it) }
-                        payload = line
-                        return Result.success()
-                    }
-                    is com.past9.phoneaos.agent.RoutinePredicate.Decision.WakeOnError ->
-                        com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, "Predicate failed open: ${d.why}", "info", g.app)
-                    else -> Unit
-                }
+        // Pre-check predicate (automatic runs only, watchers included): wakeAgent:false skips silently; errors fail
+        // open and the warning travels with the prompt/lastResult, not only the AgentLog.
+        var predicateWarning = ""
+        when (val check = Routines.evaluatePredicate(t, manual) { script ->
+            Watchers.execute(applicationContext, script, "{}", timeoutSeconds = com.past9.phoneaos.agent.RoutinePredicate.TIMEOUT_SECONDS)
+        }) {
+            is Routines.PredicateCheck.Skip -> {
+                val line = check.line
+                g.db.triggers().get(id)?.let { g.db.triggers().upsert(it.copy(lastRunAt = System.currentTimeMillis(), lastResult = line, cursor = cursor)) }
+                com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, line, "skipped", g.app)
+                if (timedRun) RunLedger.done(store, id, slot)
+                if ((t.kind == "daily" || t.kind == "weekly") && !manual) g.db.triggers().get(id)?.let { Routines.schedule(applicationContext, it) }
+                payload = line
+                return Result.success()
             }
+            is Routines.PredicateCheck.FailedOpen -> {
+                predicateWarning = check.warning + "\n"
+                com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, check.warning, "info", g.app)
+            }
+            Routines.PredicateCheck.Wake -> Unit
         }
+        if (predicateWarning.isNotEmpty()) {
+            flowPrefix = predicateWarning + flowPrefix
+            prompt = predicateWarning + prompt
+        }
+
         // Loop guard: a self-caused run within 1 hour, or more than 3 automatic runs in 10 minutes
         // of this routine, is a loop; skip, record it and keep the routine scheduled.
+        var runChain = ""
         if (!manual) {
             val guardPrefs = applicationContext.getSharedPreferences("routine_loop_guard_$id", Context.MODE_PRIVATE)
             val now = System.currentTimeMillis()
             val runs = guardPrefs.getString("runs", "").orEmpty().split(",").mapNotNull { raw ->
                 val parts = raw.trim().split(":")
                 val at = parts.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
-                com.past9.phoneaos.agent.LoopGuard.Run(at, parts.getOrNull(1) == "1")
+                com.past9.phoneaos.agent.LoopGuard.Run(at, parts.getOrNull(1) == "1", parts.getOrNull(2).orEmpty())
             }
+            val origin = inputData.getString("origin").orEmpty()
+            val inputChain = inputData.getString("chain").orEmpty()
             val selfCaused = inputData.getBoolean("selfCaused", false) ||
-                inputData.getString("context").orEmpty().contains("self", ignoreCase = true)
-            if (com.past9.phoneaos.agent.LoopGuard.shouldSuppress(runs, now, selfCaused)) {
+                Routines.triggerIsSelfCaused(origin, inputData.getString("context").orEmpty())
+            if (com.past9.phoneaos.agent.LoopGuard.shouldSuppress(runs, now, selfCaused, inputChain)) {
                 val line = "Suppressed by loop guard (self-caused or more than 3 runs in 10 minutes)."
                 g.db.triggers().get(id)?.let { g.db.triggers().upsert(it.copy(lastRunAt = now, lastResult = line)) }
                 com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, line, "skipped", g.app)
@@ -408,9 +445,25 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 payload = line
                 return Result.success()
             }
-            val encoded = (runs + com.past9.phoneaos.agent.LoopGuard.Run(now, selfCaused))
-                .joinToString(",") { "${it.at}:${if (it.selfCaused) 1 else 0}" }
+            // This run's own chain token is exposed while it works, so an event it causes carries the token and its
+            // first follow-up is recognized and suppressed. It is stored on the run record for the 1-hour window.
+            runChain = "r$id-$now"
+            val nextRuns = (runs + com.past9.phoneaos.agent.LoopGuard.Run(now, selfCaused, runChain))
+                .filter { now - it.at <= 24L * 60 * 60 * 1000 }
+                .takeLast(64)
+            val encoded = nextRuns
+                .joinToString(",") { "${it.at}:${if (it.selfCaused) 1 else 0}:${it.chain}" }
             guardPrefs.edit().putString("runs", encoded).apply()
+        }
+
+        if (t.kind == Watchers.KIND) {
+            val out = runCatching {
+                com.past9.phoneaos.agent.LoopGuard.withOptionalChain(runChain) { Watchers.tick(applicationContext, t) }
+            }.getOrElse { applicationContext.getString(com.past9.phoneaos.R.string.svc_routine_check_failed, it.message) }
+            val line = predicateWarning + out
+            payload = line
+            g.db.triggers().get(id)?.let { g.db.triggers().upsert(it.copy(lastRunAt = System.currentTimeMillis(), lastResult = line.take(500))) }
+            return Result.success()
         }
 
         // Manual runs are always loud; only automatic runs may end quietly on the exact marker.
@@ -422,7 +475,7 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         if (flow is RoutineFlow.Parsed.Ok) {
             var failureNotified = false
             var intermediateSilent: String? = null
-            val run = RoutineFlow.execute(
+            val run = com.past9.phoneaos.agent.LoopGuard.withOptionalChain(runChain) { RoutineFlow.execute(
                 rawFlow = t.flowJson,
                 lookup = { rid -> g.db.triggers().get(rid)?.prompt },
                 runStep = { index, stepPrompt ->
@@ -452,7 +505,7 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                         com.past9.phoneaos.system.AgentLog.record(g.db, "routine", id, "${t.name} · step ${index + 1}/${flow.steps.size}", text.take(300), if (res.failure != null) "failed" else "ok", g.app)
                     }
                 },
-            )
+            ) }
             payload = run.output
             intermediateSilent?.let { quiet ->
                 g.db.chat().insert(com.past9.phoneaos.data.ChatItem(kind = "agent", text = quiet,
@@ -479,7 +532,11 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             return Result.success()
         }
 
-        val out = runCatching { g.runtime.runBackground(t.name, prompt, silentIf = silentIf, routine = t) }.getOrElse { e ->
+        val out = runCatching {
+            com.past9.phoneaos.agent.LoopGuard.withOptionalChain(runChain) {
+                g.runtime.runBackground(t.name, prompt, silentIf = silentIf, routine = t)
+            }
+        }.getOrElse { e ->
             // The run itself threw: leave a failed line in the feed, then let WorkManager see the failure as before.
             com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, e.message ?: e::class.java.simpleName, "failed", g.app)
             throw e

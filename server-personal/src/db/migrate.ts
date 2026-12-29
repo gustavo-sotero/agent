@@ -61,8 +61,46 @@ export function runMigrations(db: Database, opts: MigrateOptions = {}): MigrateR
       lockFd = openSync(lockPath, "wx");
       writeSync(lockFd, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
     } catch (err: any) {
-      if (err?.code === "EEXIST") throw new Error(`Migration lock is held: ${lockPath}`);
-      throw err;
+      if (err?.code === "EEXIST") {
+        // A crashed process must not wedge startup forever: break the lock only when the
+        // recorded pid is no longer alive or the lock is older than the stale window.
+        let stale = false;
+        try {
+          const raw = readFileSync(lockPath, "utf8");
+          const info = JSON.parse(raw) as { pid?: number; at?: string };
+          const ageMs = info.at ? Date.now() - Date.parse(info.at) : Number.POSITIVE_INFINITY;
+          let alive = false;
+          if (Number.isInteger(info.pid) && info.pid && info.pid > 0) {
+            try {
+              process.kill(info.pid, 0);
+              alive = true;
+            } catch {
+              alive = false;
+            }
+          }
+          if (!alive || !Number.isFinite(ageMs) || ageMs > 10 * 60 * 1000) stale = true;
+        } catch {
+          stale = false;
+        }
+        if (stale) {
+          try {
+            unlinkSync(lockPath);
+          } catch {
+            // ignore
+          }
+          try {
+            lockFd = openSync(lockPath, "wx");
+            writeSync(lockFd, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+          } catch (retryErr: any) {
+            if (retryErr?.code === "EEXIST") throw new Error(`Migration lock is held: ${lockPath}`);
+            throw retryErr;
+          }
+        } else {
+          throw new Error(`Migration lock is held: ${lockPath}`);
+        }
+      } else {
+        throw err;
+      }
     }
   }
 

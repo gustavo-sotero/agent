@@ -149,11 +149,17 @@ export function createMailDraft(
     const key = stripBrackets(String(inReplyToRaw));
     parent = getMessageRowByMessageId(db, userId, key);
     if (!parent) throw new HttpError(404, "mail_message_not_found", "Parent message not found");
-  } else if (replyAll) {
+  } else if (replyAll || threadIdInput) {
     if (threadIdInput) {
       parent = db.query("SELECT * FROM mail_messages WHERE user_id = ? AND thread_id = ? ORDER BY COALESCE(sent_at, created_at) DESC, id DESC LIMIT 1").get(userId, threadIdInput);
     }
-    if (!parent) throw new HttpError(422, "validation_error", "reply-all requires inReplyTo or a thread with messages");
+    if (!parent) {
+      throw new HttpError(
+        422,
+        "validation_error",
+        replyAll ? "reply-all requires inReplyTo or a thread with messages" : "reply requires a thread with messages",
+      );
+    }
   }
   const bodyRaw = input.body ?? input.text ?? input.bodyText ?? "";
   if (typeof bodyRaw !== "string") throw new HttpError(422, "validation_error", "body must be a string");
@@ -168,8 +174,24 @@ export function createMailDraft(
     const extraCc = normalizeRecipients(input.cc, "cc");
     for (const addr of extraCc) if (!cc.includes(addr) && !to.includes(addr)) cc.push(addr);
   } else {
-    to = normalizeRecipients(input.to, "to");
+    const explicitTo = normalizeRecipients(input.to, "to");
     cc = normalizeRecipients(input.cc, "cc");
+    if (explicitTo.length > 0 || !parent) {
+      to = explicitTo;
+    } else {
+      // A normal reply addressed only by threadId replies to the parent's sender (or, for an
+      // outbound parent, its first external recipient), never to the user's own address.
+      const self = selfAddress ? normalizeAddress(selfAddress) : "";
+      const parentFrom = normalizeAddress(parent.from_addr ?? "");
+      if (parent.direction === "outbound" && parentFrom === self) {
+        to = parseJsonArray(parent.to_json)
+          .map(normalizeAddress)
+          .filter((addr): addr is string => Boolean(addr) && addr !== self);
+        to = to.slice(0, 1);
+      } else {
+        to = parentFrom && parentFrom !== self ? [parentFrom] : [];
+      }
+    }
   }
   for (const addr of [...to, ...cc, ...bcc]) {
     // normalize already validated; dedupe bcc against to/cc

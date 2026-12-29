@@ -672,4 +672,7 @@
     <string name="places_action_help_remind">আপনি পৌঁছান বা চলে গেলে শুধুমাত্র একটি বিজ্ঞপ্তি পাঠায়। এটি একটি টাস্ক বা জেগে আপ তৈরি করে না।</string>
     <string name="places_action_help_task">ঠিক তখনই, দিনে অন্তত একবার একটি টাস্ক তৈরি করে।</string>
     <string name="places_action_help_wake">সেই মুহূর্তে একটি জেগে ওঠার সময়সূচী।</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

@@ -1,3 +1,4 @@
+import { runWatcherScript } from "../src/monitors/watchers";
 import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -123,7 +124,7 @@ test("G2/G3 job grant end-to-end: consumed once at execution; wrong hash/expired
       userId: u.userId,
       tool: "jobs",
       action: "script",
-      scope: "job",
+      scope: "tool",
       actionData: payload,
       key: t.cfg.approvalHmacKey,
     });
@@ -221,7 +222,7 @@ test("G3 commands/webhooks/monitors/sentinels grant propagation and single-use c
       truncated: false,
       payload: whPayload,
     };
-    const whApr = createApproval(db, { userId: "u1", tool: "webhook", action: "dispatch", scope: "job", actionData: whAction, key: cfg.approvalHmacKey });
+    const whApr = createApproval(db, { userId: "u1", tool: "webhook", action: "dispatch", scope: "tool", actionData: whAction, key: cfg.approvalHmacKey });
     approve(db, whApr.approval.id);
     const whAllowed = await acceptWebhookDelivery(db, cfg, whRow, whPayload, { grantId: whApr.approval.id, enqueue: false });
     expect(whAllowed.decision).toBe("allow");
@@ -240,7 +241,7 @@ test("G3 commands/webhooks/monitors/sentinels grant propagation and single-use c
     const monAction = { monitorId: mon.id, name: "M", kind: "script", message: "fixed", untrusted: true };
     const monApr = createApproval(db, { userId: "u1", tool: "monitor", action: "fire", scope: "routine", actionData: monAction, key: cfg.approvalHmacKey });
     approve(db, monApr.approval.id);
-    const monScheduler = new MonitorScheduler({ db, config: cfg, grantId: monApr.approval.id, now: () => new Date("2026-12-16T10:01:00Z") });
+    const monScheduler = new MonitorScheduler({ db, config: cfg, grantId: monApr.approval.id, now: () => new Date("2026-12-16T10:01:00Z"), scriptRunner: runWatcherScript });
     const run1 = await monScheduler.runMonitor(getMonitorRow(db, mon.id)!, new Date("2026-12-16T10:01:00Z"));
     expect(run1.decision).toBe("allow");
     db.query("UPDATE monitors SET next_run_at = ? WHERE id = ?").run("2026-12-16T09:00:00.000Z", mon.id);

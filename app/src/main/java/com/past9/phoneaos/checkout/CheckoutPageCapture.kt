@@ -1,6 +1,7 @@
 package com.past9.phoneaos.checkout
 
 import android.content.Context
+import com.past9.phoneaos.App
 import com.past9.phoneaos.browser.BrowserService
 import org.json.JSONArray
 import org.json.JSONObject
@@ -10,9 +11,15 @@ import java.util.Locale
 /** Captures the checkout quote from the live browser page, outside the model. */
 interface CheckoutPageBridge {
     suspend fun capture(): CheckoutFlow.Quote?
+
+    /**
+     * Non-secret preparation through the browser backend: optional checkout navigation and filling saved
+     * name/email/phone/address fields. Never fills secret/payment fields and never clicks a submit/pay button.
+     */
+    suspend fun prepare(contact: CheckoutContact): CheckoutFillResult = CheckoutFillResult()
 }
 
-/** Production bridge over the agent's own WebView: reads the current page only, never tool arguments. */
+/** Production bridge over the agent's own WebView (or active remote backend): reads the page only, never tool arguments. */
 class BrowserCheckoutPageBridge(private val context: Context, private val owner: String = "main") : CheckoutPageBridge {
     override suspend fun capture(): CheckoutFlow.Quote? = runCatching {
         val engine = BrowserService.await(context, owner)
@@ -20,6 +27,99 @@ class BrowserCheckoutPageBridge(private val context: Context, private val owner:
         val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return@runCatching null
         CheckoutPageQuotes.parseCaptured(obj).quote
     }.getOrNull()
+
+    private fun remote(): com.past9.phoneaos.server.RemoteBrowserBackend? = runCatching {
+        val link = com.past9.phoneaos.server.ServerLink(App.graph(context).settings)
+        if (!link.configured || !link.flag("remote_browser")) null
+        else com.past9.phoneaos.server.RemoteBrowserBackend.active(link)
+    }.getOrNull()
+
+    override suspend fun prepare(contact: CheckoutContact): CheckoutFillResult {
+        val c = contact.sanitized()
+        val remote = remote()
+        var navigated = false
+        if (c.checkoutUrl.isNotEmpty()) {
+            val navOk = if (remote != null) {
+                val res = runCatching {
+                    remote.script(JSONObject().put("steps", JSONArray().put(JSONObject().put("op", "navigate").put("url", c.checkoutUrl))))
+                }.getOrNull()
+                runCatching { JSONObject(res.orEmpty()) }.getOrNull()?.optBoolean("ok", false) == true
+            } else {
+                runCatching { BrowserService.await(context, owner).goto(c.checkoutUrl) }.isSuccess
+            }
+            if (!navOk) return CheckoutFillResult(error = "checkout_navigation_failed")
+            navigated = true
+        }
+        val selectors = listOf(
+            Triple("name", c.name, "input[autocomplete=\"name\"], input[name=\"name\"]"),
+            Triple("email", c.email, "input[autocomplete=\"email\"], input[type=\"email\"], input[name*=\"email\" i]"),
+            Triple("phone", c.phone, "input[autocomplete=\"tel\"], input[type=\"tel\"], input[name*=\"phone\" i]"),
+            Triple("address", c.address, "input[autocomplete=\"street-address\"], input[name*=\"address\" i]"),
+        ).filter { it.second.isNotBlank() }
+        if (selectors.isEmpty()) return CheckoutFillResult(navigated = navigated)
+        if (remote != null) {
+            val fields = JSONArray()
+            val bySelector = HashMap<String, String>()
+            for ((name, value, selector) in selectors) {
+                val reason = com.past9.phoneaos.browser.BrowserFill.forbiddenReason(null, null, selector, null, null, null)
+                if (reason != null) continue
+                fields.put(JSONObject().put("ref", selector).put("value", value))
+                bySelector[selector] = name
+            }
+            if (fields.length() == 0) return CheckoutFillResult(navigated = navigated)
+            val raw = remote.fill(JSONObject().put("fields", fields))
+            val res = runCatching { JSONObject(raw) }.getOrNull()
+                ?: return CheckoutFillResult(navigated = navigated, error = "checkout_fill_failed")
+            if (!res.optBoolean("ok", true)) return CheckoutFillResult(navigated = navigated, error = "checkout_fill_failed")
+            fun names(key: String): List<String> {
+                val arr = res.optJSONArray(key) ?: return emptyList()
+                return (0 until arr.length()).mapNotNull { i ->
+                    val v = arr.opt(i)
+                    val ref = when (v) { is JSONObject -> v.optString("ref"); is String -> v; else -> "" }
+                    bySelector[ref] ?: ref.takeIf { it.isNotBlank() }
+                }
+            }
+            return CheckoutFillResult(names("filled"), names("uncertain"), names("refused"), navigated)
+        }
+        val engine = runCatching { BrowserService.await(context, owner) }.getOrNull()
+            ?: return CheckoutFillResult(navigated = navigated, error = "checkout_browser_unavailable")
+        val payload = JSONArray()
+        for ((name, value, selector) in selectors) payload.put(JSONObject().put("name", name).put("selector", selector).put("value", value))
+        val raw = runCatching { engine.js(fillScript(payload)) }.getOrNull()
+            ?: return CheckoutFillResult(navigated = navigated, error = "checkout_fill_failed")
+        val res = runCatching { JSONObject(raw) }.getOrNull()
+            ?: return CheckoutFillResult(navigated = navigated, error = "checkout_fill_failed")
+        fun names(key: String): List<String> { val a = res.optJSONArray(key) ?: return emptyList(); return (0 until a.length()).map { a.optString(it) } }
+        return CheckoutFillResult(names("filled"), names("uncertain"), names("refused"), navigated)
+    }
+
+    private fun fillScript(fields: JSONArray): String = """(()=>{
+      const fields=$fields;
+      ${com.past9.phoneaos.browser.BrowserEngine.FORBIDDEN_JS}
+      const visible=(e)=>{
+        if(e.hidden||e.getAttribute('aria-hidden')==='true'||e.inert) return false;
+        try{ const s=getComputedStyle(e); if(s.display==='none'||s.visibility==='hidden'||s.visibility==='collapse'||Number(s.opacity)===0) return false; }catch(_){}
+        return true;
+      };
+      const filled=[],uncertain=[],refused=[];
+      for(const f of fields){
+        const e=document.querySelector(f.selector);
+        if(!e){ uncertain.push(f.name); continue; }
+        const bad=forbidden(e); if(bad){ refused.push(f.name); continue; }
+        if(!visible(e)){ refused.push(f.name); continue; }
+        const tag=e.tagName.toLowerCase();
+        const editable=tag==='textarea'||e.isContentEditable||(tag==='input'&&!['hidden','file','checkbox','radio','submit','button','reset','image'].includes((e.getAttribute('type')||'text').toLowerCase()));
+        if(!editable||e.disabled||e.readOnly){ uncertain.push(f.name); continue; }
+        e.scrollIntoView({block:'center'}); e.focus&&e.focus();
+        try{
+          if(e.isContentEditable){ e.textContent=f.value; }
+          else { const proto=tag==='textarea'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype; const setter=Object.getOwnPropertyDescriptor(proto,'value'); setter.set.call(e,f.value); }
+          e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));
+          if(String(e.value!==undefined?e.value:e.textContent)!==String(f.value)) uncertain.push(f.name); else filled.push(f.name);
+        }catch(err){ uncertain.push(f.name); }
+      }
+      return {filled,uncertain,refused};
+    })()"""
 
     companion object {
         /** Reads quote-relevant page metadata/text only; bounded fields, no form values and no page scripts. */

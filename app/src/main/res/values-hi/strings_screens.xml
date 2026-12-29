@@ -672,4 +672,7 @@
     <string name="places_action_help_remind">आपके आने या जाने पर केवल एक सूचना भेजता है। यह कोई कार्य या वेक-अप नहीं बनाता है।</string>
     <string name="places_action_help_task">दिन में अधिकतम एक बार, उसी समय देय कार्य बनाता है।</string>
     <string name="places_action_help_wake">उस क्षण जागने का समय निर्धारित करता है।</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

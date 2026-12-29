@@ -507,10 +507,12 @@ internal fun PageEditor(
     var body by rememberSaveable(m.id) { mutableStateOf(m.body) }
     var tags by rememberSaveable(m.id) { mutableStateOf(m.topics) }
     var kind by rememberSaveable(m.id) { mutableStateOf(m.kind) }
+    var userControlled by rememberSaveable(m.id) { mutableStateOf(m.userControlled) }
     var collisions by remember { mutableStateOf<List<MemoryRow>?>(null) }
     var failure by remember { mutableStateOf<MemoryFailure?>(null) }
     var saving by remember { mutableStateOf(false) }
-    val draft = { m.copy(title = title.trim(), body = body.trim(), topics = tags.split(",").map { it.trim() }.filter { it.isNotEmpty() && !it.equals(com.past9.phoneaos.data.MemoryTransfer.UNSORTED, true) }.joinToString(","), kind = kind, updatedAt = System.currentTimeMillis()) }
+    // Revision and updatedAt are assigned by MemoryMutations.save, the single write choke point.
+    val draft = { m.copy(title = title.trim(), body = body.trim(), topics = tags.split(",").map { it.trim() }.filter { it.isNotEmpty() && !it.equals(com.past9.phoneaos.data.MemoryTransfer.UNSORTED, true) }.joinToString(","), kind = kind, userControlled = userControlled) }
     fun save(allowDuplicate: Boolean) {
         if (saving) return
         saving = true; failure = null
@@ -536,6 +538,14 @@ internal fun PageEditor(
         com.past9.phoneaos.ui.SheetField(body, { body = it }, stringResource(R.string.memory_body), stringResource(R.string.memory_body_hint), minLines = 6)
         Spacer(Modifier.height(16.dp))
         com.past9.phoneaos.ui.SheetField(tags, { tags = it }, stringResource(R.string.memory_tags), stringResource(R.string.memory_tags_hint), singleLine = true)
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth().testTag("memory-user-controlled-row"), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.memory_user_controlled), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.memory_user_controlled_sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = userControlled, onCheckedChange = { userControlled = it }, modifier = Modifier.testTag("memory-user-controlled"))
+        }
         failure?.let { f ->
             Spacer(Modifier.height(14.dp))
             Text(memoryFailureLine(f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)

@@ -671,4 +671,7 @@
     <string name="places_action_help_remind">Kawai aika sanarwa lokacin da kuka isa ko tashi. Ba ya haifar da aiki ko farkawa.</string>
     <string name="places_action_help_task">Yana ƙirƙira ɗawainiya daidai lokacin, aƙalla sau ɗaya a rana.</string>
     <string name="places_action_help_wake">Tsara jadawalin farkawa a lokacin.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

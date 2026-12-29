@@ -175,6 +175,29 @@ object TeachMe {
         }
     }.trim()
 
+    /**
+     * Builds the teach draft view of a saved learned-tool step list so production replay can revalidate
+     * expectations and report fragile selectors with the same rules as teach-me.
+     */
+    fun fromSavedSteps(steps: JSONArray, args: JSONObject = JSONObject()): TeachDraft {
+        val out = ArrayList<TeachStep>()
+        val expectations = ArrayList<String>()
+        for (i in 0 until steps.length()) {
+            val s = steps.optJSONObject(i) ?: continue
+            val kind = s.optString("do")
+            val sel = s.optJSONObject("sel")
+            val selWords = sel?.let { ScreenSkills.fill(it.optString("text").ifBlank { it.optString("desc").ifBlank { it.optString("inside") } }, args) }.orEmpty()
+            val text = ScreenSkills.fill(s.optString("text"), args)
+            out += TeachStep(kind = kind, name = selWords.ifBlank { sel?.optString("res").orEmpty() }.take(120),
+                text = if (kind == "type") "" else text.take(200), selector = sel)
+            if ((kind == "check" || (kind == "wait" && s.optJSONObject("extra")?.optBoolean("gone") != true)) && text.isNotBlank()) {
+                expectations += "text:${text.take(300)}"
+            }
+        }
+        if (expectations.isEmpty()) expectations += "screen:done"
+        return TeachDraft("Replay", "Replayed learned steps", "", out, expectations)
+    }
+
     /** Steps whose selector would be fragile on another day: no role/name/text or only position coordinates. */
     fun fragileSteps(draft: TeachDraft): List<Int> = draft.steps.mapIndexedNotNull { i, s ->
         if (s.kind == "click" && s.role.isBlank() && s.name.isBlank() && s.text.isBlank()) i
@@ -240,7 +263,8 @@ object TeachMe {
     /** Approval path: saves through the same SkillStore.save used by skill_save. */
     suspend fun approve(dao: MemoryDao, draft: TeachDraft): String {
         if (draft.name.isBlank() || draft.body.isBlank()) return "Not saved: empty taught skill."
-        SkillStore.save(dao, draft.name, draft.description, draft.body)
+        val saved = SkillStore.save(dao, draft.name, draft.description, draft.body)
+        if (saved.refused != null) return "Not saved: ${saved.refused}"
         return "Saved taught skill: ${draft.name}"
     }
 

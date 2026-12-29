@@ -15,6 +15,7 @@ import {
   redactAction,
 } from "./approvals";
 import { runAutoReview } from "./autoReview";
+import { isPaused } from "./killswitch";
 import type { ApprovalDecision, ApprovalView } from "./approvals";
 import type { PolicyCost, PolicyEvaluation } from "./schema";
 
@@ -155,7 +156,51 @@ function askResult(
 }
 
 /**
+ * Maps a gate action to kill-switch scopes. Global pause always matches; agent/routine/job
+ * scopes match targets carried by routes (browser session/agent, routine/monitor/sentinel/room)
+ * and explicit context ids used by jobs/commands.
+ */
+function pauseTargetsForGate(input: GateInput): { agentId?: string; routineId?: string; jobId?: string } {
+  const context = input.context ?? {};
+  const data =
+    input.actionData && typeof input.actionData === "object" && !Array.isArray(input.actionData)
+      ? (input.actionData as Record<string, unknown>)
+      : {};
+  const pick = (...values: unknown[]): string | undefined => {
+    for (const value of values) if (typeof value === "string" && value.trim()) return value.trim();
+    return undefined;
+  };
+  const browserSessionAction =
+    input.scope === "browser_session" ||
+    input.scope === "room_agent" ||
+    (input.tool === "browser" && (input.action === "session_job" || input.action === "takeover"));
+  const agentId = pick(
+    context.agentId,
+    context.agent,
+    data.agentId,
+    data.agent,
+    data.sessionId,
+    browserSessionAction ? input.target : undefined,
+  );
+  const routineTarget =
+    input.scope === "routine" ||
+    input.scope === "watch_topic" ||
+    input.tool === "routines" ||
+    input.tool === "monitor" ||
+    (input.tool === "room" && input.action === "turn");
+  const routineId = pick(
+    context.routineId,
+    data.routineId,
+    data.monitorId,
+    routineTarget ? input.target : undefined,
+  );
+  const jobId = pick(context.jobId, input.tool === "jobs" ? input.target : undefined, data.jobId);
+  return { agentId, routineId, jobId };
+}
+
+/**
  * Policy gate called before any external effect.
+ * - kill-switch pause (global/agent/routine/job) denies before any policy or approval;
  * - deny blocks and audits;
  * - ask creates a pending single-use approval and returns approval_required;
  * - allow may still require the separate fail-closed auto-review for external text output.
@@ -168,6 +213,13 @@ export async function gateEffect(
 ): Promise<GateResult> {
   const now = input.now ?? new Date();
   try {
+    const paused = isPaused(db, input.userId, pauseTargetsForGate(input));
+    if (paused.paused) {
+      return denyResult(db, input, null, "killswitch_paused", now, {
+        pauseScope: paused.scope ?? null,
+        pauseTarget: paused.targetId ?? null,
+      });
+    }
     const loaded = loadPolicy(db, input.userId);
     if (!loaded.valid) {
       const evaluation: PolicyEvaluation = {

@@ -1,4 +1,6 @@
 import { promises as dnsPromises } from "node:dns";
+import * as http from "node:http";
+import * as https from "node:https";
 
 export class SsrfError extends Error {
   code: string;
@@ -233,14 +235,48 @@ function literalHost(host: string): boolean {
   return Boolean(parseIpv4(host)) || isIpv6(host);
 }
 
+function familyOf(address: string): 4 | 6 {
+  return address.includes(":") ? 6 : 4;
+}
+
+export interface ResolvedSafeTarget {
+  url: URL;
+  host: string;
+  addresses: { address: string; family: 4 | 6 }[];
+  pinned: { address: string; family: 4 | 6 };
+}
+
 /**
- * Full SSRF guard: literal checks plus DNS resolution (all answers must be public) to
- * prevent DNS-rebinding style hostnames resolving to private layers.
+ * Validates URL + resolves DNS exactly once and returns the validated addresses plus the
+ * address callers must pin the connection to. All resolved answers must be allowed; a single
+ * private answer rejects the host. Callers must never re-resolve through the OS afterwards
+ * (DNS rebinding TOCTOU).
  */
-export async function assertSafeHttpUrl(raw: string | URL, opts: SsrfOptions = {}): Promise<URL> {
+export async function resolveSafeHttpTarget(raw: string | URL, opts: SsrfOptions = {}): Promise<ResolvedSafeTarget> {
   const url = assertSafeHttpUrlSync(raw, opts);
   const host = normalizeHost(url.hostname);
-  if (literalHost(host) || isLocalHostname(host)) return url;
+  if (literalHost(host)) {
+    const address = host;
+    const pinned = { address, family: familyOf(address) };
+    return { url, host, addresses: [pinned], pinned };
+  }
+  if (isLocalHostname(host)) {
+    if (opts.lookup) {
+      let addrs: { address: string; family?: number }[];
+      try {
+        addrs = await opts.lookup(host);
+      } catch {
+        throw new SsrfError("dns_lookup_failed", `Could not resolve host ${host}`);
+      }
+      if (!addrs || addrs.length === 0) throw new SsrfError("dns_lookup_failed", `Host ${host} has no addresses`);
+      const validated = addrs.map((a) => ({ address: normalizeHost(a.address), family: familyOf(normalizeHost(a.address)) }));
+      for (const a of validated) assertSafeResolvedAddress(a.address, opts);
+      return { url, host, addresses: validated, pinned: validated[0] };
+    }
+    // Local hostnames are only allowed with allowLoopback and pin to loopback without DNS.
+    const pinned = { address: "127.0.0.1", family: 4 as const };
+    return { url, host, addresses: [pinned], pinned };
+  }
   let addrs: { address: string; family?: number }[];
   try {
     addrs = opts.lookup
@@ -250,19 +286,290 @@ export async function assertSafeHttpUrl(raw: string | URL, opts: SsrfOptions = {
     throw new SsrfError("dns_lookup_failed", `Could not resolve host ${host}`);
   }
   if (!addrs || addrs.length === 0) throw new SsrfError("dns_lookup_failed", `Host ${host} has no addresses`);
+  const validated: { address: string; family: 4 | 6 }[] = [];
   for (const addr of addrs) {
     const ip = normalizeHost(addr.address);
     if (parseIpv4(ip)) {
-      if (opts.allowLoopback && isLoopbackIpv4(ip)) continue;
+      if (opts.allowLoopback && isLoopbackIpv4(ip)) {
+        validated.push({ address: ip, family: 4 });
+        continue;
+      }
       if (isPrivateIpv4(ip)) throw new SsrfError("ssrf_blocked", `Host ${host} resolves to private IP ${ip}`);
+      validated.push({ address: ip, family: 4 });
     } else if (isIpv6(ip)) {
-      if (opts.allowLoopback && isLoopbackIpv6(ip)) continue;
+      if (opts.allowLoopback && isLoopbackIpv6(ip)) {
+        validated.push({ address: ip, family: 6 });
+        continue;
+      }
       if (isPrivateIpv6(ip)) throw new SsrfError("ssrf_blocked", `Host ${host} resolves to private IPv6 ${ip}`);
+      validated.push({ address: ip, family: 6 });
     } else {
       throw new SsrfError("ssrf_blocked", `Host ${host} resolved to invalid address`);
     }
   }
-  return url;
+  return { url, host, addresses: validated, pinned: validated[0] };
+}
+
+/**
+ * Full SSRF guard: literal checks plus DNS resolution (all answers must be public) to
+ * prevent DNS-rebinding style hostnames resolving to private layers.
+ */
+export async function assertSafeHttpUrl(raw: string | URL, opts: SsrfOptions = {}): Promise<URL> {
+  const resolved = await resolveSafeHttpTarget(raw, opts);
+  return resolved.url;
+}
+
+export interface PinnedFetchOptions extends SsrfOptions {
+  /** Abort the request after this many milliseconds (combined with init.signal). */
+  timeoutMs?: number;
+}
+
+function abortError(): Error {
+  const err = new Error("aborted");
+  err.name = "AbortError";
+  return err;
+}
+
+function normalizeBody(body: BodyInit | null | undefined): Buffer | undefined {
+  if (body === undefined || body === null) return undefined;
+  if (typeof body === "string") return Buffer.from(body, "utf8");
+  if (body instanceof URLSearchParams) return Buffer.from(body.toString(), "utf8");
+  if (body instanceof Uint8Array) return Buffer.from(body);
+  if (body instanceof ArrayBuffer) return Buffer.from(body);
+  if (ArrayBuffer.isView(body)) return Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+  throw new TypeError("ssrfFetch does not support streamed request bodies");
+}
+
+export function pinnedLookup(pinned: { address: string; family: 4 | 6 }) {
+  return function lookup(hostname: string, options: any, callback?: any): void {
+    let opts = options;
+    let cb = callback;
+    if (typeof opts === "function") {
+      cb = opts;
+      opts = {};
+    }
+    if (typeof cb !== "function") return;
+    if (opts && opts.all) {
+      // Node's autoSelectFamily / Bun 1.4.5 pass all=true and expect an array of addresses.
+      cb(null, [{ address: pinned.address, family: pinned.family }]);
+    } else {
+      cb(null, pinned.address, pinned.family);
+    }
+  };
+}
+
+/**
+ * SSRF-safe fetch: validates URL + DNS once, then connects only to the pinned validated IP
+ * using node:http/https with a custom lookup. It preserves the original Host header, TLS SNI
+ * and certificate validation, returns a real Response with a web ReadableStream, honors
+ * timeout/abort signals and never follows redirects (callers revalidate each Location).
+ */
+export async function ssrfFetch(
+  input: string | URL | Request,
+  init: RequestInit = {},
+  opts: PinnedFetchOptions = {},
+): Promise<Response> {
+  const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+  const target = await resolveSafeHttpTarget(rawUrl, opts);
+  const url = target.url;
+  const method = String(init.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+  const headers = new Headers(input instanceof Request ? input.headers : undefined);
+  if (init.headers) {
+    new Headers(init.headers).forEach((value, key) => headers.set(key, value));
+  }
+  headers.delete("host");
+  const bodyBuffer = normalizeBody(init.body);
+  const headerRecord: Record<string, string> = {};
+  headers.forEach((value, key) => {
+    headerRecord[key] = value;
+  });
+  headerRecord.host = url.host;
+  if (bodyBuffer) headerRecord["content-length"] = String(bodyBuffer.byteLength);
+
+  const isHttps = url.protocol === "https:";
+  let connectHost = stripBrackets(url.hostname);
+  if (target.host && !literalHost(target.host)) connectHost = target.host;
+  const port = url.port === "" ? (isHttps ? 443 : 80) : Number(url.port);
+  const path = `${url.pathname || "/"}${url.search}`;
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const externalSignal = init.signal ?? (input instanceof Request ? input.signal : undefined);
+  const onAbort = () => {
+    if (!controller.signal.aborted) controller.abort(externalSignal?.reason ?? abortError());
+  };
+  if (externalSignal) {
+    if (externalSignal.aborted) onAbort();
+    else externalSignal.addEventListener("abort", onAbort, { once: true });
+  }
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeoutMs = opts.timeoutMs ?? (init as any).timeoutMs;
+  if (typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0) {
+    timer = setTimeout(() => {
+      timedOut = true;
+      if (!controller.signal.aborted) controller.abort(abortError());
+    }, timeoutMs);
+  }
+  const cleanup = () => {
+    if (timer) clearTimeout(timer);
+    externalSignal?.removeEventListener("abort", onAbort);
+  };
+
+  return await new Promise<Response>((resolve, reject) => {
+    let settled = false;
+    let activeRes: http.IncomingMessage | null = null;
+    const finishReject = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+    const requestOptions: any = {
+      method,
+      hostname: connectHost,
+      host: connectHost,
+      port,
+      path,
+      headers: headerRecord,
+      setHost: false,
+      agent: false,
+      lookup: pinnedLookup(target.pinned),
+    };
+    if (isHttps) {
+      // Certificate validation stays enabled; check identity/SNI against the original host.
+      requestOptions.rejectUnauthorized = true;
+      if (!literalHost(target.host)) requestOptions.servername = target.host;
+    }
+    let req: http.ClientRequest;
+    const transport = isHttps ? https : http;
+    try {
+      req = transport.request(requestOptions, (res) => {
+        activeRes = res;
+        res.once("end", cleanup);
+        res.once("close", cleanup);
+        res.once("error", cleanup);
+        const status = res.statusCode ?? 200;
+        const responseHeaders = new Headers();
+        for (let i = 0; i < res.rawHeaders.length; i += 2) {
+          const name = res.rawHeaders[i];
+          const value = res.rawHeaders[i + 1];
+          if (name && value !== undefined) {
+            try {
+              responseHeaders.append(name, value);
+            } catch {
+              // skip invalid header names
+            }
+          }
+        }
+        let responseBody: ReadableStream<Uint8Array> | null = null;
+        if (method === "HEAD" || status === 204 || status === 205 || status === 304) {
+          res.resume();
+        } else {
+          responseBody = new ReadableStream<Uint8Array>({
+            start(streamController) {
+              res.on("data", (chunk: Buffer | Uint8Array) => {
+                try {
+                  streamController.enqueue(chunk instanceof Uint8Array ? new Uint8Array(chunk) : new Uint8Array(Buffer.from(chunk)));
+                } catch {
+                  // stream already closed/cancelled
+                }
+              });
+              res.on("end", () => {
+                try {
+                  streamController.close();
+                } catch {
+                  // ignore
+                }
+              });
+              res.on("error", (err: Error) => {
+                try {
+                  streamController.error(err);
+                } catch {
+                  // ignore
+                }
+              });
+              res.on("aborted", () => {
+                try {
+                  streamController.error(new Error("response_aborted"));
+                } catch {
+                  // ignore
+                }
+              });
+            },
+            cancel() {
+              res.destroy();
+            },
+          });
+        }
+        if (settled) {
+          res.destroy();
+          return;
+        }
+        settled = true;
+        try {
+          resolve(
+            new Response(responseBody, {
+              status,
+              statusText: res.statusMessage ?? "",
+              headers: responseHeaders,
+            }),
+          );
+        } catch (err) {
+          res.destroy();
+          reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      });
+    } catch (err) {
+      finishReject(err instanceof Error ? err : new Error(String(err)));
+      return;
+    }
+
+    const onControllerAbort = () => {
+      const err = abortError();
+      if (settled && activeRes) {
+        // Headers already returned: abort the response stream as well.
+        try {
+          activeRes.destroy(err);
+        } catch {
+          // ignore
+        }
+        try {
+          if (!req.destroyed) req.destroy(err);
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      try {
+        req.destroy(err);
+      } catch {
+        // ignore
+      }
+      finishReject(err);
+    };
+    if (controller.signal.aborted) {
+      onControllerAbort();
+      return;
+    }
+    controller.signal.addEventListener("abort", onControllerAbort, { once: true });
+    req.on("error", (err: Error) => {
+      if (timedOut && !settled) {
+        const timeoutErr = abortError();
+        finishReject(timeoutErr);
+        return;
+      }
+      finishReject(err);
+    });
+    if (bodyBuffer && method !== "GET" && method !== "HEAD") {
+      req.write(bodyBuffer);
+    }
+    req.end();
+  });
+}
+
+/** Convenience factory returning a fetch-compatible SSRF-pinned function. */
+export function createSsrfFetch(opts: PinnedFetchOptions = {}): typeof fetch {
+  return ((input: string | URL | Request, init?: RequestInit) => ssrfFetch(input, init, opts)) as typeof fetch;
 }
 
 /**

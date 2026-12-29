@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import type { Config } from "../shared/config";
 import { loadConfig } from "../shared/config";
 import { createLogger } from "../shared/log";
@@ -46,14 +47,27 @@ import { Dispatcher } from "../jobs/dispatcher";
 import { InternalClient } from "../jobs/internalClient";
 import { Scheduler } from "../scheduler/scheduler";
 import { runRetention, startRetentionLoop } from "../observability/retention";
-import { createBackup } from "../observability/backup";
-import { createStreamHub, authorizeStreamRequest, handleStreamMessage, type StreamConnection, type StreamHub } from "../browser/stream";
+import { createBackup, type BackupResult } from "../observability/backup";
+import {
+  createStreamHub,
+  authorizeStreamRequest,
+  handleStreamMessage,
+  closeSessionStreams,
+  type StreamConnection,
+  type StreamHub,
+} from "../browser/stream";
+import { onSessionClosed } from "../browser/sessions";
+import { BrowserStreamBridge, type BrowserStreamHostClient } from "../browser/bridge";
+import { HostControlClient } from "../host/controlClient";
+import { restoreTest } from "../observability/restore";
+import { createWakeNotifier, flushWakeNotifier, type WakeNotifier } from "../fcm/wake";
 
 export interface CapabilityDeps {
   fetchImpl?: typeof fetch;
   oauthFetchImpl?: typeof fetch;
   ocrEngine?: any;
   transcribeAdapter?: any;
+  hostClient?: Pick<InternalClient, "runJob" | "cancelJob"> & Record<string, any>;
   extractModel?: any;
   modelText?: any;
   embeddingEngine?: string;
@@ -72,6 +86,7 @@ export interface CapabilityDeps {
   sentinelWakeCostCents?: number;
   browserEngineFactory?: any;
   notify?: any;
+  roomModelProvider?: any;
 }
 
 /** Keeps capability tokens in public URLs (/a/<token>, /p/<token>, /v1/library/content/<token>) out of logs and metrics. */
@@ -124,8 +139,12 @@ export interface ServerOptions {
   metrics?: Metrics;
   notifier?: ChangeNotifier;
   dispatcher?: Dispatcher;
-  hostClient?: Pick<InternalClient, "runJob" | "cancelJob"> & Partial<Pick<InternalClient, "vaultFill">>;
+  hostClient?: Pick<InternalClient, "runJob" | "cancelJob"> &
+    Partial<
+      Pick<InternalClient, "vaultFill" | "browserStreamOpen" | "browserStreamPoll" | "browserStreamInput" | "browserStreamClose" | "runMonitor" | "browserSessionJob">
+    >;
   hostUrl?: string;
+  browserStreamPollIntervalMs?: number;
   deps?: CapabilityDeps;
 }
 
@@ -140,6 +159,9 @@ export interface AppServer {
   router: Router;
   notifier: ChangeNotifier;
   dispatcher: Dispatcher;
+  hostClient?: Partial<Pick<InternalClient, "runMonitor" | "browserSessionJob">>;
+  hostControl?: HostControlClient;
+  flushWakes: () => Promise<void>;
   fetch: (req: Request) => Promise<Response>;
   stop: () => Promise<void>;
 }
@@ -153,10 +175,54 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
   }
   const logger = opts.logger ?? createLogger({ canaries: config.redactValues, service: "agent-server" });
   const metrics = opts.metrics ?? defaultMetrics;
-  const notifier: ChangeNotifier = opts.notifier ?? new WaiterRegistry();
+  const baseNotifier: ChangeNotifier = opts.notifier ?? new WaiterRegistry();
+  const notifier: WakeNotifier = createWakeNotifier({ base: baseNotifier, db, config, metrics });
   const router = new Router();
   const hostUrl = opts.hostUrl ?? process.env.AGENT_HOST_URL ?? "http://agent-host:8081";
   const capabilityDeps: CapabilityDeps = opts.deps ?? {};
+  const internalHost = opts.hostClient ?? new InternalClient({ baseUrl: hostUrl, secret: config.hostInternalSecret });
+  const routeHostClient = (capabilityDeps.hostClient ?? internalHost) as any;
+  const dispatcherHostClient = opts.hostClient
+    ? opts.hostClient
+    : capabilityDeps.hostClient
+      ? capabilityDeps.hostClient
+      : {
+        runJob: (job: { id: string; kind: string; payload?: unknown }) => {
+          let userId: string | undefined;
+          try {
+            const row = db.query("SELECT user_id FROM jobs WHERE id = ?").get(job.id) as { user_id?: string } | null;
+            userId = row?.user_id;
+          } catch {
+            userId = undefined;
+          }
+          const payload =
+            job.payload && typeof job.payload === "object" && !Array.isArray(job.payload)
+              ? { ...(job.payload as Record<string, unknown>) }
+              : {};
+          if (userId) payload.__userId = userId;
+          return internalHost.runJob({ id: job.id, kind: job.kind, payload });
+        },
+        cancelJob: (jobId: string) => internalHost.cancelJob(jobId),
+        browserSessionJob: (input: any) => internalHost.browserSessionJob(input),
+      };
+  const injectedHostClient = opts.hostClient as any;
+  const hostControl: HostControlClient =
+    injectedHostClient &&
+    typeof injectedHostClient.pause === "function" &&
+    typeof injectedHostClient.resume === "function"
+      ? ({
+          pause: (input: any) => injectedHostClient.pause(input),
+          resume: (input: any) => injectedHostClient.resume(input),
+          sweepWorkspaces:
+            typeof injectedHostClient.sweepWorkspaces === "function"
+              ? (input: any) => injectedHostClient.sweepWorkspaces(input)
+              : async (input: any) => ({ ok: true, cutoff: "", removed: [], count: 0, dryRun: Boolean(input?.dryRun) }),
+        } as unknown as HostControlClient)
+      : new HostControlClient({
+          baseUrl: hostUrl,
+          secret: config.hostInternalSecret,
+          timeoutMs: 2_000,
+        });
   const dispatcher =
     opts.dispatcher ??
     new Dispatcher({
@@ -165,13 +231,16 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
       logger,
       metrics,
       notifier,
-      hostClient: opts.hostClient,
-      hostUrl: opts.hostClient ? undefined : hostUrl,
+      hostClient: dispatcherHostClient,
+      hostUrl: undefined,
       browserEngineFactory: capabilityDeps.browserEngineFactory,
       browserLookup: capabilityDeps.lookup,
       browserAllowLoopback: capabilityDeps.allowLoopback,
     });
   const streamHub: StreamHub = createStreamHub();
+  const unregisterSessionClosed = onSessionClosed((userId, sessionId, reason) => {
+    closeSessionStreams(streamHub, sessionId, 4401, `session_${reason}`, userId);
+  });
   const publicLimiters = new Map<string, RateLimiter>();
   const publicLimiterFor = (key: string, limit: number, windowMs: number): RateLimiter => {
     let limiter = publicLimiters.get(key);
@@ -183,10 +252,18 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
   };
   const vaultHostClient =
     opts.hostClient ?? new InternalClient({ baseUrl: hostUrl, secret: config.hostInternalSecret });
+  const browserStreamBridge = new BrowserStreamBridge({
+    hub: streamHub,
+    db,
+    config,
+    hostClient: (opts.hostClient ?? vaultHostClient) as Partial<BrowserStreamHostClient>,
+    metrics,
+    pollIntervalMs: opts.browserStreamPollIntervalMs,
+  });
 
   registerHealthRoutes(router);
   registerAuthRoutes(router, config, db);
-  registerDeviceRoutes(router);
+  registerDeviceRoutes(router, { streamHub });
   registerSyncRoutes(router);
   registerNotifyRoutes(router);
   registerRoutineRoutes(router);
@@ -195,14 +272,20 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
   registerInternalRoutes(router, () => dispatcher);
   registerPolicyRoutes(router);
   registerApprovalRoutes(router, config);
-  registerControlRoutes(router, () => dispatcher);
+  registerControlRoutes(router, () => dispatcher, { hostControl, logger });
   registerActivityRoutes(router);
   registerWebhookRoutes(router, () => dispatcher);
   registerMailInboundRoutes(router);
   registerFileRoutes(router);
   registerPageRoutes(router);
   registerCommandRoutes(router);
-  registerMonitorRoutes(router);
+  registerMonitorRoutes(router, {
+    engineFactory: capabilityDeps.browserEngineFactory,
+    lookup: capabilityDeps.lookup,
+    allowLoopback: capabilityDeps.allowLoopback,
+    gateDeps: capabilityDeps.gateDeps,
+    hostClient: internalHost as any,
+  });
   registerMailRoutes(router, {
     gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
     relay: capabilityDeps.relay,
@@ -211,6 +294,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
   registerLibraryRoutes(router, {
     ocrEngine: capabilityDeps.ocrEngine,
     transcribeAdapter: capabilityDeps.transcribeAdapter,
+    hostClient: routeHostClient,
     fetchImpl: capabilityDeps.fetchImpl,
     embeddingEngine: capabilityDeps.embeddingEngine,
     dispatcher: () => dispatcher,
@@ -226,6 +310,8 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     lookup: capabilityDeps.lookup,
     dispatcher: () => dispatcher,
     streamHub,
+    hostControl,
+    logger,
   });
   registerOAuthRoutes(router, { fetchImpl: capabilityDeps.oauthFetchImpl ?? capabilityDeps.fetchImpl });
   registerMcpRoutes(router, {
@@ -236,6 +322,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     fetchImpl: capabilityDeps.fetchImpl,
     lookup: capabilityDeps.lookup,
     allowLoopback: capabilityDeps.allowLoopback,
+    allowPorts: capabilityDeps.allowPorts,
     embed: capabilityDeps.embed,
     gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
     model: capabilityDeps.sentinelModel,
@@ -273,6 +360,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
   registerMeetingRoutes(router, {
     fetchImpl: capabilityDeps.fetchImpl,
     transcribeAdapter: capabilityDeps.transcribeAdapter,
+    hostClient: routeHostClient,
     extractModel: capabilityDeps.extractModel,
     modelText: capabilityDeps.modelText,
     embeddingEngine: capabilityDeps.embeddingEngine,
@@ -280,6 +368,9 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
   registerRoomRoutes(router, {
     dispatcher: () => dispatcher,
     gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
+    modelProvider: capabilityDeps.roomModelProvider,
+    fetchImpl: capabilityDeps.fetchImpl,
+    notifier,
   });
   registerVaultRoutes(router, {
     gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
@@ -321,7 +412,9 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
             ? { key: "oauth_callback", limit: 60, windowMs: 60_000 }
             : url.pathname.startsWith("/v1/library/content/")
               ? { key: "library_content", limit: 120, windowMs: 60_000 }
-              : null;
+              : url.pathname.startsWith("/v1/sync/")
+                ? { key: "sync", limit: 600, windowMs: 60_000 }
+                : null;
     if (publicRule) {
       const hit = publicLimiterFor(publicRule.key, publicRule.limit, publicRule.windowMs).hit(ctx.ip);
       if (!hit.allowed) {
@@ -402,6 +495,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
           userId: data.userId,
           deviceId: data.deviceId,
           sessionId: data.sessionId,
+          tokenHash: data.tokenHash,
           createdAt: Date.now(),
           lastActivityAt: Date.now(),
           messageTimes: [] as number[],
@@ -431,18 +525,30 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
             message: "Read-only stream by default; takeover grant required for input.",
           }),
         );
+        browserStreamBridge.connectionOpened(data.sessionId, data.userId);
       },
       message(ws: any, raw: any) {
         const data = ws.data as WsData;
         const conn = data.conn;
         if (!conn) return;
-        handleStreamMessage(db, config, conn, raw, { hub: streamHub, metrics, now: new Date() });
+        handleStreamMessage(db, config, conn, raw, {
+          hub: streamHub,
+          metrics,
+          now: new Date(),
+          onInput: (input) =>
+            browserStreamBridge.forwardInput({
+              sessionId: input.sessionId,
+              userId: input.userId,
+              action: input.action,
+            }),
+        });
       },
       close(ws: any) {
         const data = ws.data as WsData;
         if (data?.conn) {
           data.conn.state.closed = true;
           streamHub.unregister(data.conn);
+          browserStreamBridge.connectionClosed(data.sessionId);
           metrics.inc("browser_stream_connections_total", { outcome: "closed" });
         }
       },
@@ -461,8 +567,13 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     router,
     notifier,
     dispatcher,
+    hostClient: vaultHostClient as Partial<Pick<InternalClient, "runMonitor" | "browserSessionJob">>,
+    hostControl,
+    flushWakes: () => flushWakeNotifier(notifier),
     fetch: handle,
     stop: async () => {
+      unregisterSessionClosed();
+      await browserStreamBridge.dispose();
       await server.stop(true);
       try {
         db.close();
@@ -478,21 +589,136 @@ export interface BackgroundOptions {
   dispatcherIntervalMs?: number;
   retentionIntervalMs?: number;
   backupIntervalMs?: number;
+  restoreTestIntervalMs?: number;
   monitorIntervalMs?: number;
   watchIntervalMs?: number;
   obligationIntervalMs?: number;
 }
 
+function readKvJson(db: AppServer["db"], key: string): any {
+  try {
+    const row = db.query("SELECT value FROM kv_state WHERE key = ?").get(key) as { value: string } | null;
+    if (!row?.value) return null;
+    return JSON.parse(row.value);
+  } catch {
+    return null;
+  }
+}
+
+export interface BackupMaintenanceResult {
+  backup: BackupResult | null;
+  restoreTest: { ok: boolean; backupPath: string; schemaVersion: number; testedAt: string } | null;
+  restoreTestError?: string;
+}
+
+/**
+ * One backup/restore-test cycle: creates a backup when the last success is older than
+ * `backupDueMs`, then restores the newest encrypted backup when the last restore test
+ * is older than `restoreTestDueMs`. Exported so tests can drive fake clocks directly.
+ */
+export function runBackupMaintenance(
+  app: AppServer,
+  opts: { now?: Date; backupDueMs?: number; restoreTestDueMs?: number } = {},
+): BackupMaintenanceResult {
+  const key = app.config.backupEncryptionKey;
+  if (!key) return { backup: null, restoreTest: null };
+  const now = opts.now ?? new Date();
+  const backupDueMs = opts.backupDueMs ?? 24 * 60 * 60 * 1000;
+  const restoreDueMs = opts.restoreTestDueMs ?? 24 * 60 * 60 * 1000;
+  let backup: BackupResult | null = null;
+  const lastSuccess = readKvJson(app.db, "backup.last_success");
+  const lastSuccessAt = lastSuccess?.createdAt ? Date.parse(lastSuccess.createdAt) : Number.NaN;
+  if (!Number.isFinite(lastSuccessAt) || now.getTime() - lastSuccessAt >= backupDueMs) {
+    backup = createBackup(app.db, {
+      dataDir: app.config.dataDir,
+      key,
+      now,
+      offsiteDir: app.config.backupOffsiteDir,
+      metrics: app.metrics,
+      logger: app.logger,
+    });
+  }
+  const lastRestore = readKvJson(app.db, "backup.last_restore_test");
+  const lastRestoreAt = lastRestore?.checkedAt ? Date.parse(lastRestore.checkedAt) : Number.NaN;
+  if (Number.isFinite(lastRestoreAt) && now.getTime() - lastRestoreAt < restoreDueMs) {
+    return { backup, restoreTest: null };
+  }
+  const backupsDir = join(app.config.dataDir, "backups");
+  let newest: string | null = null;
+  if (existsSync(backupsDir)) {
+    const names = readdirSync(backupsDir)
+      .filter((name) => name.endsWith(".enc") && name.startsWith("backup-"))
+      .sort();
+    if (names.length > 0) newest = join(backupsDir, names[names.length - 1]);
+  }
+  if (!newest) return { backup, restoreTest: null };
+  try {
+    const result = restoreTest(newest, {
+      key,
+      dataDir: app.config.dataDir,
+      tempRoot: join(app.config.dataDir, "restore-tests"),
+      now,
+      db: app.db,
+      metrics: app.metrics,
+      logger: app.logger,
+    });
+    try {
+      rmSync(dirname(result.restoredDbPath), { recursive: true, force: true });
+    } catch {
+      // cleanup of restore temp dir is best-effort
+    }
+    return {
+      backup,
+      restoreTest: {
+        ok: true,
+        backupPath: result.backupPath,
+        schemaVersion: result.schemaVersion,
+        testedAt: result.testedAt,
+      },
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    app.logger.error("scheduled restore test failed", { backupPath: newest, error: message });
+    return { backup, restoreTest: null, restoreTestError: message };
+  }
+}
+
 export function startServerBackground(app: AppServer, opts: BackgroundOptions = {}): () => void {
+  // Re-apply persisted pause flags to agent-host on startup (host state is in-memory).
+  if (app.hostControl) {
+    void (async () => {
+      try {
+        const rows = app.db
+          .query("SELECT user_id, scope, target_id, reason FROM user_flags WHERE paused = 1")
+          .all() as { user_id: string; scope: "global" | "agent" | "routine" | "job"; target_id: string; reason: string | null }[];
+        for (const row of rows) {
+          if (row.scope === "global") {
+            await app.hostControl!.pause({ userId: row.user_id, scope: "global", reason: row.reason ?? undefined });
+          } else if (row.target_id !== "*") {
+            await app.hostControl!.pause({
+              userId: row.user_id,
+              scope: row.scope,
+              id: row.target_id,
+              reason: row.reason ?? undefined,
+            });
+          }
+        }
+      } catch (err) {
+        app.logger.warn("host pause state sync failed", { error: err instanceof Error ? err.message : String(err) });
+      }
+    })();
+  }
   const scheduler = new Scheduler({
     db: app.db,
     logger: app.logger,
     metrics: app.metrics,
-    dispatch: (jobId) => {
-      void app.dispatcher.dispatchJob(jobId).catch((err) => {
-        app.logger.error("scheduler dispatch failed", { jobId, error: err instanceof Error ? err.message : String(err) });
-      });
-    },
+    dispatch: (jobId) =>
+      app.dispatcher.dispatchJob(jobId).then(
+        () => undefined,
+        (err) => {
+          app.logger.error("scheduler dispatch failed", { jobId, error: err instanceof Error ? err.message : String(err) });
+        },
+      ),
   });
   const schedulerTimer = setInterval(() => {
     void scheduler.tick().catch((err) => {
@@ -513,6 +739,18 @@ export function startServerBackground(app: AppServer, opts: BackgroundOptions = 
     metrics: app.metrics,
     logger: app.logger,
     config: app.config,
+    onAfterRun: async () => {
+      if (!app.hostControl) return;
+      try {
+        const swept = await app.hostControl.sweepWorkspaces({ maxAgeDays: 90 });
+        if (swept.count > 0) {
+          app.metrics.inc("retention_purged_host_workspaces_total", {}, swept.count);
+          app.logger.info("host workspace retention sweep removed old workspaces", { count: swept.count });
+        }
+      } catch (err) {
+        app.logger.warn("host workspace retention sweep failed", { error: err instanceof Error ? err.message : String(err) });
+      }
+    },
   });
 
   const monitorLoop = startMonitorLoop(
@@ -522,6 +760,7 @@ export function startServerBackground(app: AppServer, opts: BackgroundOptions = 
       logger: app.logger,
       metrics: app.metrics,
       notifier: app.notifier,
+      hostClient: typeof (app.hostClient as any)?.runMonitor === "function" ? (app.hostClient as any) : undefined,
     },
     opts.monitorIntervalMs ?? 60_000,
   );
@@ -552,27 +791,10 @@ export function startServerBackground(app: AppServer, opts: BackgroundOptions = 
   if (app.config.backupEncryptionKey) {
     backupTimer = setInterval(() => {
       try {
-        const last = app.db.query("SELECT value FROM kv_state WHERE key = 'backup.last_success'").get() as
-          | { value: string }
-          | null;
-        let due = true;
-        if (last) {
-          try {
-            const parsed = JSON.parse(last.value);
-            const at = Date.parse(parsed.createdAt);
-            if (Number.isFinite(at) && Date.now() - at < 24 * 60 * 60 * 1000) due = false;
-          } catch {
-            due = true;
-          }
-        }
-        if (due) {
-          createBackup(app.db, {
-            dataDir: app.config.dataDir,
-            key: app.config.backupEncryptionKey!,
-            metrics: app.metrics,
-            logger: app.logger,
-          });
-        }
+        runBackupMaintenance(app, {
+          now: new Date(),
+          restoreTestDueMs: opts.restoreTestIntervalMs ?? 24 * 60 * 60 * 1000,
+        });
       } catch (err) {
         app.logger.error("scheduled backup failed", { error: err instanceof Error ? err.message : String(err) });
       }

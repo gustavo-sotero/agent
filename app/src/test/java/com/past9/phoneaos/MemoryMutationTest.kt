@@ -12,10 +12,12 @@ import com.past9.phoneaos.data.MemoryPack
 import com.past9.phoneaos.data.MemoryRow
 import com.past9.phoneaos.data.MemorySaveResult
 import com.past9.phoneaos.data.MemoryTransfer
+import com.past9.phoneaos.tools.MemorySaveTool
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -96,6 +98,28 @@ class MemoryMutationTest {
 
         // The same page may be saved under its own name; an empty page is refused rather than wiping anything.
         assertEquals(MemoryFailure.LOCAL_WRITE, (MemoryMutations.save(MemoryRow(title = "Lerato", body = " "), true, db) as MemorySaveResult.Failed).reason)
+    }
+
+    @Test fun saveBumpsRevisionMonotonicUpdatedAtAndAgentStaleRevisionConflicts() = runBlocking {
+        val db = db()
+        val id = db.memory().insert(MemoryRow(title = "Fact", body = "old", revision = 2, updatedAt = 1_000L))
+        // An agent holding revision 1 cannot overwrite the current revision 2.
+        val stale = MemorySaveTool(db.memory()).run(
+            JSONObject().put("title", "Fact").put("body", "hacked").put("revision", 1), quiet)
+        assertTrue(stale, stale.contains("\"conflict\""))
+        assertEquals("old", db.memory().get(id)!!.body)
+        assertEquals(2, db.memory().get(id)!!.revision)
+
+        // The UI path passes the old row without touching revision/updatedAt: the single save choke point fixes both.
+        val saved = MemoryMutations.save(
+            MemoryRow(id = id, title = "Fact", body = "new", revision = 0, updatedAt = 0L), false, db) as MemorySaveResult.Saved
+        assertEquals(3, saved.row.revision)
+        assertTrue("updatedAt moves past the old row even inside one ms", saved.row.updatedAt >= 1_001L)
+        assertEquals(3, db.memory().get(id)!!.revision)
+        val again = MemoryMutations.save(
+            MemoryRow(id = id, title = "Fact", body = "newer", revision = 0, updatedAt = 0L), false, db) as MemorySaveResult.Saved
+        assertEquals(4, again.row.revision)
+        assertTrue("updatedAt is monotonic", again.row.updatedAt > saved.row.updatedAt)
     }
 
     @Test fun importCapsEveryEntryAndReportsTruncationAtomically() = runBlocking {

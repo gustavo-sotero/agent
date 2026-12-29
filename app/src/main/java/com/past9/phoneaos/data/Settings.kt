@@ -621,6 +621,12 @@ class SettingsStore(
     fun setRequestedApiKey(provider: String, key: String): Boolean {
         val raw = provider.trim()
         val normalized = raw.lowercase().replace(" ", "").replace("_", "").replace("-", "")
+        if (normalized == "websearch" || normalized == "brave" || normalized == "bravesearch" || normalized == "search") {
+            val value = key.trim()
+            if (value.isEmpty()) return false
+            setSecret("web_search_key", value)
+            return true
+        }
         val p = Provider.entries.firstOrNull { it.name.lowercase().replace("_", "") == normalized || it.label.lowercase().replace(" ", "").replace("(", "").replace(")", "") == normalized }
             ?: when (normalized) {
                 "claude" -> Provider.ANTHROPIC

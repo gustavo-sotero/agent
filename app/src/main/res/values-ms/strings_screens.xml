@@ -653,4 +653,7 @@
     <string name="places_action_help_remind">Hanya menghantar pemberitahuan apabila anda tiba atau keluar. Ia tidak mencipta tugas atau bangun.</string>
     <string name="places_action_help_task">Mencipta tugasan yang perlu dibayar pada masa itu, paling banyak sekali sehari.</string>
     <string name="places_action_help_wake">Jadualkan bangun pada masa itu.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

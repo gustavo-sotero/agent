@@ -10,6 +10,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 class MemoryRulesTest {
     private fun mem(id: Long, text: String, essential: Boolean = false, site: String? = null, updated: Long = id) =
@@ -20,6 +21,8 @@ class MemoryRulesTest {
         assertEquals("example.com", MemoryRules.normalizeSite("www.app.example.com"))
         assertEquals("localhost", MemoryRules.normalizeSite("localhost:8080"))
         assertEquals("example.org", MemoryRules.normalizeSite("EXAMPLE.org"))
+        assertEquals("example.com", MemoryRules.normalizeSite("example.com?ref=1#top"))
+        assertEquals("example.com", MemoryRules.normalizeSite("https://www.example.com:8443/path?x=1"))
         assertEquals("", MemoryRules.normalizeSite(""))
     }
 
@@ -65,5 +68,21 @@ class MemoryRulesTest {
         assertFalse(LoopGuard.shouldSuppress(listOf(LoopGuard.Run(now - 2 * 3_600_000L, selfCaused = true)), now, currentSelfCaused = true))
         assertTrue(LoopGuard.shouldSuppress(listOf(now - 1_000, now - 2_000, now - 3_000).map { LoopGuard.Run(it) }, now))
         assertFalse(LoopGuard.shouldSuppress(listOf(now - 1_000, now - 11 * 60_000L, now - 12 * 60_000L).map { LoopGuard.Run(it) }, now))
+        // The FIRST self-caused follow-up is suppressed when a bot run happened within the prior hour.
+        assertTrue(LoopGuard.shouldSuppress(listOf(LoopGuard.Run(now - 20 * 60_000L, selfCaused = false)), now, currentSelfCaused = true))
+        assertFalse(LoopGuard.shouldSuppress(listOf(LoopGuard.Run(now - 2 * 3_600_000L, selfCaused = false)), now, currentSelfCaused = true))
+        // Structural chain token suppresses its follow-up even without the selfCaused flag; other chains do not.
+        assertTrue(LoopGuard.shouldSuppress(listOf(LoopGuard.Run(now - 5 * 60_000L, chain = "r7-100")), now, currentChain = "r7-100"))
+        assertFalse(LoopGuard.shouldSuppress(listOf(LoopGuard.Run(now - 5 * 60_000L, chain = "r7-100")), now, currentChain = "r8-200"))
+        assertFalse(LoopGuard.shouldSuppress(listOf(LoopGuard.Run(now - 2 * 3_600_000L, chain = "r7-100")), now, currentChain = "r7-100"))
+        assertTrue("web-notification" in LoopGuard.SELF_ORIGINS && "server-command" in LoopGuard.SELF_ORIGINS)
+    }
+
+    @Test fun loopGuardChainIsExposedOnlyWhileRunning() = runBlocking {
+        assertEquals("", LoopGuard.currentChain())
+        val seen = LoopGuard.withChain("r3-1") { LoopGuard.currentChain() }
+        assertEquals("r3-1", seen)
+        assertEquals("", LoopGuard.currentChain())
+        assertEquals("", LoopGuard.withOptionalChain("") { LoopGuard.currentChain() })
     }
 }

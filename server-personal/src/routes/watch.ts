@@ -18,6 +18,7 @@ export interface WatchRouteDeps {
   fetchImpl?: typeof fetch;
   lookup?: WatchRuntimeOptions["lookup"];
   allowLoopback?: boolean;
+  allowPorts?: number[];
   embed?: WatchRuntimeOptions["embed"];
   gateDeps?: any;
   model?: WatchRuntimeOptions["model"];
@@ -39,6 +40,7 @@ export function registerWatchRoutes(router: Router, deps: WatchRouteDeps = {}): 
       metrics: ctx.metrics,
       lookup: deps.lookup,
       allowLoopback: deps.allowLoopback,
+      allowPorts: deps.allowPorts,
     });
     return jsonResponse({ topic }, 201);
   });
@@ -58,6 +60,7 @@ export function registerWatchRoutes(router: Router, deps: WatchRouteDeps = {}): 
       metrics: ctx.metrics,
       lookup: deps.lookup,
       allowLoopback: deps.allowLoopback,
+      allowPorts: deps.allowPorts,
     });
     return jsonResponse({ topic });
   });
@@ -110,6 +113,7 @@ export function registerWatchRoutes(router: Router, deps: WatchRouteDeps = {}): 
       fetchImpl: deps.fetchImpl,
       lookup: deps.lookup,
       allowLoopback: deps.allowLoopback,
+      allowPorts: deps.allowPorts,
       embed: deps.embed,
       gateDeps: deps.gateDeps,
       model: deps.model,

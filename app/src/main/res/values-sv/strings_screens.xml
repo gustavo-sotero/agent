@@ -671,4 +671,7 @@
     <string name="places_action_help_remind">Skickar bara ett meddelande när du kommer eller går. Det skapar inte en uppgift eller väckning.</string>
     <string name="places_action_help_task">Skapar en uppgift förfallo just då, högst en gång om dagen.</string>
     <string name="places_action_help_wake">Schemalägger en väckning i det ögonblicket.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

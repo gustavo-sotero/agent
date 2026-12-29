@@ -41,10 +41,11 @@ export function parsePullParams(url: URL): PullParams {
   return { since, entity, wait };
 }
 
-export function pullOnce(db: Database, userId: string, params: PullParams): PullResult {
+export function pullOnce(db: Database, userId: string, params: PullParams, now: Date = new Date()): PullResult {
   return listChanges(db, userId, {
     since: params.since,
     entity: params.entity,
     limit: SYNC_BATCH_LIMIT,
+    now,
   });
 }

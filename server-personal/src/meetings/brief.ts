@@ -5,7 +5,7 @@ import { HttpError } from "../shared/http";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { writeHandoffResult } from "../jobs/handoffResult";
-import { getMeetingRow, meetingView, recordMeetingSummarySync, type MeetingView } from "./meetings";
+import { getMeetingRow, meetingView, recordMeetingSummarySync, encryptMeetingJson, type MeetingView } from "./meetings";
 import { getAppDataSnapshot, requestAppDataCommand } from "../mcp/appData";
 import { searchLibrary } from "../library/search";
 import { messageView } from "../mail/messages";
@@ -36,6 +36,7 @@ export interface MeetingBrief {
     threads: BriefSectionItem[];
     docs: BriefSectionItem[];
     tasks: BriefSectionItem[];
+    calendar: BriefSectionItem[];
     sentinel: BriefSectionItem[];
   };
   citationsCount: number;
@@ -104,6 +105,7 @@ export async function prepareMeetingBrief(
   const threads: BriefSectionItem[] = [];
   const docs: BriefSectionItem[] = [];
   const tasks: BriefSectionItem[] = [];
+  const calendar: BriefSectionItem[] = [];
   const sentinel: BriefSectionItem[] = [];
   const pendingSources: string[] = [];
   let citationsCount = 0;
@@ -156,7 +158,37 @@ export async function prepareMeetingBrief(
     }
   }
 
-  // Mail threads matching attendee emails/names/title.
+  // Calendar snapshot if the phone provided one.
+  const snapCalendar = getAppDataSnapshot(db, userId, "calendar", { now });
+  if (snapCalendar.available) {
+    const list = flattenItems(snapCalendar.payload, ["events", "calendar", "items"]);
+    for (const ev of list) {
+      if (!ev || typeof ev !== "object") continue;
+      const title = String(ev.title ?? ev.summary ?? ev.name ?? "").slice(0, 256);
+      if (!title) continue;
+      if (allTerms.length > 0 && !matchTerms(`${title} ${ev.location ?? ""} ${ev.description ?? ""}`, allTerms)) continue;
+      const id = String(ev.id ?? title);
+      calendar.push({
+        id,
+        title,
+        status: ev.startsAt ?? ev.starts_at ?? undefined,
+        citation: { source: "app", kind: "calendar", id, title, updatedAt: snapCalendar.createdAt },
+      });
+      citationsCount += 1;
+    }
+  } else {
+    pendingSources.push("calendar");
+    if (opts.requestAppData !== false) {
+      try {
+        await requestAppDataCommand(db, config, userId, "calendar", { now, metrics: opts.metrics });
+      } catch {
+        // optional
+      }
+    }
+  }
+
+  // Mail threads matching attendee emails/names/title. Bodies are only used for matching;
+  // briefs carry citations/titles (no decrypted body excerpts in brief_json/sync/handoff).
   if (allTerms.length > 0) {
     const threadRows = db
       .query("SELECT * FROM mail_threads WHERE user_id = ? ORDER BY COALESCE(last_message_at, updated_at) DESC LIMIT 100")
@@ -171,7 +203,6 @@ export async function prepareMeetingBrief(
       threads.push({
         id,
         title,
-        text: latestBody.slice(0, 240),
         citation: { source: "mail", kind: "thread", id, title, updatedAt: th.updated_at },
       });
       citationsCount += 1;
@@ -179,26 +210,26 @@ export async function prepareMeetingBrief(
     }
   }
 
-  // Library docs via hybrid search.
+  // Library docs via hybrid search (citations only; excerpts never stored in brief_json).
   if (allTerms.length > 0) {
     try {
       const results = await searchLibrary(db, config, userId, allTerms.join(" "), { mode: "hybrid", topK: 5, fetchImpl: opts.fetchImpl });
       for (const hit of results.results) {
-        if (!docs.some((d) => d.id === hit.itemId)) {
-          docs.push({
+        if (docs.some((d) => d.id === hit.itemId)) continue;
+        const libRow = db.query("SELECT sensitive FROM library_items WHERE id = ? AND user_id = ? AND deleted_at IS NULL").get(hit.itemId, userId) as { sensitive: number } | null;
+        if (!libRow || libRow.sensitive) continue;
+        docs.push({
+          id: hit.itemId,
+          title: hit.source.title,
+          citation: {
+            source: "library",
+            kind: "doc",
             id: hit.itemId,
             title: hit.source.title,
-            text: hit.excerpt,
-            citation: {
-              source: "library",
-              kind: "doc",
-              id: hit.itemId,
-              title: hit.source.title,
-              url: `/v1/library/items/${hit.itemId}`,
-            },
-          });
-          citationsCount += 1;
-        }
+            url: `/v1/library/items/${hit.itemId}`,
+          },
+        });
+        citationsCount += 1;
       }
     } catch {
       // library search failure keeps other sections
@@ -224,18 +255,17 @@ export async function prepareMeetingBrief(
     sentinel.push({
       id: ev.id,
       title: `Sentinel: ${ev.topic_name}`,
-      text: String(ev.summary ?? "").slice(0, 200),
       citation: { source: "sentinel", kind: "finding", id: ev.id, title: ev.topic_name, url: c.url ?? c.source, updatedAt: ev.captured_at },
     });
     citationsCount += 1;
   }
 
-  const totalItems = people.length + threads.length + docs.length + tasks.length + sentinel.length;
+  const totalItems = people.length + threads.length + docs.length + tasks.length + calendar.length + sentinel.length;
   const brief: MeetingBrief = {
     meetingId,
     title: meeting.title,
     preparedAt: now.toISOString(),
-    sections: { people, threads, docs, tasks, sentinel },
+    sections: { people, threads, docs, tasks, calendar, sentinel },
     citationsCount,
     empty: totalItems === 0,
     ...(totalItems === 0 ? { note: "No matching data available; brief is empty rather than fabricated." } : {}),
@@ -243,7 +273,7 @@ export async function prepareMeetingBrief(
     retentionDays: meeting.retentionDays,
   };
   db.query("UPDATE meetings SET brief_json = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(
-    JSON.stringify(brief),
+    encryptMeetingJson(brief, config),
     now.toISOString(),
     meetingId,
     userId,
@@ -257,7 +287,22 @@ export async function prepareMeetingBrief(
       ref: meetingId,
       title: `Meeting brief: ${meeting.title}`,
       state: "done",
-      result: JSON.stringify(brief),
+      // Handoff carries safe brief metadata; citations live behind authenticated GET.
+      result: JSON.stringify({
+        meetingId,
+        title: meeting.title,
+        preparedAt: brief.preparedAt,
+        citationsCount: brief.citationsCount,
+        empty: brief.empty,
+        sections: {
+          people: people.length,
+          threads: threads.length,
+          docs: docs.length,
+          tasks: tasks.length,
+          calendar: calendar.length,
+          sentinel: sentinel.length,
+        },
+      }),
       host: "server",
       endedAt: now,
     },

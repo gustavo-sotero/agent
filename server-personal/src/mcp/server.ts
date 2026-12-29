@@ -16,7 +16,7 @@ export interface McpCallResult {
   token?: VerifiedMcpToken;
 }
 
-function recordRequest(
+export function recordMcpRequest(
   db: Database,
   input: {
     userId?: string | null;
@@ -67,19 +67,19 @@ export async function handleMcpRequest(
   const method = body && typeof body === "object" && typeof body.method === "string" ? body.method : "invalid";
 
   if (!rawToken) {
-    recordRequest(db, { method, status: "unauthorized", errorCode: "unauthorized", now, durationMs: Date.now() - started });
+    recordMcpRequest(db, { method, status: "unauthorized", errorCode: "unauthorized", now, durationMs: Date.now() - started });
     return { status: 401, body: { error: { code: "unauthorized", message: "MCP bearer token required" } } };
   }
   const token = verifyMcpToken(db, rawToken, now);
   if (!token) {
-    recordRequest(db, { method, status: "unauthorized", errorCode: "invalid_token", now, durationMs: Date.now() - started });
+    recordMcpRequest(db, { method, status: "unauthorized", errorCode: "invalid_token", now, durationMs: Date.now() - started });
     opts.metrics?.inc("mcp_requests_total", { method, status: "unauthorized" });
     return { status: 401, body: { error: { code: "unauthorized", message: "Invalid or revoked MCP token" } } };
   }
   if (!opts.skipRateLimit) {
     const limit = mcpRateLimiter.hit(token.tokenId, now.getTime());
     if (!limit.allowed) {
-      recordRequest(db, { userId: token.userId, clientId: token.clientId, tokenId: token.tokenId, method, status: "rate_limited", errorCode: "rate_limited", now, durationMs: Date.now() - started });
+      recordMcpRequest(db, { userId: token.userId, clientId: token.clientId, tokenId: token.tokenId, method, status: "rate_limited", errorCode: "rate_limited", now, durationMs: Date.now() - started });
       opts.metrics?.inc("mcp_requests_total", { method, status: "rate_limited" });
       return {
         status: 429,
@@ -89,7 +89,7 @@ export async function handleMcpRequest(
     }
   }
   const jsonrpcError = (code: number, message: string, data?: unknown, updatedAt?: Date) => {
-    recordRequest(db, {
+    recordMcpRequest(db, {
       userId: token.userId,
       clientId: token.clientId,
       tokenId: token.tokenId,
@@ -111,12 +111,12 @@ export async function handleMcpRequest(
     return jsonrpcError(-32600, "Invalid JSON-RPC request");
   }
   if (method === "notifications/initialized" || method === "notifications/cancelled") {
-    recordRequest(db, { userId: token.userId, clientId: token.clientId, tokenId: token.tokenId, method, status: "ok", decision: "allow", now, durationMs: Date.now() - started });
+    recordMcpRequest(db, { userId: token.userId, clientId: token.clientId, tokenId: token.tokenId, method, status: "ok", decision: "allow", now, durationMs: Date.now() - started });
     opts.metrics?.inc("mcp_requests_total", { method, status: "ok" });
     return { status: 202, token, body: null };
   }
   if (method === "initialize") {
-    recordRequest(db, { userId: token.userId, clientId: token.clientId, tokenId: token.tokenId, method, status: "ok", decision: "allow", now, durationMs: Date.now() - started });
+    recordMcpRequest(db, { userId: token.userId, clientId: token.clientId, tokenId: token.tokenId, method, status: "ok", decision: "allow", now, durationMs: Date.now() - started });
     opts.metrics?.inc("mcp_requests_total", { method, status: "ok" });
     return {
       status: 200,
@@ -133,7 +133,7 @@ export async function handleMcpRequest(
     };
   }
   if (method === "tools/list") {
-    recordRequest(db, { userId: token.userId, clientId: token.clientId, tokenId: token.tokenId, method, status: "ok", decision: "allow", now, durationMs: Date.now() - started });
+    recordMcpRequest(db, { userId: token.userId, clientId: token.clientId, tokenId: token.tokenId, method, status: "ok", decision: "allow", now, durationMs: Date.now() - started });
     opts.metrics?.inc("mcp_requests_total", { method, status: "ok" });
     return {
       status: 200,
@@ -150,7 +150,7 @@ export async function handleMcpRequest(
       return jsonrpcError(-32602, `Unknown or unavailable tool: ${name.slice(0, 64)}`);
     }
     if (!scopeAllows(token.scopes, tool.scope)) {
-      recordRequest(db, {
+      recordMcpRequest(db, {
         userId: token.userId,
         clientId: token.clientId,
         tokenId: token.tokenId,
@@ -183,7 +183,7 @@ export async function handleMcpRequest(
       });
       const isError = result && typeof result === "object" && (result as any).ok === false;
       const decision = isError && (result as any).approvalRequired ? "ask" : isError ? "deny" : "allow";
-      recordRequest(db, {
+      recordMcpRequest(db, {
         userId: token.userId,
         clientId: token.clientId,
         tokenId: token.tokenId,
@@ -215,7 +215,7 @@ export async function handleMcpRequest(
       };
     } catch (err) {
       if (err instanceof HttpError) {
-        recordRequest(db, {
+        recordMcpRequest(db, {
           userId: token.userId,
           clientId: token.clientId,
           tokenId: token.tokenId,
@@ -235,7 +235,7 @@ export async function handleMcpRequest(
           body: { jsonrpc: "2.0", id: requestId, error: { code: -32000, message: `${err.code}: ${err.message}` } },
         };
       }
-      recordRequest(db, {
+      recordMcpRequest(db, {
         userId: token.userId,
         clientId: token.clientId,
         tokenId: token.tokenId,

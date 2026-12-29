@@ -4,6 +4,13 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
 }
 
+// Optional FCM (A6.2/F5.2): long-poll always works without Firebase. -Pfcm=true adds the dependency and the optional
+// receiver; no google-services.json is read or committed. Runtime config comes from -PfcmAppId/-PfcmApiKey/-PfcmProjectId/
+// -PfcmSenderId (or a fcm-config.json in the app's files dir). Default off keeps reproducible builds without Google config.
+val fcmBuild = (project.findProperty("fcm") as String?)?.equals("true", ignoreCase = true) == true
+fun fcmProp(name: String): String = (project.findProperty(name) as String?)?.trim().orEmpty()
+fun buildConfigString(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 // Release signing lives OUTSIDE the repo (never commit a key): ~/phone-aos/keys/signing.properties, or -PsigningProps=<file>.
 val releaseSigning: Map<String, String> = file((project.findProperty("signingProps") as String?) ?: "${System.getProperty("user.home")}/phone-aos/keys/signing.properties")
   .takeIf { it.exists() }?.readLines()?.filter { "=" in it && !it.startsWith("#") }?.associate { it.substringBefore("=").trim() to it.substringAfter("=").trim() } ?: emptyMap()
@@ -21,6 +28,11 @@ android {
     // Android never lets an installed app rename itself or change the icon Samsung shows on
     // notifications, so a personal build bakes the owner's agent in: -PagentName=Hina -PagentIcon=ic_app_heart_red
     resValue("string", "app_name", (project.findProperty("agentName") as String?) ?: "Agent")
+    buildConfigField("boolean", "FCM_ENABLED", fcmBuild.toString())
+    buildConfigField("String", "FCM_APP_ID", buildConfigString(fcmProp("fcmAppId")))
+    buildConfigField("String", "FCM_API_KEY", buildConfigString(fcmProp("fcmApiKey")))
+    buildConfigField("String", "FCM_PROJECT_ID", buildConfigString(fcmProp("fcmProjectId")))
+    buildConfigField("String", "FCM_SENDER_ID", buildConfigString(fcmProp("fcmSenderId")))
     manifestPlaceholders["appIcon"] = "@mipmap/" + ((project.findProperty("agentIcon") as String?) ?: "ic_launcher")
     // The runtime pack (node, codex, ripgrep) is arm64 only, like every phone we target.
     ndk { abiFilters += listOf("arm64-v8a") }
@@ -75,6 +87,12 @@ android {
     targetCompatibility = JavaVersion.VERSION_17
   }
   // Lists the app's languages for the phone's per-app language setting (Android 13+).
+  sourceSets {
+    getByName("main") {
+      // Optional FCM sources exist only when -Pfcm=true (see libs.versions.toml and src/fcm).
+      if (fcmBuild) java.srcDir("$projectDir/src/fcm/java")
+    }
+  }
   androidResources { generateLocaleConfig = true }
   buildFeatures {
     resValues = true
@@ -98,6 +116,14 @@ android {
         it.environment("DEEPSEEK_KEY", System.getenv("DEEPSEEK_KEY") ?: "")
         it.environment("OPENCODE_KEY", System.getenv("OPENCODE_KEY") ?: "")
       }
+    }
+  }
+}
+
+if (fcmBuild) {
+  androidComponents {
+    onVariants { variant ->
+      variant.sources.manifests?.addStaticManifestFile("src/fcm/AndroidManifest.xml")
     }
   }
 }
@@ -172,6 +198,9 @@ dependencies {
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
   implementation(libs.googleid)
+  if (fcmBuild) {
+    implementation(libs.firebase.messaging)
+  }
   "ksp"(libs.androidx.room.compiler)
 
   testImplementation(libs.junit)

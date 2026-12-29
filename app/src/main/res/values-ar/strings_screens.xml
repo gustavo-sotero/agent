@@ -748,4 +748,7 @@
     <string name="places_action_help_remind">يرسل إشعارًا فقط عند وصولك أو مغادرتك. لا يخلق مهمة أو الاستيقاظ.</string>
     <string name="places_action_help_task">يقوم بإنشاء مهمة مستحقة في ذلك الوقت، مرة واحدة على الأكثر يوميًا.</string>
     <string name="places_action_help_wake">جدولة الاستيقاظ في تلك اللحظة.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

@@ -672,4 +672,7 @@
     <string name="places_action_help_remind">நீங்கள் வரும்போது அல்லது வெளியேறும்போது மட்டுமே அறிவிப்பை அனுப்பும். இது ஒரு பணியை அல்லது விழிப்புணர்வை உருவாக்காது.</string>
     <string name="places_action_help_task">ஒரு நாளைக்கு ஒரு முறையாவது, சரியான நேரத்தில் ஒரு பணியை உருவாக்குகிறது.</string>
     <string name="places_action_help_wake">அந்த நேரத்தில் எழுந்திருக்க திட்டமிடுகிறது.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

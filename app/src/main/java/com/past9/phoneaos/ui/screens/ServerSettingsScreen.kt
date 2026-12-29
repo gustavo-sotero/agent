@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.App
 import com.past9.phoneaos.R
+import com.past9.phoneaos.data.SettingsStore
 import com.past9.phoneaos.server.DeviceInfo
 import com.past9.phoneaos.server.ServerLink
 import com.past9.phoneaos.ui.AppCard
@@ -62,6 +63,7 @@ data class ServerSettingsState(
     val email: String = "",
     val devices: List<DeviceInfo> = emptyList(),
     val flags: Map<String, Boolean> = emptyMap(),
+    val localFlags: Map<String, Boolean> = emptyMap(),
     val busy: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
@@ -70,9 +72,13 @@ data class ServerSettingsState(
 data class ServerSettingsActions(
     val onBack: () -> Unit = {},
     val onSignIn: (url: String, email: String, password: String, create: Boolean) -> Unit = { _, _, _, _ -> },
+    /** Register a second account with a single-use invite token created on an already signed-in device. */
+    val onRegisterWithInvite: (url: String, email: String, password: String, inviteToken: String) -> Unit = { _, _, _, _ -> },
+    val onCreateInvite: () -> Unit = {},
     val onSignOut: () -> Unit = {},
     val onRevokeDevice: (String) -> Unit = {},
     val onFlag: (String, Boolean) -> Unit = { _, _ -> },
+    val onLocalFlag: (String, Boolean) -> Unit = { _, _ -> },
     val onRefresh: () -> Unit = {},
 )
 
@@ -83,6 +89,43 @@ object ServerFlags {
         "connections" -> R.string.server_flag_connections
         "meetings" -> R.string.server_flag_meetings
         else -> R.string.server_flag_rooms
+    }
+}
+
+/** On-demand P2 features (local to this phone, off until the user enables each one). */
+object LocalP2Flags {
+    val names = listOf("mcp_client", "webhooks", "ask_forms", "routine_flows", "crm", "local_vault", "workflows", "channels")
+    fun label(name: String): Int = when (name) {
+        "mcp_client" -> R.string.p2_flag_mcp_client
+        "webhooks" -> R.string.p2_flag_webhooks
+        "ask_forms" -> R.string.p2_flag_ask_forms
+        "routine_flows" -> R.string.p2_flag_routine_flows
+        "crm" -> R.string.p2_flag_crm
+        "local_vault" -> R.string.p2_flag_local_vault
+        "workflows" -> R.string.p2_flag_workflows
+        else -> R.string.p2_flag_channels
+    }
+    fun read(settings: SettingsStore): Map<String, Boolean> = mapOf(
+        "mcp_client" to settings.mcpClientEnabled(),
+        "webhooks" to settings.webhooksEnabled(),
+        "ask_forms" to settings.askFormsEnabled(),
+        "routine_flows" to settings.routineFlowsEnabled(),
+        "crm" to settings.crmEnabled(),
+        "local_vault" to settings.localVaultEnabled(),
+        "workflows" to settings.workflowsEnabled(),
+        "channels" to settings.channelsEnabled(),
+    )
+    fun set(settings: SettingsStore, name: String, on: Boolean) {
+        when (name) {
+            "mcp_client" -> settings.setMcpClientEnabled(on)
+            "webhooks" -> settings.setWebhooksEnabled(on)
+            "ask_forms" -> settings.setAskFormsEnabled(on)
+            "routine_flows" -> settings.setRoutineFlowsEnabled(on)
+            "crm" -> settings.setCrmEnabled(on)
+            "local_vault" -> settings.setLocalVaultEnabled(on)
+            "workflows" -> settings.setWorkflowsEnabled(on)
+            "channels" -> settings.setChannelsEnabled(on)
+        }
     }
 }
 
@@ -106,23 +149,40 @@ fun ServerSettingsScreen(state: ServerSettingsState, actions: ServerSettingsActi
                     Spacer(Modifier.height(4.dp))
                     Text(stringResource(R.string.server_off_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                SignInForm(state.busy, actions.onSignIn)
+                SignInForm(state.busy, actions.onSignIn, actions.onRegisterWithInvite)
                 onOpenServer?.let { open ->
                     TextButton(onClick = open, modifier = Modifier.heightIn(min = MinTarget)) { Text(stringResource(R.string.server_open_settings)) }
                 }
             } else {
                 ConnectedPanel(state, actions)
             }
+            LocalFlagsPanel(state, actions)
         }
     }
 }
 
 @Composable
-private fun SignInForm(busy: Boolean, onSignIn: (String, String, String, Boolean) -> Unit) {
+private fun LocalFlagsPanel(state: ServerSettingsState, actions: ServerSettingsActions) {
+    SectionHeader(stringResource(R.string.server_flags), stringResource(R.string.vault_local_title), Modifier.padding(start = 4.dp, top = 6.dp))
+    AppCard(padding = PaddingValues(vertical = 4.dp), modifier = Modifier.testTag("local-flags")) {
+        LocalP2Flags.names.forEach { name ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(LocalP2Flags.label(name)), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Switch(checked = state.localFlags[name] == true, onCheckedChange = { on -> actions.onLocalFlag(name, on) }, enabled = !state.busy,
+                    modifier = Modifier.testTag("local-flag-$name"))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SignInForm(busy: Boolean, onSignIn: (String, String, String, Boolean) -> Unit, onRegisterWithInvite: (String, String, String, String) -> Unit) {
     var url by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var invite by remember { mutableStateOf("") }
     val ready = url.trim().isNotBlank() && email.trim().isNotBlank() && password.isNotBlank() && !busy
+    val inviteReady = ready && invite.trim().isNotBlank()
     Spacer(Modifier.height(4.dp))
     AppTextField(url, { url = it }, Modifier.fillMaxWidth().testTag("server-url"), label = { Text(stringResource(R.string.server_url)) }, placeholder = { Text(stringResource(R.string.server_url_hint)) }, singleLine = true)
     AppTextField(email, { email = it }, Modifier.fillMaxWidth().testTag("server-email"), label = { Text(stringResource(R.string.server_email)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
@@ -141,6 +201,11 @@ private fun SignInForm(busy: Boolean, onSignIn: (String, String, String, Boolean
             enabled = ready, modifier = Modifier.weight(1f).heightIn(min = MinTarget).testTag("server-create-account"),
         ) { Text(stringResource(R.string.server_create_account)) }
     }
+    AppTextField(invite, { invite = it }, Modifier.fillMaxWidth().testTag("server-invite"), label = { Text(stringResource(R.string.server_invite_token)) }, singleLine = true)
+    TextButton(
+        onClick = { onRegisterWithInvite(url.trim(), email.trim(), password, invite.trim()) },
+        enabled = inviteReady, modifier = Modifier.fillMaxWidth().heightIn(min = MinTarget).testTag("server-create-with-invite"),
+    ) { Text(stringResource(R.string.server_create_with_invite)) }
 }
 
 @Composable
@@ -160,6 +225,7 @@ private fun ConnectedPanel(state: ServerSettingsState, actions: ServerSettingsAc
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = actions.onRefresh, enabled = !state.busy, modifier = Modifier.heightIn(min = MinTarget).testTag("server-refresh")) { Text(stringResource(R.string.server_refresh)) }
+            TextButton(onClick = actions.onCreateInvite, enabled = !state.busy, modifier = Modifier.heightIn(min = MinTarget).testTag("server-create-invite-button")) { Text(stringResource(R.string.server_create_invite)) }
             TextButton(
                 onClick = { confirmSignOut = true }, enabled = !state.busy,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
@@ -231,10 +297,13 @@ fun ServerSettingsRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) 
         val link = ServerLink(settings)
         val configured = link.configured
         var devicesError: String? = null
-        val devices = if (configured) runCatching { link.devices() }.onFailure { devicesError = it.message }.getOrDefault(emptyList()) else emptyList()
+        val devices = if (configured) runCatching {
+            link.devices().also { ServerLink.cacheDevices(ctx, it) }
+        }.onFailure { devicesError = it.message }.getOrElse { ServerLink.cachedDevices(ctx).orEmpty() } else emptyList()
         ServerSettingsState(
             loading = false, configured = configured, url = link.url.orEmpty(), email = link.email.orEmpty(),
-            devices = devices, flags = ServerFlags.names.associateWith { link.flag(it) }, error = devicesError,
+            devices = devices, flags = ServerFlags.names.associateWith { link.flag(it) },
+            localFlags = LocalP2Flags.read(settings), error = devicesError,
         )
     }
     val state = loaded?.copy(busy = busy, error = error ?: loaded.error, notice = notice ?: loaded.notice)
@@ -255,6 +324,35 @@ fun ServerSettingsRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) 
                 if (failure == null) { notice = signedIn; bump++ } else error = failure
             }
         },
+        onRegisterWithInvite = { url, email, password, inviteToken ->
+            scope.launch {
+                busy = true; error = null; notice = null
+                val failure = withContext(Dispatchers.IO) {
+                    try {
+                        ServerLink(App.graph(ctx).settings).signIn(url, email, password, true, inviteToken)
+                        null
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+                }
+                busy = false
+                if (failure == null) { notice = signedIn; bump++ } else error = failure
+            }
+        },
+        onCreateInvite = {
+            scope.launch {
+                busy = true; error = null; notice = null
+                val result = withContext(Dispatchers.IO) {
+                    try {
+                        val res = ServerLink(App.graph(ctx).settings).createInvite()
+                        val token = res.optString("token")
+                        val expires = res.optJSONObject("invite")?.optString("expiresAt").orEmpty()
+                        if (token.isBlank()) Pair(null, "invite_failed: the server did not return a token") else Pair("Invite token (shown once): $token (expires $expires)", null)
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) { Pair(null, e.message ?: e.javaClass.simpleName) }
+                }
+                busy = false
+                if (result.second == null) notice = result.first else error = result.second
+                bump++
+            }
+        },
         onSignOut = {
             scope.launch {
                 busy = true; error = null; notice = null
@@ -271,7 +369,13 @@ fun ServerSettingsRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) 
             scope.launch {
                 busy = true; error = null; notice = null
                 val failure = withContext(Dispatchers.IO) {
-                    try { ServerLink(App.graph(ctx).settings).revokeDevice(id); null }
+                    try {
+                        ServerLink(App.graph(ctx).settings).revokeDevice(id)
+                        ServerLink.cachedDevices(ctx)?.let { cached ->
+                            ServerLink.cacheDevices(ctx, cached.map { if (it.id == id) it.copy(revoked = true) else it })
+                        }
+                        null
+                    }
                     catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                 }
                 busy = false
@@ -282,6 +386,13 @@ fun ServerSettingsRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) 
             scope.launch {
                 busy = true
                 withContext(Dispatchers.IO) { ServerLink(App.graph(ctx).settings).setFlag(name, on) }
+                busy = false; bump++
+            }
+        },
+        onLocalFlag = { name, on ->
+            scope.launch {
+                busy = true
+                withContext(Dispatchers.IO) { LocalP2Flags.set(App.graph(ctx).settings, name, on) }
                 busy = false; bump++
             }
         },

@@ -97,47 +97,148 @@ export async function searchLibrary(
     })
   )[0]?.vector ?? [];
 
-  const items = db
-    .query("SELECT * FROM library_items WHERE user_id = ? AND deleted_at IS NULL AND status = 'ready'")
-    .all(userId) as LibraryItemRow[];
+  // Candidate rows come from SQL: FTS5 B-tree match for lexical, bounded vector scan for semantic.
+  // This avoids per-item chunk queries and giant JS scans on lexical-only searches.
+  const hitRows = new Map<string, { chunk: LibraryChunkRow; item: LibraryItemRow }>();
+  const ftsIds = new Set<string>();
+  const ftsQuery = queryTerms.map((t) => `"${t.replace(/"/g, " ")}"`).join(" OR ");
+  const wantsLexical = mode === "bm25" || mode === "lexical" || mode === "hybrid";
+  if (wantsLexical && ftsQuery) {
+    try {
+      const rows = db
+        .query(
+          `SELECT c.id AS id
+             FROM library_chunks_fts f
+             JOIN library_chunks c ON c.id = f.chunk_id
+             JOIN library_items i ON i.id = c.item_id
+            WHERE library_chunks_fts MATCH ?
+              AND c.user_id = ?
+              AND i.user_id = ?
+              AND i.deleted_at IS NULL
+              AND i.status = 'ready'
+            ORDER BY bm25(library_chunks_fts)
+            LIMIT 250`,
+        )
+        .all(ftsQuery, userId, userId) as { id: string }[];
+      for (const r of rows) ftsIds.add(r.id);
+    } catch {
+      // A malformed FTS expression must not fail search; lexical scoring below still works.
+    }
+  }
+  const wantsVector = mode === "cosine" || mode === "hybrid";
+  if (wantsVector || ftsIds.size === 0) {
+    const rows = db
+      .query(
+        `SELECT c.*, i.id AS item_id, i.title AS item_title, i.origin AS item_origin,
+                i.mime AS item_mime, i.file_id AS item_file_id
+           FROM library_chunks c
+           JOIN library_items i ON i.id = c.item_id
+          WHERE c.user_id = ? AND i.user_id = ? AND i.deleted_at IS NULL AND i.status = 'ready'
+          ORDER BY c.created_at DESC, c.chunk_index ASC
+          LIMIT 5000`,
+      )
+      .all(userId, userId) as any[];
+    for (const r of rows) {
+      if (wantsLexical && !ftsIds.has(r.id) && mode !== "hybrid" && mode !== "cosine") {
+        if (ftsIds.size > 0) continue;
+      }
+      const chunk: LibraryChunkRow = {
+        id: r.id,
+        user_id: r.user_id,
+        item_id: r.item_id,
+        chunk_index: r.chunk_index,
+        text: r.text,
+        text_ciphertext: r.text_ciphertext,
+        text_nonce: r.text_nonce,
+        token_count: r.token_count,
+        embedding: r.embedding,
+        embedding_engine: r.embedding_engine,
+        source_location: r.source_location,
+        created_at: r.created_at,
+      };
+      const item = {
+        id: r.item_id,
+        title: r.item_title,
+        origin: r.item_origin,
+        mime: r.item_mime,
+        file_id: r.item_file_id,
+      } as LibraryItemRow;
+      hitRows.set(r.id, { chunk, item });
+    }
+  }
+  // Load exact chunks matched by FTS even when they are outside the bounded vector window.
+  if (ftsIds.size > 0) {
+    const placeholders = [...ftsIds].map(() => "?").join(",");
+    const rows = db
+      .query(
+        `SELECT c.*, i.id AS item_id, i.title AS item_title, i.origin AS item_origin,
+                i.mime AS item_mime, i.file_id AS item_file_id
+           FROM library_chunks c
+           JOIN library_items i ON i.id = c.item_id
+          WHERE c.user_id = ? AND i.user_id = ? AND c.id IN (${placeholders})`,
+      )
+      .all(userId, userId, ...ftsIds) as any[];
+    for (const r of rows) {
+      if (hitRows.has(r.id)) continue;
+      const chunk: LibraryChunkRow = {
+        id: r.id,
+        user_id: r.user_id,
+        item_id: r.item_id,
+        chunk_index: r.chunk_index,
+        text: r.text,
+        text_ciphertext: r.text_ciphertext,
+        text_nonce: r.text_nonce,
+        token_count: r.token_count,
+        embedding: r.embedding,
+        embedding_engine: r.embedding_engine,
+        source_location: r.source_location,
+        created_at: r.created_at,
+      };
+      const item = {
+        id: r.item_id,
+        title: r.item_title,
+        origin: r.item_origin,
+        mime: r.item_mime,
+        file_id: r.item_file_id,
+      } as LibraryItemRow;
+      hitRows.set(r.id, { chunk, item });
+    }
+  }
 
   const scored: LibrarySearchHit[] = [];
-  for (const item of items) {
-    const chunks = listChunks(db, userId, item.id);
-    for (const chunk of chunks) {
-      const text = chunkTextForRow(chunk, config);
-      if (!text) continue;
-      const lexical = lexicalScore(queryTerms, text);
-      const vec = blobToVector(chunk.embedding);
-      const cosine = vec && queryVec.length ? Math.max(0, cosineSimilarity(queryVec, vec)) : 0;
-      let score: number;
-      if (mode === "cosine") score = cosine;
-      else if (mode === "bm25" || mode === "lexical") score = lexical;
-      else score = 0.55 * lexical + 0.45 * cosine;
-      if (!(score > 0)) continue;
-      const excerpt = makeExcerpt(text, queryTerms);
-      scored.push({
+  for (const { chunk, item } of hitRows.values()) {
+    const text = chunkTextForRow(chunk, config);
+    if (!text) continue;
+    const lexical = lexicalScore(queryTerms, text);
+    const vec = blobToVector(chunk.embedding);
+    const cosine = vec && queryVec.length ? Math.max(0, cosineSimilarity(queryVec, vec)) : 0;
+    let score: number;
+    if (mode === "cosine") score = cosine;
+    else if (mode === "bm25" || mode === "lexical") score = lexical;
+    else score = 0.55 * lexical + 0.45 * cosine;
+    if (!(score > 0)) continue;
+    const excerpt = makeExcerpt(text, queryTerms);
+    scored.push({
+      itemId: item.id,
+      chunkId: chunk.id,
+      excerpt,
+      source: {
         itemId: item.id,
-        chunkId: chunk.id,
-        excerpt,
-        source: {
-          itemId: item.id,
-          title: item.title,
-          origin: item.origin,
-          mime: item.mime ?? null,
-          fileId: item.file_id ?? null,
-          chunkIndex: Number(chunk.chunk_index ?? 0),
-        },
-        score: Number(score.toFixed(6)),
-        citation: {
-          itemId: item.id,
-          title: item.title,
-          source: item.origin,
-          chunkIndex: Number(chunk.chunk_index ?? 0),
-          sourceLocation: chunk.source_location ?? null,
-        },
-      });
-    }
+        title: item.title,
+        origin: item.origin,
+        mime: item.mime ?? null,
+        fileId: item.file_id ?? null,
+        chunkIndex: Number(chunk.chunk_index ?? 0),
+      },
+      score: Number(score.toFixed(6)),
+      citation: {
+        itemId: item.id,
+        title: item.title,
+        source: item.origin,
+        chunkIndex: Number(chunk.chunk_index ?? 0),
+        sourceLocation: chunk.source_location ?? null,
+      },
+    });
   }
   scored.sort((a, b) => b.score - a.score || a.itemId.localeCompare(b.itemId) || a.source.chunkIndex - b.source.chunkIndex);
   return { query: q, mode, results: scored.slice(0, topK) };

@@ -63,6 +63,16 @@ object FinishCheck {
         return verdict(completion?.message?.text)
     }
 
+    /** Same single bounded check on a subscription harness (no retry; timeout/unavailable is done). */
+    suspend fun ask(engine: SubscriptionEngine, model: String?, recent: List<String>, timeoutMs: Long = TIMEOUT_MS): String {
+        val answer = try {
+            kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+                engine.oneShot(CHECK_SYSTEM, instruction(recent), model)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { null }
+        return verdict(answer)
+    }
+
     const val CHECK_SYSTEM = "You are a careful finish checker. Answer with one word only."
 }
 

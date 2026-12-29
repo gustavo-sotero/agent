@@ -3,6 +3,7 @@ import type { Logger } from "../shared/log";
 import type { Metrics } from "./metrics";
 import { Audit } from "./audit";
 import { withTransaction } from "../db/Db";
+import { sha256Hex } from "../shared/ids";
 
 export interface RetentionRule {
   table: string;
@@ -35,7 +36,63 @@ export const RETENTION_RULES: RetentionRule[] = [
   { table: "oauth_states", timeColumn: "created_at", ttlDays: 1 },
   { table: "vault_fill_grants", timeColumn: "created_at", ttlDays: 1 },
   { table: "library_shares", timeColumn: "updated_at", ttlDays: 365 },
+  // Phase 2/Capability tables that previously had no retention disposition.
+  { table: "commands", timeColumn: "created_at", ttlDays: 30 },
+  { table: "command_acks", timeColumn: "acked_at", ttlDays: 30 },
+  { table: "monitors", timeColumn: "created_at", ttlDays: 365 },
+  { table: "share_links", timeColumn: "updated_at", ttlDays: 365 },
+  { table: "invites", timeColumn: "created_at", ttlDays: 30 },
+  { table: "webhooks", timeColumn: "created_at", ttlDays: 730 },
+  { table: "vault_origin_consents", timeColumn: "consented_at", ttlDays: 730 },
+  { table: "vault_issuer_consumed", timeColumn: "created_at", ttlDays: 730 },
+  { table: "browser_sessions", timeColumn: "created_at", ttlDays: 30 },
+  { table: "browser_profiles", timeColumn: "updated_at", ttlDays: 30 },
+  { table: "browser_input_grants", timeColumn: "created_at", ttlDays: 7 },
+  { table: "app_data_snapshots", timeColumn: "created_at", ttlDays: 7 },
+  { table: "schedule_runs", timeColumn: "created_at", ttlDays: 90 },
+  { table: "mail_threads", timeColumn: "updated_at", ttlDays: 180 },
 ];
+
+/**
+ * Explicit dispositions for tables without a row TTL. The retention coverage test
+ * enumerates sqlite_master and requires every table to appear either in RETENTION_RULES
+ * or here with a documented reason.
+ */
+export const RETENTION_EXEMPTIONS: Record<string, string> = {
+  users: "account identity; removed only through explicit account lifecycle",
+  devices: "auth/device registry; revocation is tracked explicitly, not time-pruned",
+  policies: "live per-user policy config overwritten in place",
+  user_flags: "live kill-switch flags mutated by pause/resume",
+  kv_state: "internal status/retention bookkeeping overwritten in place",
+  schedules: "live scheduler config mirrored from routines",
+  routines: "user routine definitions with explicit delete tombstone",
+  files: "user file metadata; DELETE /v1/files removes row + blob",
+  pages: "user-owned pages; explicit DELETE route",
+  vault_items: "encrypted user vault entries; explicit DELETE route",
+  mail_identities: "mail identity configuration",
+  mail_owners: "verified owner allowlist configuration",
+  mail_aliases: "mail alias configuration",
+  library_items: "user library content; explicit delete/purge-by-origin cleans chunks/derivatives/shares",
+  library_chunks: "derived rows cascade from library_items deletion",
+  library_derivatives: "derived rows cascade from library_items deletion",
+  library_chunks_fts: "FTS5 virtual index maintained with library_items deletion",
+  library_chunks_fts_config: "FTS5 shadow table for library_chunks_fts",
+  library_chunks_fts_content: "FTS5 shadow table for library_chunks_fts",
+  library_chunks_fts_data: "FTS5 shadow table for library_chunks_fts",
+  library_chunks_fts_docsize: "FTS5 shadow table for library_chunks_fts",
+  library_chunks_fts_idx: "FTS5 shadow table for library_chunks_fts",
+  connections: "OAuth provider connections; explicit revoke/delete route",
+  mcp_clients: "MCP client config; explicit delete/revoke route",
+  mcp_tokens: "MCP bearer tokens; explicit revoke route",
+  watch_topics: "live sentinel topic config; explicit delete route",
+  meetings: "meeting metadata; retention hook purges media/transcripts/chunks/suggestions per retention_days",
+  rooms: "live room state; explicit close/delete lifecycle",
+  room_agents: "room child rows cascade from rooms deletion",
+  room_tasks: "room child rows cascade from rooms deletion",
+  room_shared_files: "room child rows cascade from rooms deletion",
+  room_agent_memory: "room child rows cascade from rooms deletion",
+  schema_version: "migration ledger; never pruned",
+};
 
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -126,6 +183,25 @@ function safeRemoveDir(dataDir: string | undefined, relPath: string): boolean {
   }
 }
 
+/** Removes large webhook body directories for deleted deliveries of one user. */
+export function cleanupWebhookPayloadFiles(dataDir: string | undefined, userId: string, deliveryIds: string[]): number {
+  if (!dataDir || deliveryIds.length === 0) return 0;
+  const userKey = /^[A-Za-z0-9_-]{1,128}$/.test(userId) ? userId : sha256Hex(userId).slice(0, 32);
+  let removed = 0;
+  for (const deliveryId of deliveryIds) {
+    const deliveryKey = sha256Hex(deliveryId).slice(0, 32);
+    if (safeRemoveDir(dataDir, `files/${userKey}/webhook-${deliveryKey}`)) removed += 1;
+  }
+  return removed;
+}
+
+/** Removes a monitor's persistent workspace directory (${DATA_DIR}/monitors/<safeId>). */
+export function cleanupMonitorWorkspace(dataDir: string | undefined, monitorId: string): boolean {
+  if (!dataDir || !monitorId) return false;
+  const safeId = monitorId.replace(/[^A-Za-z0-9_-]/g, "_");
+  return safeRemoveDir(dataDir, `monitors/${safeId}`);
+}
+
 /** Removes files/blobs/derivatives associated with rows about to be purged by a rule. */
 function cleanupDerivativesForRule(
   db: Database,
@@ -148,47 +224,88 @@ function cleanupDerivativesForRule(
       const { deleteFile } = require("../files/store");
       const { deleteLibraryItem } = require("../library/retention");
       const { forgetGuardianBySource } = require("../guardian/confirm");
+      const { remainingMailAttachmentRefs, isFileReferencedElsewhere } = require("../files/refs");
       const stubConfig = opts.config ?? (dataDir ? { dataDir } : null);
+      const oldMessageIds = new Set<string>(rows.map((r) => String(r.id)));
+      const byUser = new Map<string, any[]>();
       for (const msg of rows) {
-        let attachments: any[] = [];
-        try {
-          attachments = JSON.parse(msg.attachments_json ?? "[]");
-        } catch {
-          attachments = [];
-        }
-        if (Array.isArray(attachments)) {
+        const list = byUser.get(msg.user_id) ?? [];
+        list.push(msg);
+        byUser.set(msg.user_id, list);
+      }
+      for (const [userId, userRows] of byUser) {
+        const remaining = remainingMailAttachmentRefs(db, userId, { messageIds: oldMessageIds }) as {
+          libraryItemIds: Set<string>;
+          fileIds: Set<string>;
+        };
+        const seenLibraryItems = new Set<string>();
+        const seenFiles = new Set<string>();
+        for (const msg of userRows) {
+          let attachments: any[] = [];
+          try {
+            attachments = JSON.parse(msg.attachments_json ?? "[]");
+          } catch {
+            attachments = [];
+          }
+          if (!Array.isArray(attachments)) continue;
           for (const att of attachments) {
             if (!att || typeof att !== "object") continue;
-            if (typeof att.fileId === "string" && att.fileId) {
-              try {
-                if (deleteFile(db, msg.user_id, att.fileId, dataDir, { now })) files += 1;
-              } catch {
-                // ignore
-              }
-            }
-            if (typeof att.libraryItemId === "string" && att.libraryItemId && stubConfig) {
-              try {
-                const res = deleteLibraryItem(db, stubConfig, msg.user_id, att.libraryItemId, { now });
-                if (res.deleted) derivatives += 1;
-              } catch {
-                // ignore
+            if (typeof att.libraryItemId === "string" && att.libraryItemId && !seenLibraryItems.has(att.libraryItemId)) {
+              seenLibraryItems.add(att.libraryItemId);
+              if (remaining.libraryItemIds.has(att.libraryItemId)) continue;
+              const libRow = db
+                .query("SELECT origin, file_id FROM library_items WHERE id = ? AND user_id = ? AND deleted_at IS NULL")
+                .get(att.libraryItemId, userId) as { origin: string; file_id: string | null } | null;
+              if (libRow && libRow.origin !== "email" && typeof att.fileId === "string" && att.fileId === libRow.file_id) continue;
+              if (stubConfig) {
+                try {
+                  const res = deleteLibraryItem(db, stubConfig, userId, att.libraryItemId, {
+                    now,
+                    fileReferenceExclusions: { mailMessageIds: oldMessageIds },
+                  });
+                  if (res.deleted) derivatives += 1;
+                } catch {
+                  // ignore
+                }
               }
             }
           }
         }
-        try {
-          forgetGuardianBySource(db, msg.user_id, "mail", msg.id, now);
-        } catch {
-          // ignore
-        }
-        try {
-          const inbound = db.query("SELECT * FROM mail_inbound_messages WHERE user_id = ? AND message_id = ?").all(msg.user_id, msg.message_id) as any[];
-          for (const inb of inbound) {
-            if (inb.body_file && safeRemoveFile(dataDir, inb.body_file)) files += 1;
-            db.query("DELETE FROM mail_inbound_messages WHERE id = ?").run(inb.id);
+        for (const msg of userRows) {
+          let attachments: any[] = [];
+          try {
+            attachments = JSON.parse(msg.attachments_json ?? "[]");
+          } catch {
+            attachments = [];
           }
-        } catch {
-          // ignore
+          if (Array.isArray(attachments)) {
+            for (const att of attachments) {
+              if (!att || typeof att !== "object") continue;
+              if (typeof att.fileId !== "string" || !att.fileId || seenFiles.has(att.fileId)) continue;
+              seenFiles.add(att.fileId);
+              if (remaining.fileIds.has(att.fileId)) continue;
+              try {
+                if (isFileReferencedElsewhere(db, userId, att.fileId, { excludeMailMessageIds: oldMessageIds })) continue;
+                if (deleteFile(db, userId, att.fileId, dataDir, { now })) files += 1;
+              } catch {
+                // ignore shared/missing blobs
+              }
+            }
+          }
+          try {
+            forgetGuardianBySource(db, userId, "mail", msg.id, now);
+          } catch {
+            // ignore
+          }
+          try {
+            const inbound = db.query("SELECT * FROM mail_inbound_messages WHERE user_id = ? AND message_id = ?").all(userId, msg.message_id) as any[];
+            for (const inb of inbound) {
+              if (inb.body_file && safeRemoveFile(dataDir, inb.body_file)) files += 1;
+              db.query("DELETE FROM mail_inbound_messages WHERE id = ?").run(inb.id);
+            }
+          } catch {
+            // ignore
+          }
         }
       }
     } else if (rule.table === "mail_inbound_messages") {
@@ -202,23 +319,79 @@ function cleanupDerivativesForRule(
         if (row.snapshot_path && safeRemoveFile(dataDir, row.snapshot_path)) files += 1;
       }
     } else if (rule.table === "receipts") {
-      const rows = db.query("SELECT id FROM receipts WHERE issued_at < ?").all(cutoff) as { id: string }[];
+      // Align cleanup with the retention rule's timeColumn/cutoff (created_at), not issued_at.
+      const rows = db.query("SELECT id, user_id FROM receipts WHERE created_at < ?").all(cutoff) as { id: string; user_id: string }[];
       for (const row of rows) {
-        derivatives += db.query("DELETE FROM subscriptions WHERE receipt_id = ?").run(row.id).changes;
-        derivatives += db.query("DELETE FROM obligations WHERE receipt_id = ?").run(row.id).changes;
+        derivatives += db.query("DELETE FROM subscriptions WHERE user_id = ? AND receipt_id = ?").run(row.user_id, row.id).changes;
+        derivatives += db.query("DELETE FROM obligations WHERE user_id = ? AND receipt_id = ?").run(row.user_id, row.id).changes;
+        derivatives += db
+          .query("DELETE FROM sync_changes WHERE user_id = ? AND entity IN ('receipt','subscription','obligation') AND (id = ? OR payload LIKE ?)")
+          .run(row.user_id, row.id, `%${row.id}%`).changes;
       }
     } else if (rule.table === "subscriptions") {
-      const rows = db.query("SELECT id FROM subscriptions WHERE renewal_at < ?").all(cutoff) as { id: string }[];
+      const rows = db.query("SELECT id, user_id FROM subscriptions WHERE created_at < ?").all(cutoff) as { id: string; user_id: string }[];
       for (const row of rows) {
-        derivatives += db.query("DELETE FROM obligations WHERE subscription_id = ?").run(row.id).changes;
+        derivatives += db.query("DELETE FROM obligations WHERE user_id = ? AND subscription_id = ?").run(row.user_id, row.id).changes;
+        derivatives += db.query("DELETE FROM sync_changes WHERE user_id = ? AND entity = 'subscription' AND id = ?").run(row.user_id, row.id).changes;
       }
     } else if (rule.table === "obligations") {
-      const rows = db.query("SELECT id FROM obligations WHERE due_at < ?").all(cutoff) as { id: string }[];
+      const rows = db.query("SELECT id, user_id FROM obligations WHERE created_at < ?").all(cutoff) as { id: string; user_id: string }[];
       for (const row of rows) {
-        derivatives += db.query("DELETE FROM sync_changes WHERE entity = 'obligation' AND id = ?").run(row.id).changes;
+        derivatives += db.query("DELETE FROM sync_changes WHERE user_id = ? AND entity = 'obligation' AND id = ?").run(row.user_id, row.id).changes;
       }
     } else if (rule.table === "mail_drafts") {
       // draft rows carry ciphertext only; nothing external to remove
+    } else if (rule.table === "app_data_snapshots") {
+      // Short-TTL snapshots expire by expires_at even if no read touched them.
+      derivatives += db.query("DELETE FROM app_data_snapshots WHERE expires_at <= ?").run(now.toISOString()).changes;
+    } else if (rule.table === "webhook_receipts") {
+      const rows = db
+        .query(
+          `SELECT r.delivery_id, w.user_id FROM webhook_receipts r JOIN webhooks w ON w.id = r.webhook_id
+           WHERE r.received_at < ?`,
+        )
+        .all(cutoff) as any[];
+      for (const row of rows) {
+        if (!row?.user_id || !row?.delivery_id) continue;
+        const userKey = /^[A-Za-z0-9_-]{1,128}$/.test(row.user_id) ? row.user_id : sha256Hex(row.user_id).slice(0, 32);
+        const deliveryKey = sha256Hex(row.delivery_id).slice(0, 32);
+        if (safeRemoveDir(dataDir, `files/${userKey}/webhook-${deliveryKey}`)) files += 1;
+      }
+    } else if (rule.table === "webhooks") {
+      // Clean large-body dirs attached to expiring webhooks before their receipts cascade.
+      const webhooks = db.query("SELECT id, user_id FROM webhooks WHERE created_at < ?").all(cutoff) as { id: string; user_id: string }[];
+      for (const wh of webhooks) {
+        const receipts = db.query("SELECT delivery_id FROM webhook_receipts WHERE webhook_id = ?").all(wh.id) as { delivery_id: string }[];
+        const userKey = /^[A-Za-z0-9_-]{1,128}$/.test(wh.user_id) ? wh.user_id : sha256Hex(wh.user_id).slice(0, 32);
+        for (const receipt of receipts) {
+          const deliveryKey = sha256Hex(receipt.delivery_id).slice(0, 32);
+          if (safeRemoveDir(dataDir, `files/${userKey}/webhook-${deliveryKey}`)) files += 1;
+        }
+        derivatives += db.query("DELETE FROM webhook_receipts WHERE webhook_id = ?").run(wh.id).changes;
+      }
+    } else if (rule.table === "monitors") {
+      const rows = db.query("SELECT id FROM monitors WHERE created_at < ?").all(cutoff) as { id: string }[];
+      for (const row of rows) {
+        const safeId = row.id.replace(/[^A-Za-z0-9_-]/g, "_");
+        if (safeRemoveDir(dataDir, `monitors/${safeId}`)) files += 1;
+      }
+    } else if (rule.table === "commands") {
+      const rows = db.query("SELECT command_id, user_id FROM commands WHERE created_at < ?").all(cutoff) as { command_id: string; user_id: string }[];
+      for (const row of rows) {
+        derivatives += db.query("DELETE FROM command_acks WHERE user_id = ? AND command_id = ?").run(row.user_id, row.command_id).changes;
+        derivatives += db
+          .query("DELETE FROM sync_changes WHERE user_id = ? AND entity = 'command' AND id = ?")
+          .run(row.user_id, row.command_id).changes;
+        derivatives += db
+          .query("DELETE FROM sync_changes WHERE user_id = ? AND entity = 'command_result' AND id = ?")
+          .run(row.user_id, `command_result_${row.command_id}`).changes;
+      }
+    } else if (rule.table === "browser_sessions") {
+      const rows = db.query("SELECT id FROM browser_sessions WHERE created_at < ?").all(cutoff) as { id: string }[];
+      for (const row of rows) {
+        derivatives += db.query("DELETE FROM browser_profiles WHERE session_id = ?").run(row.id).changes;
+        derivatives += db.query("DELETE FROM browser_input_grants WHERE session_id = ?").run(row.id).changes;
+      }
     }
   } catch {
     // derivative cleanup must not block primary row purge
@@ -277,11 +450,30 @@ export function runRetention(
           }
         }
       }
+      // Orphaned monitor working dirs (deleted or never-created monitor ids).
+      const monitorsDir = join(dataDir, "monitors");
+      if (existsSync(monitorsDir)) {
+        const liveMonitors = new Set(
+          (db.query("SELECT id FROM monitors").all() as { id: string }[]).map((r) => r.id.replace(/[^A-Za-z0-9_-]/g, "_")),
+        );
+        for (const name of readdirSync(monitorsDir)) {
+          if (!liveMonitors.has(name)) {
+            if (safeRemoveDir(dataDir, `monitors/${name}`)) opts.metrics?.inc("retention_purged_files_total", { kind: "monitor_workspace" });
+          }
+        }
+      }
     }
   } catch {
     // orphan cleanup best-effort
   }
   for (const rule of rules) {
+    // Meeting media/transcripts/chunks/suggestions are pruned by purgeExpiredMeetingData
+    // using each meeting's retention_days; generic 30d row deletion would ignore that
+    // and drop rows without their blobs/derivatives.
+    if (rule.table.startsWith("meeting_")) {
+      counts[rule.table] = counts[rule.table] ?? 0;
+      continue;
+    }
     try {
       const extra = cleanupDerivativesForRule(db, rule, now, { dataDir, config: opts.config, metrics: opts.metrics });
       if (extra.files > 0) opts.metrics?.inc("retention_purged_files_total", { table: rule.table }, extra.files);
@@ -333,6 +525,8 @@ export function startRetentionLoop(
     logger?: Logger;
     rules?: RetentionRule[];
     config?: any;
+    /** Async hook (e.g. agent-host workspace sweep on its separate volume) after local purge. */
+    onAfterRun?: (result: RetentionResult) => void | Promise<void>;
   } = {},
 ): { stop: () => void; runNow: () => RetentionResult } {
   const intervalMs = Math.max(1000, opts.intervalMs ?? 24 * 60 * 60 * 1000);
@@ -341,25 +535,34 @@ export function startRetentionLoop(
   const runNow = () => {
     running = true;
     try {
-      return runRetention(db, {
+      const result = runRetention(db, {
         now: opts.now ? opts.now() : new Date(),
         metrics: opts.metrics,
         logger: opts.logger,
         rules: opts.rules,
         config: opts.config,
       });
+      if (opts.onAfterRun) {
+        Promise.resolve()
+          .then(() => opts.onAfterRun!(result))
+          .catch((err) => {
+            opts.logger?.warn("retention post-run hook failed", { error: err instanceof Error ? err.message : String(err) });
+          });
+      }
+      return result;
     } finally {
       running = false;
     }
   };
-  const timer = setInterval(() => {
+  const runCycle = () => {
     if (stopped || running) return;
     try {
       runNow();
     } catch (err) {
       opts.logger?.error("retention loop error", { error: err instanceof Error ? err.message : String(err) });
     }
-  }, intervalMs);
+  };
+  const timer = setInterval(runCycle, intervalMs);
   (timer as any).unref?.();
   return {
     stop: () => {

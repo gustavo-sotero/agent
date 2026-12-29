@@ -18,8 +18,8 @@ function wsUrl(appUrl: string, path: string) {
   return `${appUrl.replace(/^http/, "ws")}${path}`;
 }
 
-async function openWs(url: string): Promise<{ ws: WebSocket; messages: any[]; closed: Promise<{ code: number; reason: string }>; waitFor: (pred: (m: any) => boolean, timeoutMs?: number) => Promise<any> }> {
-  const ws = new WebSocket(url);
+async function openWs(url: string, headers: Record<string, string> = {}): Promise<{ ws: WebSocket; messages: any[]; closed: Promise<{ code: number; reason: string }>; waitFor: (pred: (m: any) => boolean, timeoutMs?: number) => Promise<any> }> {
+  const ws = new WebSocket(url, Object.keys(headers).length > 0 ? ({ headers } as any) : undefined);
   const messages: any[] = [];
   let resolveClosed!: (v: { code: number; reason: string }) => void;
   const closed = new Promise<{ code: number; reason: string }>((resolve) => { resolveClosed = resolve; });
@@ -66,6 +66,7 @@ test("stream frame limits, resolution cap, rate limit, idle timeout and input gr
     const owner = { id: "u1", email: "u@example.test", passwordHash: "", createdAt: new Date().toISOString() };
     t.app.db.query("INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)").run("u1", "u@example.test", "x", owner.createdAt);
     t.app.db.query("INSERT INTO browser_sessions (id, user_id, site, origin, status, ttl_seconds, created_at, updated_at) VALUES ('s1','u1','https://example.test','https://example.test','active',3600,?,?)").run(owner.createdAt, owner.createdAt);
+    t.app.db.query("INSERT INTO browser_sessions (id, user_id, site, origin, status, ttl_seconds, created_at, updated_at) VALUES ('s2','u1','https://example.test','https://example.test','active',3600,?,?)").run(owner.createdAt, owner.createdAt);
     // frame too large / bad resolution
     const big = "a".repeat(300 * 1024);
     expect(validateStreamFrame({ data: big }, a.conn.state, Date.now()).code).toBe("frame_too_large");
@@ -117,11 +118,13 @@ test("WSS stream auth/owner/read-only default, takeover requires approval + paus
     const sessionId = created.json.session.id;
     // HTTP auth/owner checks on stream path
     expect((await api(t.app, "GET", `/v1/browser/sessions/${sessionId}/stream`)).status).toBe(401);
+    // Query-string tokens are rejected (never logged/leaked); Authorization header is required.
+    expect((await api(t.app, "GET", `/v1/browser/sessions/${sessionId}/stream?token=${encodeURIComponent(owner.token)}`)).status).toBe(401);
     expect((await api(t.app, "GET", `/v1/browser/sessions/${sessionId}/stream`, other.token)).status).toBe(404);
     expect((await api(t.app, "GET", `/v1/browser/sessions/${sessionId}/stream`, owner.token)).status).toBe(426);
 
-    // Connect WSS with query token
-    const ws = await openWs(wsUrl(t.app.url, `/v1/browser/sessions/${sessionId}/stream?token=${encodeURIComponent(owner.token)}`));
+    // Connect WSS with Authorization header
+    const ws = await openWs(wsUrl(t.app.url, `/v1/browser/sessions/${sessionId}/stream`), { authorization: `Bearer ${owner.token}` });
     const ready = await ws.waitFor((m) => m.type === "ready");
     expect(ready.readOnly).toBe(true);
     expect(ready.sessionId).toBe(sessionId);

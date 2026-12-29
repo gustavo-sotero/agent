@@ -1,5 +1,5 @@
 export type PolicyDecisionKind = "allow" | "ask" | "deny";
-export type PolicyScope = "global" | "agent" | "routine" | "job";
+export type PolicyScope = "global" | "agent" | "routine" | "tool";
 
 export const DEFAULT_APPROVAL_TTL_S = 900;
 export const MIN_APPROVAL_TTL_S = 60;
@@ -29,7 +29,7 @@ export interface PolicyRule {
   limits?: PolicyLimits;
   quiet_hours?: QuietHours;
   approval_ttl_s?: number;
-  on_timeout?: "deny" | "ask";
+  on_timeout?: "deny" | "cancel";
 }
 
 export interface PolicyDocument {
@@ -66,7 +66,7 @@ export interface PolicyEvaluation {
   reason: string;
   limits?: PolicyLimits;
   ttl: number;
-  onTimeout: "deny" | "ask";
+  onTimeout: "deny" | "cancel";
 }
 
 export class PolicyValidationError extends Error {
@@ -104,7 +104,7 @@ const LIMIT_MAX: Record<keyof PolicyLimits, number> = {
   messages: 10_000,
   jobs_per_day: 10_000,
 };
-const SCOPES = new Set(["global", "agent", "routine", "job"]);
+const SCOPES = new Set(["global", "agent", "routine", "tool"]);
 const DECISIONS = new Set(["allow", "ask", "deny"]);
 const NAME_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -144,7 +144,7 @@ function validateRule(raw: unknown, index: number, seen: Set<string>): PolicyRul
   const rule: PolicyRule = { id, decision: "ask" };
   if (raw.scope !== undefined) {
     if (typeof raw.scope !== "string" || !SCOPES.has(raw.scope)) {
-      throw new PolicyValidationError(`rules[${index}].scope must be global, agent, routine or job`);
+      throw new PolicyValidationError(`rules[${index}].scope must be global, agent, routine or tool`);
     }
     rule.scope = raw.scope as PolicyScope;
   } else {
@@ -167,6 +167,12 @@ function validateRule(raw: unknown, index: number, seen: Set<string>): PolicyRul
       throw new PolicyValidationError(`rules[${index}].action is invalid`);
     }
     rule.action = raw.action;
+  }
+  if ((rule.scope === "agent" || rule.scope === "routine") && !rule.target) {
+    throw new PolicyValidationError(`rules[${index}].target is required for ${rule.scope} scope`);
+  }
+  if (rule.scope === "tool" && !rule.target && !rule.tool) {
+    throw new PolicyValidationError(`rules[${index}] with tool scope needs tool or target`);
   }
   if (raw.decision === undefined || typeof raw.decision !== "string" || !DECISIONS.has(raw.decision)) {
     throw new PolicyValidationError(`rules[${index}].decision must be allow, ask or deny`);
@@ -225,8 +231,8 @@ function validateRule(raw: unknown, index: number, seen: Set<string>): PolicyRul
     rule.approval_ttl_s = ttl;
   }
   if (raw.on_timeout !== undefined) {
-    if (raw.on_timeout !== "deny" && raw.on_timeout !== "ask") {
-      throw new PolicyValidationError(`rules[${index}].on_timeout must be deny or ask`);
+    if (raw.on_timeout !== "deny" && raw.on_timeout !== "cancel") {
+      throw new PolicyValidationError(`rules[${index}].on_timeout must be deny or cancel`);
     }
     rule.on_timeout = raw.on_timeout;
   }

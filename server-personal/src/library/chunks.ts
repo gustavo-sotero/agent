@@ -32,16 +32,20 @@ export function chunkText(text: string, targetTokens = 800): { text: string; tok
   let current = "";
   const flush = () => {
     const trimmed = current.trim();
-    if (trimmed) chunks.push(trimmed.slice(0, maxChars * 2));
+    if (trimmed) chunks.push(trimmed);
     current = "";
   };
+  const hardWrap = (para: string) => {
+    for (let i = 0; i < para.length; i += maxChars) {
+      const part = para.slice(i, i + maxChars).trim();
+      if (part) chunks.push(part);
+    }
+  };
   for (const para of paragraphs) {
-    if (para.length > maxChars && current.trim() === "") {
-      // Hard wrap very long single paragraphs.
-      for (let i = 0; i < para.length; i += maxChars) {
-        const part = para.slice(i, i + maxChars).trim();
-        if (part) chunks.push(part);
-      }
+    if (para.length > maxChars) {
+      // Oversized paragraphs are split without dropping their tail, even when a buffer exists.
+      flush();
+      hardWrap(para);
       continue;
     }
     if (current.length + para.length + 2 > maxChars && current.trim() !== "") flush();

@@ -146,6 +146,8 @@ export interface CreateLibraryOptions {
   process?: boolean;
   ocrEngine?: any;
   transcribeAdapter?: any;
+  hostClient?: any;
+  useHostIndex?: boolean;
   fetchImpl?: typeof fetch;
   embeddingEngine?: string;
   maxRetries?: number;
@@ -191,30 +193,46 @@ export async function createLibraryItem(
   const sensitive = input.sensitive === true || input.sensitive === "true" || input.sensitive === 1;
   const mime = typeof input.mime === "string" && input.mime.trim() !== "" ? input.mime.trim().slice(0, 128) : null;
 
-  let original: Uint8Array;
+  let original: Uint8Array | null = null;
+  let sizeBytes = 0;
+  let sha256 = "";
   let title = sanitizeTitle(input.title ?? input.name, "Library item");
   let sourceFileId: string | null = null;
   if (typeof input.fileId === "string" && input.fileId.trim() !== "") {
     const row = getFileRow(db, userId, input.fileId.trim());
     if (!row) throw new HttpError(404, "file_not_found", "File not found");
-    const content = readFileContent(db, userId, row.id, config.dataDir);
-    if (!content) throw new HttpError(404, "file_not_found", "File not found");
-    original = content.data;
     sourceFileId = row.id;
     if (!input.title && !input.name) title = row.name;
+    sizeBytes = Number(row.size_bytes ?? 0);
+    sha256 = row.sha256 ?? "";
+    if (!sha256 || sensitive) {
+      const content = readFileContent(db, userId, row.id, config.dataDir);
+      if (!content) throw new HttpError(404, "file_not_found", "File not found");
+      original = content.data;
+      sizeBytes = original.byteLength;
+      sha256 = sha256 || sha256Bytes(original);
+    }
   } else if (input.data) {
     original = input.data instanceof Uint8Array ? input.data : Buffer.from(input.data as any);
+    sizeBytes = original.byteLength;
+    sha256 = sha256Bytes(original);
   } else {
     throw new HttpError(422, "validation_error", "Provide file data or a fileId");
   }
-  if (original.byteLength > 500 * 1024 * 1024) throw new HttpError(413, "file_too_large", "File exceeds the 500 MB limit");
-  const sha256 = sha256Bytes(original);
+  if (sizeBytes > 500 * 1024 * 1024) throw new HttpError(413, "file_too_large", "File exceeds the 500 MB limit");
 
   // sha256 dedupe within the user. Existing item is returned without duplicating blobs/chunks.
   const existingRow = db
     .query("SELECT * FROM library_items WHERE user_id = ? AND sha256 = ? AND deleted_at IS NULL")
     .get(userId, sha256) as LibraryItemRow | null;
   if (existingRow) {
+    // A later explicit upload/room/meeting reuse makes the item independent from a
+    // mail-origin attachment so deleting that mail thread cannot remove it.
+    if (origin !== "email" && existingRow.origin === "email") {
+      db.query("UPDATE library_items SET origin = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(origin, now.toISOString(), existingRow.id, userId);
+      existingRow.origin = origin;
+      existingRow.updated_at = now.toISOString();
+    }
     return { item: libraryItemView(existingRow), existing: true };
   }
 
@@ -223,6 +241,11 @@ export async function createLibraryItem(
   let fileId = sourceFileId;
   let encrypted = false;
   if (input.data || sensitive) {
+    if (!original) {
+      const content = sourceFileId ? readFileContent(db, userId, sourceFileId, config.dataDir) : null;
+      if (!content) throw new HttpError(404, "file_not_found", "File not found");
+      original = content.data;
+    }
     const safeName = validateFileName(fileNameFromTitle(title, mime));
     let storedData: Uint8Array = original;
     if (sensitive) {
@@ -244,14 +267,14 @@ export async function createLibraryItem(
     `INSERT INTO library_items (id, user_id, title, origin, mime, size_bytes, sha256, file_id, sensitive, encrypted,
        status, retries, chunks_count, pending_delete, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, 0, 0, ?, ?)`,
-  ).run(id, userId, title, origin, mime, original.byteLength, sha256, fileId, sensitive ? 1 : 0, encrypted ? 1 : 0, ts, ts);
+  ).run(id, userId, title, origin, mime, sizeBytes, sha256, fileId, sensitive ? 1 : 0, encrypted ? 1 : 0, ts, ts);
   Audit.record(
     db,
     {
       userId,
       event: "library.item_created",
       target: id,
-      meta: { origin, sizeBytes: original.byteLength, sha256Prefix: sha256.slice(0, 12), sensitive },
+      meta: { origin, sizeBytes, sha256Prefix: sha256.slice(0, 12), sensitive },
     },
     now,
   );
@@ -267,6 +290,8 @@ export async function createLibraryItem(
       metrics: opts.metrics,
       ocrEngine: opts.ocrEngine,
       transcribeAdapter: opts.transcribeAdapter,
+      hostClient: opts.hostClient,
+      useHostIndex: opts.useHostIndex,
       fetchImpl: opts.fetchImpl,
       embeddingEngine: opts.embeddingEngine,
       maxRetries: opts.maxRetries,

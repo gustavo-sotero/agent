@@ -161,7 +161,10 @@ fun VaultRoute(onBack: () -> Unit) {
             val root = ServerClient().request(link.url!!, link.token!!, "GET", "/vault/items")
             val arr = root.optJSONArray("items")
             val server = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
-                arr?.optJSONObject(i)?.let { o -> VaultMetaView(o.optString("id"), o.optString("label"), o.optString("origin"), o.optString("kind"), false) }
+                arr?.optJSONObject(i)?.let { o ->
+                    val kind = o.optString("kind").ifBlank { o.optString("algorithm").ifBlank { "metadata" } }
+                    VaultMetaView(o.optString("id"), o.optString("label"), o.optString("origin"), kind, false)
+                }
             }
             VaultState(local = local, serverConfigured = true, server = server, loading = false)
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -205,7 +208,8 @@ object VaultParse {
     fun items(root: JSONObject): List<VaultMetaView> {
         val arr = root.optJSONArray("items") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { o ->
-            VaultMetaView(o.optString("id"), o.optString("label"), o.optString("origin"), o.optString("kind"), false)
+            val kind = o.optString("kind").ifBlank { o.optString("algorithm").ifBlank { "metadata" } }
+            VaultMetaView(o.optString("id"), o.optString("label"), o.optString("origin"), kind, false)
         } }
     }
 }

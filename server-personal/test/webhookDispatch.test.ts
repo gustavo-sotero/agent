@@ -38,6 +38,9 @@ test("webhook dispatch: untrusted payload goes through gate into job, not raw ex
     expect(asked.status).toBe(202);
     expect(asked.json.decision).toBe("ask");
     expect(asked.json.approvalRequired).toBe(true);
+    expect(asked.json.url).toBeUndefined();
+    expect(asked.json.actionHash).toBeUndefined();
+    expect(JSON.stringify(asked.json)).not.toContain("/a/");
     expect((t.app.db.query("SELECT COUNT(*) AS n FROM jobs").get() as any).n).toBe(0);
 
     // Deny policy: blocked and audited.

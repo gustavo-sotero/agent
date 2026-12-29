@@ -18,6 +18,60 @@ export interface HostRunResponse {
   durationMs?: number;
 }
 
+export interface HostStreamFramePayload {
+  data: string;
+  width: number;
+  height: number;
+  compressed: boolean;
+  seq: number;
+  capturedAt?: number;
+  viewportWidth?: number;
+  viewportHeight?: number;
+}
+
+export interface HostStreamOpenResponse {
+  ok: boolean;
+  streamId?: string;
+  frame?: HostStreamFramePayload | null;
+  seq?: number;
+  error?: string;
+}
+
+export interface HostStreamPollResponse {
+  ok: boolean;
+  closed?: boolean;
+  seq?: number;
+  frame?: HostStreamFramePayload | null;
+  error?: string;
+}
+
+export interface HostMonitorRunResponse {
+  ok: boolean;
+  fire?: boolean;
+  message?: string;
+  state?: Record<string, unknown>;
+  error?: string;
+  texts?: string[];
+  lastText?: string;
+  steps?: number;
+  durationMs?: number;
+  [key: string]: unknown;
+}
+
+export interface HostBrowserSessionJobResponse {
+  ok: boolean;
+  state?: "done" | "failed" | "cancelled";
+  result?: {
+    texts: string[];
+    lastText: string | null;
+    screenshots: unknown[];
+    steps: number;
+    durationMs?: number;
+  };
+  profile?: { cookies: unknown[]; storage: Record<string, unknown> } | null;
+  error?: string;
+}
+
 export class InternalClientError extends Error {
   status?: number;
   code?: string;
@@ -108,8 +162,65 @@ export class InternalClient {
     selector: string;
     kind: string;
     valueBase64: string;
+    profile?: { cookies?: unknown[]; storage?: Record<string, unknown> } | null;
   }): Promise<{ filled: boolean; error?: string }> {
     return this.request("POST", "/internal/vault/fill", input, 30_000);
+  }
+
+  async browserStreamOpen(input: {
+    sessionId: string;
+    userId: string;
+    origin: string;
+    profile?: { cookies?: unknown[]; storage?: Record<string, unknown> } | null;
+  }): Promise<HostStreamOpenResponse> {
+    return this.request("POST", "/internal/browser/stream/open", input, 20_000);
+  }
+
+  async browserStreamPoll(streamId: string, afterSeq: number): Promise<HostStreamPollResponse> {
+    return this.request("POST", "/internal/browser/stream/poll", { streamId, afterSeq }, 8_000);
+  }
+
+  async browserStreamInput(streamId: string, action: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
+    return this.request("POST", "/internal/browser/stream/input", { streamId, action }, 15_000);
+  }
+
+  async browserStreamClose(streamId: string): Promise<{ ok: boolean; closed?: boolean }> {
+    return this.request("POST", "/internal/browser/stream/close", { streamId }, 5_000);
+  }
+
+  async runMonitor(input: {
+    kind: "script" | "page";
+    script?: string;
+    state?: Record<string, unknown>;
+    actions?: unknown[];
+    timeoutMs?: number;
+  }): Promise<HostMonitorRunResponse> {
+    return this.request("POST", "/internal/monitor/run", input, 130_000);
+  }
+
+  async browserSessionJob(input: {
+    origin: string;
+    actions: unknown[];
+    profile?: { cookies?: unknown[]; storage?: Record<string, unknown> };
+    timeoutMs?: number;
+    jobId?: string;
+    userId?: string;
+    sessionId?: string;
+    routineId?: string | null;
+    agentId?: string;
+  }): Promise<HostBrowserSessionJobResponse> {
+    const body: Record<string, unknown> = {
+      origin: input.origin,
+      actions: input.actions,
+      profile: input.profile,
+      timeoutMs: input.timeoutMs,
+    };
+    if (input.jobId !== undefined) body.jobId = input.jobId;
+    if (input.userId !== undefined) body.userId = input.userId;
+    if (input.sessionId !== undefined) body.sessionId = input.sessionId;
+    if (input.routineId !== undefined) body.routineId = input.routineId;
+    if (input.agentId !== undefined) body.agentId = input.agentId;
+    return this.request("POST", "/internal/browser/session-job", body, 130_000);
   }
 
   async health(): Promise<{ status: string; service?: string }> {

@@ -46,6 +46,12 @@ function matchesScope(rule: PolicyRule, req: PolicyRequest): boolean {
     if (rule.target && rule.target !== req.target) return false;
     return true;
   }
+  if (rule.scope === "tool") {
+    // Tool-scoped rules are keyed by their tool/action fields (checked in ruleMatches);
+    // target is optional and narrows by scope target when present.
+    if (rule.target !== undefined && req.target !== rule.target) return false;
+    return true;
+  }
   if (req.scope !== rule.scope) return false;
   if (rule.target !== undefined) return req.target === rule.target;
   return true;

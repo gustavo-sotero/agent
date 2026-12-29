@@ -105,6 +105,38 @@ test("FCM configured sends data-only {type:'sync'} through fake provider on comm
   }
 });
 
+test("FCM legacy server key uses the legacy endpoint with key auth", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "fcm-legacy-"));
+  const dbPath = join(dir, "data.db");
+  const db = openDb(dbPath);
+  runMigrations(db, { dir: migrationsDir, dbPath });
+  db.query("INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)").run("u1", "fl@example.test", "x", "2026-12-16T00:00:00Z");
+  const cfg = loadConfig({
+    DATA_DIR: dir,
+    ...baseEnv({ FCM_SERVER_KEY: "legacy-key-1234567890", FCM_PROJECT_ID: "proj" }),
+  });
+  try {
+    db.query("INSERT INTO devices (id, user_id, name, platform, token_hash, push_token, created_at) VALUES (?, 'u1', 'phone', 'android', 'h1', 'legacy-token', ?)").run(
+      "dev1",
+      new Date().toISOString(),
+    );
+    let seen: any;
+    const res = await sendSyncWake(db, cfg, "u1", {
+      fetchImpl: (async (url: any, init: any) => {
+        seen = { url: String(url), headers: init?.headers, body: JSON.parse(String(init?.body)) };
+        return new Response(JSON.stringify({ results: [{ error: "NotRegistered" }] }), { status: 200 });
+      }) as any,
+    });
+    expect(res).toMatchObject({ configured: true, removed: 1 });
+    expect(seen.url).toBe("https://fcm.googleapis.com/fcm/send");
+    expect(seen.headers.authorization).toBe("key=legacy-key-1234567890");
+    expect(seen.body).toEqual({ to: "legacy-token", data: { type: "sync" } });
+    expect((db.query("SELECT push_token FROM devices WHERE id = 'dev1'").get() as any).push_token).toBeNull();
+  } finally {
+    db.close();
+  }
+});
+
 test("FCM invalid token cleanup and provider failure does not fail command or sync creation", async () => {
   const dir = mkdtempSync(join(tmpdir(), "fcm-db-"));
   const dbPath = join(dir, "data.db");

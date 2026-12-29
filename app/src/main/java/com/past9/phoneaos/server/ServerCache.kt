@@ -29,6 +29,12 @@ class ServerCache(private val file: File, private val clock: () -> Long = { Syst
     }
 
     @Synchronized
+    fun remove(key: String) {
+        val root = load()
+        if (root.has(key)) { root.remove(key); save(root) }
+    }
+
+    @Synchronized
     fun clear() {
         if (file.exists()) file.delete()
     }

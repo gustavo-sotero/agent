@@ -690,4 +690,7 @@
     <string name="places_action_help_remind">Només envia una notificació quan arribeu o marxeu. No crea una tasca ni desperta.</string>
     <string name="places_action_help_task">Crea una tasca prevista en aquest moment, com a màxim una vegada al dia.</string>
     <string name="places_action_help_wake">Programa un despertar en aquest moment.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

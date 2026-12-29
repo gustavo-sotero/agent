@@ -672,4 +672,7 @@
     <string name="places_action_help_remind">እርስዎ ሲደርሱ ወይም ሲወጡ ብቻ ማሳወቂያ ይልካል። ሥራ ወይም መነቃቃትን አይፈጥርም.</string>
     <string name="places_action_help_task">በዛን ጊዜ አንድ ተግባር ይፈጥራል፣ ቢበዛ በቀን አንድ ጊዜ።</string>
     <string name="places_action_help_wake">በዚያ ቅጽበት የመንቃት መርሃ ግብር ያዘጋጃል።</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

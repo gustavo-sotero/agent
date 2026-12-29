@@ -135,12 +135,15 @@ export function maxSeqForUser(db: Database, userId: string): number {
 export function listChanges(
   db: Database,
   userId: string,
-  opts: { since: number; entity?: string; limit?: number },
+  opts: { since: number; entity?: string; limit?: number; now?: Date },
 ): { changes: SyncChangeRow[]; cursor: number } {
   const limit = Math.max(1, Math.min(opts.limit ?? SYNC_BATCH_LIMIT, SYNC_BATCH_LIMIT));
-  const params: (string | number)[] = [userId, opts.since];
+  const nowIso = (opts.now ?? new Date()).toISOString();
+  const params: (string | number)[] = [userId, opts.since, nowIso];
+  // Never deliver an expired or already-terminal pending command change to clients.
   let sql =
-    "SELECT seq, id, entity, deleted, stamp, payload FROM sync_changes WHERE user_id = ? AND seq > ?";
+    "SELECT seq, id, entity, deleted, stamp, payload FROM sync_changes WHERE user_id = ? AND seq > ?" +
+    " AND NOT (entity = 'command' AND EXISTS (SELECT 1 FROM commands c WHERE c.user_id = sync_changes.user_id AND c.command_id = sync_changes.id AND (c.state != 'pending' OR c.expires_at <= ?)))";
   if (opts.entity) {
     sql += " AND entity = ?";
     params.push(opts.entity);

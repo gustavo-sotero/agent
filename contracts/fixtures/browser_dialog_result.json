@@ -7,6 +7,13 @@
   },
   "action": "accept",
   "result": {
-    "answered": true
+    "ok": true,
+    "answered": true,
+    "kind": "confirm",
+    "action": "accept",
+    "promptText": "",
+    "result": {
+      "answered": true
+    }
   }
 }

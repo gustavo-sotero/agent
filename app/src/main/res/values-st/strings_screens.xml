@@ -672,4 +672,7 @@
     <string name="places_action_help_remind">E romella feela tsebiso ha u fihla kapa u tsamaea. Ha e hlahise mosebetsi kapa ho tsoha.</string>
     <string name="places_action_help_task">E etsa mosebetsi o loketseng ka nako eo, hangata hang ka letsatsi.</string>
     <string name="places_action_help_wake">E rera ho tsoha ka nako eo.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

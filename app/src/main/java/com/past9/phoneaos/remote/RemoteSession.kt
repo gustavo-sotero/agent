@@ -1819,8 +1819,13 @@ object RemoteHub {
 
     private fun linkedDb(app: Context): AppDb = db ?: synchronized(this) {
         db ?: androidx.room.Room.databaseBuilder(app, AppDb::class.java, "linked.db")
-            .addMigrations(AppDb.MIGRATION_5_6, AppDb.MIGRATION_6_7, AppDb.MIGRATION_7_8, AppDb.MIGRATION_8_9, AppDb.MIGRATION_9_10, AppDb.MIGRATION_10_11, AppDb.MIGRATION_11_12)
-            .fallbackToDestructiveMigration(true).build().also { db = it }
+            .addMigrations(
+                AppDb.MIGRATION_5_6, AppDb.MIGRATION_6_7, AppDb.MIGRATION_7_8, AppDb.MIGRATION_8_9,
+                AppDb.MIGRATION_9_10, AppDb.MIGRATION_10_11, AppDb.MIGRATION_11_12, AppDb.MIGRATION_12_13,
+                AppDb.MIGRATION_13_14, AppDb.MIGRATION_14_15, AppDb.MIGRATION_15_16, AppDb.MIGRATION_16_17,
+                AppDb.MIGRATION_17_18, AppDb.MIGRATION_18_19, AppDb.MIGRATION_19_20,
+            )
+            .build().also { db = it }
     }
 
     @Synchronized

@@ -6,6 +6,7 @@ import { redactString } from "../shared/log";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { DEFAULT_APPROVAL_TTL_S, MAX_APPROVAL_TTL_S, MIN_APPROVAL_TTL_S } from "./schema";
+import { insertChange } from "../sync/changes";
 
 export type ApprovalState = "pending" | "approved" | "denied" | "expired";
 export type ApprovalDecision = "approve" | "deny";
@@ -103,7 +104,9 @@ export interface ApprovalView {
   decision: string | null;
   created_at: string;
   decided_at: string | null;
+  decided_by?: string | null;
   consumed_at: string | null;
+  grant_consumed_at?: string | null;
   on_timeout: string;
 }
 
@@ -120,6 +123,7 @@ export interface ApprovalRow {
   nonce: string;
   expires_at: string;
   decided_at: string | null;
+  decided_by?: string | null;
   decision: string | null;
   consumed_at: string | null;
   on_timeout: string;
@@ -141,9 +145,56 @@ export function approvalView(row: any): ApprovalView {
     decision: row.decision ?? null,
     created_at: row.created_at,
     decided_at: row.decided_at ?? null,
+    decided_by: row.decided_by ?? null,
     consumed_at: row.consumed_at ?? null,
+    grant_consumed_at: row.consumed_at ?? null,
     on_timeout: row.on_timeout ?? "deny",
   };
+}
+
+/** Public approval summary for list/detail: never includes the nonce, hash or token material. */
+export function approvalSummaryView(approval: ApprovalView | ApprovalWithAction): Omit<ApprovalView, "nonce" | "action_hash"> {
+  const { nonce: _nonce, action_hash: _hash, ...summary } = approval;
+  return summary;
+}
+
+/** Phase-C sync summary for approvals: owner-visible state only, never token/nonce/hash material. */
+export function recordApprovalSync(
+  db: Database,
+  row: any,
+  deleted: boolean = false,
+  now: Date = new Date(),
+): void {
+  try {
+    const view = approvalView(row);
+    insertChange(
+      db,
+      row.user_id,
+      {
+        entity: "approval",
+        id: row.id,
+        deleted,
+        stamp: now.toISOString(),
+        payload: {
+          id: view.id,
+          tool: view.tool,
+          action: view.action,
+          scope: view.scope,
+          state: view.state,
+          decision: view.decision,
+          on_timeout: view.on_timeout,
+          expires_at: view.expires_at,
+          created_at: view.created_at,
+          decided_at: view.decided_at,
+          decided_by: view.decided_by ?? null,
+          grant_consumed_at: view.grant_consumed_at ?? null,
+        },
+      },
+      now,
+    );
+  } catch {
+    // Sync summary emission must never break the approval transaction.
+  }
 }
 
 export interface ApprovalWithAction extends ApprovalView {
@@ -171,7 +222,7 @@ export interface CreateApprovalInput {
   actionData?: unknown;
   scope?: string | null;
   ttl?: number;
-  onTimeout?: "deny" | "ask";
+  onTimeout?: "deny" | "cancel";
   now?: Date;
   key: string;
   canaries?: string[];
@@ -217,7 +268,7 @@ export function createApproval(db: Database, input: CreateApprovalInput): Create
     tokenHash,
     nonce,
     expiresAt,
-    input.onTimeout === "ask" ? "ask" : "deny",
+    input.onTimeout === "cancel" ? "cancel" : "deny",
     ts,
     ts,
   );
@@ -233,6 +284,7 @@ export function createApproval(db: Database, input: CreateApprovalInput): Create
   );
   input.metrics?.inc("approvals_created_total", { tool: input.tool });
   const row = getApprovalRow(db, id)!;
+  recordApprovalSync(db, row, false, now);
   return {
     approval: approvalView(row),
     action_hash: actionHash,
@@ -251,6 +303,7 @@ function expireRowIfNeeded(db: Database, row: ApprovalRow, now: Date, metrics?: 
   if (res.changes === 1) {
     Audit.record(db, { userId: row.user_id, event: "approval.expired", target: row.id }, now);
     metrics?.inc("approvals_expired_total");
+    recordApprovalSync(db, getApprovalRow(db, row.id)!, false, now);
   }
   return getApprovalRow(db, row.id)!;
 }
@@ -313,6 +366,7 @@ function transitionDecision(
   row: ApprovalRow,
   decision: ApprovalDecision,
   now: Date,
+  decidedBy: string,
   metrics?: Metrics,
 ): ApprovalRow {
   return withTransaction(db, () => {
@@ -329,9 +383,9 @@ function transitionDecision(
     const ts = now.toISOString();
     const res = db
       .query(
-        "UPDATE approvals SET state = ?, decision = ?, decided_at = ?, updated_at = ? WHERE id = ? AND state = 'pending'",
+        "UPDATE approvals SET state = ?, decision = ?, decided_at = ?, decided_by = ?, updated_at = ? WHERE id = ? AND state = 'pending'",
       )
-      .run(nextState, decision, ts, ts, current.id);
+      .run(nextState, decision, ts, decidedBy, ts, current.id);
     if (res.changes !== 1) {
       const raced = getApprovalRow(db, current.id)!;
       throw new ApprovalError(410, "already_decided", "Approval has already been decided", approvalView(raced));
@@ -347,7 +401,9 @@ function transitionDecision(
       now,
     );
     metrics?.inc(nextState === "approved" ? "approvals_approved_total" : "approvals_denied_total");
-    return getApprovalRow(db, current.id)!;
+    const updated = getApprovalRow(db, current.id)!;
+    recordApprovalSync(db, updated, false, now);
+    return updated;
   });
 }
 
@@ -360,7 +416,7 @@ export function decideApprovalByToken(
 ): ApprovalView {
   const now = opts.now ?? new Date();
   const row = verifyApprovalToken(db, token, key, opts);
-  const result = transitionDecision(db, row, decision, now, opts.metrics);
+  const result = transitionDecision(db, row, decision, now, "link", opts.metrics);
   return approvalView(result);
 }
 
@@ -386,7 +442,7 @@ export function respondApproval(
   if (!constantTimeEqual(sha256Hex(expected), row.token_hash)) {
     throw new ApprovalError(403, "invalid_token", "Approval binding is invalid");
   }
-  const result = transitionDecision(db, row, decision, now, opts.metrics);
+  const result = transitionDecision(db, row, decision, now, "owner", opts.metrics);
   return approvalView(result);
 }
 
@@ -444,7 +500,9 @@ export function consumeGrant(
     if (res.changes !== 1) return { ok: false, reason: "reused", approval: approvalView(getApprovalRow(db, id)!) };
     Audit.record(db, { userId: row.user_id, event: "approval.consumed", target: id, meta: { tool: row.tool, action: row.action } }, now);
     opts.metrics?.inc("approvals_consumed_total");
-    return { ok: true, approval: approvalView(getApprovalRow(db, id)!) };
+    const consumed = getApprovalRow(db, id)!;
+    recordApprovalSync(db, consumed, false, now);
+    return { ok: true, approval: approvalView(consumed) };
   });
 }
 

@@ -117,15 +117,18 @@ class WatcherSaveTool(private val context: Context, private val onChange: suspen
             "every_minutes" to int("How often to check, at least 15. Daily = 1440"),
             "script" to str("The tested Node script"),
             "on_fire" to str("What you will do when it fires, as an instruction to yourself (e.g. 'Tell the user which monitor hit the price with the link, and offer to buy it')"),
+            "predicate" to str("Optional pre-check Node ESM script run before the watcher script; last stdout JSON line {\"wakeAgent\":false} skips this tick silently. Failure fails open."),
             "id" to int("Existing watcher id to update (optional)")))
 
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val dao = App.graph(context).db.triggers()
         val minutes = input.optInt("every_minutes", 1440).coerceAtLeast(15)
+        if (input.has("predicate")) com.past9.phoneaos.agent.RoutinePredicate.validateScript(input.optString("predicate"))?.let { return "Not saved: $it" }
         val existing = input.optLong("id", 0L).takeIf { it > 0 }?.let { dao.get(it) }
         val row = (existing ?: TriggerRow(name = "", kind = Watchers.KIND, spec = "", prompt = "")).copy(
             name = input.optString("name").ifBlank { existing?.name ?: "Watcher" }, kind = Watchers.KIND, spec = minutes.toString(),
-            prompt = input.optString("on_fire"), enabled = true)
+            prompt = input.optString("on_fire"), enabled = true,
+            predicate = if (input.has("predicate")) input.optString("predicate") else existing?.predicate.orEmpty())
         val id = dao.upsert(row)
         Watchers.scriptFile(context, id).writeText(input.optString("script"))
         onChange(row.copy(id = id))

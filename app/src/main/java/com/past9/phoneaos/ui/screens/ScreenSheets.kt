@@ -77,6 +77,7 @@ fun ScreenPeekSheet(state: ScreenState, picture: ImageBitmap?, agentName: String
     AgentSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 20.dp).navigationBarsPadding()) {
             SheetHead(Icons.Rounded.Layers, stringResource(R.string.screen_bg), when {
+                state.teaching -> stringResource(R.string.screen_teach_active)
                 state.stopped -> stringResource(R.string.ui_helper_stopped)
                 state.takenOver -> stringResource(R.string.screen_you_have)
                 state.open -> stringResource(R.string.screen_using, agentName, state.app.ifBlank { stringResource(R.string.screen_an_app) })
@@ -87,6 +88,12 @@ fun ScreenPeekSheet(state: ScreenState, picture: ImageBitmap?, agentName: String
                 state.open -> state.step.ifBlank { stringResource(R.string.screen_untouched) }
                 else -> stringResource(R.string.screen_idle_line, agentName)
             })
+            if (state.teaching) {
+                Spacer(Modifier.height(8.dp))
+                Surface(shape = MaterialTheme.shapes.medium, color = cs.primaryContainer, modifier = Modifier.fillMaxWidth().testTag("screen-teach-indicator")) {
+                    Text(stringResource(R.string.screen_teach_active), style = MaterialTheme.typography.labelLarge, color = cs.onPrimaryContainer, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                }
+            }
             Spacer(Modifier.height(16.dp))
             if (state.open) {
                 val ratio = if (state.width > 0 && state.height > 0) state.width.toFloat() / state.height else 0.45f

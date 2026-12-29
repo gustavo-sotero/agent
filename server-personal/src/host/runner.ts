@@ -77,10 +77,11 @@ export interface RunJobInput {
   id: string;
   kind: string;
   payload?: any;
+  userId?: string;
 }
 
 export class JobRunner {
-  private active = new Map<string, { controller: AbortController; cancelled: boolean }>();
+  private active = new Map<string, { controller: AbortController; cancelled: boolean; job: RunJobInput }>();
   private readonly dataDir: string;
   private readonly allowLoopback: boolean;
   private readonly logger?: Logger;
@@ -119,12 +120,35 @@ export class JobRunner {
     return workspace;
   }
 
-  cancel(jobId: string): boolean {
+  cancel(jobId: string, reason = "cancelled"): boolean {
     const active = this.active.get(jobId);
     if (!active) return false;
     active.cancelled = true;
-    active.controller.abort(new Error("cancelled"));
+    try {
+      active.controller.abort(new Error(reason));
+    } catch {
+      // already aborted
+    }
     return true;
+  }
+
+  /** Aborts every active job whose context matches the predicate (used by pause push). */
+  cancelWhere(predicate: (job: RunJobInput) => boolean, reason = "paused"): string[] {
+    const cancelled: string[] = [];
+    for (const [jobId, active] of [...this.active.entries()]) {
+      let matches = false;
+      try {
+        matches = predicate(active.job);
+      } catch {
+        matches = false;
+      }
+      if (matches && this.cancel(jobId, reason)) cancelled.push(jobId);
+    }
+    return cancelled;
+  }
+
+  activeJobs(): RunJobInput[] {
+    return [...this.active.values()].map((entry) => entry.job);
   }
 
   async run(job: RunJobInput): Promise<RunOutcome> {
@@ -159,7 +183,13 @@ export class JobRunner {
     }
 
     const controller = new AbortController();
-    this.active.set(jobId, { controller, cancelled: false });
+    this.active.set(jobId, { controller, cancelled: false, job });
+    // Re-check after registration so a pause pushed between the first check and active.set
+    // can never let the worker start (the pause handler cancels everything in active).
+    if (this.isPaused?.(job)) {
+      this.active.delete(jobId);
+      return { state: "cancelled", error: "paused", durationMs: this.nowMs() - started };
+    }
     const timer = setTimeout(() => controller.abort(new Error("timeout")), Math.max(1, timeoutMs));
 
     let outcome: WorkerResult;
@@ -183,6 +213,7 @@ export class JobRunner {
           limits,
           timeoutMs,
           signal: controller.signal,
+          isPaused: () => this.isPaused?.(job) === true,
           nowMs: this.nowMs,
           lookup: this.lookup,
           allowLoopback: this.allowLoopback,
@@ -196,19 +227,25 @@ export class JobRunner {
           timeoutMs,
           killTree: killProcessTree,
           workspace,
+          dataDir: this.dataDir,
         });
         if (!res.ok && res.error === "cancelled") outcome = { state: "cancelled", error: "cancelled" };
         else if (!res.ok && res.error === "timeout") outcome = { state: "failed", error: "timeout" };
         else outcome = res.ok ? { state: "done", result: { text: res.text, engine: res.engine } } : { state: "failed", error: res.error };
       } else if (job.kind === "transcribe") {
-        const res = await runTranscribeWorker({
-          payload,
-          adapter: this.transcribeAdapter ?? payload.adapter,
-          signal: controller.signal,
-          timeoutMs,
-          workspace,
-          killTree: killProcessTree,
-        });
+        const res = await runTranscribeWorker(
+          {
+            payload,
+            adapter: this.transcribeAdapter ?? payload.adapter,
+            signal: controller.signal,
+            timeoutMs,
+            workspace,
+            dataDir: this.dataDir,
+            killTree: killProcessTree,
+          },
+          undefined,
+          this.fetchImpl ? { fetchImpl: this.fetchImpl } : {},
+        );
         if (!res.ok && res.error === "cancelled") outcome = { state: "cancelled", error: "cancelled" };
         else if (!res.ok && res.error === "timeout") outcome = { state: "failed", error: "timeout" };
         else outcome = res.ok ? { state: "done", result: { text: res.text, engine: res.engine } } : { state: "failed", error: res.error };
@@ -234,6 +271,11 @@ export class JobRunner {
     } finally {
       clearTimeout(timer);
       this.active.delete(jobId);
+    }
+    if (outcome.state === "cancelled" && controller.signal.aborted) {
+      const reason = controller.signal.reason;
+      const message = reason && typeof reason === "object" && typeof (reason as any).message === "string" ? (reason as any).message : "";
+      if (message === "paused") outcome = { ...outcome, error: "paused" };
     }
     const durationMs = this.nowMs() - started;
     const finalState = outcome.state === "failed" && outcome.error?.startsWith("timeout") ? "failed" : outcome.state;

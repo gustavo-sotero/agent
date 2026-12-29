@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
@@ -246,6 +247,64 @@ class FinishCheckTest {
         val out2 = runtime(p2).runBackground("Nightly", "Do the job")
         assertEquals("routine second", out2)
         assertEquals(1, p2.checkCalls.size)
+    }
+
+    @Test fun subscriptionRoutineRunsFinishCheckAndContinuesAtMostOnce() = runBlocking {
+        settings.setMode(PowerMode.SUBSCRIPTION)
+        settings.setExtra("finish_check", "true")
+        val p = FinishFake()
+        val rt = runtime(p)
+        var turns = 0
+        var checks = 0
+        rt.subscription = object : com.past9.phoneaos.agent.SubscriptionEngine {
+            override val ready = true
+            override fun turn(prompt: String, system: String, resume: String?, mcpUrl: String, mcpToken: String,
+                              images: List<String>, model: String?, role: String) = flow {
+                turns++
+                emit(org.json.JSONObject().put("type", "session").put("id", "sub-1"))
+                emit(org.json.JSONObject().put("type", "text").put("text", if (turns == 1) "routine first" else "routine finished"))
+                emit(org.json.JSONObject().put("type", "done").put("ok", true))
+            }
+            override suspend fun oneShot(system: String, prompt: String, model: String?): String {
+                checks++
+                assertTrue(system.contains("finish checker"))
+                return "continue"
+            }
+        }
+        val out = rt.runBackground("Nightly", "Do the job")
+        assertEquals("routine finished", out)
+        assertEquals(1, checks)
+        assertEquals(2, turns)
+        assertTrue("API-key finish checker is not called in subscription mode", p.checkCalls.isEmpty())
+        rt.mcp.stop()
+    }
+
+    @Test fun subscriptionChatRunsFinishCheckOnlyForLongTurnsAndContinuesAtMostOnce() = runBlocking {
+        settings.setMode(PowerMode.SUBSCRIPTION)
+        settings.setExtra("finish_check", "true")
+        val p = FinishFake()
+        val rt = runtime(p)
+        var turns = 0
+        var checks = 0
+        rt.subscription = object : com.past9.phoneaos.agent.SubscriptionEngine {
+            override val ready = true
+            override fun turn(prompt: String, system: String, resume: String?, mcpUrl: String, mcpToken: String,
+                              images: List<String>, model: String?, role: String) = flow {
+                turns++
+                repeat(7) { i -> emit(org.json.JSONObject().put("type", "tool").put("name", "now").put("detail", "step $i")) }
+                emit(org.json.JSONObject().put("type", "text").put("text", if (turns == 1) "working" else "finished after check"))
+                emit(org.json.JSONObject().put("type", "done").put("ok", true))
+            }
+            override suspend fun oneShot(system: String, prompt: String, model: String?): String { checks++; return "continue" }
+        }
+        rt.send("long job")
+        withTimeout(15_000) { rt.awaitIdle() }
+        assertEquals(1, checks)
+        assertEquals(2, turns)
+        assertTrue(p.checkCalls.isEmpty())
+        val agents = db.chat().all().first().filter { it.kind == "agent" }.map { it.text }
+        assertTrue(agents.any { it.contains("finished after check") })
+        rt.mcp.stop()
     }
 
     @Test fun routinePauseAlsoSkipsTheCheck() = runBlocking {

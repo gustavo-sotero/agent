@@ -653,4 +653,7 @@
     <string name="places_action_help_remind">Naanị izipu ọkwa mgbe ị rutere ma ọ bụ pụọ. Ọ naghị emepụta ọrụ ma ọ bụ teta.</string>
     <string name="places_action_help_task">Na-emepụta ọrụ kwesịrị ekwesị mgbe ahụ, kacha otu ugboro n\'ụbọchị.</string>
     <string name="places_action_help_wake">Hazie iteta n\'ụra n\'oge ahụ.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

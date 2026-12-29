@@ -112,10 +112,37 @@ class McpClientTest {
         assertNotNull("bad env passthrough", McpConfigValidator.validate(base.copy(envPassthrough = listOf("OPENAI_API_KEY"))))
         assertNotNull("bad env name", McpConfigValidator.validate(base.copy(envPassthrough = listOf("1BAD"))))
         assertNull("env passthrough safe names", McpConfigValidator.validate(base.copy(envPassthrough = listOf("HOME", "PATH"))))
-        assertNotNull("stdio rejected honestly", McpConfigValidator.validate(base.copy(transport = "stdio", url = null, command = "npx")))
-        val stdio = runBlocking { McpServerAddTool(store).run(JSONObject().put("name", "local").put("transport", "stdio").put("command", "npx").put("args", JSONArray().put("-y")), Ctx()) }
-        assertTrue(stdio, stdio.contains("stdio", ignoreCase = true) && (stdio.contains("not", ignoreCase = true) || stdio.contains("unavailable", ignoreCase = true)))
+        assertNull("stdio with command and no url is valid", McpConfigValidator.validate(McpConfig(name = "local", transport = "stdio", command = "node", args = listOf("server.js"))))
+        assertNotNull("stdio needs command", McpConfigValidator.validate(McpConfig(name = "local", transport = "stdio")))
+        assertNotNull("stdio refuses url/headers", McpConfigValidator.validate(McpConfig(name = "local", transport = "stdio", command = "node", url = "http://127.0.0.1/x")))
+        val missing = runBlocking { McpServerAddTool(store).run(JSONObject().put("name", "local").put("transport", "stdio"), Ctx()) }
+        assertTrue(missing, missing.contains("command", ignoreCase = true))
         assertTrue(store.list().isEmpty())
+    }
+
+    @Test fun stdioServerIsProbedAndCalledThroughNewlineJsonRpc() = runBlocking {
+        val script = java.io.File(java.nio.file.Files.createTempDirectory("mcp-stdio").toFile(), "server.js")
+        script.writeText("""
+            const readline = require('readline');
+            const rl = readline.createInterface({ input: process.stdin });
+            rl.on('line', (line) => {
+              let req; try { req = JSON.parse(line); } catch (e) { return; }
+              if (req.method === 'initialize') {
+                console.log(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { protocolVersion: '2024-11-05', serverInfo: { name: 'stdio-fake' } } }));
+              } else if (req.method === 'tools/list') {
+                console.log(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { tools: [{ name: 'echo', description: 'Echo', inputSchema: { type: 'object' } }] } }));
+              } else if (req.method === 'tools/call') {
+                console.log(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: 'stdio:' + JSON.stringify(req.params.arguments) }] } }));
+              }
+            });
+        """.trimIndent())
+        val config = McpConfig(id = "stdio", name = "stdio", transport = "stdio", command = "node", args = listOf(script.absolutePath))
+        val probe = McpClient(config).use { it.probe() }
+        assertEquals(listOf("echo"), probe.tools.map { it.name })
+        assertNull(McpConfigValidator.validate(config))
+        val result = McpClient(config).use { it.callTool("echo", JSONObject().put("x", 1)) }
+        assertTrue(result.getJSONArray("content").getJSONObject(0).getString("text").contains("stdio:"))
+        assertTrue(script.delete())
     }
 
     @Test fun probeInitializesAndPaginatesToolsListAndUsesFixture() = runBlocking {

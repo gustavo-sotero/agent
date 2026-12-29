@@ -166,7 +166,7 @@ export function createOrUpdateSubscription(
       userId,
     );
     const updated = db.query("SELECT * FROM subscriptions WHERE id = ?").get(existing.id) as any;
-    Audit.record(db, { userId, event: "guardian.subscription_updated", target: existing.id, meta: { amountCents, currency, history: history.length } }, now);
+    Audit.record(db, { userId, event: "guardian.subscription_updated", target: existing.id, meta: { billingCycle, historyCount: history.length, status } }, now);
     opts.metrics?.inc("guardian_subscriptions_updated_total");
     return { subscription: subscriptionView(config, updated), created: false };
   }
@@ -210,14 +210,20 @@ export function createOrUpdateSubscription(
       // obligation generation is additive
     }
   }
-  Audit.record(db, { userId, event: "guardian.subscription_created", target: id, meta: { amountCents, currency, billingCycle } }, now);
+  Audit.record(db, { userId, event: "guardian.subscription_created", target: id, meta: { billingCycle, status, hasRenewal: Boolean(renewalAt) } }, now);
   opts.metrics?.inc("guardian_subscriptions_created_total");
   try {
     const { insertChange } = require("../sync/changes");
     insertChange(
       db,
       userId,
-      { entity: "subscription", id, deleted: false, stamp: ts, payload: { id, merchant, amountCents, currency, billingCycle, status, updatedAt: ts } },
+      {
+        entity: "subscription",
+        id,
+        deleted: false,
+        stamp: ts,
+        payload: { id, billingCycle, status, hasRenewal: Boolean(renewalAt), updatedAt: ts },
+      },
       now,
     );
   } catch {

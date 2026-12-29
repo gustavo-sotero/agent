@@ -71,6 +71,68 @@ export interface ActivityReport {
   };
 }
 
+function isDenialRow(event: unknown, meta: any): boolean {
+  const decision = meta && typeof meta === "object" ? meta.decision : undefined;
+  return /denied|deny|rejected|rejected_|consume_rejected|refused/.test(String(event)) || decision === "deny";
+}
+
+function aggregateCosts(db: Database, userId: string, fromIso: string, toIso: string): { tokens: number; cents: number } {
+  const usageRows = db
+    .query("SELECT kind, quantity, meta FROM usage WHERE user_id = ? AND created_at >= ? AND created_at <= ?")
+    .all(userId, fromIso, toIso) as { kind: string; quantity: number; meta: string | null }[];
+  let tokens = 0;
+  let cents = 0;
+  for (const row of usageRows) {
+    const qty = Number(row.quantity ?? 0);
+    if (!Number.isFinite(qty)) continue;
+    if (row.kind === "money_cents" || row.kind === "cost_cents") cents += qty;
+    if (row.kind === "tokens" || row.kind === "model_tokens" || row.kind === "auto_review_tokens") tokens += qty;
+    const meta = safeParse(row.meta);
+    if (meta && typeof meta === "object") {
+      if (typeof meta.tokens === "number" && Number.isFinite(meta.tokens)) tokens += meta.tokens;
+      if (typeof meta.cents === "number" && Number.isFinite(meta.cents)) cents += meta.cents;
+      if (typeof meta.money_cents === "number" && Number.isFinite(meta.money_cents)) cents += meta.money_cents;
+    }
+  }
+  return { tokens, cents };
+}
+
+function weeklySummary(
+  db: Database,
+  userId: string,
+  fromIso: string,
+  toIso: string,
+): { from: string; to: string; actions: number; denials: number; outputs: number; costs: { tokens: number; cents: number } } {
+  const auditRows = db
+    .query(
+      `SELECT event, meta FROM audit
+       WHERE user_id = ? AND created_at >= ? AND created_at <= ? ORDER BY id ASC LIMIT 5000`,
+    )
+    .all(userId, fromIso, toIso) as any[];
+  let actions = 0;
+  let denials = 0;
+  for (const row of auditRows) {
+    const meta = safeParse(row.meta);
+    if (isDenialRow(row.event, meta)) denials += 1;
+    else actions += 1;
+  }
+  const jobRow = db
+    .query(
+      `SELECT COUNT(*) AS n FROM jobs
+       WHERE user_id = ? AND state IN ('done','failed','cancelled')
+         AND COALESCE(ended_at, updated_at) >= ? AND COALESCE(ended_at, updated_at) <= ?`,
+    )
+    .get(userId, fromIso, toIso) as { n: number } | null;
+  return {
+    from: fromIso,
+    to: toIso,
+    actions,
+    denials,
+    outputs: Number(jobRow?.n ?? 0),
+    costs: aggregateCosts(db, userId, fromIso, toIso),
+  };
+}
+
 export function buildActivityReport(
   db: Database,
   userId: string,
@@ -99,11 +161,7 @@ export function buildActivityReport(
       createdAt: String(row.created_at),
     };
     const meta = safeParse(row.meta);
-    const metaDecision = meta && typeof meta === "object" ? (meta as any).decision : undefined;
-    const isDenial =
-      /denied|deny|rejected|rejected_|consume_rejected|refused/.test(String(row.event)) ||
-      metaDecision === "deny";
-    if (isDenial) {
+    if (isDenialRow(row.event, meta)) {
       const reason =
         meta && typeof meta === "object"
           ? typeof (meta as any).reason === "string"
@@ -117,23 +175,7 @@ export function buildActivityReport(
   }
 
   // Costs from usage rows in the window (never includes content).
-  const usageRows = db
-    .query("SELECT kind, quantity, meta FROM usage WHERE user_id = ? AND created_at >= ? AND created_at <= ?")
-    .all(userId, fromIso, toIso) as { kind: string; quantity: number; meta: string | null }[];
-  let tokens = 0;
-  let cents = 0;
-  for (const row of usageRows) {
-    const qty = Number(row.quantity ?? 0);
-    if (!Number.isFinite(qty)) continue;
-    if (row.kind === "money_cents" || row.kind === "cost_cents") cents += qty;
-    if (row.kind === "tokens" || row.kind === "model_tokens" || row.kind === "auto_review_tokens") tokens += qty;
-    const meta = safeParse(row.meta);
-    if (meta && typeof meta === "object") {
-      if (typeof meta.tokens === "number" && Number.isFinite(meta.tokens)) tokens += meta.tokens;
-      if (typeof meta.cents === "number" && Number.isFinite(meta.cents)) cents += meta.cents;
-      if (typeof meta.money_cents === "number" && Number.isFinite(meta.money_cents)) cents += meta.money_cents;
-    }
-  }
+  const costs = aggregateCosts(db, userId, fromIso, toIso);
 
   // Outputs are job summaries only (never result/prompt bodies).
   const jobRows = db
@@ -151,11 +193,12 @@ export function buildActivityReport(
     endedAt: r.ended_at ?? null,
   }));
 
+  const weeklyFromIso = new Date(query.to.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const report: ActivityReport = {
     from: fromIso,
     to: toIso,
     actions,
-    costs: { tokens, cents },
+    costs,
     denials,
     outputs,
     summary: {
@@ -163,16 +206,9 @@ export function buildActivityReport(
       denialsCount: denials.length,
       outputsCount: outputs.length,
       events,
-      costs: { tokens, cents },
+      costs,
     },
-    weekly: {
-      from: fromIso,
-      to: toIso,
-      actions: actions.length,
-      denials: denials.length,
-      outputs: outputs.length,
-      costs: { tokens, cents },
-    },
+    weekly: weeklySummary(db, userId, weeklyFromIso, toIso),
   };
   return redactDeep(report, canaries) as ActivityReport;
 }

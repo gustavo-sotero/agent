@@ -99,3 +99,43 @@ test("config parses allow registration, port and secret values", () => {
   expect(cfg.redactValues).toContain("host-internal-secret-0123456789abcdef");
   expect(cfg.redactValues).toContain("signup-token-0123456789");
 });
+
+test("config rejects identical model and auto-review key files at startup", () => {
+  const sameDeps = {
+    stat: () => ({ mode: 0o100600, isFile: () => true }),
+    readFile: () => "same-key-value-for-tests-123456\n",
+  };
+  expect(() =>
+    loadConfig(
+      baseEnv({ SERVER_MODEL_KEY_FILE: "/secret/model_key", AUTO_REVIEW_KEY_FILE: "/secret/auto_review_key" }),
+      sameDeps as any,
+    ),
+  ).toThrow(/AUTO_REVIEW_KEY_FILE.*SERVER_MODEL_KEY_FILE|different|separate/i);
+
+  const distinctDeps = {
+    stat: () => ({ mode: 0o100600, isFile: () => true }),
+    readFile: (p: string) => (p.includes("auto_review") ? "review-key-distinct-123456\n" : "model-key-distinct-123456\n"),
+  };
+  const cfg = loadConfig(
+    baseEnv({ SERVER_MODEL_KEY_FILE: "/secret/model_key", AUTO_REVIEW_KEY_FILE: "/secret/auto_review_key" }),
+    distinctDeps as any,
+  );
+  expect(cfg.serverModelKey).toBe("model-key-distinct-123456");
+  expect(cfg.autoReviewKey).toBe("review-key-distinct-123456");
+  expect(cfg.redactValues).toContain("model-key-distinct-123456");
+  expect(cfg.redactValues).toContain("review-key-distinct-123456");
+
+  // A configured auto-review secret file is validated at startup just like the model key file.
+  expect(() => loadConfig(baseEnv({ AUTO_REVIEW_KEY_FILE: "/secret/missing" }))).toThrow(/does not exist|not readable/);
+});
+
+test("derived approval HMAC key is deterministic from host secret and documented", () => {
+  const a = loadConfig(baseEnv());
+  const b = loadConfig(baseEnv());
+  const c = loadConfig(baseEnv({ HOST_INTERNAL_SECRET: "another-host-secret-0123456789abcdef" }));
+  expect(a.approvalHmacKeySource).toBe("derived");
+  expect(a.approvalHmacKey).toBe(b.approvalHmacKey);
+  expect(a.approvalHmacKey).not.toBe(c.approvalHmacKey);
+  expect(a.approvalHmacKey).not.toBe(a.hostInternalSecret);
+  expect(a.redactValues).toContain(a.approvalHmacKey);
+});

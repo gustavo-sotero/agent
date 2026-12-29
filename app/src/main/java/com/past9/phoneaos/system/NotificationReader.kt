@@ -63,7 +63,8 @@ class NotificationReader : NotificationListenerService() {
             g.db.triggers().list().filter { it.enabled && it.kind == "notification" }.forEach { t ->
                 val (pkg, word) = t.spec.split("|", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
                 if ((pkg == sbn.packageName || app.equals(pkg, true)) && (word.isBlank() || title.contains(word, true) || text.contains(word, true)))
-                    Routines.runNow(this@NotificationReader, t.id, "A notification just arrived from $app: \"$title: ${text.take(400)}\". ")
+                    Routines.runNow(this@NotificationReader, t.id, "A notification just arrived from $app: \"$title: ${text.take(400)}\". ",
+                        origin = "notification", chain = com.past9.phoneaos.agent.LoopGuard.currentChain())
             }
         }
     }

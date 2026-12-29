@@ -32,6 +32,22 @@ data class MemoryRestoreResult(val restored: Int, val conflicts: Int)
  */
 object MemoryMutations {
 
+    /**
+     * The single revision/clock choke point for every page save (user screens and linked writes): an update always
+     * increments the stored revision and moves updatedAt at least 1 ms forward, so an agent holding an older
+     * revision gets a conflict and recency ordering stays deterministic even inside one millisecond.
+     */
+    fun revised(row: MemoryRow, existing: MemoryRow?, now: Long = System.currentTimeMillis()): MemoryRow =
+        if (existing == null) row.copy(
+            revision = maxOf(row.revision, 1),
+            updatedAt = maxOf(row.updatedAt, now),
+        ) else row.copy(
+            createdAt = existing.createdAt,
+            source = existing.source.ifBlank { row.source },
+            updatedAt = maxOf(now, existing.updatedAt + 1, row.updatedAt),
+            revision = maxOf(row.revision, existing.revision) + 1,
+        )
+
     suspend fun save(row: MemoryRow, allowDuplicate: Boolean, db: AppDb): MemorySaveResult {
         val title = row.title.trim()
         val body = row.body.trim()
@@ -40,11 +56,23 @@ object MemoryMutations {
         return try {
             val matches = dao.titleMatches(title, MemoryLimits.TITLE_MATCHES).filter { it.id != row.id }
             if (matches.isNotEmpty() && !allowDuplicate) return MemorySaveResult.Collision(matches)
+            val normalized = row.copy(title = title, body = body)
+            var saved: MemoryRow? = null
             val id = db.withTransaction {
-                if (row.id == 0L) dao.insert(row.copy(title = title, body = body))
-                else { dao.update(row.copy(title = title, body = body)); row.id }
+                if (row.id == 0L) {
+                    val next = revised(normalized, null)
+                    val newId = dao.insert(next)
+                    saved = next.copy(id = newId)
+                    newId
+                } else {
+                    val existing = dao.get(row.id)
+                    val next = revised(normalized, existing)
+                    saved = next
+                    dao.update(next)
+                    row.id
+                }
             }
-            MemorySaveResult.Saved(row.copy(id = id, title = title, body = body))
+            MemorySaveResult.Saved((saved ?: normalized).copy(id = id))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

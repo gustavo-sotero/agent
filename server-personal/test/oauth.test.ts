@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { api, makeTestApp, registerUser } from "./helpers/app";
+import { api, allowPolicy, makeTestApp, registerUser } from "./helpers/app";
 import { loadFixture } from "./helpers/fixtures";
 import { base64urlSha256 } from "../src/oauth/pkce";
-import { getConnectionAccessTokenForJob } from "../src/oauth/refresh";
+import { getConnectionAccessTokenForJob, runOAuthConnectionJob } from "../src/oauth/refresh";
+import { createConnection } from "../src/oauth/connections";
 
 function oauthEnv() {
   return {
@@ -121,6 +122,10 @@ test("oauth start signed single-use state + PKCE; callback validates state/repla
     expect(failed.status).toBe(502);
     expect(failed.json.error.code).toBe("oauth_token_exchange_failed");
     failExchange = false;
+    // State is single-use and is consumed before the exchange: a transient failure burns it
+    // (user starts a new connection) instead of allowing replay of the same callback.
+    const replayAfterFailure = await api(t.app, "GET", `/v1/oauth/callback?state=${encodeURIComponent(state3)}&code=x`);
+    expect([409, 410]).toContain(replayAfterFailure.status);
     expect(t.app.db.query("SELECT COUNT(*) AS n FROM connections").get() as any).toHaveProperty("n", 1);
 
     // transparent job-only refresh: connection expires_at past -> refresh via fake
@@ -143,7 +148,45 @@ test("oauth start signed single-use state + PKCE; callback validates state/repla
     // fixture contract fields
     const fixture = loadFixture<any>("oauth_callback");
     expect(fixture.state).toBeTruthy();
-    expect(fixture.pkceVerifier).toBeTruthy();
+    expect(fixture.pkceVerifier).toBeUndefined();
+  } finally {
+    await t.stop();
+  }
+});
+
+test("OAuth job helpers are library-only, policy-gated, and never return or log tokens", async () => {
+  const t = makeTestApp();
+  try {
+    const owner = await registerUser(t.app, "oauth-library@example.test");
+    const conn = createConnection(t.app.db, t.cfg, owner.userId, {
+      provider: "example",
+      accessToken: "oauth-library-access-canary-12345",
+      scopes: ["read"],
+    });
+    let seenToken = "";
+    const blocked = await runOAuthConnectionJob(t.app.db, t.cfg, owner.userId, conn.id, async (token) => {
+      seenToken = token;
+      return "should-not-run";
+    });
+    expect(blocked.ok).toBe(false);
+    expect((blocked as any).approvalRequired).toBe(true);
+    expect(seenToken).toBe("");
+
+    await allowPolicy(t.app, owner.token);
+    const allowed = await runOAuthConnectionJob(t.app.db, t.cfg, owner.userId, conn.id, async (token) => {
+      seenToken = token;
+      return "connector-result";
+    });
+    expect(allowed.ok).toBe(true);
+    expect((allowed as any).result).toBe("connector-result");
+    expect(seenToken).toBe("oauth-library-access-canary-12345");
+    expect(JSON.stringify(allowed)).not.toContain("oauth-library-access-canary-12345");
+    expect(t.logs.join("\n")).not.toContain("oauth-library-access-canary-12345");
+    expect(JSON.stringify(t.app.db.query("SELECT * FROM audit").all())).not.toContain("oauth-library-access-canary-12345");
+    // No HTTP route exposes the token or token helpers.
+    const list = await api(t.app, "GET", "/v1/connections", owner.token);
+    expect(list.status).toBe(200);
+    expect(list.text).not.toContain("oauth-library-access-canary-12345");
   } finally {
     await t.stop();
   }

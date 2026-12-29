@@ -653,4 +653,7 @@
     <string name="places_action_help_remind">จะส่งการแจ้งเตือนเมื่อคุณมาถึงหรือออกเท่านั้น มันไม่ได้สร้างงานหรือการปลุก</string>
     <string name="places_action_help_task">สร้างงานที่ครบกำหนดในขณะนั้น มากที่สุดวันละครั้ง</string>
     <string name="places_action_help_wake">กำหนดการปลุกในขณะนั้น</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

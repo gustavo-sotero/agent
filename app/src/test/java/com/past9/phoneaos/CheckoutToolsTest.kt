@@ -192,4 +192,26 @@ class CheckoutToolsTest {
         assertFalse(saved.toString().contains("4111111111111111"))
         assertEquals(2, gate.requests.size)
     }
+
+    @Test fun approvalCardHookReceivesQuoteOutsideModelAndParsesIntoCardState() = runBlocking {
+        val cards = mutableListOf<JSONObject>()
+        val gate = Gate()
+        val tools = CheckoutTools.all(policy, store, gate = gate, pageBridge = Page(),
+            onCard = { card -> cards += JSONObject(card.toString()) })
+        val start = tools.single { it.spec.name == "checkout_start" }
+        val started = JSONObject(start.run(JSONObject(), Ctx()))
+        assertEquals(CheckoutFlow.Stage.MANUAL_PURCHASE.name, started.getString("stage"))
+        assertTrue(cards.size >= 2)
+        assertEquals(CheckoutFlow.Stage.AWAIT_APPROVAL.name, cards.first().getString("stage"))
+        val last = cards.last()
+        assertEquals(CheckoutFlow.Stage.MANUAL_PURCHASE.name, last.getString("stage"))
+        val state = com.past9.phoneaos.ui.screens.CheckoutApprovalState.from(last)
+        assertTrue(state != null)
+        assertEquals("co-test", state!!.id)
+        assertEquals("Loja X", state.merchant)
+        assertEquals("129.90 BRL", state.totalLine)
+        assertEquals(listOf("Café", "Bolo"), state.items)
+        assertFalse(state.canAutoSubmitPayment)
+        assertFalse(last.toString().contains("4111111111111111"))
+    }
 }

@@ -22,13 +22,18 @@ export interface FcmSendDeps {
 }
 
 export function isFcmConfigured(config: Config): boolean {
-  const key = config.fcmServerKey?.trim();
-  return Boolean(key && (config.fcmEndpoint?.trim() || config.fcmProjectId?.trim()));
+  return Boolean(config.fcmServerKey?.trim());
+}
+
+function isLegacyFcm(config: Config): boolean {
+  return !config.fcmEndpoint?.trim();
 }
 
 function fcmEndpoint(config: Config): string {
   if (config.fcmEndpoint?.trim()) return config.fcmEndpoint.trim();
-  return `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(config.fcmProjectId!.trim())}/messages:send`;
+  // FCM_SERVER_KEY is a legacy server key: use the legacy endpoint with key auth
+  // instead of sending it as a Bearer token to HTTP v1 (which rejects server keys).
+  return "https://fcm.googleapis.com/fcm/send";
 }
 
 interface SendOneResult {
@@ -45,6 +50,7 @@ async function sendOne(
   const endpoint = fcmEndpoint(config);
   const fetchFn = deps.fetchImpl ?? fetch;
   const key = config.fcmServerKey!.trim();
+  const legacy = isLegacyFcm(config);
   const maxAttempts = Math.max(1, Math.min(4, deps.maxAttempts ?? 2));
   let last: SendOneResult = { ok: false };
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -57,14 +63,18 @@ async function sendOne(
         method: "POST",
         headers: {
           "content-type": "application/json",
-          authorization: `Bearer ${key}`,
+          ...(legacy ? { authorization: `key=${key}` } : { authorization: `Bearer ${key}` }),
         },
-        body: JSON.stringify({
-          message: {
-            token: device.pushToken,
-            data: { type: "sync" },
-          },
-        }),
+        body: JSON.stringify(
+          legacy
+            ? { to: device.pushToken, data: { type: "sync" } }
+            : {
+                message: {
+                  token: device.pushToken,
+                  data: { type: "sync" },
+                },
+              },
+        ),
         signal: controller.signal,
       });
     } catch (err) {
@@ -83,7 +93,16 @@ async function sendOne(
     } catch {
       body = null;
     }
-    if (res.ok) return { ok: true, status: res.status };
+    if (res.ok) {
+      // Legacy FCM reports per-token errors inside a 200 response.
+      const legacyResult = legacy ? body?.results?.[0] : null;
+      const legacyErr = typeof legacyResult?.error === "string" ? legacyResult.error : "";
+      if (!legacyErr) return { ok: true, status: res.status };
+      if (/UNREGISTERED|InvalidRegistration|NotRegistered|MismatchSenderId/i.test(legacyErr)) {
+        return { ok: false, invalidToken: true, status: res.status };
+      }
+      return { ok: false, status: res.status };
+    }
     const errorCode = String(body?.error?.status ?? body?.error?.code ?? body?.error ?? "");
     const invalidToken =
       res.status === 404 ||

@@ -672,4 +672,7 @@
     <string name="places_action_help_remind">فقط هنگام ورود یا خروج شما اعلان ارسال می کند. کار یا بیداری ایجاد نمی کند.</string>
     <string name="places_action_help_task">در همان زمان، حداکثر یک بار در روز، وظیفه ای را ایجاد می کند.</string>
     <string name="places_action_help_wake">در آن لحظه بیدار شدن را برنامه ریزی می کند.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

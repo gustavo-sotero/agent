@@ -653,4 +653,7 @@
     <string name="places_action_help_remind">僅在您到達或離開時發送通知。它不會創建任務或喚醒。</string>
     <string name="places_action_help_task">建立立即到期的任務，每天最多一次。</string>
     <string name="places_action_help_wake">安排在那一刻叫醒。</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

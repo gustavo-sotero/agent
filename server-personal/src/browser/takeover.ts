@@ -4,8 +4,9 @@ import { HttpError } from "../shared/http";
 import { newId } from "../shared/ids";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
-import { pauseFlag, resumeFlag } from "../policy/killswitch";
+import { cancelJobsForPause, pauseFlag, resumeFlag } from "../policy/killswitch";
 import { gateEffect, requireGrant, type GateDeps } from "../policy/gate";
+import type { Dispatcher } from "../jobs/dispatcher";
 import { getBrowserSession, getBrowserSessionRow } from "./sessions";
 
 export const DEFAULT_INPUT_GRANT_TTL_SECONDS = 60;
@@ -125,6 +126,7 @@ export interface TakeoverResult {
   actionHash?: string;
   grant?: InputGrantView;
   paused?: boolean;
+  cancelledJobs?: string[];
 }
 
 export async function startBrowserTakeover(
@@ -134,7 +136,7 @@ export async function startBrowserTakeover(
   deviceId: string,
   sessionId: string,
   input: { grantId?: string; approvedActionHash?: string; ttlSeconds?: number } = {},
-  opts: { now?: Date; metrics?: Metrics; gateDeps?: GateDeps; gate?: any } = {},
+  opts: { now?: Date; metrics?: Metrics; gateDeps?: GateDeps; gate?: any; dispatcher?: Pick<Dispatcher, "cancelJob"> } = {},
 ): Promise<TakeoverResult> {
   const now = opts.now ?? new Date();
   const session = getBrowserSession(db, config, userId, sessionId, { now, metrics: opts.metrics });
@@ -172,8 +174,13 @@ export async function startBrowserTakeover(
       return { ok: false, status: "denied", reason: `grant_${consumed.reason ?? "invalid"}` };
     }
   }
-  // Pause agent via kill switch user_flags keyed to this session.
+  // Pause agent via kill switch user_flags keyed to this session, and cancel/abort any
+  // queued or running browser session job so human takeover is not raced by agent actions.
   pauseFlag(db, { userId, scope: "agent", id: sessionId, reason: "browser_takeover", now, metrics: opts.metrics });
+  const cancellation = await cancelJobsForPause(db, userId, "agent", sessionId, {
+    now,
+    dispatcher: opts.dispatcher,
+  });
   const grant = createInputGrant(db, {
     userId,
     deviceId,
@@ -182,10 +189,15 @@ export async function startBrowserTakeover(
     ttlSeconds: input.ttlSeconds,
     now,
   }, opts);
-  Audit.record(db, { userId, event: "browser.takeover_started", target: sessionId, meta: { grantId: grant.id, deviceId, expiresAt: grant.expiresAt } }, now);
+  Audit.record(db, {
+    userId,
+    event: "browser.takeover_started",
+    target: sessionId,
+    meta: { grantId: grant.id, deviceId, expiresAt: grant.expiresAt, cancelledJobs: cancellation.cancelled.length },
+  }, now);
   opts.metrics?.inc("browser_takeover_starts_total");
   opts.metrics?.setGauge("browser_takeover_active", 1);
-  return { ok: true, status: "allowed", grant, paused: true };
+  return { ok: true, status: "allowed", grant, paused: true, cancelledJobs: cancellation.cancelled };
 }
 
 export function releaseBrowserTakeover(

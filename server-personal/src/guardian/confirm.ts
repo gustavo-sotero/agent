@@ -68,7 +68,7 @@ export function applyConfirmedReceipt(
         receiptId,
         subscriptionId,
         kind: ob.kind,
-        title: ob.title ?? payload.merchant ?? "Obligation",
+        title: ob.title ?? (ob.kind === "renewal" ? "Renewal" : ob.kind === "trial" ? "Trial ends" : ob.kind === "warranty" ? "Warranty ends" : "Obligation"),
         dueAt: ob.dueAt,
         sourceKind: "receipt",
         sourceId: receiptId,
@@ -135,9 +135,6 @@ export async function confirmReceipt(
         stamp: ts,
         payload: {
           id: receiptId,
-          merchant: view.merchant,
-          totalCents: view.totalCents,
-          currency: view.currency,
           confidence: view.confidence,
           source: view.source,
           status: view.status,

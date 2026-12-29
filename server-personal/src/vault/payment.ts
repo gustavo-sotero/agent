@@ -106,6 +106,19 @@ export async function createPaymentRequest(
   const mode: "manual" | "partner" = partner ? "partner" : "manual";
   const actionData = { mode, merchant, amountCents, currency, privateForm: mode === "manual", manualPurchase: mode === "manual" };
   const grantId = typeof input.grantId === "string" ? input.grantId : typeof input.approvalId === "string" ? input.approvalId : undefined;
+  // Partner mode validates biometric + a registered/configured adapter BEFORE the gate so an
+  // unimplemented partner fails closed with 503 and never creates an approval prompt.
+  let partnerAdapter: IssuerAdapter | undefined;
+  if (mode === "partner") {
+    const biometric = opts.biometric === true || input.biometric === true || input.biometrics === true;
+    if (!biometric) throw new HttpError(422, "biometric_required", "Biometric confirmation is required for partner payments");
+    partnerAdapter = opts.issuerAdapter ?? createIssuerAdapter(config, { partnerConfig: opts.partnerConfig });
+    if (!partnerAdapter.isConfigured()) {
+      Audit.record(db, { userId, event: "vault.payment_partner_not_configured", target: merchant, meta: { partner } }, now);
+      opts.metrics?.inc("vault_payment_partner_not_configured_total");
+      throw new HttpError(503, "partner_not_configured", "Card issuer partner is not configured; use the manual private form");
+    }
+  }
   const gateInput: GateInput = {
     userId,
     tool: "vault",
@@ -114,6 +127,7 @@ export async function createPaymentRequest(
     scope: "vault",
     target: merchant,
     context: { externalOutput: false, grantId, approvedActionHash: input.approvedActionHash },
+    forceApproval: true,
     now,
     metrics: opts.metrics,
   };
@@ -186,9 +200,9 @@ export async function createPaymentRequest(
     };
   }
 
-  // Configured partner path: requires adapter, biometric confirmation, single-use approval and token.
-  const biometric = opts.biometric === true || input.biometric === true || input.biometrics === true;
-  if (!biometric) throw new HttpError(422, "biometric_required", "Biometric confirmation is required for partner payments");
+  // Configured partner path: biometric + adapter were validated before the gate; execution
+  // still requires an approved single-use grant and token.
+  const adapter = partnerAdapter!;
   if (gate.decision !== "allow") {
     // Partner payments require an approved grant; return pending approval rather than charging.
     return {
@@ -214,12 +228,6 @@ export async function createPaymentRequest(
         total: `${(amountCents / 100).toFixed(2)} ${currency}`,
       },
     };
-  }
-  const adapter = opts.issuerAdapter ?? createIssuerAdapter(config, { partnerConfig: opts.partnerConfig });
-  if (!adapter.isConfigured()) {
-    Audit.record(db, { userId, event: "vault.payment_partner_not_configured", target: merchant, meta: { partner } }, now);
-    opts.metrics?.inc("vault_payment_partner_not_configured_total");
-    throw new HttpError(503, "partner_not_configured", "Card issuer partner is not configured; use the manual private form");
   }
   const approvalId = grantId ?? (gate.approvalId as string | undefined);
   if (!approvalId) throw new HttpError(422, "approval_required", "An approvalId is required for partner payments");

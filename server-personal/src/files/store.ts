@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import {
   closeSync,
+  copyFileSync,
   fsyncSync,
   mkdirSync,
   openSync,
@@ -95,18 +96,23 @@ export function saveFile(db: Database, userId: string, input: SaveFileInput, opt
     typeof input.mime === "string" && input.mime.trim() !== "" ? input.mime.trim().slice(0, 128) : "application/octet-stream";
   const data = input.data instanceof Uint8Array ? input.data : Buffer.from(input.data);
   const size = data.byteLength;
-  checkFileQuota(db, userId, size, { maxFileBytes: opts.maxFileBytes, maxUserBytes: opts.maxUserBytes });
   const sha256 = sha256Bytes(data);
   const now = opts.now ?? new Date();
   const root = filesRoot(opts.dataDir);
   const safeUser = /^[A-Za-z0-9_-]{1,128}$/.test(userId) ? userId : sha256Bytes(userId).slice(0, 32);
 
-  // Dedupe within the user: reuse the existing blob when sha256 matches.
+  // Dedupe within the user: reuse the existing blob when sha256 matches. Check dedupe
+  // before quota so identical uploads do not consume quota a second time.
   const existing = db
     .query(
       `SELECT * FROM files WHERE user_id = ? AND sha256 = ? AND deleted_at IS NULL ORDER BY created_at ASC, id ASC LIMIT 1`,
     )
     .get(userId, sha256) as FileRow | null;
+  checkFileQuota(db, userId, size, {
+    maxFileBytes: opts.maxFileBytes,
+    maxUserBytes: opts.maxUserBytes,
+    chargeBytes: existing ? 0 : size,
+  });
   const id = newId("file");
   const ts = now.toISOString();
   let storageKey: string;
@@ -161,11 +167,120 @@ export function saveFile(db: Database, userId: string, input: SaveFileInput, opt
   return mapMeta(row, deduped);
 }
 
+export interface SaveFileFromTempInput {
+  name: unknown;
+  mime?: unknown;
+  tempPath: string;
+  sizeBytes: number;
+  sha256: string;
+}
+
+/**
+ * Saves an already-streamed temp file without loading its bytes into memory.
+ * The temp path is moved into the confined blob store (or removed on dedupe).
+ */
+export function saveFileFromTemp(db: Database, userId: string, input: SaveFileFromTempInput, opts: SaveFileOptions): FileMeta {
+  if (!opts.dataDir) throw new HttpError(500, "storage_unconfigured", "File storage directory is not configured");
+  const name = validateFileName(input.name);
+  const mime =
+    typeof input.mime === "string" && input.mime.trim() !== "" ? input.mime.trim().slice(0, 128) : "application/octet-stream";
+  const size = Number(input.sizeBytes);
+  if (!Number.isFinite(size) || size < 0) throw new HttpError(422, "validation_error", "File size is invalid");
+  const sha256 = typeof input.sha256 === "string" && /^[a-f0-9]{64}$/i.test(input.sha256) ? input.sha256 : "";
+  if (!sha256) throw new HttpError(500, "hash_missing", "File hash is required");
+  const now = opts.now ?? new Date();
+  const root = filesRoot(opts.dataDir);
+  const safeUser = /^[A-Za-z0-9_-]{1,128}$/.test(userId) ? userId : sha256Bytes(userId).slice(0, 32);
+  const existing = db
+    .query(`SELECT * FROM files WHERE user_id = ? AND sha256 = ? AND deleted_at IS NULL ORDER BY created_at ASC, id ASC LIMIT 1`)
+    .get(userId, sha256) as FileRow | null;
+  checkFileQuota(db, userId, size, {
+    maxFileBytes: opts.maxFileBytes,
+    maxUserBytes: opts.maxUserBytes,
+    chargeBytes: existing ? 0 : size,
+  });
+  const id = newId("file");
+  const ts = now.toISOString();
+  let storageKey: string;
+  let deduped = false;
+  if (existing) {
+    storageKey = existing.storage_key ?? existing.path;
+    deduped = true;
+    try {
+      unlinkSync(input.tempPath);
+    } catch {
+      // temp cleanup is best effort; caller's temp dir is removed too
+    }
+  } else {
+    storageKey = `${safeUser}/${id}/${name}`;
+    const absPath = resolveConfined(root, storageKey);
+    mkdirSync(dirname(absPath), { recursive: true });
+    try {
+      renameSync(input.tempPath, absPath);
+    } catch {
+      copyFileSync(input.tempPath, absPath);
+      try {
+        unlinkSync(input.tempPath);
+      } catch {
+        // ignore temp cleanup
+      }
+    }
+    try {
+      const fd = openSync(absPath, "r+");
+      try {
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+    } catch {
+      // fsync may be unsupported on some filesystems
+    }
+  }
+  db.query(
+    `INSERT INTO files (id, user_id, name, mime, size_bytes, path, sha256, created_at, storage_key)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, userId, name, mime, size, storageKey, sha256, ts, storageKey);
+  Audit.record(
+    db,
+    { userId, event: "file.uploaded", target: id, meta: { size, sha256Prefix: sha256.slice(0, 12), deduped } },
+    now,
+  );
+  opts.metrics?.inc("files_uploaded_total", { deduped: String(deduped) });
+  const row = db.query("SELECT * FROM files WHERE id = ?").get(id) as FileRow;
+  return mapMeta(row, deduped);
+}
+
 export function getFileRow(db: Database, userId: string, id: string): FileRow | null {
   return (
     (db.query("SELECT * FROM files WHERE id = ? AND user_id = ? AND deleted_at IS NULL").get(id, userId) as FileRow | null) ??
     null
   );
+}
+
+/**
+ * Gives a consumer (e.g. meeting media) its own file metadata row referencing the same
+ * deduped blob. Deleting the reference never removes another owner's row or blob while
+ * any file row still points at the storage key.
+ */
+export function cloneFileReference(
+  db: Database,
+  userId: string,
+  fileId: string,
+  opts: { now?: Date; metrics?: Metrics } = {},
+): FileMeta {
+  const source = getFileRow(db, userId, fileId);
+  if (!source) throw new HttpError(404, "file_not_found", "File not found");
+  const now = opts.now ?? new Date();
+  const id = newId("file");
+  const storageKey = source.storage_key ?? source.path;
+  db.query(
+    `INSERT INTO files (id, user_id, name, mime, size_bytes, path, sha256, created_at, storage_key)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, userId, source.name, source.mime ?? null, Number(source.size_bytes ?? 0), storageKey, source.sha256 ?? "", now.toISOString(), storageKey);
+  Audit.record(db, { userId, event: "file.referenced", target: id, meta: { sourceFileId: source.id, size: Number(source.size_bytes ?? 0) } }, now);
+  opts.metrics?.inc("files_referenced_total");
+  const row = db.query("SELECT * FROM files WHERE id = ?").get(id) as FileRow;
+  return mapMeta(row);
 }
 
 export function getFileMeta(db: Database, userId: string, id: string): FileMeta | null {

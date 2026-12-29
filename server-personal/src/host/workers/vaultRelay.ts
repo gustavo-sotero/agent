@@ -6,6 +6,10 @@ export interface VaultRelayPayload {
   selector: string;
   kind?: string;
   valueBase64: string;
+  browserSessionId?: string;
+  userId?: string;
+  deviceId?: string;
+  profile?: { cookies?: unknown[]; storage?: Record<string, unknown> } | null;
 }
 
 export interface VaultRelayContext {
@@ -43,6 +47,15 @@ export async function runVaultRelayWorker(ctx: VaultRelayContext): Promise<{ fil
     }
     buffer = Buffer.from(payload.valueBase64, "base64");
     if (buffer.byteLength === 0) return { filled: false, error: "missing_payload" };
+    // Session profile cookies/storage are applied before navigation so the bound session
+    // context is restored without ever returning profile contents or the secret.
+    const profile = payload.profile;
+    if (profile && typeof profile === "object" && typeof (engine as any).applyProfile === "function") {
+      const cookies = Array.isArray(profile.cookies) ? profile.cookies.slice(0, 500) : [];
+      const storage =
+        profile.storage && typeof profile.storage === "object" && !Array.isArray(profile.storage) ? profile.storage : {};
+      await (engine as any).applyProfile({ cookies, storage });
+    }
     if (payload.origin && typeof engine.goto === "function") {
       // Origin is bound by the grant server-side; navigation happens only to that origin.
       await engine.goto(payload.origin);

@@ -96,6 +96,8 @@ class RoutinesSilentTest {
         assertTrue(out.contains("provider offline"))
         val items = db.chat().all().first()
         assertTrue(items.any { it.kind == "notice" })
+        // Post.CHAT_AND_NOTIFY writes the notice AND must still announce the failure to the phone.
+        assertTrue("failure must notify the phone", phone.notes.isNotEmpty())
     }
 
 }

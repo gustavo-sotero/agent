@@ -33,14 +33,29 @@ class PolicyUsageMeter(private val settings: SettingsStore, private val clock: (
         )
     }
 
+    /** Aggregate usage across every tool today, so a global-scope rule caps the whole agent (M11). */
+    @Synchronized fun totalUsage(): PolicyUsage {
+        val t = root().optJSONObject("tools")?.optJSONObject(ALL) ?: return PolicyUsage()
+        return PolicyUsage(
+            moneyCents = t.optInt("moneyCents"),
+            tokens = t.optInt("tokens"),
+            messages = t.optInt("messages"),
+            jobsToday = t.optInt("jobsToday"),
+        )
+    }
+
     @Synchronized fun record(tool: String, input: JSONObject) {
         val o = root()
         val tools = o.optJSONObject("tools") ?: JSONObject().also { o.put("tools", it) }
-        val t = tools.optJSONObject(tool) ?: JSONObject().also { tools.put(tool, it) }
-        t.put("moneyCents", t.optInt("moneyCents") + moneyCents(input))
-        t.put("tokens", t.optInt("tokens") + tokens(input))
-        t.put("messages", t.optInt("messages") + messages(tool, input))
-        t.put("jobsToday", t.optInt("jobsToday") + 1)
+        fun bump(key: String) {
+            val t = tools.optJSONObject(key) ?: JSONObject().also { tools.put(key, it) }
+            t.put("moneyCents", t.optInt("moneyCents") + moneyCents(input))
+            t.put("tokens", t.optInt("tokens") + tokens(input))
+            t.put("messages", t.optInt("messages") + messages(tool, input))
+            t.put("jobsToday", t.optInt("jobsToday") + 1)
+        }
+        bump(tool)
+        if (tool != ALL) bump(ALL)
         settings.setExtra(KEY, o.toString())
     }
 
@@ -55,6 +70,11 @@ class PolicyUsageMeter(private val settings: SettingsStore, private val clock: (
     /** Usage including what this action would add, so caps are checked before overspending. Jobs check prior count. */
     fun projected(tool: String, input: JSONObject): PolicyUsage {
         val u = usage(tool)
+        return PolicyUsage(u.moneyCents + moneyCents(input), u.tokens + tokens(input), u.messages + messages(tool, input), u.jobsToday)
+    }
+
+    fun projectedTotal(tool: String, input: JSONObject): PolicyUsage {
+        val u = totalUsage()
         return PolicyUsage(u.moneyCents + moneyCents(input), u.tokens + tokens(input), u.messages + messages(tool, input), u.jobsToday)
     }
 
@@ -83,14 +103,14 @@ class PolicyUsageMeter(private val settings: SettingsStore, private val clock: (
         return if (sending) 1 else 0
     }
 
-    private companion object { const val KEY = "autonomy_usage" }
+    private companion object { const val KEY = "autonomy_usage"; const val ALL = "__all__" }
 }
 
 /**
  * Central local policy enforcement used by the agent's tool wrappers and background runs. Pause flags win first
- * (global, scope/target, tool), then the policy document decides. With no policy rules configured only pause flags
- * apply, so an unconfigured install keeps working; once any rule exists an unmatched action defaults to ask (and a
- * background/automation ask is refused and recorded as pending instead of silently allowed).
+ * (global, scope/target, tool), then the policy document decides. An action with no matching rule defaults to ask
+ * even when no rules are configured (the extensible policy default is deny/ask, never implicit allow); a background
+ * or automation ask is refused and recorded as pending instead of silently allowed.
  */
 class PolicyEnforcer(
     private val settings: SettingsStore,
@@ -137,13 +157,9 @@ class PolicyEnforcer(
             notifyAudit(tool, "deny", "kill_switch", kill, "kill_switch", scope, target)
             return refusal("kill_switch", kill, tool, "kill_switch", scope, target)
         }
-        if (doc.rules.isEmpty()) {
-            meter.record(tool, input)
-            return null
-        }
         val action = input.optString("action").trim()
         val req = PolicyRequest(tool = tool, action = action, scope = scope, target = target, external = externalTool(tool))
-        val outcome = gate.check(req, meter.projected(tool, input))
+        val outcome = gate.check(req, meter.projected(tool, input), meter.projectedTotal(tool, input))
         return when (outcome.decision) {
             "allow" -> {
                 meter.record(tool, input)
@@ -232,7 +248,10 @@ class PolicyEnforcer(
 
         private val INTERNAL_TOOLS = setOf(
             "now", "memory_search", "memory_get", "memory_save", "memory_update", "task_list", "task_add", "task_update", "task_delete",
-            "goal_create", "goal_update", "goal_delete", "skill_find", "skill_read", "skill_save", "ask_user", "notify_user", "report",
+            "goal_create", "goal_update", "goal_delete", "skill_find", "skill_read", "skill_save", "ask_user", "notify_user", "report", "delegate", "request_approval",
+            "phone_files", "request_api_key", "escalation_triage", "agent_pin", "agent_unpin", "agents_pinned",
+            "helper_push", "helper_steer", "helper_stop", "helpers_status",
+            "routine_create", "routine_update", "routine_delete", "routine_list",
         )
 
         fun refusal(code: String, message: String, tool: String? = null, rule: String? = null, scope: String? = null, target: String? = null): String {

@@ -10,7 +10,7 @@ import {
   listMcpTokens,
   revokeMcpToken,
 } from "../mcp/tokens";
-import { handleMcpRequest } from "../mcp/server";
+import { handleMcpRequest, recordMcpRequest } from "../mcp/server";
 
 export interface McpRouteDeps {
   gateDeps?: any;
@@ -74,7 +74,22 @@ export function registerMcpRoutes(router: Router, deps: McpRouteDeps = {}): void
       ctx.db.query("INSERT INTO mcp_requests (method, status, error_code, created_at) VALUES ('invalid','unauthorized','unauthorized',?)").run(new Date().toISOString());
       throw new HttpError(401, "unauthorized", "MCP bearer token required");
     }
-    const body = await readJson<any>(ctx.req, 512 * 1024);
+    let body: any;
+    try {
+      body = await readJson<any>(ctx.req, 512 * 1024);
+    } catch (err) {
+      const code = err instanceof HttpError ? err.code : "invalid_json";
+      // Malformed/oversized JSON-RPC bodies must still leave an audit row in mcp_requests.
+      recordMcpRequest(ctx.db, {
+        method: "invalid",
+        decision: "deny",
+        status: "error",
+        errorCode: code,
+        now: new Date(),
+      });
+      ctx.metrics.inc("mcp_requests_total", { method: "invalid", status: "error" });
+      throw err;
+    }
     const result = await handleMcpRequest(ctx.db, ctx.config, token, body, {
       now: new Date(),
       metrics: ctx.metrics,

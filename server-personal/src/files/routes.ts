@@ -2,7 +2,8 @@ import type { Router } from "../shared/http";
 import { HttpError, jsonResponse } from "../shared/http";
 import { authenticate } from "../auth/tokens";
 import { MAX_FILE_BYTES } from "./quota";
-import { deleteFile, getFileMeta, listFiles, readFileContent, saveFile } from "./store";
+import { deleteFile, getFileMeta, listFiles, readFileContent, saveFile, saveFileFromTemp } from "./store";
+import { parseMultipartToTemp, streamRequestToTemp } from "./upload";
 
 function contentDisposition(name: string): string {
   const safe = name.replace(/["\\\r\n]/g, "_");
@@ -19,54 +20,62 @@ export function registerFileRoutes(router: Router): void {
     const contentType = (ctx.req.headers.get("content-type") ?? "").toLowerCase();
     let name: unknown;
     let mime: unknown = ctx.req.headers.get("content-type") ?? undefined;
-    let data: Uint8Array;
+    const saveOpts = { dataDir: ctx.config.dataDir, now: new Date(), metrics: ctx.metrics };
     if (contentType.startsWith("multipart/form-data")) {
-      let form: FormData;
+      const upload = await parseMultipartToTemp(ctx.req, { maxBytes: MAX_FILE_BYTES, dataDir: ctx.config.dataDir });
       try {
-        form = await ctx.req.formData();
-      } catch {
-        throw new HttpError(400, "invalid_multipart", "Request body must be valid multipart form data");
-      }
-      const entry = form.get("file") ?? [...form.values()].find((v) => typeof v !== "string" && typeof (v as any).arrayBuffer === "function");
-      if (!entry || typeof entry === "string" || typeof (entry as any).arrayBuffer !== "function") {
-        throw new HttpError(422, "validation_error", "A file part is required");
-      }
-      const file = entry as File;
-      name = form.get("name") ?? file.name;
-      if (form.get("mime")) mime = form.get("mime");
-      else if (file.type) mime = file.type;
-      const buf = new Uint8Array(await file.arrayBuffer());
-      if (buf.byteLength > MAX_FILE_BYTES) throw new HttpError(413, "file_too_large", "File exceeds the size limit");
-      data = buf;
-    } else {
-      const buf = new Uint8Array(await ctx.req.arrayBuffer());
-      if (buf.byteLength > MAX_FILE_BYTES) throw new HttpError(413, "file_too_large", "File exceeds the size limit");
-      name = ctx.url.searchParams.get("name") ?? ctx.req.headers.get("x-file-name") ?? "";
-      if (!name && contentType.startsWith("application/json")) {
-        try {
-          const parsed = JSON.parse(new TextDecoder().decode(buf));
-          if (parsed && typeof parsed === "object") {
-            name = parsed.name;
-            mime = parsed.mime ?? mime;
-            if (typeof parsed.contentBase64 === "string") {
-              const decoded = Buffer.from(parsed.contentBase64, "base64");
-              data = new Uint8Array(decoded);
-            } else if (typeof parsed.content === "string") {
-              data = new TextEncoder().encode(parsed.content);
-            } else {
-              throw new HttpError(422, "validation_error", "contentBase64 or content is required");
-            }
-          } else throw new HttpError(422, "validation_error", "Request body must be a JSON object");
-        } catch (err) {
-          if (err instanceof HttpError) throw err;
-          throw new HttpError(400, "invalid_json", "Request body must be valid JSON");
-        }
-      } else {
-        data = buf;
+        const file = upload.file;
+        if (!file) throw new HttpError(422, "validation_error", "A file part is required");
+        name = upload.fields.name ?? file.name;
+        if (upload.fields.mime) mime = upload.fields.mime;
+        else if (file.mime) mime = file.mime;
+        const meta = saveFileFromTemp(
+          ctx.db,
+          auth.userId,
+          { name, mime, tempPath: file.tempPath, sizeBytes: file.sizeBytes, sha256: file.sha256 },
+          saveOpts,
+        );
+        return jsonResponse({ file: meta }, 201);
+      } finally {
+        upload.cleanup();
       }
     }
-    const meta = saveFile(ctx.db, auth.userId, { name, mime, data }, { dataDir: ctx.config.dataDir, now: new Date(), metrics: ctx.metrics });
-    return jsonResponse({ file: meta }, 201);
+    if (contentType.startsWith("application/json")) {
+      const parser = await import("../shared/http");
+      const body = await parser.readJson<any>(ctx.req, MAX_FILE_BYTES + 1024 * 1024);
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        throw new HttpError(422, "validation_error", "Request body must be a JSON object");
+      }
+      name = body.name;
+      mime = body.mime ?? mime;
+      let data: Uint8Array;
+      if (typeof body.contentBase64 === "string") data = new Uint8Array(Buffer.from(body.contentBase64, "base64"));
+      else if (typeof body.content === "string") data = new TextEncoder().encode(body.content);
+      else throw new HttpError(422, "validation_error", "contentBase64 or content is required");
+      if (data.byteLength > MAX_FILE_BYTES) throw new HttpError(413, "file_too_large", "File exceeds the size limit");
+      const meta = saveFile(ctx.db, auth.userId, { name, mime, data }, saveOpts);
+      return jsonResponse({ file: meta }, 201);
+    }
+    const upload = await streamRequestToTemp(ctx.req, {
+      maxBytes: MAX_FILE_BYTES,
+      dataDir: ctx.config.dataDir,
+      name: ctx.url.searchParams.get("name") ?? ctx.req.headers.get("x-file-name") ?? "",
+      mime: typeof mime === "string" ? mime : null,
+    });
+    try {
+      const file = upload.file;
+      if (!file) throw new HttpError(422, "validation_error", "A file part is required");
+      name = ctx.url.searchParams.get("name") ?? ctx.req.headers.get("x-file-name") ?? "";
+      const meta = saveFileFromTemp(
+        ctx.db,
+        auth.userId,
+        { name, mime, tempPath: file.tempPath, sizeBytes: file.sizeBytes, sha256: file.sha256 },
+        saveOpts,
+      );
+      return jsonResponse({ file: meta }, 201);
+    } finally {
+      upload.cleanup();
+    }
   });
 
   router.get("/v1/files", (ctx) => {

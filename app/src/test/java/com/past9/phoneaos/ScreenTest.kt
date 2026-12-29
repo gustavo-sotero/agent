@@ -616,6 +616,20 @@ class ScreenSessionTest {
         assertTrue(ctx.asked.isEmpty() || ctx.asked.all { it.startsWith("APPROVAL|") })
     }
 
+    @Test fun replayRunsTeachRevalidationAndReportsFragileSelectors() = runBlocking {
+        val ctx = ScreenCtx()
+        val s2 = ScreenSession(phone, apps, ::config, File(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "t" + System.nanoTime()))
+        val fragile = JSONObject().put("kind", "button").put("nth", 0).put("fx", 0.5).put("fy", 0.5)
+        val steps = JSONArray().put(JSONObject().put("do", "open")).put(JSONObject().put("do", "tap").put("ms", 300).put("sel", fragile))
+        val r = s2.replay(ctx, apps.find("Notes")!!, steps, JSONObject())
+        assertTrue(r.text, r.ok)
+        assertNotNull("make teach replay validation runs in production replay", r.teachReplay)
+        assertEquals(listOf(1), r.teachReplay!!.fragile)
+        assertTrue(r.text, r.text.contains("fragile"))
+        val draft = com.past9.phoneaos.screen.TeachMe.fromSavedSteps(steps)
+        assertTrue(draft.expectations.contains("screen:done"))
+    }
+
     @Test fun whatThePersonShowsByHandIsSavedInTheSameWay() = runBlocking {
         val ctx = ScreenCtx(); val l = learning()
         assertNull(session.userShow("Notes"))

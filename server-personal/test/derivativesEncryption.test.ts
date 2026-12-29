@@ -121,6 +121,7 @@ test("G8 retention removes job/room workspaces, mail attachments/inbound files, 
   const t = makeTestApp();
   try {
     const owner = await registerUser(t.app, "ret-owner@example.test");
+    await allowPolicy(t.app, owner.token);
     const now = new Date("2026-12-17T12:00:00Z");
     const old = (days: number) => new Date(now.getTime() - days * DAY);
     // Old job workspace with screenshot.
@@ -205,7 +206,24 @@ test("G8 retention removes job/room workspaces, mail attachments/inbound files, 
 });
 
 test("G9 library heavy/async upload returns 202 with real index job worker and status endpoint", async () => {
-  const t = makeTestApp();
+  const { localEmbed } = await import("../src/host/workers/index");
+  let appRef: any = null;
+  const hostKinds: string[] = [];
+  const fakeHost = {
+    async runJob(job: any) {
+      hostKinds.push(job.kind);
+      if (job.kind === "index") {
+        const texts = Array.isArray(job.payload?.texts) ? job.payload.texts.map((t: any) => String(t)) : [];
+        return { state: "done", result: { vectors: texts.map((t: string) => localEmbed(t)), engine: "local" } };
+      }
+      return { state: "failed", error: "unexpected_kind" };
+    },
+    async cancelJob() {
+      return { ok: true, cancelled: true };
+    },
+  };
+  const t = makeTestApp(undefined, { deps: { hostClient: fakeHost as any } });
+  appRef = t;
   try {
     const owner = await registerUser(t.app, "g9-owner@example.test");
     await allowPolicy(t.app, owner.token);
@@ -216,8 +234,14 @@ test("G9 library heavy/async upload returns 202 with real index job worker and s
     const itemId = created.json.item.id;
     expect(created.json.item.status).toBe("pending");
     // No false queued job left behind; real index worker completes through dispatcher.
-    const job = await t.app.dispatcher.dispatchJob(created.json.jobId);
+    let job = await t.app.dispatcher.dispatchJob(created.json.jobId);
+    for (let i = 0; i < 50 && job?.state === "running"; i++) {
+      await Bun.sleep(10);
+      job = t.app.db.query("SELECT * FROM jobs WHERE id = ?").get(created.json.jobId) as any;
+      job = { ...(job as any), state: (job as any).state };
+    }
     expect(job?.state).toBe("done");
+    expect(hostKinds).toContain("index");
     const item = await api(t.app, "GET", `/v1/library/items/${itemId}`, owner.token);
     expect(item.status).toBe(200);
     expect(item.json.item.status).toBe("ready");

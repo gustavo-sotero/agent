@@ -672,4 +672,7 @@
     <string name="places_action_help_remind">ನೀವು ಬಂದಾಗ ಅಥವಾ ಹೊರಡುವಾಗ ಮಾತ್ರ ಅಧಿಸೂಚನೆಯನ್ನು ಕಳುಹಿಸುತ್ತದೆ. ಇದು ಕಾರ್ಯವನ್ನು ರಚಿಸುವುದಿಲ್ಲ ಅಥವಾ ಎಚ್ಚರಗೊಳ್ಳುವುದಿಲ್ಲ.</string>
     <string name="places_action_help_task">ಆಗಲೇ ಬಾಕಿ ಇರುವ ಕಾರ್ಯವನ್ನು ರಚಿಸುತ್ತದೆ, ಹೆಚ್ಚೆಂದರೆ ದಿನಕ್ಕೆ ಒಮ್ಮೆ.</string>
     <string name="places_action_help_wake">ಆ ಕ್ಷಣದಲ್ಲಿ ಎಚ್ಚರಗೊಳ್ಳುವುದನ್ನು ನಿಗದಿಪಡಿಸುತ್ತದೆ.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

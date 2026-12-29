@@ -178,32 +178,72 @@ test("concurrent ticks and instances produce a single claim", async () => {
     expect((env.db.query("SELECT COUNT(*) AS n FROM jobs").get() as any).n).toBe(1);
     expect(a.duplicatePrevented + b.duplicatePrevented).toBe(1);
 
-    // Same-db in-process overlap guard with a slow dispatch callback.
+  } finally {
+    await db2.close();
+    env.db.close();
+  }
+});
+
+test("slow dispatch never blocks claiming other schedules/users", async () => {
+  const env = makeEnv();
+  try {
+    env.db.query("INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)").run(
+      "u2",
+      "u2@example.com",
+      "$argon2id$fake",
+      "2026-12-01T00:00:00.000Z",
+    );
     upsertRoutine(
       env.db,
       "u1",
       {
-        routineId: "r-conc2",
-        name: "Concurrent2",
+        routineId: "r-slow-a",
+        name: "Slow A",
         prompt: "p",
         location: "server",
         schedule: { kind: "daily", spec: "09:00" },
       },
-      new Date("2026-12-16T08:00:00Z"),
+      new Date("2026-12-15T08:00:00Z"),
     );
+    upsertRoutine(
+      env.db,
+      "u2",
+      {
+        routineId: "r-slow-b",
+        name: "Slow B",
+        prompt: "p",
+        location: "server",
+        schedule: { kind: "daily", spec: "09:01" },
+      },
+      new Date("2026-12-16T09:00:00Z"),
+    );
+    const dispatched: string[] = [];
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
+    const never = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const sched = createScheduler({ db: env.db, metrics: env.metrics, dispatch: () => gate });
-    const p1 = sched.tick(now);
-    const p2 = await sched.tick(now);
-    expect(p2.skippedOverlap).toBe(true);
+    const sched = createScheduler({
+      db: env.db,
+      metrics: env.metrics,
+      dispatch: (jobId) => {
+        dispatched.push(jobId);
+        return never;
+      },
+    });
+    const started = Date.now();
+    const first = await sched.tick(new Date("2026-12-16T09:00:05Z"));
+    expect(first.claimed).toBe(1);
+    expect(first.queued).toBe(1);
+    // The first dispatch promise is still pending; the next tick must claim and queue
+    // the other schedule immediately instead of waiting for it.
+    const second = await sched.tick(new Date("2026-12-16T09:01:05Z"));
+    expect(second.claimed).toBe(1);
+    expect(second.queued).toBe(1);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(dispatched.length).toBe(2);
     release();
-    const r1 = await p1;
-    expect(r1.claimed).toBe(1);
+    await sched.waitForIdle();
   } finally {
-    await db2.close();
     env.db.close();
   }
 });
@@ -519,6 +559,7 @@ test("script routine executes end-to-end, stores run outcome and writes a handof
     });
     const result = await scheduler.tick(new Date("2026-12-16T09:00:10Z"));
     expect(result.queued).toBe(1);
+    await scheduler.waitForIdle();
     const job = getJob(env.db, result.jobs[0])!;
     expect(job.kind).toBe("script");
     expect(job.state).toBe("done");

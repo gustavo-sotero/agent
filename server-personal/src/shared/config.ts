@@ -20,6 +20,7 @@ export interface Config {
   autoReviewDailyLimit: number;
   backupEncryptionKey?: string;
   backupEncryptionKeyFile?: string;
+  backupOffsiteDir?: string;
   approvalHmacKey: string;
   approvalHmacKeySource: "env" | "file" | "derived";
   genericSecretKey?: string;
@@ -47,6 +48,7 @@ export interface Config {
   transcribeBaseUrl?: string;
   transcribeModel?: string;
   transcribeKey?: string;
+  transcribeDailyLimit: number;
   oauthClientId?: string;
   oauthClientSecret?: string;
   oauthRedirectBase?: string;
@@ -180,6 +182,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (env.AUTO_REVIEW_KEY_FILE?.trim()) {
     autoReviewKeyFile = env.AUTO_REVIEW_KEY_FILE.trim();
     autoReviewKey = readSecretFile(autoReviewKeyFile, "AUTO_REVIEW_KEY_FILE", deps);
+    if (serverModelKey && autoReviewKey && autoReviewKey === serverModelKey) {
+      throw new Error(
+        "AUTO_REVIEW_KEY_FILE and SERVER_MODEL_KEY_FILE must contain different keys; auto-review requires a separate key",
+      );
+    }
     if (autoReviewKey !== serverModelKey) redactValues.push(autoReviewKey);
   }
 
@@ -296,6 +303,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     env.EMBEDDING_DAILY_LIMIT && env.EMBEDDING_DAILY_LIMIT.trim() !== ""
       ? positiveInt(env.EMBEDDING_DAILY_LIMIT, "EMBEDDING_DAILY_LIMIT")
       : 1000;
+  if (embeddingEngine === "api" && !(env.EMBEDDING_DAILY_LIMIT && env.EMBEDDING_DAILY_LIMIT.trim() !== "")) {
+    throw new Error("EMBEDDING_DAILY_LIMIT is required and must be positive when EMBEDDING_ENGINE=api");
+  }
   const transcribeEngineRaw = (env.TRANSCRIBE_ENGINE?.trim().toLowerCase() || "local");
   if (transcribeEngineRaw !== "local" && transcribeEngineRaw !== "api") {
     throw new Error("TRANSCRIBE_ENGINE must be local or api");
@@ -311,6 +321,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     if (transcribeKey.length < 8) throw new Error("TRANSCRIBE_KEY must be at least 8 characters");
   }
   if (transcribeKey) redactValues.push(transcribeKey);
+  const transcribeDailyLimit =
+    env.TRANSCRIBE_DAILY_LIMIT && env.TRANSCRIBE_DAILY_LIMIT.trim() !== ""
+      ? positiveInt(env.TRANSCRIBE_DAILY_LIMIT, "TRANSCRIBE_DAILY_LIMIT")
+      : 1000;
   const oauthClientId = env.OAUTH_CLIENT_ID?.trim() || undefined;
   let oauthClientSecret: string | undefined;
   if (env.OAUTH_CLIENT_SECRET_FILE?.trim()) {
@@ -388,6 +402,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     autoReviewDailyLimit,
     backupEncryptionKey,
     backupEncryptionKeyFile,
+    backupOffsiteDir: env.BACKUP_OFFSITE_DIR?.trim() || undefined,
     approvalHmacKey,
     approvalHmacKeySource,
     genericSecretKey,
@@ -415,6 +430,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     transcribeBaseUrl,
     transcribeModel,
     transcribeKey,
+    transcribeDailyLimit,
     oauthClientId,
     oauthClientSecret,
     oauthRedirectBase,

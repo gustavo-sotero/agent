@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { api, makeTestApp, registerUser, allowPolicy } from "./helpers/app";
+import { api, makeTestApp, registerUser, allowPolicy, TEST_SECRET } from "./helpers/app";
 import { loadFixture } from "./helpers/fixtures";
 import { createApproval, getApprovalRow } from "../src/policy/approvals";
 import { PartnerIssuerAdapter } from "../src/vault/issuerAdapter";
@@ -9,6 +10,15 @@ import { createPaymentRequest } from "../src/vault/payment";
 import { runVaultRelayWorker } from "../src/host/workers/vaultRelay";
 import { createBackup, decryptBackup } from "../src/observability/backup";
 import { Audit } from "../src/observability/audit";
+import { createHost } from "../src/host/main";
+import { createLogger } from "../src/shared/log";
+import {
+  clearAllEphemeralPayloads,
+  clearEphemeralPayload,
+  putEphemeralPayload,
+  takeEphemeralPayload,
+} from "../src/vault/relay";
+import { saveBrowserProfile } from "../src/browser/profiles";
 
 test("vault fill grant TTL/binding/biometric/consent, ephemeral canary never persisted/logged/backed up, result only filled bool, replay/revoke rejected, host worker zeroes buffer", async () => {
   const secretCanary = "super-secret-vault-canary-7711-password!";
@@ -218,5 +228,192 @@ test("vault payment request without issuer returns manual private form, rejects 
     }
   } finally {
     await t.stop();
+  }
+});
+
+test("vault relay is user-scoped and never overwrites; caller grantId ignored (no cross-user existence probe)", async () => {
+  clearAllEphemeralPayloads();
+  expect(putEphemeralPayload("vg_same", "user-a", Buffer.from("secret-a"))).toBe(8);
+  expect(putEphemeralPayload("vg_same", "user-b", Buffer.from("secret-b"))).toBe(8);
+  expect(takeEphemeralPayload("vg_same", "user-a")?.toString("utf8")).toBe("secret-a");
+  expect(takeEphemeralPayload("vg_same", "user-a")).toBeNull();
+  expect(putEphemeralPayload("vg_same", "user-a", Buffer.from("secret-a2"))).toBe(9);
+  expect(putEphemeralPayload("vg_same", "user-a", Buffer.from("overwrite"))).toBe(0);
+  expect(takeEphemeralPayload("vg_same", "user-a")?.toString("utf8")).toBe("secret-a2");
+  expect(takeEphemeralPayload("vg_same", "user-b")?.toString("utf8")).toBe("secret-b");
+  putEphemeralPayload("vg_clear", "user-a", "payload");
+  clearEphemeralPayload("vg_clear", "user-b");
+  expect(takeEphemeralPayload("vg_clear", "user-a")?.toString("utf8")).toBe("payload");
+  clearAllEphemeralPayloads();
+
+  const t = makeTestApp(undefined, {
+    deps: { vaultFillHost: async () => ({ filled: true }) },
+  });
+  try {
+    const a = await registerUser(t.app, "vault-grant-a@example.test");
+    const b = await registerUser(t.app, "vault-grant-b@example.test");
+    const sa = await api(t.app, "POST", "/v1/browser/sessions", a.token, { site: "https://example.test" });
+    const sb = await api(t.app, "POST", "/v1/browser/sessions", b.token, { site: "https://example.test" });
+    const body = (sessionId: string) => ({
+      browserSessionId: sessionId,
+      origin: "https://example.test",
+      selector: "#password",
+      biometric: true,
+      consent: true,
+      grantId: "caller_chosen_global_id",
+    });
+    const ga = await api(t.app, "POST", "/v1/vault/fill", a.token, body(sa.json.session.id));
+    expect(ga.status).toBe(201);
+    expect(ga.json.grant.id).not.toBe("caller_chosen_global_id");
+    const gb = await api(t.app, "POST", "/v1/vault/fill", b.token, body(sb.json.session.id));
+    expect(gb.status).toBe(201);
+    expect(gb.json.grant.id).not.toBe(ga.json.grant.id);
+    expect(gb.json.grant.userId).toBe(b.userId);
+  } finally {
+    await t.stop();
+  }
+});
+
+test("vault fill delivery rejects revoked/expired browser sessions and grant creation on expired session", async () => {
+  let hostCalls = 0;
+  const t = makeTestApp(undefined, {
+    deps: { vaultFillHost: async () => { hostCalls += 1; return { filled: true }; } },
+  });
+  try {
+    const owner = await registerUser(t.app, "vault-session-owner@example.test");
+    const session = await api(t.app, "POST", "/v1/browser/sessions", owner.token, { site: "https://example.test" });
+    const base = {
+      browserSessionId: session.json.session.id,
+      origin: "https://example.test",
+      selector: "#password",
+      biometric: true,
+      consent: true,
+    };
+    const grant = await api(t.app, "POST", "/v1/vault/fill", owner.token, base);
+    expect(grant.status).toBe(201);
+    const rev = await api(t.app, "DELETE", `/v1/browser/sessions/${session.json.session.id}`, owner.token);
+    expect(rev.status).toBe(200);
+    const grantRow = t.app.db.query("SELECT state FROM vault_fill_grants WHERE id = ?").get(grant.json.grant.id) as any;
+    expect(grantRow.state).toBe("revoked");
+    const deliverRevoked = await api(t.app, "POST", `/v1/vault/fill/${grant.json.grant.id}/deliver`, owner.token, { secret: "s" });
+    expect(deliverRevoked.status).toBe(410);
+    expect(hostCalls).toBe(0);
+
+    const session2 = await api(t.app, "POST", "/v1/browser/sessions", owner.token, { site: "https://example.test" });
+    const base2 = { ...base, browserSessionId: session2.json.session.id };
+    const grant2 = await api(t.app, "POST", "/v1/vault/fill", owner.token, base2);
+    expect(grant2.status).toBe(201);
+    t.app.db.query("UPDATE browser_sessions SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(session2.json.session.id);
+    const deliverExpired = await api(t.app, "POST", `/v1/vault/fill/${grant2.json.grant.id}/deliver`, owner.token, { secret: "s" });
+    expect(deliverExpired.status).toBe(410);
+    expect(hostCalls).toBe(0);
+    const afterExpiry = await api(t.app, "POST", "/v1/vault/fill", owner.token, base2);
+    expect(afterExpiry.status).toBe(410);
+  } finally {
+    await t.stop();
+  }
+});
+
+test("H1 production vault fill path: server route -> InternalClient -> agent-host fake Chromium with session profile", async () => {
+  const calls: any[] = [];
+  let closed = 0;
+  let appliedProfile: any = null;
+  const fakeEngine = {
+    async goto(url: string) { calls.push(["goto", url]); },
+    async click() {},
+    async type(selector: string, text: string) { calls.push(["type", selector, text]); },
+    async waitFor() {},
+    async text() { return ""; },
+    async screenshot() { return "AA=="; },
+    async applyProfile(profile: any) { appliedProfile = profile; calls.push(["applyProfile"]); },
+    async exportProfile() { return { cookies: [], storage: {} }; },
+    async close() { closed += 1; },
+  };
+  const host = createHost({
+    port: 0,
+    hostname: "127.0.0.1",
+    dataDir: mkdtempSync(join(tmpdir(), "vault-h1-host-")),
+    secret: TEST_SECRET,
+    logger: createLogger({ sink: () => {}, level: "error" }),
+    browserEngineFactory: async () => fakeEngine as any,
+  });
+  const t = makeTestApp(undefined, { hostUrl: host.url });
+  try {
+    const owner = await registerUser(t.app, "vault-h1@example.test");
+    const created = await api(t.app, "POST", "/v1/browser/sessions", owner.token, { site: "https://example.test" });
+    const sessionId = created.json.session.id;
+    const cookieCanary = "vault-h1-cookie-canary-12345";
+    saveBrowserProfile(t.app.db, t.cfg, owner.userId, sessionId, {
+      cookies: [{ name: "sid", value: cookieCanary, domain: "example.test" }],
+      storage: { key: "value" },
+    });
+    const secretCanary = "vault-h1-secret-canary-987654";
+    const response = await api(t.app, "POST", "/v1/vault/fill", owner.token, {
+      browserSessionId: sessionId,
+      origin: "https://example.test",
+      selector: "#password",
+      biometric: true,
+      consent: true,
+      secret: secretCanary,
+    });
+    expect(response.status).toBe(200);
+    expect(response.json.filled).toBe(true);
+    expect(response.text).not.toContain(secretCanary);
+    expect(response.text).not.toContain(cookieCanary);
+    expect(t.logs.join("\n")).not.toContain(secretCanary);
+    expect(calls).toEqual([
+      ["applyProfile"],
+      ["goto", "https://example.test"],
+      ["type", "#password", secretCanary],
+    ]);
+    expect(appliedProfile.cookies[0].value).toBe(cookieCanary);
+    expect(closed).toBe(1);
+    expect(t.app.db.query("SELECT filled, error_code FROM vault_fill_grants WHERE user_id = ?").get(owner.userId)).toMatchObject({
+      filled: 1,
+      error_code: null,
+    });
+  } finally {
+    await t.stop();
+    await host.stop();
+  }
+});
+
+test("M8 manual payment always requires approval; configured partner without adapter returns 503 before creating approval", async () => {
+  const t = makeTestApp();
+  try {
+    const owner = await registerUser(t.app, "vault-m8-manual@example.test");
+    await allowPolicy(t.app, owner.token);
+    const before = (t.app.db.query("SELECT COUNT(*) AS n FROM approvals WHERE user_id = ?").get(owner.userId) as any).n;
+    const manual = await api(t.app, "POST", "/v1/vault/payment-request", owner.token, {
+      merchant: "Example Store",
+      value: 12.5,
+      currency: "BRL",
+    });
+    expect(manual.status).toBe(200);
+    expect(manual.json.approvalRequired).toBe(true);
+    expect(manual.json.approvalId).toBeTruthy();
+    expect(manual.json.invoice.mode).toBe("manual");
+    expect((t.app.db.query("SELECT COUNT(*) AS n FROM approvals WHERE user_id = ?").get(owner.userId) as any).n).toBe(before + 1);
+  } finally {
+    await t.stop();
+  }
+
+  const tp = makeTestApp({ CARD_ISSUER_PARTNER: "acme_pay" });
+  try {
+    const owner = await registerUser(tp.app, "vault-m8-partner@example.test");
+    await allowPolicy(tp.app, owner.token);
+    const res = await api(tp.app, "POST", "/v1/vault/payment-request", owner.token, {
+      merchant: "Example Store",
+      value: 10,
+      currency: "BRL",
+      biometric: true,
+      paymentToken: "tok_123456789",
+    });
+    expect(res.status).toBe(503);
+    expect(res.json.error.code).toBe("partner_not_configured");
+    const approvals = tp.app.db.query("SELECT COUNT(*) AS n FROM approvals WHERE user_id = ?").get(owner.userId) as any;
+    expect(approvals.n).toBe(0);
+  } finally {
+    await tp.stop();
   }
 });

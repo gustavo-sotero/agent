@@ -1,8 +1,13 @@
 package com.past9.phoneaos.server
 
 import com.past9.phoneaos.browser.BrowserBackend
+import com.past9.phoneaos.browser.BrowserDialog
 import com.past9.phoneaos.browser.BrowserFill
 import com.past9.phoneaos.browser.BrowserScript
+import com.past9.phoneaos.browser.BrowserSnapshot
+import com.past9.phoneaos.browser.PageSnapshot
+import com.past9.phoneaos.browser.RefStore
+import com.past9.phoneaos.browser.SnapshotRef
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -37,12 +42,15 @@ class RemoteBrowserBackend(
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val pollDelayMs: Long = 200,
     private val maxPolls: Int = 120,
-    /** Stream forwarder for human takeover input; tests inject a fake, production leaves null until a stream is attached. */
-    private val inputSender: (suspend (sessionId: String, grantId: String, action: JSONObject) -> JSONObject)? = null,
+    /** Stream forwarder for human takeover input; production forwards over the live session WebSocket, tests inject a fake. */
+    private val inputSender: (suspend (sessionId: String, grantId: String, action: JSONObject) -> JSONObject)? =
+        { sessionId, grantId, action -> RemoteBrowserStreams.sendInput(sessionId, grantId, action) },
 ) : BrowserBackend {
     override val where = "server"
     @Volatile var cachedSessionId: String? = null; private set
     @Volatile var cachedOrigin: String? = null; private set
+    private val remoteRefs = RefStore()
+    @Volatile private var lastSnapshot: PageSnapshot? = null
 
     val configured: Boolean get() = link.configured
 
@@ -126,19 +134,25 @@ class RemoteBrowserBackend(
         if (job.optBoolean("approvalRequired", false)) return JSONObject().put("error", JSONObject().put("code", "approval_required")
             .put("message", "Server policy requires approval before this browser job can run.").put("approvalId", job.optString("approvalId")).put("url", job.optString("url")))
         val state = job.optString("state")
-        if (state in setOf("failed", "cancelled")) return JSONObject().put("error", JSONObject().put("code", "browser_job_$state")
-            .put("message", job.optString("error").ifBlank { "The server browser job $state." }))
+        if (state in setOf("failed", "cancelled")) {
+            val msg = job.optString("error").ifBlank { "The server browser job $state." }
+            return JSONObject().put("error", JSONObject().put("code", "browser_job_$state")
+                .put("message", "$msg ${com.past9.phoneaos.browser.SiteSkillRevision.HINT}"))
+                .put("skillRevisionSuggestion", com.past9.phoneaos.browser.SiteSkillRevision.HINT)
+                .put("skillRevisionSuggestionOnly", true)
+        }
         return null
     }
 
     private fun snapshotJson(lastText: String, url: String, result: JSONObject): JSONObject {
-        val parsed = runCatching { JSONObject(lastText) }.getOrNull()
-        val out = JSONObject()
-        out.put("url", parsed?.optString("url")?.takeIf { it.isNotBlank() } ?: url)
-        out.put("title", parsed?.optString("title").orEmpty())
-        out.put("text", parsed?.optString("text")?.takeIf { it.isNotBlank() } ?: lastText)
-        out.put("refs", JSONArray())
-        out.put("els", parsed?.optString("els").orEmpty())
+        val cur = BrowserSnapshot.parse(lastText) ?: PageSnapshot(url, "", "", lastText, emptyList())
+        val fullUrl = cur.url.ifBlank { url }
+        val normalized = if (fullUrl != cur.url) cur.copy(url = fullUrl) else cur
+        val sid = cachedSessionId
+        if (sid != null) remoteRefs.update(sid, normalized.url, normalized.refs.map { SnapshotRef(it.ref, it.role, it.name, it.tag, it.text) })
+        val old = lastSnapshot
+        lastSnapshot = normalized
+        val out = BrowserSnapshot.render(normalized, old, "full")
         out.put("where", "server")
         result.optJSONArray("texts")?.let { out.put("texts", it) }
         result.optJSONArray("screenshots")?.let { out.put("screenshots", it) }
@@ -146,16 +160,80 @@ class RemoteBrowserBackend(
     }
 
     override suspend fun snapshot(mode: String, maxChars: Int): String {
-        if (mode !in setOf("auto", "diff", "full")) return JSONObject().put("error", JSONObject().put("code", "invalid_input").put("message", "mode must be auto, diff or full")).toString()
+        if (mode !in BrowserSnapshot.MODES) return JSONObject().put("error", JSONObject().put("code", "invalid_input").put("message", "mode must be auto, diff or full")).toString()
         val sid = currentSessionId()
         val limit = maxChars.coerceIn(500, 30_000)
-        val script = "JSON.stringify({url:location.href,title:document.title,text:((document.body&&document.body.innerText)||'').slice(0,$limit)})"
-        val job = runJob(sid, listOf(JSONObject().put("type", "script").put("script", script)))
+        val job = runJob(sid, listOf(JSONObject().put("type", "script").put("script", snapshotScript(limit))))
         jobError(job)?.let { return it.toString() }
         val result = job.optJSONObject("result") ?: JSONObject()
         val lastText = result.optString("lastText").ifBlank { result.optJSONArray("texts")?.optString(0).orEmpty() }
-        return snapshotJson(lastText, cachedOrigin ?: "", result).toString()
+        val cur = BrowserSnapshot.parse(lastText)
+            ?: return JSONObject().put("error", JSONObject().put("code", "snapshot_failed").put("message", "page did not answer")).toString()
+        val url = cur.url.ifBlank { cachedOrigin ?: "" }
+        val normalized = if (url != cur.url) cur.copy(url = url) else cur
+        remoteRefs.update(sid, normalized.url, normalized.refs.map { SnapshotRef(it.ref, it.role, it.name, it.tag, it.text) })
+        val old = lastSnapshot
+        lastSnapshot = normalized
+        val out = BrowserSnapshot.render(normalized, old, mode)
+        out.put("where", "server")
+        result.optJSONArray("texts")?.let { out.put("texts", it) }
+        result.optJSONArray("screenshots")?.let { out.put("screenshots", it) }
+        return BrowserSnapshot.encodeWithin(out, maxChars)
     }
+
+    /** Outline + stable refs script in the page; refs live on data-agent-ref so a second read never renumbers them. */
+    private fun snapshotScript(limit: Int): String = """(()=>{
+      const vis=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);return r.width>1&&r.height>1&&s.visibility!=='hidden'&&s.display!=='none'&&s.opacity!=='0'};
+      const sel='a[href],button,input:not([type=hidden]),textarea,select,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=radio],[role=switch],[role=combobox],[contenteditable=true],[tabindex]:not([tabindex="-1"]),summary,label[for],[onclick]';
+      const stableLabel=e=>(e.getAttribute('aria-label')||e.innerText||(e.labels&&e.labels[0]?e.labels[0].innerText:'')||e.getAttribute('placeholder')||e.getAttribute('title')||e.getAttribute('name')||'').trim().replace(/\s+/g,' ').slice(0,80);
+      const stableText=e=>(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||'').trim().replace(/\s+/g,' ').slice(0,200);
+      let n=window.__agentRefNext||0; const out=[]; const refs=[];
+      const roots=[document]; const seen=new Set();
+      const collect=(root)=>{ root.querySelectorAll('*').forEach(e=>{ if(e.shadowRoot&&!seen.has(e.shadowRoot)){seen.add(e.shadowRoot);roots.push(e.shadowRoot)} if(e.tagName==='IFRAME'){try{const d=e.contentDocument;if(d&&!seen.has(d)){seen.add(d);roots.push(d)}}catch(_){}} }); };
+      for(let i=0;i<roots.length&&i<40;i++) collect(roots[i]);
+      const cands=[];
+      roots.forEach(r=>{ r.querySelectorAll(sel).forEach(e=>cands.push(e)); r.querySelectorAll('div,span,li').forEach(e=>{ if(getComputedStyle(e).cursor==='pointer'&&!e.closest(sel)&&e.innerText&&e.innerText.trim().length<60&&e.children.length<4) cands.push(e) }) });
+      const inView=e=>{const r=e.getBoundingClientRect();return r.bottom>0&&r.top<(window.innerHeight||0)&&r.right>0&&r.left<(window.innerWidth||0)};
+      cands.sort((a,b)=>(inView(b)?1:0)-(inView(a)?1:0));
+      cands.forEach(e=>{ if(!vis(e)||refs.length>=200) return;
+        let ref=e.getAttribute('data-agent-ref'); if(!ref){ ref=String(++n); e.setAttribute('data-agent-ref',ref); }
+        const tag=e.tagName.toLowerCase(); const type=e.getAttribute('type');
+        const label=stableLabel(e); const text=stableText(e);
+        const href=tag==='a'?(' -> '+(e.getAttribute('href')||'').slice(0,80)):'';
+        const off=(e.disabled||e.getAttribute('aria-disabled')==='true')?' (disabled)':'';
+        const role=(e.getAttribute('role')||(tag==='a'?'link':(tag==='button'||type==='submit'||type==='button')?'button':(tag==='input'||tag==='textarea'||tag==='select')?tag:'option')).slice(0,40);
+        refs.push({ref,role,name:label,tag,text});
+        out.push('['+ref+'] '+tag+(type?'('+type+')':'')+' "'+label+'"'+href+off);
+      });
+      window.__agentRefNext=n;
+      const text=(document.body?document.body.innerText:'').replace(/\n{3,}/g,'\n\n').slice(0,$limit);
+      return JSON.stringify({url:location.href,title:document.title,els:out.join('\n'),text,refs});
+    })()""".trimIndent()
+
+    private suspend fun staleRefJson(ref: String): JSONObject = JSONObject().put("ok", false)
+        .put("error", JSONObject().put("code", "stale_ref")
+            .put("message", "Ref $ref was not in the last snapshot for this page; read the fresh snapshot and retry with a current ref."))
+        .put("snapshot", runCatching { snapshot("full", 6000) }.getOrNull() ?: "")
+
+    private fun expectedRef(sid: String, ref: String): SnapshotRef? {
+        if (looksLikeSelector(ref)) return null
+        val snap = lastSnapshot ?: return null
+        return remoteRefs.get(sid, snap.url, ref)
+    }
+
+    /** A ref may also be given as a CSS selector by older callers/tests; selectors bypass the data-agent-ref register. */
+    private fun looksLikeSelector(ref: String): Boolean =
+        ref.startsWith("#") || ref.startsWith(".") || ref.startsWith("[") || ref.contains(" ") || ref.contains(">")
+
+    private fun targetSelector(ref: String?, selector: String?): String? = when {
+        !selector.isNullOrBlank() -> selector
+        ref.isNullOrBlank() -> null
+        looksLikeSelector(ref.trim()) -> ref.trim()
+        else -> "[data-agent-ref=\"${ref.trim().replace("\"", "")}\"]"
+    }
+
+    private fun errJson(code: String, message: String): String = JSONObject().put("ok", false).put("where", "server")
+        .put("error", JSONObject().put("code", code).put("message", message)).toString()
 
     /** Shared safety rules: bounded, never submits and refuses password/OTP/payment selectors. */
     override suspend fun fill(input: JSONObject): String {
@@ -196,7 +274,7 @@ class RemoteBrowserBackend(
                     JSONObject().put("type", "type").put("selector", selector).put("text", a.optString("text"))
                 }
                 "evaluate" -> JSONObject().put("type", "script").put("script", a.optString("expr"))
-                "waitFor" -> JSONObject().put("type", "waitFor").put("text", a.optString("text")).put("timeoutMs", 15_000)
+                "waitFor" -> JSONObject().put("type", "waitFor").put("text", a.optString("text")).put("timeoutMs", a.optInt("seconds", 15).coerceIn(1, 30) * 1000)
                 "press" -> JSONObject().put("type", "script").put("script", "(()=>{const k=${JSONObject.quote(a.optString("key", "Enter"))};const e=document.activeElement||document.body;e.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true}));if(k==='Enter'&&e.tagName==='INPUT')e.dispatchEvent(new KeyboardEvent('keypress',{key:k,bubbles:true}));e.dispatchEvent(new KeyboardEvent('keyup',{key:k,bubbles:true}));return 'pressed'})()")
                 "selectOption" -> {
                     val selector = selectorOf(a) ?: return JSONObject().put("ok", false).put("completedSteps", actions.size).put("error", JSONObject().put("step", s.index).put("code", "invalid_input").put("message", "Remote selectOption needs a selector or ref.")).toString()
@@ -232,28 +310,158 @@ class RemoteBrowserBackend(
     }
 
     override suspend fun select(ref: String?, selector: String?, value: String?, label: String?): JSONObject {
-        val target = selector?.takeIf { it.isNotBlank() } ?: ref?.takeIf { it.isNotBlank() }?.let { "[data-agent-ref=\"${it.replace("\"", "")}\"]" }
+        val sid = currentSessionId()
+        val r = ref?.trim().orEmpty()
+        if (r.isNotEmpty() && expectedRef(sid, r) == null && !looksLikeSelector(r)) return JSONObject().put("ok", false).put("error", "stale_ref").put("message", "Ref $r is stale; read the snapshot again.")
+        val target = targetSelector(ref, selector)
             ?: return JSONObject().put("ok", false).put("error", "invalid_input").put("message", "ref or selector is required")
         if (value.isNullOrBlank() && label.isNullOrBlank()) return JSONObject().put("ok", false).put("error", "invalid_input").put("message", "value or label is required")
         val v = JSONObject.quote(value.orEmpty()); val l = JSONObject.quote(label.orEmpty())
         val script = "(()=>{const e=document.querySelector(${JSONObject.quote(target)});if(!e)throw new Error('no match');const v=$v,l=$l;if(v)e.value=v;else{const o=[...e.options||[]].find(x=>x.textContent.trim()===l||x.label===l);if(!o)throw new Error('no match');e.value=o.value}e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return e.value})()"
-        val job = runJob(currentSessionId(), listOf(JSONObject().put("type", "script").put("script", script)))
+        val job = runJob(sid, listOf(JSONObject().put("type", "script").put("script", script)))
         jobError(job)?.let { return JSONObject().put("ok", false).put("error", "browser_job_failed").put("message", it.toString()) }
         return JSONObject().put("ok", true).put("where", "server").put("selected", value ?: label)
     }
 
     override suspend fun check(ref: String?, selector: String?, checked: Boolean): JSONObject {
-        val target = selector?.takeIf { it.isNotBlank() } ?: ref?.takeIf { it.isNotBlank() }?.let { "[data-agent-ref=\"${it.replace("\"", "")}\"]" }
+        val sid = currentSessionId()
+        val r = ref?.trim().orEmpty()
+        if (r.isNotEmpty() && expectedRef(sid, r) == null && !looksLikeSelector(r)) return JSONObject().put("ok", false).put("error", "stale_ref").put("message", "Ref $r is stale; read the snapshot again.")
+        val target = targetSelector(ref, selector)
             ?: return JSONObject().put("ok", false).put("error", "invalid_input").put("message", "ref or selector is required")
         val script = "(()=>{const e=document.querySelector(${JSONObject.quote(target)});if(!e)throw new Error('no match');e.checked=$checked;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return e.checked})()"
-        val job = runJob(currentSessionId(), listOf(JSONObject().put("type", "script").put("script", script)))
+        val job = runJob(sid, listOf(JSONObject().put("type", "script").put("script", script)))
         jobError(job)?.let { return JSONObject().put("ok", false).put("error", "browser_job_failed").put("message", it.toString()) }
         return JSONObject().put("ok", true).put("where", "server").put("checked", checked)
     }
 
-    override suspend fun dialog(action: String, promptText: String?): JSONObject =
-        JSONObject().put("ok", false).put("where", "server").put("error", "unsupported_remote_action")
-            .put("message", "Page dialogs are handled by the phone browser; the remote backend has no dialog action.")
+    override suspend fun dialog(action: String, promptText: String?): JSONObject {
+        if (action !in BrowserDialog.ACTIONS) return BrowserDialog.err("invalid_input", "action must be accept or dismiss")
+        if (promptText != null && action != "accept") return BrowserDialog.err("invalid_input", "promptText only applies when accepting a prompt dialog.")
+        if (promptText != null && promptText.length > 4_000) return BrowserDialog.err("invalid_input", "promptText is too long.")
+        val sid = currentSessionId()
+        val a = JSONObject().put("type", "dialog").put("action", action)
+        if (action == "accept" && promptText != null) a.put("promptText", promptText)
+        val job = runJob(sid, listOf(a))
+        jobError(job)?.let { err ->
+            val msg = err.optJSONObject("error")?.optString("message").orEmpty()
+            if (msg.contains("no_dialog")) return BrowserDialog.err("no_dialog", "No dialog is waiting on this page.")
+            return JSONObject().put("ok", false).put("where", "server")
+                .put("error", err.optJSONObject("error")?.optString("code")?.ifBlank { "browser_job_failed" } ?: "browser_job_failed")
+                .put("message", msg.ifBlank { "The remote dialog action failed." })
+        }
+        val result = job.optJSONObject("result") ?: JSONObject()
+        val lastText = result.optString("lastText").ifBlank { result.optJSONArray("texts")?.optString(0).orEmpty() }
+        val parsed = runCatching { JSONObject(lastText) }.getOrNull()
+        if (parsed != null && parsed.has("ok")) return parsed.put("where", "server")
+        return JSONObject().put("ok", true).put("where", "server").put("answered", true).put("action", action)
+    }
+
+    override suspend fun click(ref: String?, selector: String?, text: String?): String {
+        val sid = currentSessionId()
+        val r = ref?.trim().orEmpty()
+        if (r.isNotEmpty() && expectedRef(sid, r) == null && !looksLikeSelector(r)) return staleRefJson(r).toString()
+        val sel = targetSelector(ref, selector)
+        val action: JSONObject = if (sel != null) {
+            JSONObject().put("type", "click").put("selector", sel)
+        } else if (!text.isNullOrBlank()) {
+            val script = "(()=>{const t=${JSONObject.quote(text.lowercase())};" +
+                "const all=[...document.querySelectorAll('a,button,[role=button],[role=link],[role=option],input[type=submit],input[type=button],label,summary,[onclick],div,span')];" +
+                "const lab=x=>String((x.getAttribute&&(x.getAttribute('aria-label')||x.innerText||x.value))||'').trim().toLowerCase();" +
+                "const e=all.find(x=>lab(x)===t)||all.find(x=>lab(x).includes(t)&&lab(x).length<t.length+40);" +
+                "if(!e)return {ok:false};e.scrollIntoView({block:'center'});e.click();" +
+                "return {ok:true,label:(e.innerText||e.value||e.getAttribute('aria-label')||'').trim().slice(0,60),tag:e.tagName.toLowerCase()};})()"
+            JSONObject().put("type", "script").put("script", script)
+        } else return errJson("invalid_input", "click needs ref, selector or text")
+        val job = runJob(sid, listOf(action))
+        jobError(job)?.let { return it.toString() }
+        val result = job.optJSONObject("result") ?: JSONObject()
+        val lastText = result.optString("lastText").ifBlank { result.optJSONArray("texts")?.optString(0).orEmpty() }
+        val parsed = runCatching { JSONObject(lastText) }.getOrNull()
+        if (sel == null && parsed != null && parsed.has("ok") && !parsed.optBoolean("ok")) return errJson("not_found", "No element matched the visible text.")
+        return JSONObject().put("ok", true).put("where", "server").put("sessionId", sid)
+            .put("clicked", sel ?: text.orEmpty()).toString()
+    }
+
+    override suspend fun type(ref: String?, selector: String?, text: String, submit: Boolean): String {
+        val sid = currentSessionId()
+        val r = ref?.trim().orEmpty()
+        if (r.isNotEmpty() && expectedRef(sid, r) == null && !looksLikeSelector(r)) return staleRefJson(r).toString()
+        val sel = targetSelector(ref, selector) ?: return errJson("invalid_input", "Remote type needs a ref or selector.")
+        val meta = if (r.isNotEmpty() && !looksLikeSelector(r)) expectedRef(sid, r) else null
+        val reason = BrowserFill.forbiddenReason(null, null, sel, null, null, null)
+            ?: meta?.let { BrowserFill.forbiddenReason(null, null, it.name, null, null, it.role) }
+        if (reason != null) return errJson("forbidden_field", "browser_type never fills secret or payment fields ($reason). Use the vault.")
+        val actions = mutableListOf(JSONObject().put("type", "type").put("selector", sel).put("text", text))
+        if (submit) {
+            val script = "(()=>{const e=document.querySelector(${JSONObject.quote(sel)})||document.activeElement||document.body;const k='Enter';" +
+                "e.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true}));if(e.tagName==='INPUT')e.dispatchEvent(new KeyboardEvent('keypress',{key:k,bubbles:true}));" +
+                "e.dispatchEvent(new KeyboardEvent('keyup',{key:k,bubbles:true}));return 'submitted'})()"
+            actions += JSONObject().put("type", "script").put("script", script)
+        }
+        val job = runJob(sid, actions)
+        jobError(job)?.let { return it.toString() }
+        return JSONObject().put("ok", true).put("where", "server").put("typed", true).put("submitted", submit).toString()
+    }
+
+    override suspend fun pressKey(key: String): String {
+        val sid = currentSessionId()
+        val k = JSONObject.quote(key)
+        val script = "(()=>{const k=$k;const e=document.activeElement||document.body;" +
+            "e.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true}));if(k==='Enter'&&e.tagName==='INPUT')e.dispatchEvent(new KeyboardEvent('keypress',{key:k,bubbles:true}));" +
+            "e.dispatchEvent(new KeyboardEvent('keyup',{key:k,bubbles:true}));return 'pressed'})()"
+        val job = runJob(sid, listOf(JSONObject().put("type", "script").put("script", script)))
+        jobError(job)?.let { return it.toString() }
+        return JSONObject().put("ok", true).put("where", "server").put("key", key).toString()
+    }
+
+    override suspend fun waitFor(text: String, seconds: Int): Boolean {
+        val job = runJob(currentSessionId(), listOf(JSONObject().put("type", "waitFor")
+            .put("text", text).put("timeoutMs", seconds.coerceIn(1, 30) * 1000)))
+        return jobError(job) == null
+    }
+
+    override suspend fun scroll(down: Boolean): String {
+        val delta = if (down) "window.innerHeight" else "-window.innerHeight"
+        val script = "(()=>{window.scrollBy(0,$delta);return 'scrolled'})()"
+        val job = runJob(currentSessionId(), listOf(JSONObject().put("type", "script").put("script", script)))
+        jobError(job)?.let { return it.toString() }
+        return JSONObject().put("ok", true).put("where", "server").put("scrolled", down).toString()
+    }
+
+    override suspend fun back(): String {
+        val job = runJob(currentSessionId(), listOf(JSONObject().put("type", "script").put("script", "(()=>{history.back();return 'back'})()")))
+        jobError(job)?.let { return it.toString() }
+        return JSONObject().put("ok", true).put("where", "server").put("back", true).toString()
+    }
+
+    override suspend fun hover(ref: String?, selector: String?): JSONObject {
+        val sid = currentSessionId()
+        val r = ref?.trim().orEmpty()
+        if (r.isNotEmpty() && expectedRef(sid, r) == null && !looksLikeSelector(r)) return JSONObject().put("ok", false).put("error", "stale_ref").put("message", "Ref $r is stale; read the snapshot again.")
+        val target = targetSelector(ref, selector)
+            ?: return JSONObject().put("ok", false).put("error", "invalid_input").put("message", "ref or selector is required")
+        val script = "(()=>{const e=document.querySelector(${JSONObject.quote(target)});if(!e)throw new Error('no match');" +
+            "e.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));e.dispatchEvent(new MouseEvent('mouseenter',{bubbles:true}));return 'hovered'})()"
+        val job = runJob(sid, listOf(JSONObject().put("type", "script").put("script", script)))
+        jobError(job)?.let { return JSONObject().put("ok", false).put("where", "server").put("error", "browser_job_failed").put("message", it.toString()) }
+        return JSONObject().put("ok", true).put("where", "server").put("hovered", true)
+    }
+
+    override suspend fun drag(fromRef: String?, toRef: String?, fromSelector: String?, toSelector: String?): JSONObject {
+        val sid = currentSessionId()
+        val fr = fromRef?.trim().orEmpty(); val tr = toRef?.trim().orEmpty()
+        if (fr.isNotEmpty() && expectedRef(sid, fr) == null && !looksLikeSelector(fr)) return JSONObject().put("ok", false).put("error", "stale_ref").put("message", "Ref $fr is stale; read the snapshot again.")
+        if (tr.isNotEmpty() && expectedRef(sid, tr) == null && !looksLikeSelector(tr)) return JSONObject().put("ok", false).put("error", "stale_ref").put("message", "Ref $tr is stale; read the snapshot again.")
+        val from = targetSelector(fromRef, fromSelector)
+        val to = targetSelector(toRef, toSelector)
+        if (from == null || to == null) return JSONObject().put("ok", false).put("error", "invalid_input").put("message", "from and to ref/selector are required")
+        val script = "(()=>{const a=document.querySelector(${JSONObject.quote(from)}),b=document.querySelector(${JSONObject.quote(to)});if(!a||!b)throw new Error('no match');" +
+            "const d=(t,el)=>el.dispatchEvent(new DragEvent(t,{bubbles:true,cancelable:true}));d('dragstart',a);d('dragenter',b);d('dragover',b);d('drop',b);d('dragend',a);return 'dragged'})()"
+        val job = runJob(sid, listOf(JSONObject().put("type", "script").put("script", script)))
+        jobError(job)?.let { return JSONObject().put("ok", false).put("where", "server").put("error", "browser_job_failed").put("message", it.toString()) }
+        return JSONObject().put("ok", true).put("where", "server").put("dragged", true)
+    }
 
     // ---- sessions and takeover ----------------------------------------------------------------
 
@@ -293,6 +501,25 @@ class RemoteBrowserBackend(
         }
     }
 
+    companion object {
+        private val sharedBackends = java.util.concurrent.ConcurrentHashMap<String, RemoteBrowserBackend>()
+
+        /** One backend per linked server so browser_open and the follow-up tools share the active session. */
+        fun shared(link: ServerLink): RemoteBrowserBackend {
+            val key = "${link.url.orEmpty()}|${link.token.orEmpty()}"
+            return sharedBackends.getOrPut(key) { RemoteBrowserBackend(link) }
+        }
+
+        /** The backend with a cached server session for this link, if any; null means the phone browser should be used. */
+        fun active(link: ServerLink): RemoteBrowserBackend? {
+            if (!link.configured) return null
+            val key = "${link.url.orEmpty()}|${link.token.orEmpty()}"
+            return sharedBackends[key]?.takeIf { it.cachedSessionId != null }
+        }
+
+        fun clearShared() { sharedBackends.clear() }
+    }
+
     /**
      * Human input for a remote session while a takeover grant is active. Without an active grant (never started,
      * stopped, expired or a different grant) it is rejected locally and never forwarded.
@@ -303,6 +530,10 @@ class RemoteBrowserBackend(
         if (!grantId.isNullOrBlank() && grantId != active.grantId)
             return JSONObject().put("ok", false).put("error", "binding_mismatch").put("message", "Input grant does not match the active takeover for this session.")
         val sender = inputSender ?: return JSONObject().put("ok", false).put("error", "input_stream_unavailable").put("message", "No active stream is attached to forward input.")
-        return sender(sessionId, active.grantId, action).put("ok", true)
+        val result = sender(sessionId, active.grantId, action)
+        if (result.optBoolean("ok", true)) return result.put("ok", true)
+        return JSONObject().put("ok", false)
+            .put("error", result.optString("error").ifBlank { "input_stream_unavailable" })
+            .put("message", result.optString("message").ifBlank { "The remote browser stream rejected the input." })
     }
 }

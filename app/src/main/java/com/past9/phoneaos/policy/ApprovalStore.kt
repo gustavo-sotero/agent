@@ -80,11 +80,15 @@ class ApprovalStore(private val settings: SettingsStore, private val clock: () -
         return false
     }
 
-    /** Copy of an action with every secret-shaped key removed, safe to persist as a redacted approval action. */
+    /** Copy of an action with every secret-shaped key removed or masked, safe to persist as a redacted approval action. */
     fun redacted(o: JSONObject): JSONObject {
         val out = JSONObject()
         for (k in o.keys()) {
             if (isSecretKey(k)) continue
+            if (k.lowercase() in setOf("headers", "env", "environment") && o.opt(k) is JSONObject) {
+                out.put(k, maskContainer(o.optJSONObject(k)!!))
+                continue
+            }
             val v = o.opt(k)
             out.put(k, when (v) {
                 is JSONObject -> redacted(v)
@@ -95,6 +99,10 @@ class ApprovalStore(private val settings: SettingsStore, private val clock: () -
             })
         }
         return out
+    }
+
+    private fun maskContainer(o: JSONObject): JSONObject = JSONObject().also { out ->
+        for (k in o.keys()) out.put(k, "***")
     }
 
     private fun redactValue(v: Any?): Any? = when (v) {

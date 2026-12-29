@@ -1,4 +1,4 @@
-import { assertSafeHttpUrl, SsrfError, type SsrfOptions } from "../security/ssrf";
+import { assertSafeHttpUrl, SsrfError, ssrfFetch, type SsrfOptions } from "../security/ssrf";
 import { signWebhook } from "./verify";
 import { randomToken } from "../shared/ids";
 
@@ -19,6 +19,8 @@ export function retrySchedule(maxAttempts = 4, baseMs = WEBHOOK_RETRY_BASE_MS, m
 export interface OutboundDeliveryInput {
   url: string;
   payload: unknown;
+  /** Optional exact raw JSON body to sign/send (forwarded unchanged from accepted deliveries). */
+  rawBody?: string;
   secret?: string;
   deliveryId?: string;
   attempt?: number;
@@ -43,26 +45,34 @@ export interface OutboundDeliveryResult {
   ssrfBlocked?: boolean;
 }
 
+function ssrfBlockedResult(err: unknown, attempt: number): OutboundDeliveryResult {
+  const code = err instanceof SsrfError ? err.code : "invalid_url";
+  return {
+    ok: false,
+    attempt,
+    retryable: false,
+    error: err instanceof Error ? err.message : String(err),
+    code,
+    ssrfBlocked: true,
+  };
+}
+
 export async function deliverOutboundWebhook(
   input: OutboundDeliveryInput,
 ): Promise<OutboundDeliveryResult> {
   const attempt = input.attempt ?? 1;
   const maxAttempts = Math.max(1, input.maxAttempts ?? 4);
-  let url: URL;
-  try {
-    url = await assertSafeHttpUrl(input.url, input.ssrf);
-  } catch (err) {
-    const code = err instanceof SsrfError ? err.code : "invalid_url";
-    return {
-      ok: false,
-      attempt,
-      retryable: false,
-      error: err instanceof Error ? err.message : String(err),
-      code,
-      ssrfBlocked: true,
-    };
+  let url: URL | null = null;
+  if (input.fetchImpl) {
+    // Injected fetch hooks (tests) keep the explicit validation; the production path uses
+    // ssrfFetch below, which validates and pins the validated address in one resolution.
+    try {
+      url = await assertSafeHttpUrl(input.url, input.ssrf);
+    } catch (err) {
+      return ssrfBlockedResult(err, attempt);
+    }
   }
-  const rawBody = JSON.stringify(input.payload ?? {});
+  const rawBody = input.rawBody !== undefined ? String(input.rawBody) : JSON.stringify(input.payload ?? {});
   const deliveryId = input.deliveryId ?? `whd_${randomToken(12)}`;
   const timestamp = String(Math.floor((input.nowMs ?? Date.now()) / 1000));
   const headers: Record<string, string> = {
@@ -75,15 +85,21 @@ export async function deliverOutboundWebhook(
   const timer = setTimeout(() => controller.abort(), Math.max(1, input.timeoutMs ?? 15_000));
   let res: Response;
   try {
-    res = await (input.fetchImpl ?? fetch)(url.toString(), {
+    const init: RequestInit = {
       method: "POST",
       headers,
       body: rawBody,
       redirect: "manual",
       signal: controller.signal,
-    });
+    };
+    res = input.fetchImpl
+      ? await input.fetchImpl(url!.toString(), init)
+      : await ssrfFetch(input.url, init, input.ssrf ?? {});
   } catch (err) {
     clearTimeout(timer);
+    if (!input.fetchImpl && err instanceof SsrfError) {
+      return ssrfBlockedResult(err, attempt);
+    }
     const aborted = (err as any)?.name === "AbortError" || controller.signal.aborted;
     const retryable = true;
     return {
@@ -133,21 +149,77 @@ export async function deliverOutboundWebhook(
 export interface DeliverWithRetryResult extends OutboundDeliveryResult {
   attempts: number;
   delays: number[];
+  /** True when beforeAttempt stopped delivery (disabled/deleted webhook, cancelled job, ...). */
+  stopped?: boolean;
+}
+
+export interface AttemptGateResult {
+  stop?: boolean;
+  code?: string;
+  error?: string;
+  /** Dynamic per-attempt overrides (e.g. current destination URL / rotated secret). */
+  url?: string;
+  secret?: string;
+}
+
+export interface DeliverRetryDeps {
+  sleep?: (ms: number) => Promise<void>;
+  /** Called before every attempt; may stop delivery or supply current URL/secret. */
+  beforeAttempt?: (attempt: number) => Promise<AttemptGateResult | void> | AttemptGateResult | void;
 }
 
 export async function deliverWebhookWithRetry(
   input: OutboundDeliveryInput,
-  deps: { sleep?: (ms: number) => Promise<void> } = {},
+  deps: DeliverRetryDeps = {},
 ): Promise<DeliverWithRetryResult> {
   const maxAttempts = Math.max(1, input.maxAttempts ?? 4);
   const delays: number[] = [];
   let last: OutboundDeliveryResult = { ok: false, attempt: 0, retryable: false, error: "not_attempted" };
+  let attemptsMade = 0;
+  let current: OutboundDeliveryInput = input;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    last = await deliverOutboundWebhook({ ...input, attempt, maxAttempts });
+    if (deps.beforeAttempt) {
+      let gate: AttemptGateResult | void;
+      try {
+        gate = await deps.beforeAttempt(attempt);
+      } catch (err) {
+        return {
+          ok: false,
+          attempt: attemptsMade,
+          retryable: false,
+          stopped: true,
+          error: err instanceof Error ? err.message : String(err),
+          code: "attempt_gate_error",
+          attempts: attemptsMade,
+          delays,
+        };
+      }
+      if (gate?.stop) {
+        return {
+          ok: false,
+          attempt: attemptsMade,
+          retryable: false,
+          stopped: true,
+          error: gate.error ?? gate.code ?? "stopped",
+          code: gate.code ?? "stopped",
+          attempts: attemptsMade,
+          delays,
+        };
+      }
+      if (gate?.url !== undefined || gate?.secret !== undefined) {
+        current = {
+          ...current,
+          url: gate.url !== undefined ? gate.url : current.url,
+          secret: gate.secret !== undefined ? gate.secret : current.secret,
+        };
+      }
+    }
+    attemptsMade += 1;
+    last = await deliverOutboundWebhook({ ...current, attempt, maxAttempts });
     if (last.ok || !last.retryable || !last.retry) break;
-    const delay = last.nextDelayMs ?? computeBackoffMs(attempt, input.baseDelayMs, input.maxDelayMs);
+    const delay = last.nextDelayMs ?? computeBackoffMs(attempt, current.baseDelayMs, current.maxDelayMs);
     delays.push(delay);
     if (deps.sleep) await deps.sleep(delay);
   }
-  return { ...last, attempts: last.attempt, delays };
+  return { ...last, attempts: attemptsMade, delays };
 }

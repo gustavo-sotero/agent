@@ -93,6 +93,7 @@ class VaultPaymentRequestTest {
         assertEquals("Shop", body.getString("merchant"))
         assertEquals(1290, body.getInt("amountCents"))
         assertEquals("USD", body.getString("currency"))
+        assertTrue("phone approval must be flagged to the server", body.getBoolean("biometric"))
         assertFalse(body.has("pan")); assertFalse(body.has("cvv")); assertFalse(body.has("secret"))
         assertEquals("manualPrivateForm", true, out.getBoolean("manualPrivateForm"))
         assertEquals("manual", out.getJSONObject("invoice").getString("mode"))

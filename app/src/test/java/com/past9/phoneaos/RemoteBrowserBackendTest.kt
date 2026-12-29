@@ -10,6 +10,14 @@ import com.past9.phoneaos.server.RemoteBrowserBackend
 import com.past9.phoneaos.server.RemoteTakeoverGrants
 import com.past9.phoneaos.server.ServerLink
 import com.past9.phoneaos.tools.BrowserOpenTool
+import com.past9.phoneaos.tools.BrowserReadTool
+import com.past9.phoneaos.tools.BrowserClickTool
+import com.past9.phoneaos.tools.BrowserTypeTool
+import com.past9.phoneaos.tools.BrowserFillTool
+import com.past9.phoneaos.tools.BrowserScriptTool
+import com.past9.phoneaos.tools.BrowserSelectTool
+import com.past9.phoneaos.tools.BrowserCheckTool
+import com.past9.phoneaos.tools.BrowserDialogTool
 import com.past9.phoneaos.tools.BrowserSessionForgetTool
 import com.past9.phoneaos.tools.BrowserSessionListTool
 import com.past9.phoneaos.tools.BrowserTakeoverStartTool
@@ -179,7 +187,7 @@ class RemoteBrowserBackendTest {
         assertTrue(select.getBoolean("ok"))
         val check = b.check(null, "[data-agent-ref=\"3\"]", true)
         assertTrue(check.getBoolean("ok"))
-        assertFalse(b.dialog("accept", null).getBoolean("ok"))
+        assertTrue("remote dialog accept maps to the server dialog action", b.dialog("accept", null).getBoolean("ok"))
         val schema = BrowserOpenTool(ApplicationProvider.getApplicationContext<Context>()).spec.schema
         val where = schema.getJSONObject("properties").getJSONObject("where")
         assertEquals("string", where.getString("type"))
@@ -258,5 +266,93 @@ class RemoteBrowserBackendTest {
         assertEquals("bs1", out.getString("sessionId"))
         val local = BrowserWhere.decide("server", false)
         assertFalse(local.useServer); assertEquals("phone", local.where)
+        val off = BrowserWhere.decide("server", true, flagEnabled = false)
+        assertFalse(off.useServer); assertEquals("phone", off.where); assertTrue(off.note!!.contains("off"))
+        assertTrue(BrowserWhere.decide("server", true, flagEnabled = true).useServer)
+    }
+
+    @Test fun browserToolsRouteThroughRemoteBackendWithStableRefsDiffAndDialogs() = runBlocking {
+        val link = signedIn()
+        val srv = MockWebServer()
+        val readTexts = ArrayDeque(listOf(
+            """{"url":"https://example.test/","title":"Example","els":"[1] button \"Save\"","text":"one two three four five six seven eight nine ten","refs":[{"ref":"1","role":"button","name":"Save","tag":"button","text":"Save"}]}""",
+            """{"url":"https://example.test/","title":"Example","els":"[1] button \"Save\"","text":"one two three four five six seven eight nine CHANGED","refs":[{"ref":"1","role":"button","name":"Save","tag":"button","text":"Save"}]}""",
+        ))
+        val posted = Collections.synchronizedList(mutableListOf<JSONObject>())
+        srv.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val method = request.method.orEmpty(); val path = request.path.orEmpty()
+                val body = request.body.readUtf8()
+                return when {
+                    method == "GET" && path.endsWith("/v1/browser/sessions") -> MockResponse().setBody("""{"sessions":[{"id":"bs1","site":"https://example.test","origin":"https://example.test","profile":"default","status":"active"}]}""")
+                    method == "POST" && path.endsWith("/v1/browser/jobs") -> {
+                        val b = JSONObject(body); posted += b
+                        val actions = b.getJSONArray("actions")
+                        val first = actions.getJSONObject(0)
+                        val text = if (first.optString("type") == "script" && first.optString("script").contains("data-agent-ref")) {
+                            readTexts.removeFirstOrNull() ?: readTexts.lastOrNull().orEmpty()
+                        } else if (first.optString("type") == "dialog") {
+                            """{"ok":true,"answered":true,"kind":"prompt","action":"accept","promptText":"hello"}"""
+                        } else {
+                            """{"url":"https://example.test/","title":"Example","els":"[1] button \"Save\"","text":"one two three four five six seven eight nine ten","refs":[{"ref":"1","role":"button","name":"Save","tag":"button","text":"Save"}]}"""
+                        }
+                        MockResponse().setBody(JSONObject().put("job", JSONObject().put("id", "j1").put("state", "done")
+                            .put("result", JSONObject().put("lastText", text).put("texts", org.json.JSONArray().put(text)).put("screenshots", org.json.JSONArray()))).toString())
+                    }
+                    else -> MockResponse().setResponseCode(404).setBody("""{"error":{"code":"not_found","message":"$method $path"}}""")
+                }
+            }
+        }
+        srv.start()
+        try {
+            HandoffStore(settings).save(srv.url("/").toString(), "a@b.c", "tok")
+            val remote = ServerLink(settings); remote.setFlag("remote_browser", true)
+            val b = RemoteBrowserBackend(remote, pollDelayMs = 0, maxPolls = 2)
+            val tctx = ApplicationProvider.getApplicationContext<Context>()
+            val out = JSONObject(BrowserOpenTool(tctx, remoteBackend = { b }).run(JSONObject().put("url", "https://example.test/").put("where", "server"), Ctx(null)))
+            assertEquals("server", out.getString("where"))
+            assertEquals("1", out.getJSONObject("snapshot").getJSONArray("refs").getJSONObject(0).getString("ref"))
+
+            val first = JSONObject(BrowserReadTool(tctx, remoteBackend = { b }).run(JSONObject().put("mode", "auto"), Ctx(null)))
+            assertEquals("1", first.getJSONArray("refs").getJSONObject(0).getString("ref"))
+            assertEquals("server", first.getString("where"))
+            val second = JSONObject(BrowserReadTool(tctx, remoteBackend = { b }).run(JSONObject().put("mode", "auto"), Ctx(null)))
+            assertTrue(second.getJSONObject("diff").getInt("wordChanges") >= 1)
+            assertFalse(second.getBoolean("full"))
+
+            // Click by stable ref becomes a server click on data-agent-ref.
+            val click = JSONObject(BrowserClickTool(tctx, remoteBackend = { b }).run(JSONObject().put("ref", "1"), Ctx(null)))
+            assertTrue(click.getBoolean("ok"))
+            val clickAction = posted.last { it.getJSONArray("actions").getJSONObject(0).optString("type") == "click" }.getJSONArray("actions").getJSONObject(0)
+            assertEquals("click", clickAction.getString("type")); assertEquals("[data-agent-ref=\"1\"]", clickAction.getString("selector"))
+            // Stale/unknown ref is refused with stale_ref and a fresh snapshot.
+            val stale = JSONObject(BrowserClickTool(tctx, remoteBackend = { b }).run(JSONObject().put("ref", "99"), Ctx(null)))
+            assertFalse(stale.getBoolean("ok")); assertEquals("stale_ref", stale.getJSONObject("error").getString("code"))
+            assertTrue(stale.has("snapshot"))
+
+            val typed = JSONObject(BrowserTypeTool(tctx, remoteBackend = { b }).run(JSONObject().put("selector", "#email").put("text", "a@b.c").put("submit", true), Ctx(null)))
+            assertTrue(typed.getBoolean("ok"))
+            val typeActions = posted.last { it.getJSONArray("actions").getJSONObject(0).optString("type") == "type" }.getJSONArray("actions")
+            assertEquals("type", typeActions.getJSONObject(0).getString("type")); assertEquals("#email", typeActions.getJSONObject(0).getString("selector"))
+            assertEquals("script", typeActions.getJSONObject(1).getString("type"))
+
+            val fill = JSONObject(BrowserFillTool(tctx, remoteBackend = { b }).run(JSONObject().put("fields", org.json.JSONArray().put(JSONObject().put("ref", "#name").put("value", "Ana"))), Ctx(null)))
+            assertTrue(fill.getBoolean("ok")); assertTrue(fill.has("snapshot"))
+            val sel = JSONObject(BrowserSelectTool(tctx, remoteBackend = { b }).run(JSONObject().put("selector", "#country").put("value", "BR"), Ctx(null)))
+            assertTrue(sel.getBoolean("ok"))
+            val chk = JSONObject(BrowserCheckTool(tctx, remoteBackend = { b }).run(JSONObject().put("selector", "#terms").put("checked", true), Ctx(null)))
+            assertTrue(chk.getBoolean("ok"))
+            val scr = JSONObject(BrowserScriptTool(tctx, remoteBackend = { b }).run(JSONObject().put("steps", org.json.JSONArray().put(JSONObject().put("op", "click").put("selector", "a.more"))), Ctx(null)))
+            assertTrue(scr.getBoolean("ok")); assertEquals(1, scr.getInt("completedSteps"))
+
+            val badDialog = JSONObject(BrowserDialogTool(tctx, remoteBackend = { b }).run(JSONObject().put("action", "dismiss").put("promptText", "x"), Ctx(null)))
+            assertFalse(badDialog.getBoolean("ok")); assertEquals("invalid_input", badDialog.getString("error"))
+            val dialog = JSONObject(BrowserDialogTool(tctx, remoteBackend = { b }).run(JSONObject().put("action", "accept").put("promptText", "hello"), Ctx(null)))
+            assertTrue(dialog.getBoolean("ok"))
+            val dialogAction = posted.last().getJSONArray("actions").getJSONObject(0)
+            assertEquals("dialog", dialogAction.getString("type")); assertEquals("accept", dialogAction.getString("action")); assertEquals("hello", dialogAction.getString("promptText"))
+            val shared = RemoteBrowserBackend.shared(remote)
+            assertEquals(shared, RemoteBrowserBackend.shared(remote))
+        } finally { srv.shutdown() }
     }
 }

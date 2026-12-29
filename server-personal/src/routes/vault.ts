@@ -6,6 +6,7 @@ import { createFillGrant, getFillGrant, revokeFillGrant, type FillGrantView } fr
 import { executeEphemeralFill, hasEphemeralSecret } from "../vault/fill";
 import { createPaymentRequest } from "../vault/payment";
 import type { IssuerAdapter, PartnerConfig } from "../vault/issuerAdapter";
+import { getBrowserProfile } from "../browser/profiles";
 
 export interface VaultRouteDeps {
   gateDeps?: any;
@@ -19,6 +20,7 @@ export interface VaultRouteDeps {
       selector: string;
       kind: string;
       valueBase64: string;
+      profile?: { cookies: unknown[]; storage: Record<string, unknown> } | null;
     }) => Promise<{ filled: boolean; error?: string }>;
   };
   vaultFillHost?: (input: { grant: FillGrantView; payloadBase64: string }) => Promise<{ filled: boolean; error?: string }>;
@@ -63,7 +65,11 @@ export function registerVaultRoutes(router: Router, deps: VaultRouteDeps = {}): 
     return jsonResponse({ ok: true, id: ctx.params.id });
   });
 
-  const runHostFill = async (grant: FillGrantView, payloadBase64: string): Promise<{ filled: boolean; error?: string }> => {
+  const runHostFill = async (
+    grant: FillGrantView,
+    payloadBase64: string,
+    profile?: { cookies: unknown[]; storage: Record<string, unknown> } | null,
+  ): Promise<{ filled: boolean; error?: string }> => {
     if (deps.vaultFillHost) return deps.vaultFillHost({ grant, payloadBase64 });
     if (deps.hostClient?.vaultFill) {
       return deps.hostClient.vaultFill({
@@ -75,9 +81,29 @@ export function registerVaultRoutes(router: Router, deps: VaultRouteDeps = {}): 
         selector: grant.selector,
         kind: grant.kind,
         valueBase64: payloadBase64,
+        profile: profile ?? null,
       });
     }
     return { filled: false, error: "host_unavailable" };
+  };
+
+  // Loads the session-bound encrypted profile and passes it to the host over the signed
+  // internal channel only; profile contents never enter API responses, logs or the secret payload.
+  const makeHostCall = (ctx: any) => async ({ grant, payloadBase64 }: { grant: FillGrantView; payloadBase64: string }) => {
+    let profile: { cookies: unknown[]; storage: Record<string, unknown> } | null = null;
+    try {
+      const stored = getBrowserProfile(ctx.db, ctx.config, grant.userId, grant.browserSessionId);
+      if (stored) {
+        profile = {
+          cookies: Array.isArray(stored.cookies) ? stored.cookies.slice(0, 500) : [],
+          storage:
+            stored.storage && typeof stored.storage === "object" && !Array.isArray(stored.storage) ? stored.storage : {},
+        };
+      }
+    } catch {
+      profile = null;
+    }
+    return runHostFill(grant, payloadBase64, profile);
   };
 
   router.get("/v1/vault/fill/:grantId", (ctx) => {
@@ -99,7 +125,7 @@ export function registerVaultRoutes(router: Router, deps: VaultRouteDeps = {}): 
       const result = await executeEphemeralFill(ctx.db, ctx.config, auth.userId, auth.deviceId, grant.id, secretInput, {
         now: new Date(),
         metrics: ctx.metrics,
-        hostCall: ({ grant: g, payloadBase64 }) => runHostFill(g, payloadBase64),
+        hostCall: makeHostCall(ctx),
       });
       return jsonResponse({ grantId: grant.id, ...result, filled: Boolean(result.filled) });
     }
@@ -114,7 +140,7 @@ export function registerVaultRoutes(router: Router, deps: VaultRouteDeps = {}): 
     const result = await executeEphemeralFill(ctx.db, ctx.config, auth.userId, auth.deviceId, ctx.params.grantId, secretInput, {
       now: new Date(),
       metrics: ctx.metrics,
-      hostCall: ({ grant: g, payloadBase64 }: any) => runHostFill(g, payloadBase64),
+      hostCall: makeHostCall(ctx),
     });
     return jsonResponse({ grantId: ctx.params.grantId, ...result, filled: Boolean(result.filled) });
   };

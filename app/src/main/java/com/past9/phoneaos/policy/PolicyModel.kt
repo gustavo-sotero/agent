@@ -93,8 +93,8 @@ object PolicyModel {
             else -> r.target == null || (req.target != null && r.target == req.target)
         }
         if (!targetMatches) return null
-        if (r.scope != "global" && r.scope != req.scope && !(r.scope == "tool" && r.tool != null)) return null
-        if (r.scope == "tool" && r.tool == null) return null
+        if (r.scope != "global" && r.scope != req.scope && r.tool == null && r.target == null) return null
+        if (r.scope == "tool" && r.tool == null && r.target == null) return null
         return when {
             r.tool != null && r.action != null -> 4
             r.tool != null -> 3
@@ -115,10 +115,17 @@ object PolicyModel {
         ((l.moneyCents != null && u.moneyCents > l.moneyCents) || (l.tokens != null && u.tokens > l.tokens) ||
             (l.messages != null && u.messages > l.messages) || (l.jobsPerDay != null && u.jobsToday >= l.jobsPerDay))
 
-    fun evaluate(doc: PolicyDocument, req: PolicyRequest, usage: PolicyUsage = PolicyUsage(), now: ZonedDateTime = ZonedDateTime.now()): PolicyOutcome {
+    fun evaluate(doc: PolicyDocument, req: PolicyRequest, usage: PolicyUsage = PolicyUsage(), now: ZonedDateTime = ZonedDateTime.now(), globalUsage: PolicyUsage = usage): PolicyOutcome {
+        // Global-scope caps apply across every tool, even when a more specific rule decides the action.
+        val globalCap = doc.rules.filter { it.scope == "global" && it.limits != null && specificity(it, req) != null }
+            .maxByOrNull { specificity(it, req) ?: 1 }
+        if (globalCap != null && overCap(globalCap.limits, globalUsage)) {
+            return PolicyOutcome("deny", globalCap.id, "Limit exceeded.", globalCap.approvalTtlS, globalCap.onTimeout)
+        }
         val best = doc.rules.mapNotNull { r -> specificity(r, req)?.let { r to it } }.maxByOrNull { it.second }?.first
-            ?: return PolicyOutcome("ask", null, if (req.external) "No rule matches an external action; default is ask." else "No rule matches; default is ask.")
-        if (overCap(best.limits, usage)) return PolicyOutcome("deny", best.id, "Limit exceeded.", best.approvalTtlS, best.onTimeout)
+            ?: return if (req.external) PolicyOutcome("ask", null, "No rule matches an external action; default is ask.")
+        else PolicyOutcome("allow", null, "No rule matches an internal tool; allowed.")
+        if (overCap(best.limits, if (best.scope == "global") globalUsage else usage)) return PolicyOutcome("deny", best.id, "Limit exceeded.", best.approvalTtlS, best.onTimeout)
         if (best.quietHours != null && inQuiet(best.quietHours, now)) return PolicyOutcome("deny", best.id, "Quiet hours.", best.approvalTtlS, best.onTimeout)
         return PolicyOutcome(best.decision, best.id, "Matched rule ${best.id}.", best.approvalTtlS, best.onTimeout)
     }

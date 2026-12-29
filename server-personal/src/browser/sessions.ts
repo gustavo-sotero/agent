@@ -5,8 +5,48 @@ import { newId } from "../shared/ids";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { insertChange } from "../sync/changes";
+import { cancelJob as cancelJobRow } from "../jobs/queue";
 import { assertAllowedSiteSync, type SiteAllowOptions } from "./allowlist";
 import { saveBrowserProfile, wipeBrowserProfile, type BrowserProfileData } from "./profiles";
+
+export type SessionClosedListener = (userId: string, sessionId: string, reason: "revoked" | "expired" | "evicted") => void;
+const sessionClosedListeners = new Set<SessionClosedListener>();
+
+/** Hook for stream/bridge cleanup without importing stream.ts here (avoids a module cycle). */
+export function onSessionClosed(listener: SessionClosedListener): () => void {
+  sessionClosedListeners.add(listener);
+  return () => sessionClosedListeners.delete(listener);
+}
+
+function notifySessionClosed(userId: string, sessionId: string, reason: "revoked" | "expired" | "evicted"): void {
+  for (const listener of [...sessionClosedListeners]) {
+    try {
+      listener(userId, sessionId, reason);
+    } catch {
+      // best-effort cleanup hook
+    }
+  }
+}
+
+/** Cancels queued/running jobs bound to this browser session so a closed session cannot execute work. */
+function cancelSessionJobs(db: Database, userId: string, sessionId: string, now: Date): string[] {
+  const rows = db
+    .query("SELECT id, payload FROM jobs WHERE user_id = ? AND state IN ('queued','running')")
+    .all(userId) as { id: string; payload: string | null }[];
+  const cancelled: string[] = [];
+  for (const row of rows) {
+    let payload: any = {};
+    try {
+      payload = row.payload ? JSON.parse(row.payload) : {};
+    } catch {
+      payload = {};
+    }
+    if (payload?.sessionId !== sessionId) continue;
+    const res = cancelJobRow(db, row.id, { userId, now });
+    if (res.cancelled) cancelled.push(row.id);
+  }
+  return cancelled;
+}
 
 export interface BrowserSessionView {
   id: string;
@@ -99,6 +139,9 @@ function expireIfNeeded(
       row.id,
       row.user_id,
     );
+    revokeSessionGrants(db, row.user_id, row.id, now.toISOString());
+    cancelSessionJobs(db, row.user_id, row.id, now);
+    notifySessionClosed(row.user_id, row.id, "expired");
     const fresh = getBrowserSessionRow(db, row.user_id, row.id)!;
     recordBrowserSessionSync(db, row.user_id, fresh, now, false);
     Audit.record(db, { userId: row.user_id, event: "browser.session_expired", target: row.id, meta: { ttlSeconds: row.ttl_seconds } }, now);
@@ -144,6 +187,9 @@ export function evictOldestSessions(db: Database, config: Config, userId: string
     const victim = active.shift()!;
     wipeBrowserProfile(db, config, userId, victim.id);
     db.query("UPDATE browser_sessions SET status = 'revoked', updated_at = ? WHERE id = ? AND user_id = ?").run(now.toISOString(), victim.id, userId);
+    revokeSessionGrants(db, userId, victim.id, now.toISOString());
+    cancelSessionJobs(db, userId, victim.id, now);
+    notifySessionClosed(userId, victim.id, "evicted");
     const fresh = getBrowserSessionRow(db, userId, victim.id)!;
     recordBrowserSessionSync(db, userId, fresh, now, false);
     Audit.record(db, { userId, event: "browser.session_evicted", target: victim.id, meta: { reason: "max_sessions", max } }, now);
@@ -235,6 +281,15 @@ export function updateBrowserSessionProfile(
   return mapSession(fresh, true);
 }
 
+function revokeSessionGrants(db: Database, userId: string, sessionId: string, nowIso: string): void {
+  db.query(
+    "UPDATE browser_input_grants SET state = 'revoked', revoked_at = ?, updated_at = ? WHERE session_id = ? AND user_id = ? AND state = 'active'",
+  ).run(nowIso, nowIso, sessionId, userId);
+  db.query(
+    "UPDATE vault_fill_grants SET state = 'revoked', revoked_at = COALESCE(revoked_at, ?), updated_at = ? WHERE user_id = ? AND browser_session_id = ? AND state NOT IN ('revoked','expired','consumed')",
+  ).run(nowIso, nowIso, userId, sessionId);
+}
+
 export function revokeBrowserSession(
   db: Database,
   config: Config,
@@ -247,12 +302,9 @@ export function revokeBrowserSession(
   if (!row) return null;
   const wiped = wipeBrowserProfile(db, config, userId, id);
   db.query("UPDATE browser_sessions SET status = 'revoked', updated_at = ? WHERE id = ? AND user_id = ?").run(now.toISOString(), id, userId);
-  db.query("UPDATE browser_input_grants SET state = 'revoked', revoked_at = ?, updated_at = ? WHERE session_id = ? AND user_id = ? AND state = 'active'").run(
-    now.toISOString(),
-    now.toISOString(),
-    id,
-    userId,
-  );
+  revokeSessionGrants(db, userId, id, now.toISOString());
+  cancelSessionJobs(db, userId, id, now);
+  notifySessionClosed(userId, id, "revoked");
   const fresh = getBrowserSessionRow(db, userId, id)!;
   recordBrowserSessionSync(db, userId, fresh, now, false);
   Audit.record(db, { userId, event: "browser.session_revoked", target: id, meta: { dbProfileRows: wiped.dbRemoved, fileDirRemoved: wiped.fileRemoved } }, now);

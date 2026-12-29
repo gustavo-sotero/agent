@@ -709,4 +709,7 @@
     <string name="places_action_help_remind">Posílá upozornění pouze při příjezdu nebo odjezdu. Nevytváří úkol ani probuzení.</string>
     <string name="places_action_help_task">Vytvoří úkol splatný právě tehdy, maximálně jednou denně.</string>
     <string name="places_action_help_wake">V tu chvíli naplánuje probuzení.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

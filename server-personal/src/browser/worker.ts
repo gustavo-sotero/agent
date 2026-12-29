@@ -25,6 +25,22 @@ export interface BrowserJobOptions {
   applyProfile?: (engine: BrowserEngine, profile: BrowserProfileData) => Promise<void> | void;
   captureProfile?: (engine: BrowserEngine) => Promise<BrowserProfileData | null | undefined> | BrowserProfileData | null | undefined;
   signal?: AbortSignal;
+  remoteRunner?: (input: {
+    origin: string;
+    actions: BrowserAction[];
+    profile: BrowserProfileData;
+    workspace: string;
+    outputDir: string;
+    timeoutMs: number;
+    lookup?: SsrfOptions["lookup"];
+    allowLoopback?: boolean;
+  }) => Promise<{
+    ok: boolean;
+    state: "done" | "failed" | "cancelled";
+    result?: { texts: string[]; lastText: string | null; screenshots: any[]; steps: number; durationMs?: number };
+    profile?: BrowserProfileData | null;
+    error?: string;
+  }>;
 }
 
 /**
@@ -55,8 +71,20 @@ export function validateSessionActions(
     if (["download", "fileChooser", "uploadFile"].includes(type)) {
       throw new HttpError(422, "downloads_vault_only", "Downloads and file choosers are only allowed through vault requests");
     }
-    if (!["goto", "click", "type", "waitFor", "text", "screenshot", "wait", "script", "steps"].includes(type)) {
+    if (!["goto", "click", "type", "waitFor", "text", "screenshot", "wait", "script", "dialog", "steps"].includes(type)) {
       throw new HttpError(422, "validation_error", `unsupported action type ${type.slice(0, 32)}`);
+    }
+    if (type === "dialog") {
+      const choice = action.action ?? action.dialogAction;
+      if (choice !== "accept" && choice !== "dismiss") {
+        throw new HttpError(422, "validation_error", "dialog action must be accept or dismiss");
+      }
+      if (
+        action.promptText !== undefined &&
+        (typeof action.promptText !== "string" || action.promptText.length > 4000)
+      ) {
+        throw new HttpError(422, "validation_error", "dialog promptText is invalid");
+      }
     }
     if (action.selector !== undefined) {
       if (typeof action.selector !== "string" || action.selector.length === 0 || action.selector.length > 512) {
@@ -153,37 +181,58 @@ export async function runBrowserSessionJob(
       allowLoopback: opts.allowLoopback,
       lookup: opts.lookup,
     });
-    const factory: BrowserEngineFactory =
-      opts.engineFactory ??
-      (async (engineCtx) => {
-        const { createChromiumEngine } = await import("../host/workers/browser");
-        return createChromiumEngine({
-          workspace: engineCtx.workspace,
-          timeoutMs: engineCtx.timeoutMs,
-          memoryMb: engineCtx.limits.memoryMb,
-          lookup: opts.lookup,
-          allowLoopback: opts.allowLoopback,
-        });
+    let outputs: { texts: string[]; lastText: string | null; screenshots: any[]; steps: number; durationMs?: number };
+    let nextProfile: BrowserProfileData | null | undefined = null;
+    if (opts.remoteRunner) {
+      const remote = await opts.remoteRunner({
+        origin: session.origin,
+        actions: validatedActions,
+        profile,
+        workspace,
+        outputDir,
+        timeoutMs,
+        lookup: opts.lookup,
+        allowLoopback: opts.allowLoopback,
       });
-    engine = await factory({ workspace, outputDir, limits: { timeoutMs: 120_000, memoryMb: 1024, contexts: 1 }, timeoutMs });
-    if (opts.applyProfile) await opts.applyProfile(engine, profile);
-    else if (engine.applyProfile) await engine.applyProfile(profile);
-    const outputs = await runBrowserActions({
-      actions: validatedActions,
-      engine,
-      workspace,
-      outputDir,
-      timeoutMs,
-      lookup: opts.lookup,
-      allowLoopback: opts.allowLoopback,
-      nowMs,
-      signal: opts.signal,
-    });
+      if (!remote.ok || remote.state !== "done") throw new Error(remote.error ?? "host_browser_job_failed");
+      outputs = remote.result ?? { texts: [], lastText: null, screenshots: [], steps: 0, durationMs: 0 };
+      nextProfile = remote.profile ?? null;
+    } else {
+      const factory: BrowserEngineFactory =
+        opts.engineFactory ??
+        (async (engineCtx) => {
+          const { createChromiumEngine } = await import("../host/workers/browser");
+          return createChromiumEngine({
+            workspace: engineCtx.workspace,
+            timeoutMs: engineCtx.timeoutMs,
+            memoryMb: engineCtx.limits.memoryMb,
+            lookup: opts.lookup,
+            allowLoopback: opts.allowLoopback,
+          });
+        });
+      engine = await factory({ workspace, outputDir, limits: { timeoutMs: 120_000, memoryMb: 1024, contexts: 1 }, timeoutMs });
+      if (opts.applyProfile) await opts.applyProfile(engine, profile);
+      else if (engine.applyProfile) await engine.applyProfile(profile);
+      outputs = await runBrowserActions({
+        actions: validatedActions,
+        engine,
+        workspace,
+        outputDir,
+        timeoutMs,
+        lookup: opts.lookup,
+        allowLoopback: opts.allowLoopback,
+        nowMs,
+        signal: opts.signal,
+      });
+      try {
+        if (opts.captureProfile) nextProfile = await opts.captureProfile(engine);
+        else if (engine.exportProfile) nextProfile = (await engine.exportProfile()) as BrowserProfileData;
+      } catch {
+        nextProfile = null;
+      }
+    }
     // Persist the updated session profile (cookies/storage) encrypted at rest; never in job payload/API.
     try {
-      let nextProfile: BrowserProfileData | null | undefined = null;
-      if (opts.captureProfile) nextProfile = await opts.captureProfile(engine);
-      else if (engine.exportProfile) nextProfile = (await engine.exportProfile()) as BrowserProfileData;
       if (nextProfile && typeof nextProfile === "object" && Array.isArray((nextProfile as any).cookies)) {
         const cookies = (nextProfile as any).cookies.slice(0, 500);
         const storage =
@@ -254,6 +303,15 @@ export function validateSessionJobInput(input: any): { sessionId: string; action
     if (typeof action.type !== "string") throw new HttpError(422, "validation_error", "action type is required");
     if (["download", "fileChooser", "uploadFile"].includes(action.type)) {
       throw new HttpError(422, "downloads_vault_only", "Downloads and file choosers are only allowed through vault requests");
+    }
+    if (action.type === "dialog") {
+      const choice = action.action ?? action.dialogAction;
+      if (choice !== "accept" && choice !== "dismiss") {
+        throw new HttpError(422, "validation_error", "dialog action must be accept or dismiss");
+      }
+      if (action.promptText !== undefined && (typeof action.promptText !== "string" || action.promptText.length > 4000)) {
+        throw new HttpError(422, "validation_error", "dialog promptText is invalid");
+      }
     }
     if (action.selector !== undefined && (typeof action.selector !== "string" || action.selector.length > 512)) {
       throw new HttpError(422, "validation_error", "selector is invalid");

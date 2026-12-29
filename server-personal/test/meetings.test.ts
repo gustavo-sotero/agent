@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { api, makeTestApp, registerUser } from "./helpers/app";
+import { api, allowPolicy, makeTestApp, registerUser } from "./helpers/app";
 import { loadFixture } from "./helpers/fixtures";
 import { ingestInboundMail } from "../src/mail/ingest";
 import { storeAppDataSnapshot } from "../src/mcp/appData";
@@ -22,6 +22,7 @@ test("meeting CRUD rejects bot/join/auto-record, brief cites app snapshots/mail/
   const t = makeTestApp();
   try {
     const owner = await registerUser(t.app, "meeting-owner@example.test");
+    await allowPolicy(t.app, owner.token);
     const other = await registerUser(t.app, "meeting-other@example.test");
     // seed data
     await ingestInboundMail(t.app.db, t.cfg, {
@@ -274,6 +275,24 @@ test("meeting transcription api engine recorded via fake HTTPS provider", async 
     calls.push({ url: String(url), headers: init.headers });
     return new Response(JSON.stringify({ text: "api transcript decision: approve" }), { status: 200, headers: { "content-type": "application/json" } });
   }) as any;
+  let appRef: any = null;
+  const fakeHost = {
+    async runJob(job: any) {
+      expect(job.kind).toBe("transcribe");
+      const { runTranscribeWorker, ApiTranscribeAdapter } = await import("../src/host/workers/transcribe");
+      const res = await runTranscribeWorker(
+        { payload: job.payload, adapter: new ApiTranscribeAdapter(appRef.cfg), dataDir: appRef.dir },
+        appRef.cfg,
+        { fetchImpl: fakeFetch },
+      );
+      return res.ok
+        ? { state: "done", result: { text: res.text, engine: res.engine } }
+        : { state: "failed", error: res.error };
+    },
+    async cancelJob() {
+      return { ok: true, cancelled: true };
+    },
+  };
   const t = makeTestApp(
     {
       TRANSCRIBE_ENGINE: "api",
@@ -281,8 +300,9 @@ test("meeting transcription api engine recorded via fake HTTPS provider", async 
       TRANSCRIBE_KEY: "transcribe-key-0123456789",
       TRANSCRIBE_MODEL: "whisper-large",
     },
-    { deps: { fetchImpl: fakeFetch } },
+    { deps: { hostClient: fakeHost as any, fetchImpl: fakeFetch } },
   );
+  appRef = t;
   try {
     const owner = await registerUser(t.app, "meeting-api@example.test");
     const m = await api(t.app, "POST", "/v1/meetings", owner.token, { title: "API notes" });

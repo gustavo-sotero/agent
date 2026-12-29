@@ -85,6 +85,8 @@ class AgentLoop(
     private val repeatLimit: Int = 6,
     /** Optional finish check for routines and long turns (>6 tool calls) when configured; never approves tools. */
     private val finishCheck: FinishCheckHook? = null,
+    /** Kill switch: polled before each step and while a provider/tool call is in flight; pauses within ~250 ms. */
+    private val pauseCheck: (() -> Boolean)? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val byName = tools.associateBy { it.spec.name }
@@ -109,6 +111,10 @@ class AgentLoop(
         var continuations = 0
         for (step in 1..maxSteps) {
             watchdog.pulse()
+            if (pauseCheck?.invoke() == true) {
+                Log.w("AgentLoop", "turn paused by kill switch before step $step")
+                throw TurnStalled(Stall.PAUSED, "paused by the kill switch", watchdog.elapsed())
+            }
             incoming().takeIf { it.isNotEmpty() }?.let { notes ->
                 val text = Block.Text(notes.joinToString("\n\n") { "[The main agent, while you work] $it" })
                 // Ride along in the last user message (after tool results) so the turn order stays valid everywhere.
@@ -128,14 +134,18 @@ class AgentLoop(
                 }
             }
             val reply = completion.message
-            history += reply; onAppend(reply)
-            if (reply.text.isNotBlank()) {
-                lastText = reply.text
+            // Never persist secret-shaped tool arguments (MCP headers/env, passwords, tokens) in history or turns.
+            val sawCalls = reply.toolCalls.isNotEmpty()
+            val safeReply = if (sawCalls) SecretRedaction.sanitizeMessage(reply) else reply
+            val rawCalls = reply.toolCalls
+            history += safeReply; onAppend(safeReply)
+            if (safeReply.text.isNotBlank()) {
+                lastText = safeReply.text
                 sameInARow = 0
                 lastCallKey = null
-                onEvent(AgentEvent.Said(reply.text))
+                onEvent(AgentEvent.Said(safeReply.text))
             }
-            val calls = reply.toolCalls
+            val calls = safeReply.toolCalls
             if (calls.isEmpty()) {
                 // Optional end-of-turn check: at most one bounded continuation, never when paused/waiting.
                 val hook = finishCheck
@@ -161,7 +171,9 @@ class AgentLoop(
             }
             toolCallsMade += calls.size
 
-            val results = calls.map { call ->
+            val results = calls.mapIndexed { callIndex, call ->
+                val rawInput = rawCalls.getOrNull(callIndex)?.input ?: call.input
+                val secrets = SecretRedaction.secretsOf(call.name, rawInput)
                 val key = call.name + "\u0000" + call.input.toString()
                 sameInARow = if (key == lastCallKey) sameInARow + 1 else 1
                 lastCallKey = key
@@ -171,13 +183,13 @@ class AgentLoop(
                 }
                 onEvent(AgentEvent.ToolStarted(call))
                 val tool = byName[call.name]
-                val (out, err) = if (tool == null) "Unknown tool ${call.name}" to true else if (call.input.has(BAD_ARGUMENTS)) {
+                val (out, err) = if (tool == null) "Unknown tool ${call.name}" to true else if (rawInput.has(BAD_ARGUMENTS)) {
                     val cut = completion.stopReason in setOf("length", "max_tokens")
-                    "Error: the arguments for ${call.name} were not valid JSON${if (cut) " (your reply hit the length limit and was cut off)" else ""}; ${call.input.optInt(BAD_ARGUMENTS)} characters arrived. Nothing ran. " +
+                    "Error: the arguments for ${call.name} were not valid JSON${if (cut) " (your reply hit the length limit and was cut off)" else ""}; ${rawInput.optInt(BAD_ARGUMENTS)} characters arrived. Nothing ran. " +
                         "Send a shorter call: put less in each one (for webapp_save, one or two tools per call and short js bodies, then save again to add more)." to true
                 } else try {
                     guarded(watchdog, { ctx.waitingForUser }, { "a tool stopped answering: ${call.name}" }, step) {
-                        tool.run(call.input, toolCtx)
+                        tool.run(rawInput, toolCtx)
                     } to false
                 } catch (e: TurnStalled) {
                     throw e
@@ -187,7 +199,8 @@ class AgentLoop(
                     // An Error from inside a tool (out of memory, a missing class) fails that one call, not the helper or the app.
                     "Error: the tool crashed (${e::class.simpleName}: ${e.message})" to true
                 }
-                val clipped = if (out.length > 24_000) out.take(24_000) + "\n…(cut, ${out.length} chars total)" else out
+                val safeOut = if (secrets.isEmpty()) out else SecretRedaction.redactText(out, secrets)
+                val clipped = if (safeOut.length > 24_000) safeOut.take(24_000) + "\n…(cut, ${safeOut.length} chars total)" else safeOut
                 onEvent(AgentEvent.ToolFinished(call, clipped, err))
                 Block.ToolResult(call.id, clipped, err)
             }
@@ -217,6 +230,12 @@ class AgentLoop(
         val call = async { block() }
         val poller = launch {
             while (call.isActive && reason.isActive) {
+                if (pauseCheck?.invoke() == true) {
+                    reason.complete(Stall.PAUSED)
+                    Log.w("AgentLoop", "turn paused by kill switch during step $step")
+                    call.cancel()
+                    return@launch
+                }
                 if (waiting()) watchdog.pause() else {
                     watchdog.resume()
                     watchdog.stall()?.let { stall ->

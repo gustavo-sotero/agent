@@ -672,4 +672,7 @@
     <string name="places_action_help_remind">Στέλνει ειδοποίηση μόνο όταν φτάσετε ή φύγετε. Δεν δημιουργεί εργασία ή αφύπνιση.</string>
     <string name="places_action_help_task">Δημιουργεί μια εργασία που πρέπει να γίνει αμέσως, το πολύ μία φορά την ημέρα.</string>
     <string name="places_action_help_wake">Προγραμματίζει αφύπνιση εκείνη τη στιγμή.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

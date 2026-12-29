@@ -126,9 +126,9 @@ object SettingsGuide {
                 SettingNote("linked-open", "Linked devices", "Opens pairing and the linked computers and servers; UI-only."),
             )),
         SettingsSectionGuide(SettingsSectionId.SERVER, "Server",
-            "Optional personal server: connection, postal mail, library, sentinels, guardian, accounts/MCP, meetings, rooms, remote browser and vault. Server rows stay disabled until connected; local equivalents keep working; UI-only.",
+            "Optional personal server: connection, postal mail, library, sentinels, guardian, accounts/MCP, meetings, rooms, remote browser and vault. Server rows stay disabled until connected; local equivalents keep working; UI-only. Optional push (FCM build with -Pfcm=true, off by default) registers/rotates the device token and a data-only sync hint only wakes the normal sync/command pull; long-poll works without Firebase.",
             listOf(
-                SettingNote("server-open", "Personal server", "Opens the server connection: sign in, create an account, devices, sign out and feature flags; UI-only."),
+                SettingNote("server-open", "Personal server", "Opens the server connection: sign in, create an account, devices, sign out and advanced feature flags, plus the on-phone P2 feature switches (outbound MCP client, signed webhooks, ask forms/API keys, routine flows, lightweight CRM, local vault autofill, workflow DAGs, channels mailbox) which are all off by default and only enabled by the user; UI-only. Optional FCM push only wakes the existing sync pull and never carries a command, handoff or secret."),
                 SettingNote("server-mail", "Postal identity and mail", "Opens the agent's postal identity and mail threads on the personal server; disabled until a server is connected; UI-only."),
                 SettingNote("server-library", "Personal library", "Opens library search, file/photo save with an offline multipart upload queue, share and delete on the personal server; disabled until a server is connected; UI-only."),
                 SettingNote("server-sentinels", "Topic sentinels", "Opens topic sentinels and cited evidence on the personal server; disabled until a server is connected; UI-only."),

@@ -4,6 +4,7 @@ import { HttpError, jsonResponse, readJson } from "../shared/http";
 import { authenticate } from "../auth/tokens";
 import {
   ApprovalError,
+  approvalSummaryView,
   decideApprovalByToken,
   expireStaleApprovals,
   getApprovalByToken,
@@ -116,7 +117,7 @@ export function registerApprovalRoutes(router: Router, config: Config): void {
   router.get("/v1/approvals", (ctx) => {
     const auth = authenticate(ctx);
     expireStaleApprovals(ctx.db, new Date(), ctx.metrics);
-    return jsonResponse({ approvals: listApprovals(ctx.db, auth.userId) });
+    return jsonResponse({ approvals: listApprovals(ctx.db, auth.userId).map(approvalSummaryView) });
   });
 
   router.get("/v1/approvals/:id", (ctx) => {
@@ -124,7 +125,7 @@ export function registerApprovalRoutes(router: Router, config: Config): void {
     expireStaleApprovals(ctx.db, new Date(), ctx.metrics);
     const approval = getApprovalForOwner(ctx.db, auth.userId, ctx.params.id);
     if (!approval) throw new HttpError(404, "approval_not_found", "Approval not found");
-    return jsonResponse({ approval });
+    return jsonResponse({ approval: approvalSummaryView(approval) });
   });
 
   router.post("/v1/approvals/:id/respond", async (ctx) => {
@@ -139,6 +140,7 @@ export function registerApprovalRoutes(router: Router, config: Config): void {
         now: new Date(),
         metrics: ctx.metrics,
       });
+      ctx.notifier?.notify(auth.userId);
       return jsonResponse({ verdict: { decision, action_hash: approval.action_hash }, approval });
     } catch (err) {
       if (err instanceof ApprovalError) {
@@ -170,6 +172,7 @@ export function registerApprovalRoutes(router: Router, config: Config): void {
         now: new Date(),
         metrics: ctx.metrics,
       });
+      ctx.notifier?.notify(approval.userId);
       const body = `<h1>Decision recorded</h1><p>This request was <strong>${escapeHtml(approval.state)}</strong>.</p><p class="muted">You can close this page.</p>`;
       return htmlResponse("Decision recorded", body, 200);
     } catch (err) {

@@ -447,11 +447,10 @@ export async function extractAndRecordReceipt(
         id,
         deleted: false,
         stamp: ts,
+        // Financial details stay encrypted at rest / behind authenticated receipt APIs;
+        // sync summaries carry identifiers, source and status only.
         payload: {
           id,
-          merchant: receipt.merchant,
-          totalCents: receipt.totalCents,
-          currency: receipt.currency,
           confidence: receipt.confidence,
           source: receipt.source,
           status: receipt.status,

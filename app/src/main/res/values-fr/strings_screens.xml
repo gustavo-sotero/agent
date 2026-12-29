@@ -690,4 +690,7 @@
     <string name="places_action_help_remind">Envoie uniquement une notification lorsque vous arrivez ou partez. Cela ne crée pas de tâche ni de réveil.</string>
     <string name="places_action_help_task">Crée une tâche à accomplir immédiatement, au maximum une fois par jour.</string>
     <string name="places_action_help_wake">Programme un réveil à ce moment-là.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

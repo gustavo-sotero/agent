@@ -15,7 +15,8 @@ import { Audit } from "../src/observability/audit";
 import { Usage } from "../src/observability/usage";
 import { isPaused, pauseFlag, resumeFlag } from "../src/policy/killswitch";
 import { putPolicy } from "../src/policy/store";
-import { api, makeTestApp, registerUser, TEST_SECRET } from "./helpers/app";
+import { api, allowPolicy, makeTestApp, registerUser, TEST_SECRET } from "./helpers/app";
+import { signWebhook } from "../src/webhooks/verify";
 
 const silentLogger = createLogger({ sink: () => {}, level: "error" });
 
@@ -61,6 +62,114 @@ test("kill-switch API auth, pause/resume audit and flag isolation", async () => 
     const events = Audit.list(t.app.db, owner.userId).map((e) => e.event);
     expect(events).toContain("control.paused");
     expect(events).toContain("control.resumed");
+  } finally {
+    await t.stop();
+  }
+});
+
+test("global kill switch denies gated mail/browser/MCP/webhook/guardian/vault payment routes; scoped routine pause denies only that routine", async () => {
+  const t = makeTestApp(undefined, {
+    hostClient: {
+      async runJob() { return { state: "done", result: {} }; },
+      async cancelJob() { return { ok: true, cancelled: true }; },
+      async pause() { return { ok: true }; },
+      async resume() { return { ok: true }; },
+    } as any,
+  });
+  try {
+    const owner = await registerUser(t.app, "kill-routes@example.test");
+    await allowPolicy(t.app, owner.token);
+    // Resources created before pause (creation is not an external effect).
+    const mcpClient = await api(t.app, "POST", "/v1/mcp/clients", owner.token, { name: "PausedClient", scopes: ["write:*"] });
+    const mcpTok = await api(t.app, "POST", `/v1/mcp/clients/${mcpClient.json.client.id}/tokens`, owner.token, {});
+    const mcpToken = mcpTok.json.token;
+    const session = await api(t.app, "POST", "/v1/browser/sessions", owner.token, { site: "https://example.test" });
+    const sessionId = session.json.session.id;
+    const webhook = await api(t.app, "POST", "/v1/webhooks", owner.token, { name: "paused", destinationUrl: "https://public.example.test/hook" });
+    expect(webhook.status).toBe(201);
+    const sub = await api(t.app, "POST", "/v1/subscriptions", owner.token, { merchant: "CancelMe", amountCents: 500, currency: "BRL" });
+    expect(sub.status).toBe(201);
+    const subId = sub.json.subscription.id;
+
+    const paused = await api(t.app, "POST", "/v1/control/pause", owner.token, { scope: "global", reason: "freeze" });
+    expect(paused.status).toBe(200);
+    const approvalsBefore = (t.app.db.query("SELECT COUNT(*) AS n FROM approvals WHERE user_id = ?").get(owner.userId) as any).n;
+    const jobsBefore = (t.app.db.query("SELECT COUNT(*) AS n FROM jobs WHERE user_id = ?").get(owner.userId) as any).n;
+
+    const mail = await api(t.app, "POST", "/v1/mail/send", owner.token, { to: ["friend@example.test"], subject: "Hi", body: "hello" });
+    expect(mail.status).toBe(403);
+    expect(mail.json.reason).toBe("killswitch_paused");
+
+    const browserJob = await api(t.app, "POST", "/v1/browser/jobs", owner.token, {
+      sessionId,
+      actions: [{ type: "text" }],
+      dispatch: false,
+      idempotencyKey: "paused-browser-job",
+    });
+    expect(browserJob.status).toBe(403);
+    expect(String(browserJob.json.error.message)).toContain("killswitch_paused");
+    const takeover = await api(t.app, "POST", `/v1/browser/sessions/${sessionId}/takeover`, owner.token, {});
+    expect(takeover.status).toBe(403);
+    expect(takeover.json.reason).toBe("killswitch_paused");
+
+    const mcp = await api(t.app, "POST", "/v1/mcp", mcpToken, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "app_task_create", arguments: { title: "blocked" } },
+    });
+    expect(mcp.status).toBe(200);
+    expect(mcp.json.result.isError).toBe(true);
+    expect(mcp.json.result.structuredContent.reason).toBe("killswitch_paused");
+
+    const body = JSON.stringify({ event_type: "change", data: {} });
+    const ts = String(Math.floor(Date.now() / 1000));
+    const custom = await api(t.app, "POST", `/v1/webhooks/${webhook.json.webhook.id}`, undefined, body, {
+      "content-type": "application/json",
+      "webhook-id": "paused-delivery",
+      "webhook-timestamp": ts,
+      "webhook-signature": signWebhook(webhook.json.secret, ts, "paused-delivery", body),
+    });
+    expect(custom.status).toBe(202);
+    expect(custom.json.decision).toBe("deny");
+    expect(custom.json.dispatched).toBe(false);
+    const webhookDenied = Audit.list(t.app.db, owner.userId).find((e) => e.event === "webhook.denied") as any;
+    expect(webhookDenied).toBeTruthy();
+    expect(JSON.parse(webhookDenied.meta).reason).toBe("killswitch_paused");
+
+    const cancel = await api(t.app, "POST", `/v1/subscriptions/${subId}/cancel`, owner.token, {});
+    expect(cancel.status).toBe(403);
+    expect(cancel.json.reason).toBe("killswitch_paused");
+
+    const payment = await api(t.app, "POST", "/v1/vault/payment-request", owner.token, {
+      merchant: "Example Store",
+      value: 10,
+      currency: "BRL",
+      biometric: true,
+    });
+    expect(payment.status).toBe(403);
+    expect(payment.json.reason).toBe("killswitch_paused");
+
+    expect((t.app.db.query("SELECT COUNT(*) AS n FROM approvals WHERE user_id = ?").get(owner.userId) as any).n).toBe(approvalsBefore);
+    expect((t.app.db.query("SELECT COUNT(*) AS n FROM jobs WHERE user_id = ?").get(owner.userId) as any).n).toBe(jobsBefore);
+    await api(t.app, "POST", "/v1/control/resume", owner.token, { scope: "global" });
+
+    // Scoped routine pause blocks same routine route but not another routine.
+    const rBody = (id: string) => ({
+      routineId: id,
+      name: id,
+      prompt: "hi",
+      location: "server",
+      schedule: { kind: "daily", spec: "09:00" },
+    });
+    const rPause = await api(t.app, "POST", "/v1/control/pause", owner.token, { scope: "routine", id: "r-frozen" });
+    expect(rPause.status).toBe(200);
+    const blockedRoutine = await api(t.app, "POST", "/v1/routines", owner.token, rBody("r-frozen"));
+    expect(blockedRoutine.status).toBe(403);
+    expect(String(blockedRoutine.json.error.message)).toContain("killswitch_paused");
+    const otherRoutine = await api(t.app, "POST", "/v1/routines", owner.token, rBody("r-other"));
+    expect(otherRoutine.status).toBe(201);
+    await api(t.app, "POST", "/v1/control/resume", owner.token, { scope: "routine", id: "r-frozen" });
   } finally {
     await t.stop();
   }

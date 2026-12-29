@@ -672,4 +672,7 @@
     <string name="places_action_help_remind">Sendet nur eine Benachrichtigung, wenn Sie ankommen oder gehen. Es wird keine Aufgabe oder Weckfunktion erstellt.</string>
     <string name="places_action_help_task">Erstellt eine zu diesem Zeitpunkt fällige Aufgabe, höchstens einmal am Tag.</string>
     <string name="places_action_help_wake">Plant zu diesem Zeitpunkt einen Weckruf.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

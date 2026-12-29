@@ -9,8 +9,6 @@ import {
   listCommands,
   commandView,
 } from "../commands/commands";
-import { sendSyncWake } from "../fcm/send";
-
 export function registerCommandRoutes(router: Router): void {
   router.post("/v1/commands", async (ctx) => {
     const auth = authenticate(ctx);
@@ -42,13 +40,6 @@ export function registerCommandRoutes(router: Router): void {
         },
         created.gate.decision === "ask" ? 202 : 403,
       );
-    }
-    if (!created.duplicate) {
-      try {
-        await sendSyncWake(ctx.db, ctx.config, auth.userId, { now: new Date(), metrics: ctx.metrics });
-      } catch {
-        // FCM wake is optional and must never fail command creation.
-      }
     }
     return jsonResponse({ ok: true, command: created.command, duplicate: Boolean(created.duplicate), seq: created.seq }, created.duplicate ? 200 : 201);
   });

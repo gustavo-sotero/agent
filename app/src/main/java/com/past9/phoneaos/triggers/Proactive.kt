@@ -390,7 +390,7 @@ object WakePlan {
         }
         appendLine()
         appendLine("Do the jobs. Then decide what needs following up and when, and schedule each with wake_schedule (a reason, a time, a job, and the cheapest check that tells whether it is worth waking you). Merge with wakes already scheduled (wake_list) instead of adding near-duplicates.")
-        appendLine("Your reply becomes a notification. If something needs the user, say it in one or two short lines (what, and what they should do). If nothing needs them, reply with exactly QUIET and nothing else.")
+        appendLine("Your reply becomes a notification. If something needs the user, say it in one or two short lines (what, and what they should do). If nothing needs them, reply with exactly [SILENT] and nothing else.")
     }
 
     /**
@@ -402,8 +402,8 @@ object WakePlan {
     const val BASE_FOLLOW_UPS = 3
     const val MAX_FOLLOW_UPS = 24
 
-    const val QUIET = "QUIET"
-    fun isQuiet(reply: String) = reply.trim().trim('.', '"', '*').equals(QUIET, true)
+    const val QUIET = "[SILENT]"
+    fun isQuiet(reply: String) = com.past9.phoneaos.agent.SilentMarker.isSilent(reply)
 }
 
 /** Runs wakes. Everything that touches the phone comes in through the interfaces. */

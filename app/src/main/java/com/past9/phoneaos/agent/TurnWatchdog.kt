@@ -1,7 +1,7 @@
 package com.past9.phoneaos.agent
 
 /** Why a turn was stopped. */
-enum class Stall { NO_PROGRESS, TOO_LONG, REPEATED }
+enum class Stall { NO_PROGRESS, TOO_LONG, REPEATED, PAUSED }
 
 /** A turn failure that is not a cancellation: the loop got stuck, and the turn has to end visibly. */
 class TurnStalled(

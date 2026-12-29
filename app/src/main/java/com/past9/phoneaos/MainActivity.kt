@@ -792,7 +792,10 @@ class MainActivity : ComponentActivity() {
             if (route == "home") {
                 val now = System.currentTimeMillis()
                 val last = g.settings.extra("needs_you_audited_at")?.toLongOrNull() ?: 0L
-                if (now - last > 30 * 60_000L) {
+                val paused = com.past9.phoneaos.policy.PolicyStore(g.settings).let {
+                    it.paused("global") || it.paused("agent", "main") || it.paused("agent", "overnight") || it.paused("tool", "overnight")
+                }
+                if (!paused && now - last > 30 * 60_000L) {
                     g.settings.setExtra("needs_you_audited_at", now.toString())
                     scope.launch {
                         runCatching {
@@ -2468,6 +2471,10 @@ class MainActivity : ComponentActivity() {
                                 nav.popBackStack(); nav.openChat()
                             }
                         } } },
+                        onRemoteBrowser = run {
+                            val link = com.past9.phoneaos.server.ServerLink(g.settings)
+                            if (link.configured && link.flag("remote_browser")) ({ nav.navigate("remote-browser") }) else null
+                        },
                     ), handoff = com.past9.phoneaos.browser.BrowserHandoffNav.shared.pending.collectAsStateWithLifecycle().value)
                 }
             }

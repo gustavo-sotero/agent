@@ -1,12 +1,16 @@
 import type { Database } from "bun:sqlite";
+import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Config } from "../shared/config";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { getLibraryItemRow, libraryItemView, readLibraryOriginal, recordLibrarySync, type LibraryItemView } from "./items";
 import { chunkText, deleteChunksForItem, insertChunk, insertDerivative } from "./chunks";
 import { embedTexts } from "../host/workers/index";
-import { SystemOcrEngine } from "../host/workers/ocr";
-import { createTranscribeAdapter } from "../host/workers/transcribe";
+import { reserveTranscribeUsage } from "../host/workers/transcribe";
+import { runHostIndexJob, runHostOcrJob, runHostTranscribeJob, type HostJobClient } from "../host/workers/remote";
+import { randomToken } from "../shared/ids";
+import { getFileRow } from "../files/store";
 import { enqueueJob, claimJobById, completeJob, failJobOrRetry, findJobByIdempotencyKey } from "../jobs/queue";
 
 export interface ProcessLibraryOptions {
@@ -14,11 +18,44 @@ export interface ProcessLibraryOptions {
   metrics?: Metrics;
   ocrEngine?: any;
   transcribeAdapter?: any;
+  hostClient?: HostJobClient;
+  /** Dispatcher-run index jobs delegate chunk embeddings to the host `index` worker. */
+  useHostIndex?: boolean;
   fetchImpl?: typeof fetch;
   embeddingEngine?: string;
   maxRetries?: number;
   jobFailure?: (attempt: number) => Error | null;
   retryOnFailure?: boolean;
+}
+
+function stageHostInput(
+  config: Config,
+  item: any,
+  db: Database,
+  userId: string,
+  data: Uint8Array,
+): { filePath: string; cleanup: () => void } {
+  if (!item.encrypted && item.file_id) {
+    const row = getFileRow(db, userId, item.file_id);
+    if (row?.path) return { filePath: row.path, cleanup: () => {} };
+  }
+  const token = randomToken(12).replace(/[^A-Za-z0-9_-]/g, "_");
+  const safe = String(item.title || "input.bin").replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 64) || "input.bin";
+  const relPath = `.host-staging/${token}-${safe}`;
+  const filesRoot = join(config.dataDir, "files");
+  const absPath = join(filesRoot, relPath);
+  mkdirSync(join(filesRoot, ".host-staging"), { recursive: true, mode: 0o700 });
+  writeFileSync(absPath, data, { mode: 0o600 });
+  return {
+    filePath: relPath,
+    cleanup: () => {
+      try {
+        unlinkSync(absPath);
+      } catch {
+        // staging file already removed
+      }
+    },
+  };
 }
 
 function looksTextual(mime: string | null, title: string, data: Uint8Array): boolean {
@@ -54,7 +91,7 @@ function trackJob(db: Database, userId: string, itemId: string, state: "done" | 
         userId,
         kind: "index",
         idempotencyKey: key,
-        payload: { libraryItemId: itemId },
+        payload: { libraryItemId: itemId, _gatePassed: true },
         maxAttempts: 3,
         now,
       });
@@ -129,50 +166,105 @@ export async function processLibraryItem(
 
     const isAudio = mime.startsWith("audio/") || mime.startsWith("video/") || /\.(mp3|wav|m4a|ogg|webm|mp4)$/i.test(item.title);
     const isImageOrPdf = mime.startsWith("image/") || mime === "application/pdf" || /\.(png|jpe?g|webp|gif|pdf)$/i.test(item.title);
-
-    if (isAudio && !looksTextual(mime, item.title, data)) {
-      const adapter = opts.transcribeAdapter ?? createTranscribeAdapter(config);
-      const res = await adapter.transcribe(
-        { data, mime: item.mime, fileName: item.title },
-        { fetchImpl: opts.fetchImpl, config },
-      );
-      extractedText = res.text;
-      extractEngine = res.engine ?? adapter.name ?? "transcribe";
-      derivatives.push({ kind: "transcript", content: extractedText, meta: { engine: extractEngine } });
-    } else if (isImageOrPdf && !looksTextual(mime, item.title, data)) {
-      const engine = opts.ocrEngine ?? new SystemOcrEngine();
-      extractedText = await engine.extract({ data, mime: item.mime, fileName: item.title });
-      extractEngine = engine.name ?? "ocr";
-      derivatives.push({ kind: "ocr", content: extractedText, meta: { engine: extractEngine } });
-    } else if (looksTextual(mime, item.title, data)) {
-      extractedText = new TextDecoder().decode(data);
-    } else {
-      // Unknown binary: attempt OCR adapter, otherwise record empty ready item honestly.
+    const stagingCleanups: (() => void)[] = [];
+    const runOcr = async (): Promise<{ text: string; engine: string }> => {
+      if (opts.ocrEngine) {
+        const text = await opts.ocrEngine.extract({ data, mime: item.mime, fileName: item.title });
+        return { text, engine: opts.ocrEngine.name ?? "ocr" };
+      }
+      if (!opts.hostClient) throw new Error("host_not_configured: OCR must run through agent-host /internal/run");
+      const staged = stageHostInput(config, item, db, userId, data);
+      stagingCleanups.push(staged.cleanup);
       try {
-        const engine = opts.ocrEngine ?? new SystemOcrEngine();
-        extractedText = await engine.extract({ data, mime: item.mime, fileName: item.title });
-        extractEngine = engine.name ?? "ocr";
+        return await runHostOcrJob(opts.hostClient, { filePath: staged.filePath, mime: item.mime, fileName: item.title });
+      } finally {
+        staged.cleanup();
+      }
+    };
+    const runTranscribe = async (): Promise<{ text: string; engine: string }> => {
+      if (opts.transcribeAdapter) {
+        if (config.transcribeEngine === "api") reserveTranscribeUsage(db, userId, config, { now });
+        const res = await opts.transcribeAdapter.transcribe(
+          { data, mime: item.mime, fileName: item.title },
+          { fetchImpl: opts.fetchImpl, config },
+        );
+        return { text: res.text, engine: res.engine ?? opts.transcribeAdapter.name ?? "transcribe" };
+      }
+      if (!opts.hostClient) throw new Error("host_not_configured: transcription must run through agent-host /internal/run");
+      if (config.transcribeEngine === "api") reserveTranscribeUsage(db, userId, config, { now });
+      const staged = stageHostInput(config, item, db, userId, data);
+      stagingCleanups.push(staged.cleanup);
+      try {
+        return await runHostTranscribeJob(opts.hostClient, {
+          filePath: staged.filePath,
+          mime: item.mime,
+          fileName: item.title,
+        });
+      } finally {
+        staged.cleanup();
+      }
+    };
+
+    try {
+      if (isAudio && !looksTextual(mime, item.title, data)) {
+        const res = await runTranscribe();
+        extractedText = res.text;
+        extractEngine = res.engine || "transcribe";
+        derivatives.push({ kind: "transcript", content: extractedText, meta: { engine: extractEngine } });
+      } else if (isImageOrPdf && !looksTextual(mime, item.title, data)) {
+        const res = await runOcr();
+        extractedText = res.text;
+        extractEngine = res.engine || "ocr";
         derivatives.push({ kind: "ocr", content: extractedText, meta: { engine: extractEngine } });
-      } catch (err) {
-        extractedText = "";
-        extractEngine = "binary";
+      } else if (looksTextual(mime, item.title, data)) {
+        extractedText = new TextDecoder().decode(data);
+      } else {
+        // Unknown binary: attempt host/injected OCR, otherwise record empty ready item honestly.
+        try {
+          const res = await runOcr();
+          extractedText = res.text;
+          extractEngine = res.engine || "ocr";
+          derivatives.push({ kind: "ocr", content: extractedText, meta: { engine: extractEngine } });
+        } catch {
+          extractedText = "";
+          extractEngine = "binary";
+        }
+      }
+    } finally {
+      for (const cleanup of stagingCleanups) {
+        try {
+          cleanup();
+        } catch {
+          // ignore
+        }
       }
     }
 
     const pieces = chunkText(extractedText, 800);
-    const embeddings = pieces.length
-      ? await embedTexts(
-          pieces.map((p) => p.text),
-          {
-            config,
-            userId,
-            db,
-            now,
-            fetchImpl: opts.fetchImpl,
-            engine: opts.embeddingEngine,
-          },
-        )
-      : [];
+    let embeddings: { vector: number[]; engine: string }[] = [];
+    const embeddingMode = (opts.embeddingEngine ?? config.embeddingEngine ?? "local").toLowerCase();
+    if (pieces.length && opts.useHostIndex && embeddingMode === "local") {
+      if (!opts.hostClient) throw new Error("host_not_configured: index must run through agent-host /internal/run");
+      // Index job embeddings run on agent-host (5 min/512 MB limit), not the API server.
+      for (let i = 0; i < pieces.length; i += 40) {
+        const batch = pieces.slice(i, i + 40).map((p) => p.text);
+        const res = await runHostIndexJob(opts.hostClient, { texts: batch });
+        if (res.vectors.length !== batch.length) throw new Error("host_index_vector_count_mismatch");
+        for (const vector of res.vectors) embeddings.push({ vector, engine: res.engine || "local" });
+      }
+    } else if (pieces.length) {
+      embeddings = await embedTexts(
+        pieces.map((p) => p.text),
+        {
+          config,
+          userId,
+          db,
+          now,
+          fetchImpl: opts.fetchImpl,
+          engine: opts.embeddingEngine,
+        },
+      );
+    }
     const embeddingEngine = embeddings[0]?.engine ?? (opts.embeddingEngine ?? config.embeddingEngine ?? "local");
 
     deleteChunksForItem(db, userId, itemId);

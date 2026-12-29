@@ -72,6 +72,10 @@ test("validation rejects bad bounds, TTL, timezone, duplicate ids and gate-disab
     { version: 1, rules: [{ id: "a", decision: "allow", skipGate: true }] },
     { version: 1, rules: [{ id: "a", decision: "allow" }], gate: "off" },
     { version: 1, rules: [{ id: "a", decision: "allow" }], disableGate: true },
+    { version: 1, rules: [{ id: "a", decision: "allow", on_timeout: "ask" }] },
+    { version: 1, rules: [{ id: "a", decision: "allow", scope: "routine" }] },
+    { version: 1, rules: [{ id: "a", decision: "allow", scope: "agent" }] },
+    { version: 1, rules: [{ id: "a", decision: "allow", scope: "tool" }] },
   ];
   for (const doc of bad) {
     expect(() => validatePolicy(doc)).toThrow(PolicyValidationError);
@@ -80,6 +84,14 @@ test("validation rejects bad bounds, TTL, timezone, duplicate ids and gate-disab
   const ok = validatePolicy({ version: 1, rules: [{ id: "r", decision: "ask" }] });
   expect(evaluate(ok, { tool: "x" }, EMPTY_USAGE).ttl).toBe(900);
   expect(evaluate(ok, { tool: "x" }, EMPTY_USAGE).onTimeout).toBe("deny");
+  const scopeTool = validatePolicy({
+    version: 1,
+    rules: [{ id: "t", scope: "tool", tool: "browser", decision: "ask", on_timeout: "cancel" }],
+  });
+  const evalTool = evaluate(scopeTool, { tool: "browser", action: "open", scope: "tool" }, EMPTY_USAGE);
+  expect(evalTool.decision).toBe("ask");
+  expect(evalTool.onTimeout).toBe("cancel");
+  expect(evalTool.ruleId).toBe("t");
 });
 
 test("most-specific rule wins: tool+action > tool > scope target > global", () => {

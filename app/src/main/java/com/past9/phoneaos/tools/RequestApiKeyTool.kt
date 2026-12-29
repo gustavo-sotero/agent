@@ -19,7 +19,7 @@ class RequestApiKeyTool(private val settingsStore: SettingsStore) : Tool {
     override val spec = ToolSpec("request_api_key",
         "Ask the user to type an API key for a provider on a masked secure card. The key is stored encrypted on this phone for provider routing and is never shown in chat or returned to you. Returns only stored or not stored.",
         schema(listOf("provider"),
-            "provider" to str("Provider name: anthropic, openai, gemini, deepseek, opencode_go, opencode_zen, openrouter or custom"),
+            "provider" to str("Provider name: anthropic, openai, gemini, deepseek, opencode_go, opencode_zen, openrouter, custom or web_search (Brave Search API key)"),
             "reason" to str("Optional short line shown on the card: why the key is needed"),
             "label" to str("Optional card label; defaults to the provider name"),
         ),

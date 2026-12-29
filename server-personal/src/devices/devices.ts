@@ -44,6 +44,27 @@ export function createDevice(
   return { device: publicDevice(row), token: issued.token };
 }
 
+export function updateDevicePush(
+  db: Database,
+  userId: string,
+  deviceId: string,
+  opts: { pushToken?: string | null; platform?: string | null },
+): { found: boolean; device?: PublicDevice } {
+  const existing = getDevice(db, userId, deviceId);
+  if (!existing) return { found: false };
+  if (existing.revoked_at) return { found: false };
+  if (opts.pushToken !== undefined) {
+    const token = opts.pushToken === null ? null : String(opts.pushToken).trim().slice(0, 4096) || null;
+    db.query("UPDATE devices SET push_token = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL").run(token, deviceId, userId);
+  }
+  if (opts.platform !== undefined) {
+    const platform = opts.platform === null ? null : String(opts.platform).trim().slice(0, 64) || null;
+    db.query("UPDATE devices SET platform = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL").run(platform, deviceId, userId);
+  }
+  const row = getDevice(db, userId, deviceId)!;
+  return { found: true, device: publicDevice(row) };
+}
+
 export function revokeDevice(
   db: Database,
   userId: string,

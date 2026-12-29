@@ -22,7 +22,7 @@ class ServerClient(private val handoff: HandoffClient = HandoffClient(), private
     private val json = "application/json; charset=utf-8".toMediaType()
 
     fun devices(base: String, token: String): List<DeviceInfo> = ServerClient(handoff, http).let {
-        val arr = call(base, token, Request.Builder().url("$base/v1/devices").get()).optJSONArray("devices") ?: JSONArray()
+        val arr = call(base, token, Request.Builder().url("${clean(base)}/v1/devices").get()).optJSONArray("devices") ?: JSONArray()
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             DeviceInfo(o.optString("id"), o.optString("name"), o.optString("platform"), o.optLong("lastSeen"), o.optBoolean("revoked"))
@@ -30,40 +30,45 @@ class ServerClient(private val handoff: HandoffClient = HandoffClient(), private
     }
 
     fun revokeDevice(base: String, token: String, deviceId: String) {
-        call(base, token, Request.Builder().url("$base/v1/devices/revoke").post(JSONObject().put("deviceId", deviceId).toString().toRequestBody(json)))
+        call(base, token, Request.Builder().url("${clean(base)}/v1/devices/revoke").post(JSONObject().put("deviceId", deviceId).toString().toRequestBody(json)))
     }
 
+    /** Registers or rotates the optional FCM token for this authenticated device; server stores it, app keeps only a hash. */
+    fun registerPushToken(base: String, token: String, pushToken: String, platform: String = "android"): JSONObject =
+        call(base, token, Request.Builder().url("${clean(base)}/v1/devices/me").patch(
+            JSONObject().put("pushToken", pushToken).put("platform", platform).toString().toRequestBody(json)))
+
     fun pull(base: String, token: String, since: Long, entity: String, waitSec: Int = 0): JSONObject =
-        call(base, token, Request.Builder().url("$base/v1/sync/pull?since=$since&entity=${enc(entity)}&wait=$waitSec").get())
+        call(base, token, Request.Builder().url("${clean(base)}/v1/sync/pull?since=$since&entity=${enc(entity)}&wait=$waitSec").get())
 
     fun ackCommand(base: String, token: String, commandId: String, state: String, result: String = "", endedAt: Long): JSONObject =
-        call(base, token, Request.Builder().url("$base/v1/commands/${enc(commandId)}/ack").post(
+        call(base, token, Request.Builder().url("${clean(base)}/v1/commands/${enc(commandId)}/ack").post(
             JSONObject().put("commandId", commandId).put("state", state).put("result", result).put("endedAt", endedAt).toString().toRequestBody(json)))
 
     fun getPolicy(base: String, token: String): JSONObject =
-        call(base, token, Request.Builder().url("$base/v1/policies").get())
+        call(base, token, Request.Builder().url("${clean(base)}/v1/policies").get())
 
     fun putPolicy(base: String, token: String, version: Int, rules: JSONArray, ifMatch: Int? = null): JSONObject {
-        val b = Request.Builder().url("$base/v1/policies").put(JSONObject().put("version", version).put("rules", rules).toString().toRequestBody(json))
+        val b = Request.Builder().url("${clean(base)}/v1/policies").put(JSONObject().put("version", version).put("rules", rules).toString().toRequestBody(json))
         if (ifMatch != null) b.header("If-Match", ifMatch.toString())
         return call(base, token, b)
     }
 
     fun approvals(base: String, token: String, state: String? = null): JSONObject =
-        call(base, token, Request.Builder().url("$base/v1/approvals" + (state?.let { "?state=${enc(it)}" } ?: "")).get())
+        call(base, token, Request.Builder().url("${clean(base)}/v1/approvals" + (state?.let { "?state=${enc(it)}" } ?: "")).get())
 
     fun respondApproval(base: String, token: String, id: String, decision: String, reason: String = ""): JSONObject =
-        call(base, token, Request.Builder().url("$base/v1/approvals/${enc(id)}/respond").post(
+        call(base, token, Request.Builder().url("${clean(base)}/v1/approvals/${enc(id)}/respond").post(
             JSONObject().put("decision", decision).put("reason", reason).toString().toRequestBody(json)))
 
     fun pause(base: String, token: String, scope: String, id: String? = null): JSONObject =
-        call(base, token, Request.Builder().url("$base/v1/control/pause").post(JSONObject().put("scope", scope).apply { if (id != null) put("id", id) }.toString().toRequestBody(json)))
+        call(base, token, Request.Builder().url("${clean(base)}/v1/control/pause").post(JSONObject().put("scope", scope).apply { if (id != null) put("id", id) }.toString().toRequestBody(json)))
 
     fun resume(base: String, token: String, scope: String, id: String? = null): JSONObject =
-        call(base, token, Request.Builder().url("$base/v1/control/resume").post(JSONObject().put("scope", scope).apply { if (id != null) put("id", id) }.toString().toRequestBody(json)))
+        call(base, token, Request.Builder().url("${clean(base)}/v1/control/resume").post(JSONObject().put("scope", scope).apply { if (id != null) put("id", id) }.toString().toRequestBody(json)))
 
     fun activity(base: String, token: String, from: Long, to: Long): JSONObject =
-        call(base, token, Request.Builder().url("$base/v1/activity?from=$from&to=$to").get())
+        call(base, token, Request.Builder().url("${clean(base)}/v1/activity?from=$from&to=$to").get())
 
     /** Generic authenticated request for feature routes (path is relative to /v1, e.g. "/mail/threads"). */
     fun request(base: String, token: String, method: String, path: String, body: JSONObject? = null, idempotencyKey: String? = null): JSONObject {

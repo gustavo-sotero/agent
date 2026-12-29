@@ -671,4 +671,7 @@
     <string name="places_action_help_remind">Sender kun et varsel når du ankommer eller drar. Det skaper ikke en oppgave eller vekking.</string>
     <string name="places_action_help_task">Oppretter en oppgave som skal betales akkurat da, maksimalt én gang om dagen.</string>
     <string name="places_action_help_wake">Planlegger en oppvåkning i det øyeblikket.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

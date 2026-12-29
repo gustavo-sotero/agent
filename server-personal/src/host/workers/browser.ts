@@ -2,11 +2,17 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveConfined } from "../../security/paths";
 import { assertSafeHttpUrl, SsrfError, type SsrfOptions } from "../../security/ssrf";
+import { startPinnedProxy } from "../../browser/pinnedProxy";
 import type { JobLimits } from "../limits";
 import type { WorkerResult } from "../runner";
 
+export interface BrowserDialogAction {
+  action: "accept" | "dismiss";
+  promptText?: string;
+}
+
 export interface BrowserAction {
-  type: "goto" | "click" | "type" | "waitFor" | "text" | "screenshot" | "wait" | "script" | "steps";
+  type: "goto" | "click" | "type" | "waitFor" | "text" | "screenshot" | "wait" | "script" | "dialog" | "steps";
   url?: string;
   selector?: string;
   text?: string;
@@ -14,7 +20,20 @@ export interface BrowserAction {
   ms?: number;
   timeoutMs?: number;
   script?: string;
+  /** Dialog action (`accept`/`dismiss`); `dialogAction` is accepted as an alias. */
+  action?: "accept" | "dismiss";
+  dialogAction?: "accept" | "dismiss";
+  promptText?: string;
   steps?: BrowserAction[];
+}
+
+export interface BrowserStreamFrame {
+  data: string;
+  width: number;
+  height: number;
+  compressed: boolean;
+  viewportWidth?: number;
+  viewportHeight?: number;
 }
 
 export interface BrowserEngine {
@@ -25,8 +44,11 @@ export interface BrowserEngine {
   text(selector?: string): Promise<string>;
   screenshot(name?: string): Promise<string | Uint8Array>;
   evaluate?(script: string): Promise<unknown>;
+  handleDialog?(dialog: BrowserDialogAction): Promise<unknown> | unknown;
   applyProfile?(profile: unknown): Promise<void> | void;
   exportProfile?(): Promise<unknown> | unknown;
+  screenshotFrame?(opts?: { maxWidth?: number; maxHeight?: number; maxBytes?: number }): Promise<BrowserStreamFrame>;
+  input?(action: Record<string, unknown>): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -141,6 +163,8 @@ export interface RunBrowserActionsOptions {
   allowPorts?: number[];
   nowMs?: () => number;
   signal?: AbortSignal;
+  /** Checked before every action (including nested steps); a pause aborts mid-run. */
+  isPaused?: () => boolean;
 }
 
 export interface BrowserRunOutputs {
@@ -164,8 +188,17 @@ export async function runBrowserActions(opts: RunBrowserActionsOptions): Promise
   let steps = 0;
   let screenshotIndex = 0;
 
+  const assertRunnable = () => {
+    if (opts.signal?.aborted) {
+      const reason = opts.signal.reason;
+      const message = reason && typeof reason === "object" && typeof (reason as any).message === "string" ? (reason as any).message : "";
+      throw new Error(message === "paused" ? "paused" : "cancelled");
+    }
+    if (opts.isPaused?.()) throw new Error("paused");
+  };
+
   const runOne = async (action: BrowserAction, depth: number): Promise<void> => {
-    if (opts.signal?.aborted) throw new Error("cancelled");
+    assertRunnable();
     if (!action || typeof action !== "object" || Array.isArray(action)) {
       throw new Error("invalid_action: action must be an object");
     }
@@ -249,6 +282,32 @@ export async function runBrowserActions(opts: RunBrowserActionsOptions): Promise
         if (text !== null) texts.push(text.slice(0, 512 * 1024));
         return;
       }
+      case "dialog": {
+        const choice = action.action ?? action.dialogAction;
+        if (choice !== "accept" && choice !== "dismiss") {
+          throw new Error("invalid_action: dialog action must be accept or dismiss");
+        }
+        if (action.promptText !== undefined && (typeof action.promptText !== "string" || action.promptText.length > 4000)) {
+          throw new Error("invalid_action: promptText must be a string up to 4000 chars");
+        }
+        if (!opts.engine.handleDialog) {
+          throw new Error("unsupported_action: dialog handling is not supported by this engine");
+        }
+        const value = await withDeadline(
+          Promise.resolve().then(() =>
+            opts.engine.handleDialog!({
+              action: choice,
+              promptText: typeof action.promptText === "string" ? action.promptText : undefined,
+            }),
+          ),
+          deadline,
+          "dialog",
+          opts.signal,
+        );
+        const text = typeof value === "string" ? value : JSON.stringify(value ?? null);
+        if (text !== null) texts.push(text.slice(0, 512 * 1024));
+        return;
+      }
       case "steps": {
         if (!Array.isArray(action.steps)) throw new Error("invalid_action: steps must be an array");
         for (const step of action.steps) await runOne(step, depth + 1);
@@ -260,7 +319,10 @@ export async function runBrowserActions(opts: RunBrowserActionsOptions): Promise
   };
 
   try {
-    for (const action of opts.actions) await runOne(action, 0);
+    for (const action of opts.actions) {
+      assertRunnable();
+      await runOne(action, 0);
+    }
   } finally {
     try {
       await opts.engine.close();
@@ -279,6 +341,7 @@ export interface BrowserWorkerContext {
   limits: JobLimits;
   timeoutMs: number;
   signal?: AbortSignal;
+  isPaused?: () => boolean;
   nowMs: () => number;
   lookup?: SsrfOptions["lookup"];
   allowLoopback?: boolean;
@@ -326,13 +389,14 @@ export async function runBrowserWorker(ctx: BrowserWorkerContext): Promise<Worke
       text: (selector) => rawEngine.text(selector),
       screenshot: (name) => rawEngine.screenshot(name),
       evaluate: rawEngine.evaluate ? (script) => rawEngine.evaluate!(script) : undefined,
+      handleDialog: rawEngine.handleDialog ? (dialog) => rawEngine.handleDialog!(dialog) : undefined,
       applyProfile: rawEngine.applyProfile ? (profile) => rawEngine.applyProfile!(profile) : undefined,
       exportProfile: rawEngine.exportProfile ? () => rawEngine.exportProfile!() : undefined,
       close: closeEngine,
     };
-    if (ctx.signal?.aborted) {
+    if (ctx.signal?.aborted || ctx.isPaused?.()) {
       await closeEngine();
-      return { state: "cancelled", error: "cancelled" };
+      return { state: "cancelled", error: ctx.isPaused?.() && !ctx.signal?.aborted ? "paused" : "cancelled" };
     }
     const onAbort = () => {
       void closeEngine();
@@ -350,6 +414,7 @@ export async function runBrowserWorker(ctx: BrowserWorkerContext): Promise<Worke
         allowLoopback: ctx.allowLoopback,
         nowMs: ctx.nowMs,
         signal: ctx.signal,
+        isPaused: ctx.isPaused,
       });
     } finally {
       ctx.signal?.removeEventListener("abort", onAbort);
@@ -369,7 +434,14 @@ export async function runBrowserWorker(ctx: BrowserWorkerContext): Promise<Worke
   } catch (err) {
     await closeEngine();
     const durationMs = ctx.nowMs() - started;
-    if (ctx.signal?.aborted) return { state: "cancelled", error: "cancelled", result: { durationMs } };
+    if (ctx.signal?.aborted) {
+      const reason = ctx.signal.reason;
+      const message = reason && typeof reason === "object" && typeof (reason as any).message === "string" ? (reason as any).message : "";
+      return { state: "cancelled", error: message === "paused" ? "paused" : "cancelled", result: { durationMs } };
+    }
+    if (err instanceof Error && err.message === "paused") {
+      return { state: "cancelled", error: "paused", result: { durationMs } };
+    }
     if (err instanceof BrowserTimeoutError || (err as any)?.message === "timeout") {
       return { state: "failed", error: "timeout", result: { durationMs, timedOut: true } };
     }
@@ -539,6 +611,19 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
   mkdirSync(profileDir, { recursive: true });
   const bin = opts.chromiumBin ?? process.env.CHROMIUM_BIN?.trim() ?? "chromium";
   const oldSpaceMb = Math.max(32, Math.trunc(opts.memoryMb ?? 1024) - 64);
+  // DNS-rebinding guard for the browser: every HTTP/HTTPS/WebSocket connection is routed
+  // through a loopback proxy that validates+resolves the destination once and connects to
+  // the pinned validated IP (TLS stays end-to-end so Chromium still validates the cert).
+  const pinProxy = await startPinnedProxy({
+    lookup: opts.lookup,
+    allowLoopback: opts.allowLoopback,
+    allowPorts: opts.allowPorts,
+  });
+  let proxyClosed: Promise<void> | null = null;
+  const closePinProxy = (): Promise<void> => {
+    if (!proxyClosed) proxyClosed = pinProxy.close().catch(() => undefined);
+    return proxyClosed;
+  };
   const args = [
     "--headless=new",
     "--no-sandbox",
@@ -549,6 +634,10 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
     "--disable-sync",
     "--disable-default-apps",
     "--disable-component-update",
+    "--disable-quic",
+    `--proxy-server=${pinProxy.url}`,
+    "--proxy-bypass-list=<-loopback>",
+    "--host-resolver-rules=MAP * ~NOTFOUND",
     "--remote-debugging-address=127.0.0.1",
     "--remote-debugging-port=0",
     `--user-data-dir=${profileDir}`,
@@ -574,6 +663,7 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
   try {
     child = Bun.spawn([bin, ...args], spawnOpts);
   } catch (err) {
+    await closePinProxy();
     throw new Error(
       `chromium_unavailable: could not start Chromium binary ${bin} (${err instanceof Error ? err.message : String(err)}); set CHROMIUM_BIN`,
     );
@@ -593,6 +683,7 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
     } catch {
       // ignore
     }
+    void closePinProxy();
   };
   try {
     const browserWs = await waitForDevToolsUrl(child.stderr as ReadableStream<Uint8Array>, child, Math.min(15_000, opts.timeoutMs));
@@ -621,6 +712,14 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
     const cdp = new CdpConnection(ws);
     await cdp.send("Page.enable");
     await cdp.send("Runtime.enable");
+    let pendingDialog: { kind: string; message: string; defaultValue: string } | null = null;
+    cdp.on("Page.javascriptDialogOpening", (params: any) => {
+      pendingDialog = {
+        kind: typeof params?.type === "string" ? params.type : "alert",
+        message: typeof params?.message === "string" ? params.message.slice(0, 2000) : "",
+        defaultValue: typeof params?.defaultValue === "string" ? params.defaultValue.slice(0, 4000) : "",
+      };
+    });
     try {
       await cdp.send("Network.enable");
     } catch {
@@ -721,7 +820,183 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
         const res = await cdp.send("Page.captureScreenshot", { format: "png" });
         return String(res.data ?? "");
       },
+      async screenshotFrame(frameOpts) {
+        const maxWidth = Math.min(1920, Math.max(64, Math.round(frameOpts?.maxWidth ?? 1280)));
+        const maxHeight = Math.min(1080, Math.max(64, Math.round(frameOpts?.maxHeight ?? 720)));
+        const maxBytes = Math.min(256 * 1024, Math.max(1024, Math.round(frameOpts?.maxBytes ?? 256 * 1024)));
+        let viewportWidth = 1280;
+        let viewportHeight = 800;
+        try {
+          const raw = await evaluate("({ w: window.innerWidth || 1280, h: window.innerHeight || 800 })");
+          if (raw && Number.isFinite(Number(raw.w)) && Number.isFinite(Number(raw.h))) {
+            viewportWidth = Math.max(1, Math.min(4096, Math.round(Number(raw.w))));
+            viewportHeight = Math.max(1, Math.min(4096, Math.round(Number(raw.h))));
+          }
+        } catch {
+          // keep default viewport dimensions
+        }
+        const fitScale = Math.min(1, maxWidth / viewportWidth, maxHeight / viewportHeight);
+        const scales = [fitScale, fitScale * 0.75, fitScale * 0.55, fitScale * 0.35].filter(
+          (s, i, arr) => s > 0.05 && arr.indexOf(s) === i,
+        );
+        const qualities = [60, 45, 30];
+        let last: BrowserStreamFrame | null = null;
+        for (const scale of scales) {
+          for (const quality of qualities) {
+            const res = await cdp.send("Page.captureScreenshot", {
+              format: "jpeg",
+              quality,
+              clip: {
+                x: 0,
+                y: 0,
+                width: viewportWidth,
+                height: viewportHeight,
+                scale,
+              },
+            });
+            const rawData = String(res.data ?? "");
+            if (!rawData) continue;
+            const data = `data:image/jpeg;base64,${rawData}`;
+            const frame = {
+              data,
+              width: Math.max(1, Math.round(viewportWidth * scale)),
+              height: Math.max(1, Math.round(viewportHeight * scale)),
+              compressed: true,
+              viewportWidth,
+              viewportHeight,
+            };
+            if (Buffer.byteLength(data, "utf8") <= maxBytes) return frame;
+            last = frame;
+          }
+        }
+        if (last) return last;
+        throw new Error("stream_frame_unavailable");
+      },
+      async input(action) {
+        if (!action || typeof action !== "object") throw new Error("invalid_input");
+        const type = typeof (action as any).type === "string" ? (action as any).type : "";
+        const selector = typeof (action as any).selector === "string" ? (action as any).selector : null;
+        const text = typeof (action as any).text === "string" ? (action as any).text : "";
+        const resolvePoint = async (): Promise<{ x: number; y: number } | null> => {
+          if (typeof (action as any).x === "number" && typeof (action as any).y === "number") {
+            return { x: Math.max(0, Number((action as any).x)), y: Math.max(0, Number((action as any).y)) };
+          }
+          if (!selector) return null;
+          try {
+            const point = await evaluate(
+              `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
+            );
+            if (point && typeof point.x === "number" && typeof point.y === "number") return { x: point.x, y: point.y };
+          } catch {
+            // caller receives element_not_found below
+          }
+          return null;
+        };
+        const mouseButton = (action as any).button === "right" ? "right" : (action as any).button === "middle" ? "middle" : "left";
+        if (type === "click" || type === "mouseDown" || type === "mouseUp" || type === "mouseMove" || type === "pointer" || type === "scroll") {
+          const point = await resolvePoint();
+          if (!point) throw new Error(`element_not_found: ${selector ?? "coordinates"}`);
+          if (type === "scroll") {
+            const deltaX = typeof (action as any).deltaX === "number" ? Number((action as any).deltaX) : 0;
+            const deltaY = typeof (action as any).deltaY === "number" ? Number((action as any).deltaY) : 0;
+            await cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: point.x, y: point.y, deltaX, deltaY });
+            return;
+          }
+          if (type === "mouseMove" || type === "pointer") {
+            await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+            if (type === "pointer") return;
+            return;
+          }
+          if (type === "mouseDown") {
+            await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: mouseButton, clickCount: 1 });
+            return;
+          }
+          if (type === "mouseUp") {
+            await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: mouseButton, clickCount: 1 });
+            return;
+          }
+          await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+          await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
+          await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
+          return;
+        }
+        if (type === "type" || type === "input") {
+          if (selector) {
+            const focused = await evaluate(
+              `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.focus(); if ('value' in el && typeof el.select === 'function') el.select(); return true; })()`,
+            );
+            if (!focused) throw new Error(`element_not_found: ${selector}`);
+          }
+          if (text) await cdp.send("Input.insertText", { text });
+          return;
+        }
+        if (type === "key") {
+          const key = typeof (action as any).key === "string" ? (action as any).key : "";
+          if (!key) throw new Error("invalid_key");
+          const named: Record<string, { key: string; code: string; vk: number; text?: string }> = {
+            Enter: { key: "Enter", code: "Enter", vk: 13, text: "\r" },
+            Tab: { key: "Tab", code: "Tab", vk: 9 },
+            Escape: { key: "Escape", code: "Escape", vk: 27 },
+            Backspace: { key: "Backspace", code: "Backspace", vk: 8 },
+            Delete: { key: "Delete", code: "Delete", vk: 46 },
+            ArrowLeft: { key: "ArrowLeft", code: "ArrowLeft", vk: 37 },
+            ArrowUp: { key: "ArrowUp", code: "ArrowUp", vk: 38 },
+            ArrowRight: { key: "ArrowRight", code: "ArrowRight", vk: 39 },
+            ArrowDown: { key: "ArrowDown", code: "ArrowDown", vk: 40 },
+            Home: { key: "Home", code: "Home", vk: 36 },
+            End: { key: "End", code: "End", vk: 35 },
+          };
+          const info =
+            named[key] ??
+            (key.length === 1
+              ? { key, code: /[a-z]/i.test(key) ? `Key${key.toUpperCase()}` : key, vk: key.toUpperCase().charCodeAt(0), text: key }
+              : null);
+          if (!info) throw new Error("invalid_key");
+          const modifiers = typeof (action as any).modifiers === "number" ? Number((action as any).modifiers) : 0;
+          await cdp.send("Input.dispatchKeyEvent", {
+            type: info.text ? "keyDown" : "rawKeyDown",
+            key: info.key,
+            code: info.code,
+            windowsVirtualKeyCode: info.vk,
+            nativeVirtualKeyCode: info.vk,
+            text: info.text,
+            unmodifiedText: info.text,
+            modifiers,
+          });
+          await cdp.send("Input.dispatchKeyEvent", {
+            type: "keyUp",
+            key: info.key,
+            code: info.code,
+            windowsVirtualKeyCode: info.vk,
+            nativeVirtualKeyCode: info.vk,
+            modifiers,
+          });
+          return;
+        }
+        throw new Error("unsupported_input_type");
+      },
       evaluate: async (script: string) => evaluate(script),
+      async handleDialog(dialog: BrowserDialogAction) {
+        if (!pendingDialog) throw new Error("no_dialog");
+        if (dialog.action !== "accept" && dialog.action !== "dismiss") throw new Error("invalid_dialog_action");
+        const pending = pendingDialog;
+        if (dialog.promptText !== undefined && pending.kind !== "prompt") throw new Error("invalid_dialog_prompt");
+        if (dialog.promptText !== undefined && dialog.promptText.length > 4000) throw new Error("invalid_dialog_prompt");
+        await cdp.send("Page.handleJavaScriptDialog", {
+          accept: dialog.action === "accept",
+          ...(pending.kind === "prompt" && dialog.promptText !== undefined ? { promptText: dialog.promptText } : {}),
+        });
+        pendingDialog = null;
+        const promptText = pending.kind === "prompt" && dialog.action === "accept" ? (dialog.promptText ?? pending.defaultValue) : "";
+        return {
+          ok: true,
+          answered: true,
+          kind: pending.kind,
+          action: dialog.action,
+          promptText,
+          result: { answered: true },
+        };
+      },
       async applyProfile(profile: any) {
         if (!profile || typeof profile !== "object") return;
         const cookies = Array.isArray(profile.cookies) ? profile.cookies.slice(0, 500) : [];
@@ -786,11 +1061,13 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
         }
         cdp.close();
         killChild();
+        await closePinProxy();
       },
     };
     return engine;
   } catch (err) {
     killChild();
+    await closePinProxy();
     throw err;
   }
 }

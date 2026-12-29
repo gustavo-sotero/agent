@@ -4,6 +4,7 @@ import { HttpError } from "../shared/http";
 import { newId } from "../shared/ids";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
+import { getBrowserSession } from "../browser/sessions";
 
 export const MAX_FILL_TTL_SECONDS = 120;
 export const DEFAULT_FILL_TTL_SECONDS = 60;
@@ -72,7 +73,6 @@ export function createFillGrant(
   input: any,
   opts: { now?: Date; metrics?: Metrics } = {},
 ): FillGrantView {
-  void config;
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new HttpError(422, "validation_error", "Request body must be a JSON object");
   const now = opts.now ?? new Date();
   if (input.userId !== undefined && input.userId !== userId) {
@@ -99,7 +99,7 @@ export function createFillGrant(
   const sessionIdRaw = input.browserSessionId ?? input.browser_session_id;
   if (typeof sessionIdRaw !== "string" || !sessionIdRaw.trim()) throw new HttpError(422, "validation_error", "browserSessionId is required");
   const browserSessionId = sessionIdRaw.trim();
-  const session = db.query("SELECT * FROM browser_sessions WHERE id = ? AND user_id = ?").get(browserSessionId, userId) as any;
+  const session = getBrowserSession(db, config, userId, browserSessionId, { now, metrics: opts.metrics });
   if (!session) throw new HttpError(404, "browser_session_not_found", "Browser session not found");
   if (session.status !== "active") throw new HttpError(410, "browser_session_inactive", `Browser session is ${session.status}`);
   const origin = normalizeOrigin(input.origin);
@@ -119,14 +119,9 @@ export function createFillGrant(
   }
   const kindRaw = typeof input.kind === "string" ? input.kind.trim().toLowerCase() : "login";
   const kind = ["login", "password", "totp", "code", "passkey"].includes(kindRaw) ? kindRaw : "login";
-  let id: string;
-  if (typeof input.grantId === "string" && input.grantId.trim()) {
-    if (!/^[A-Za-z0-9_-]{1,128}$/.test(input.grantId.trim())) throw new HttpError(422, "validation_error", "grantId is invalid");
-    id = input.grantId.trim();
-    if (db.query("SELECT 1 AS ok FROM vault_fill_grants WHERE id = ?").get(id)) throw new HttpError(409, "fill_grant_exists", "Fill grant already exists");
-  } else {
-    id = newId("vg");
-  }
+  // Grant ids are always server-generated; caller-supplied ids are ignored so they cannot
+  // probe or collide with another account's grant (no global existence oracle).
+  const id = newId("vg");
   const ts = now.toISOString();
   const expiresAt = new Date(now.getTime() + ttlSeconds * 1000).toISOString();
   db.query(

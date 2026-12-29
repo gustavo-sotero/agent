@@ -14,6 +14,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Button
+import com.past9.phoneaos.ui.AppFilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +39,7 @@ import com.past9.phoneaos.R
 import com.past9.phoneaos.server.ServerClient
 import com.past9.phoneaos.server.ServerLink
 import com.past9.phoneaos.ui.AppCard
+import com.past9.phoneaos.ui.AppTextField
 import com.past9.phoneaos.ui.ConfirmSheet
 import com.past9.phoneaos.ui.MinTarget
 import com.past9.phoneaos.ui.SectionHeader
@@ -80,6 +83,9 @@ data class RoomsActions(
     val onPause: (String) -> Unit = {},
     val onResume: (String) -> Unit = {},
     val onCancel: (String) -> Unit = {},
+    val onCreate: (String, String, Int) -> Unit = { _, _, _ -> },
+    val onSendMessage: (String, String) -> Unit = { _, _ -> },
+    val onAddAgent: (String, String, String) -> Unit = { _, _, _ -> },
 )
 
 private fun money(cents: Int): String = String.format(java.util.Locale.US, "%.2f", cents / 100.0)
@@ -107,6 +113,25 @@ fun RoomsScreen(state: RoomsState, actions: RoomsActions, onOpenServer: (() -> U
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.rooms_count, state.rooms.size), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).padding(start = 4.dp))
                 TextButton(onClick = actions.onRefresh, enabled = !state.busy, modifier = Modifier.heightIn(min = MinTarget).testTag("rooms-refresh")) { Text(stringResource(R.string.mail_refresh)) }
+            }
+            var newTitle by remember { mutableStateOf("") }
+            var newObjective by remember { mutableStateOf("") }
+            var newMaxAgents by remember { mutableStateOf("4") }
+            AppCard(modifier = Modifier.fillMaxWidth().testTag("rooms-create-card")) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.rooms_create), style = MaterialTheme.typography.titleSmall)
+                    AppTextField(newTitle, { newTitle = it.take(160) }, Modifier.fillMaxWidth().testTag("rooms-create-title"), singleLine = true, label = { Text(stringResource(R.string.rooms_title_label)) })
+                    AppTextField(newObjective, { newObjective = it.take(4000) }, Modifier.fillMaxWidth().testTag("rooms-create-objective"), label = { Text(stringResource(R.string.rooms_objective_label)) })
+                    AppTextField(newMaxAgents, { newMaxAgents = it.filter(Char::isDigit).take(1) }, Modifier.fillMaxWidth().testTag("rooms-create-max-agents"), singleLine = true, label = { Text(stringResource(R.string.rooms_max_agents_label)) })
+                    Button(
+                        onClick = {
+                            actions.onCreate(newTitle.trim(), newObjective.trim(), newMaxAgents.toIntOrNull() ?: 4)
+                            newTitle = ""; newObjective = ""; newMaxAgents = "4"
+                        },
+                        enabled = !state.busy && newTitle.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = MinTarget).testTag("rooms-create-submit"),
+                    ) { Text(stringResource(R.string.rooms_create_submit)) }
+                }
             }
             AppCard(padding = PaddingValues(vertical = 4.dp), modifier = Modifier.testTag("rooms-list")) {
                 if (state.rooms.isEmpty()) {
@@ -186,6 +211,31 @@ private fun RoomDetail(state: RoomsState, d: RoomDetailView, actions: RoomsActio
                 Text(stringResource(R.string.rooms_agent_line, a.status, a.model.ifBlank { "-" }, a.memoryScope, money(a.costCents), a.turns), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        if (d.room.status != "closed" && d.room.status != "cancelled") {
+            var agentName by remember(d.room.id) { mutableStateOf("") }
+            var agentRole by remember(d.room.id) { mutableStateOf("specialist") }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.rooms_add_agent), style = MaterialTheme.typography.titleSmall)
+                AppTextField(agentName, { agentName = it.take(120) }, Modifier.fillMaxWidth().testTag("room-agent-name"), singleLine = true, label = { Text(stringResource(R.string.rooms_agent_name)) })
+                Text(stringResource(R.string.rooms_agent_role), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("leader", "specialist").forEach { option ->
+                        AppFilterChip(
+                            selected = agentRole == option,
+                            onClick = { agentRole = option },
+                            label = { Text(option) },
+                            modifier = Modifier.testTag("room-agent-role-$option"),
+                        )
+                    }
+                }
+                Button(
+                    onClick = { actions.onAddAgent(d.room.id, agentName.trim(), agentRole); agentName = "" },
+                    enabled = !state.busy && agentName.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = MinTarget).testTag("room-agent-add"),
+                ) { Text(stringResource(R.string.rooms_add_agent)) }
+            }
+        }
     }
     SectionHeader(stringResource(R.string.rooms_tasks_title), null, Modifier.padding(start = 4.dp, top = 6.dp))
     AppCard(padding = PaddingValues(vertical = 4.dp), modifier = Modifier.testTag("room-tasks")) {
@@ -207,6 +257,18 @@ private fun RoomDetail(state: RoomsState, d: RoomDetailView, actions: RoomsActio
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("room-message-${m.id}")) {
                 Text("${m.sender.ifBlank { "room" }} · ${shortStamp(m.createdAt)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 Text(m.text, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (d.room.status != "closed" && d.room.status != "cancelled") {
+            var message by remember(d.room.id) { mutableStateOf("") }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AppTextField(message, { message = it.take(4000) }, Modifier.fillMaxWidth().testTag("room-compose-text"), label = { Text(stringResource(R.string.rooms_compose_label)) })
+                Button(
+                    onClick = { actions.onSendMessage(d.room.id, message.trim()); message = "" },
+                    enabled = !state.busy && message.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = MinTarget).testTag("room-message-send"),
+                ) { Text(stringResource(R.string.rooms_send)) }
             }
         }
     }
@@ -252,7 +314,7 @@ object RoomsParse {
         val messages = mutableListOf<RoomMessageRow>()
         root.optJSONArray("messages")?.let { arr ->
             for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { o ->
-                messages += RoomMessageRow(o.optString("id"), o.optString("senderId").ifBlank { o.optString("agentId") },
+                messages += RoomMessageRow(o.optString("id"), o.optString("senderAgentId").ifBlank { o.optString("senderType").ifBlank { o.optString("senderId").ifBlank { o.optString("agentId") } } },
                     o.optString("text").ifBlank { o.optString("content") }, o.optString("createdAt"))
             }
         }
@@ -292,19 +354,24 @@ fun RoomsRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
         }
     }
     val state = loaded?.copy(busy = busy, error = error ?: loaded.error) ?: RoomsState(configured = true, loading = true)
-    fun action(id: String, verb: String) {
+    fun action(id: String, verb: String, body: JSONObject? = null, selectCreated: Boolean = false) {
         scope.launch {
             busy = true; error = null
-            val failure = withContext(Dispatchers.IO) {
+            withContext(Dispatchers.IO) {
                 try {
                     val link = ServerLink(App.graph(ctx).settings)
-                    ServerClient().request(link.url!!, link.token!!, "POST", "/rooms/${java.net.URLEncoder.encode(id, "UTF-8")}/$verb")
+                    val res = ServerClient().request(link.url!!, link.token!!, "POST", "/rooms/${java.net.URLEncoder.encode(id, "UTF-8")}/$verb", body)
+                    if (selectCreated) {
+                        val createdId = res.optJSONObject("room")?.optString("id").orEmpty()
+                        if (createdId.isNotBlank()) selectedId = createdId
+                    }
                     null
                 } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+            }.also { failure ->
+                busy = false
+                if (failure != null) error = failure
+                bump++
             }
-            busy = false
-            if (failure != null) error = failure
-            bump++
         }
     }
     RoomsScreen(state, RoomsActions(
@@ -315,5 +382,29 @@ fun RoomsRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
         onPause = { id -> action(id, "pause") },
         onResume = { id -> action(id, "resume") },
         onCancel = { id -> action(id, "cancel") },
+        onCreate = { title, objective, maxAgents ->
+            scope.launch {
+                busy = true; error = null
+                val result = withContext(Dispatchers.IO) {
+                    try {
+                        val link = ServerLink(App.graph(ctx).settings)
+                        val res = ServerClient().request(link.url!!, link.token!!, "POST", "/rooms", JSONObject().put("title", title).put("objective", objective).put("maxAgents", maxAgents.coerceIn(3, 4)))
+                        Pair(res.optJSONObject("room")?.optString("id").orEmpty().ifBlank { null }, null)
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                        Pair(null, e.message ?: e.javaClass.simpleName)
+                    }
+                }
+                busy = false
+                error = result.second
+                if (result.first != null) selectedId = result.first
+                bump++
+            }
+        },
+        onSendMessage = { id, text -> action(id, "messages", JSONObject().put("content", text)) },
+        onAddAgent = { id, name, role ->
+            val body = JSONObject().put("name", name)
+            if (role.isNotBlank()) body.put("role", role)
+            action(id, "agents", body)
+        },
     ), onOpenServer = onOpenServer)
 }

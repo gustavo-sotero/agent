@@ -64,6 +64,7 @@ object SiteAdapt {
             }
         }
         appendLine("3. If the site really needs a full desktop browser on a computer, hand the whole job to one of the user's machines (machine_handoff); it reports back when done.")
-        append("4. Otherwise tell the user plainly what the site refuses and what the options are. Don't retry the same thing.")
+        appendLine("4. Otherwise tell the user plainly what the site refuses and what the options are. Don't retry the same thing.")
+        append("5. " + SiteSkillRevision.HINT)
     }
 }

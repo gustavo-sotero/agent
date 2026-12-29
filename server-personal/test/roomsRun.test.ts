@@ -160,9 +160,14 @@ test("cost caps block next turn without model call; pause/cancel aborts run and 
       return { text: "final", usage: { tokens: 10, costCents: 8 } };
     };
     const first = await runRoomTurn(t.app.db, t.cfg, owner.userId, roomId, { prompt: "go", modelProvider: expensiveProvider }, { now: new Date() });
-    expect(first.ok).toBe(true);
-    expect(first.costCents).toBe(24);
+    // Cap is re-checked before every model call: leader (8) + specialist (8) cross 10,
+    // so the review call is never made.
+    expect(first.ok).toBe(false);
+    expect(first.error).toBe("budget_exceeded");
+    expect(first.costCents).toBe(16);
+    expect(first.modelCalls).toBe(2);
     const callsAfterFirst = modelCalls;
+    expect(callsAfterFirst).toBe(2);
     const second = await runRoomTurn(t.app.db, t.cfg, owner.userId, roomId, { prompt: "again", modelProvider: expensiveProvider }, { now: new Date() });
     expect(second.ok).toBe(false);
     expect(second.error).toBe("budget_exceeded");
@@ -179,9 +184,13 @@ test("cost caps block next turn without model call; pause/cancel aborts run and 
     const room2Id = room2.json.room.id;
     const lead2 = await api(t.app, "POST", `/v1/rooms/${room2Id}/agents`, owner.token, { name: "Lead", role: "leader" });
     const jobId = "job_room_probe";
+    const jobIdAlt = "job_room_probe_alt";
     t.app.db.query(
       "INSERT INTO jobs (id, user_id, kind, idempotency_key, state, payload, attempts, max_attempts, dead_letter, created_at, updated_at) VALUES (?, ?, 'agent', 'room-probe-key', 'queued', ?, 0, 3, 0, ?, ?)",
     ).run(jobId, owner.userId, JSON.stringify({ roomId: room2Id, agentId: lead2.json.agent.id }), new Date().toISOString(), new Date().toISOString());
+    t.app.db.query(
+      "INSERT INTO jobs (id, user_id, kind, idempotency_key, state, payload, attempts, max_attempts, dead_letter, created_at, updated_at) VALUES (?, ?, 'agent', 'room-probe-key-alt', 'queued', ?, 0, 3, 0, ?, ?)",
+    ).run(jobIdAlt, owner.userId, JSON.stringify({ room_id: room2Id }), new Date().toISOString(), new Date().toISOString());
     let providerStarted = false;
     const hangingProvider = (req: any) => {
       providerStarted = true;
@@ -198,7 +207,9 @@ test("cost caps block next turn without model call; pause/cancel aborts run and 
     expect(pauseRes.status).toBe(200);
     expect(pauseRes.json.room.status).toBe("paused");
     expect(pauseRes.json.cancelledJobs).toContain(jobId);
+    expect(pauseRes.json.cancelledJobs).toContain(jobIdAlt);
     expect(cancelled).toContain(jobId);
+    expect(cancelled).toContain(jobIdAlt);
     const runResult = await runPromise;
     expect(runResult.ok).toBe(false);
     expect(["cancelled", "room_paused"]).toContain(runResult.error);

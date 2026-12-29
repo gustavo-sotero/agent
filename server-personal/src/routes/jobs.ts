@@ -51,15 +51,17 @@ export function registerJobRoutes(router: Router, getDispatcher: () => Dispatche
     const grantId = typeof body.grantId === "string" && body.grantId ? body.grantId : undefined;
     const payloadForGate: Record<string, any> =
       payload && typeof payload === "object" && !Array.isArray(payload) ? { ...(payload as Record<string, any>) } : {};
-    delete payloadForGate.grantId;
-    delete payloadForGate._grantId;
+    for (const key of Object.keys(payloadForGate)) {
+      // Server-internal routing flags (grant ids, gate-passed markers) can never come from callers.
+      if (key === "grantId" || key.startsWith("_")) delete payloadForGate[key];
+    }
     const maxAttempts = typeof body.maxAttempts === "number" ? body.maxAttempts : undefined;
     const gate = await gateIfPolicyExists(ctx.db, ctx.config, {
       userId: auth.userId,
       tool: "jobs",
       action: kind,
       actionData: payloadForGate,
-      scope: "job",
+      scope: "tool",
       context: {
         externalOutput: false,
         grantId,

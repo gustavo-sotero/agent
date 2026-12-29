@@ -12,6 +12,7 @@ services:
       PORT: "8080"
     volumes:
       - agent-data:/data
+      - agent-files:/data/files
     expose:
       - "8080"
     labels:
@@ -45,8 +46,10 @@ services:
       CHROMIUM_BIN: /usr/bin/chromium
     volumes:
       - agent-host-data:/data
+      - agent-files:/data/files
     tmpfs:
       - /tmp:rw,size=256m,mode=1777
+      - /dev/shm:rw,size=512m,mode=1777
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -64,3 +67,6 @@ services:
 volumes:
   agent-data:
   agent-host-data:
+  # Shared file tree mounted at /data/files in both containers. The host never sees
+  # the server database or keys; the server sees host outputs (OCR/transcripts/browser).
+  agent-files:

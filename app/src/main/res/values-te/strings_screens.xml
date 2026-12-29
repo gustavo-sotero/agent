@@ -672,4 +672,7 @@
     <string name="places_action_help_remind">మీరు వచ్చినప్పుడు లేదా బయలుదేరినప్పుడు మాత్రమే నోటిఫికేషన్‌ను పంపుతుంది. ఇది టాస్క్ లేదా మేల్కొలుపును సృష్టించదు.</string>
     <string name="places_action_help_task">ఒక రోజులో గరిష్టంగా ఒక పనిని అప్పుడే సృష్టిస్తుంది.</string>
     <string name="places_action_help_wake">ఆ సమయంలో మేల్కొలుపును షెడ్యూల్ చేస్తుంది.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

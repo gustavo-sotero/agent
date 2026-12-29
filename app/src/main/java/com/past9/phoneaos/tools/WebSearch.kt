@@ -45,13 +45,47 @@ object WebSearch {
                 if (bytes.size == 4 && bytes[0].toInt() and 0xff == 169 && bytes[1].toInt() and 0xff == 254) return UrlCheck.Blocked("metadata address")
                 if (bytes.size == 16 && (bytes.all { it == 0.toByte() })) return UrlCheck.Blocked("private address")
             }
-            // Resolve host names only when they are not literals; blocked addresses fail closed.
+            // Resolve host names only when they are not literals; blocked addresses and DNS failure fail closed.
             if (ip == null) {
-                val resolved = runCatching { InetAddress.getAllByName(host).toList() }.getOrNull() ?: return UrlCheck.Ok // DNS failure is an honest network error, not an SSRF pass
-                if (resolved.any { it.isAnyLocalAddress || it.isLoopbackAddress || it.isSiteLocalAddress || it.isLinkLocalAddress || it.isMulticastAddress }) return UrlCheck.Blocked("private address")
+                val resolved = runCatching { InetAddress.getAllByName(host).toList() }.getOrNull()
+                    ?: return UrlCheck.Blocked("dns resolution failed")
+                if (resolved.isEmpty() || resolved.any { it.isAnyLocalAddress || it.isLoopbackAddress || it.isSiteLocalAddress || it.isLinkLocalAddress || it.isMulticastAddress }) return UrlCheck.Blocked("private address")
+                for (a in resolved) {
+                    val bytes = a.address
+                    if (bytes.size == 4 && bytes[0].toInt() and 0xff == 169 && bytes[1].toInt() and 0xff == 254) return UrlCheck.Blocked("metadata address")
+                }
             }
         }
         return UrlCheck.Ok
+    }
+
+    private val noRedirectHttp: okhttp3.OkHttpClient by lazy {
+        sharedHttp.newBuilder().followRedirects(false).followSslRedirects(false).build()
+    }
+
+    /**
+     * One HTTP request guarded at the initial URL and at every redirect hop: manual redirects capped at [maxRedirects]
+     * so a public page cannot redirect into localhost/metadata. Caller closes the response.
+     */
+    fun safeExecute(url: String, headers: Map<String, String> = emptyMap(), allowPrivate: Boolean = false, maxRedirects: Int = 5,
+                    check: (String, Boolean) -> UrlCheck = { u, p -> checkUrl(u, p) }): okhttp3.Response {
+        var current = url.trim()
+        repeat(maxRedirects + 1) {
+            if (check(current, allowPrivate) !is UrlCheck.Ok) throw IllegalStateException("URL blocked: not an allowed public address")
+            val req = Request.Builder().url(current).apply { headers.forEach { (k, v) -> header(k, v) } }.build()
+            val res = noRedirectHttp.newCall(req).execute()
+            if (res.isRedirect) {
+                val location = res.header("Location")
+                res.close()
+                if (location.isNullOrBlank()) throw IllegalStateException("redirect without Location")
+                val next = req.url.resolve(location) ?: throw IllegalStateException("invalid redirect target")
+                if (!next.scheme.equals("http", true) && !next.scheme.equals("https", true)) throw IllegalStateException("redirect scheme not allowed")
+                current = next.toString()
+                return@repeat
+            }
+            return res
+        }
+        throw IllegalStateException("too many redirects")
     }
 
     private fun parseLiteralIp(host: String): InetAddress? {
@@ -144,10 +178,9 @@ class WebSearchTool(
     }
 
     private fun duckDuckGo(query: String, count: Int): Pair<String, List<WebSearch.Result>> {
-        if (WebSearch.checkUrl(baseUrl, allowPrivate) !is WebSearch.UrlCheck.Ok) throw IllegalStateException("search endpoint is not an allowed public address")
         val u = baseUrl + (if (baseUrl.contains('?')) "&" else "?") + "q=" + URLEncoder.encode(query, "UTF-8")
-        val req = Request.Builder().url(u).header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36").build()
-        sharedHttp.newCall(req).execute().use { res ->
+        val headers = mapOf("User-Agent" to "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36")
+        WebSearch.safeExecute(u, headers, allowPrivate).use { res ->
             if (!res.isSuccessful) throw IllegalStateException("HTTP ${res.code}")
             val html = res.body?.string().orEmpty()
             return "duckduckgo" to WebSearch.parseDuckDuckGo(html, count, false)
@@ -155,10 +188,9 @@ class WebSearchTool(
     }
 
     private fun providerSearch(query: String, count: Int, key: String): Pair<String, List<WebSearch.Result>> {
-        if (WebSearch.checkUrl(providerUrl, allowPrivate) !is WebSearch.UrlCheck.Ok) throw IllegalStateException("search provider is not an allowed public address")
         val u = providerUrl + (if (providerUrl.contains('?')) "&" else "?") + "q=" + URLEncoder.encode(query, "UTF-8") + "&count=" + count
-        val req = Request.Builder().url(u).header("X-Subscription-Token", key).header("Accept", "application/json").build()
-        sharedHttp.newCall(req).execute().use { res ->
+        val headers = mapOf("X-Subscription-Token" to key, "Accept" to "application/json")
+        WebSearch.safeExecute(u, headers, allowPrivate).use { res ->
             if (!res.isSuccessful) throw IllegalStateException("provider HTTP ${res.code}")
             val body = JSONObject(res.body?.string().orEmpty())
             val arr = body.optJSONObject("web")?.optJSONArray("results") ?: JSONArray()

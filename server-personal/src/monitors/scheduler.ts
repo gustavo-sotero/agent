@@ -27,6 +27,18 @@ export interface MonitorRuntimeOptions {
   lookup?: (hostname: string) => Promise<{ address: string; family?: number }[]>;
   allowLoopback?: boolean;
   scriptRunner?: typeof runWatcherScript;
+  hostClient?: {
+    runMonitor(input: {
+      kind: "script" | "page";
+      script?: string;
+      state?: Record<string, unknown>;
+      actions?: BrowserAction[];
+      timeoutMs?: number;
+      monitorId?: string;
+      jobId?: string;
+      userId?: string;
+    }): Promise<any>;
+  };
   grantId?: string;
 }
 
@@ -194,14 +206,32 @@ export class MonitorScheduler {
       } catch {
         // script worker will report invalid workspace
       }
-      const runner = this.opts.scriptRunner ?? runWatcherScript;
-      const res = await runner({
-        script: String(view.config.script ?? ""),
-        state: view.state,
-        workspace,
-        timeoutMs: view.config.timeoutMs,
-        nowMs: () => this.now().getTime(),
-      });
+      let res: Awaited<ReturnType<typeof runWatcherScript>>;
+      if (this.opts.scriptRunner) {
+        res = await this.opts.scriptRunner({
+          script: String(view.config.script ?? ""),
+          state: view.state,
+          workspace,
+          timeoutMs: view.config.timeoutMs,
+          nowMs: () => this.now().getTime(),
+        });
+      } else if (this.opts.hostClient) {
+        try {
+          res = (await this.opts.hostClient.runMonitor({
+            kind: "script",
+            script: String(view.config.script ?? ""),
+            state: view.state,
+            timeoutMs: view.config.timeoutMs,
+            monitorId: monitor.id,
+            jobId: monitor.id,
+            userId: monitor.user_id,
+          })) as Awaited<ReturnType<typeof runWatcherScript>>;
+        } catch (err) {
+          res = { ok: false, fire: false, message: "", state: view.state ?? {}, error: `host_unavailable: ${err instanceof Error ? err.message : String(err)}` };
+        }
+      } else {
+        res = { ok: false, fire: false, message: "", state: view.state ?? {}, error: "host_not_configured" };
+      }
       if (!res.ok) {
         recordMonitorRun(db, monitor, { status: "error", error: res.error ?? "invalid_output", now });
         Audit.record(
@@ -227,28 +257,45 @@ export class MonitorScheduler {
 
     // Page monitor
     const actions = Array.isArray(view.config.actions) ? (view.config.actions as BrowserAction[]) : [];
-    const factory: BrowserEngineFactory =
-      this.opts.engineFactory ??
-      (async (engineCtx) => createChromiumEngine({ workspace: engineCtx.workspace, timeoutMs: engineCtx.timeoutMs }));
-    let engine;
-    try {
-      const workspace = join(this.opts.config.dataDir, "monitors", monitor.id.replace(/[^A-Za-z0-9_-]/g, "_"));
-      mkdirSync(join(workspace, "output"), { recursive: true });
-      engine = await factory({ workspace, outputDir: join(workspace, "output"), limits: { timeoutMs: 120_000, memoryMb: 1024, contexts: 1 }, timeoutMs: view.config.timeoutMs ?? 60_000 });
-    } catch (err) {
-      const error = `browser_unavailable: ${err instanceof Error ? err.message : String(err)}`;
-      recordMonitorRun(db, monitor, { status: "error", error, now });
-      Audit.record(db, { userId: monitor.user_id, event: "monitor.error", target: monitor.id, meta: { error, kind: "page" } }, now);
-      return { monitorId: monitor.id, name: monitor.name, kind: monitor.kind, status: "error", error };
+    let res: Awaited<ReturnType<typeof runPageMonitor>>;
+    if (this.opts.engineFactory) {
+      const factory: BrowserEngineFactory = this.opts.engineFactory;
+      let engine;
+      try {
+        const workspace = join(this.opts.config.dataDir, "monitors", monitor.id.replace(/[^A-Za-z0-9_-]/g, "_"));
+        mkdirSync(join(workspace, "output"), { recursive: true });
+        engine = await factory({ workspace, outputDir: join(workspace, "output"), limits: { timeoutMs: 120_000, memoryMb: 1024, contexts: 1 }, timeoutMs: view.config.timeoutMs ?? 60_000 });
+      } catch (err) {
+        const error = `browser_unavailable: ${err instanceof Error ? err.message : String(err)}`;
+        recordMonitorRun(db, monitor, { status: "error", error, now });
+        Audit.record(db, { userId: monitor.user_id, event: "monitor.error", target: monitor.id, meta: { error, kind: "page" } }, now);
+        this.opts.metrics?.inc("monitor_runs_total", { kind: "page", outcome: "error" });
+        return { monitorId: monitor.id, name: monitor.name, kind: monitor.kind, status: "error", error };
+      }
+      res = await runPageMonitor({
+        actions,
+        engine,
+        timeoutMs: view.config.timeoutMs ?? 60_000,
+        lookup: this.opts.lookup,
+        allowLoopback: this.opts.allowLoopback,
+        nowMs: () => this.now().getTime(),
+      });
+    } else if (this.opts.hostClient) {
+      try {
+        res = (await this.opts.hostClient.runMonitor({
+          kind: "page",
+          actions,
+          timeoutMs: view.config.timeoutMs ?? 60_000,
+          monitorId: monitor.id,
+          jobId: monitor.id,
+          userId: monitor.user_id,
+        })) as Awaited<ReturnType<typeof runPageMonitor>>;
+      } catch (err) {
+        res = { ok: false, texts: [], lastText: "", steps: 0, error: `browser_unavailable: ${err instanceof Error ? err.message : String(err)}` };
+      }
+    } else {
+      res = { ok: false, texts: [], lastText: "", steps: 0, error: "host_not_configured" };
     }
-    const res = await runPageMonitor({
-      actions,
-      engine,
-      timeoutMs: view.config.timeoutMs ?? 60_000,
-      lookup: this.opts.lookup,
-      allowLoopback: this.opts.allowLoopback,
-      nowMs: () => this.now().getTime(),
-    });
     if (!res.ok) {
       recordMonitorRun(db, monitor, { status: "error", error: res.error ?? "page_error", now });
       Audit.record(

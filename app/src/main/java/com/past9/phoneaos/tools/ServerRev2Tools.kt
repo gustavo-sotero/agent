@@ -9,14 +9,17 @@ import com.past9.phoneaos.server.ServerLink
  */
 object ServerRev2Tools {
     fun all(link: ServerLink, libraryQueue: com.past9.phoneaos.library.LibraryUploadQueue? = null,
-            scheduleLibraryUpload: () -> Unit = {}): List<Tool> {
+            scheduleLibraryUpload: () -> Unit = {},
+            onWatchTopicForgotten: (String) -> Unit = {},
+            watchEvidence: com.past9.phoneaos.server.WatchEvidenceSync? = null): List<Tool> {
         if (!link.configured) return emptyList()
         val route = ServerRoute(link)
         return listOf(
             MailIdentityGetTool(route), MailIdentitySetTool(route), MailThreadListTool(route), MailThreadGetTool(route),
             MailReplyDraftTool(route), MailInboxTool(route), MailSendTool(route, link),
             LibrarySaveTool(route, libraryQueue, scheduleLibraryUpload), LibrarySearchTool(route), LibraryGetTool(route), LibraryShareTool(route), LibraryDeleteTool(route),
-            WatchTopicCreateTool(route), WatchTopicListTool(route), WatchTopicPauseTool(route), WatchTopicDeleteTool(route), WatchTopicEvidenceTool(route),
+            WatchTopicCreateTool(route), WatchTopicListTool(route), WatchTopicPauseTool(route), WatchTopicDeleteTool(route, onWatchTopicForgotten),
+            WatchTopicEvidenceTool(route, watchEvidence?.let { sync -> { id -> sync.cached(id) } }),
             ReceiptListTool(route), ReceiptGetTool(route), SubscriptionListTool(route), SubscriptionUpdateTool(route),
             SubscriptionCancelTool(route), SubscriptionDisputeTool(route),
             ObligationListTool(route), ObligationAckTool(route), ObligationSnoozeTool(route),
@@ -46,7 +49,7 @@ object ServerRev2Tools {
         }
         // Vault is covered by its own server surface, not by the optional family flags.
         out += listOf(VaultItemListTool(route, local), VaultFillTool(route, local, gate), VaultTotpTool(route, local, gate), VaultPaymentRequestTool(route, gate))
-        if (link.flag("remote_browser")) out += RemoteBrowserToolSet.all(com.past9.phoneaos.server.RemoteBrowserBackend(link))
+        if (link.flag("remote_browser")) out += RemoteBrowserToolSet.all(com.past9.phoneaos.server.RemoteBrowserBackend.shared(link))
         return out
     }
 

@@ -74,6 +74,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -182,6 +183,43 @@ class ServerAndAutonomySurfacesTest {
         rule.onNodeWithTag("server-password").performTextInput("pw")
         rule.onNodeWithTag("server-sign-in").assertIsEnabled().performClick()
         assertEquals(listOf("https://srv.example", "me@example.com", "pw", "false"), signIn)
+    }
+
+    @Test fun serverSettingsShowsLocalP2FlagsOffAndCallsBackWithoutServer() {
+        var toggle: Pair<String, Boolean>? = null
+        show {
+            ServerSettingsScreen(
+                ServerSettingsState(loading = false, configured = false, localFlags = com.past9.phoneaos.ui.screens.LocalP2Flags.names.associateWith { false }),
+                ServerSettingsActions(onLocalFlag = { n, on -> toggle = n to on }),
+            )
+        }
+        rule.onNodeWithTag("local-flags").assertExists()
+        rule.onNodeWithTag("local-flag-mcp_client").assertExists()
+        rule.onNodeWithTag("local-flag-channels").performClick()
+        assertEquals("channels" to true, toggle)
+    }
+
+    @Test fun cachedDeviceSummaryRoundTripsWithoutSecretsAndClears() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        com.past9.phoneaos.server.ServerLink.cache(ctx).clear()
+        val devices = listOf(DeviceInfo("d1", "Phone", "android", 5, false), DeviceInfo("d2", "Old", "android", 7, true))
+        com.past9.phoneaos.server.ServerLink.cacheDevices(ctx, devices)
+        assertEquals(devices, com.past9.phoneaos.server.ServerLink.cachedDevices(ctx))
+        com.past9.phoneaos.server.ServerLink.cache(ctx).clear()
+        assertNull(com.past9.phoneaos.server.ServerLink.cachedDevices(ctx))
+    }
+
+    @Test fun localP2FlagsRoundTripSettingsAndStayOffByDefault() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val settings = com.past9.phoneaos.data.SettingsStore(ctx)
+        val names = com.past9.phoneaos.ui.screens.LocalP2Flags.names
+        names.forEach { assertFalse(it, com.past9.phoneaos.ui.screens.LocalP2Flags.read(settings)[it] == true) }
+        names.forEach { name ->
+            com.past9.phoneaos.ui.screens.LocalP2Flags.set(settings, name, true)
+            assertTrue(name, com.past9.phoneaos.ui.screens.LocalP2Flags.read(settings)[name] == true)
+            com.past9.phoneaos.ui.screens.LocalP2Flags.set(settings, name, false)
+            assertFalse(name, com.past9.phoneaos.ui.screens.LocalP2Flags.read(settings)[name] == true)
+        }
     }
 
     @Test fun serverSettingsShowsDevicesFlagsAndRevokeCallback() {

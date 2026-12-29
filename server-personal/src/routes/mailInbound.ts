@@ -1,5 +1,5 @@
 import type { Router } from "../shared/http";
-import { HttpError, jsonResponse } from "../shared/http";
+import { HttpError, jsonResponse, readRawBodyBytes } from "../shared/http";
 import { Audit } from "../observability/audit";
 import {
   MAIL_INBOUND_BODY_LIMIT,
@@ -14,15 +14,8 @@ export function registerMailInboundRoutes(router: Router): void {
     if (!secret) {
       throw new HttpError(503, "mail_inbound_not_configured", "MAIL_INBOUND_SECRET is not configured; inbound mail is disabled");
     }
-    const declared = ctx.req.headers.get("content-length");
-    if (declared && Number(declared) > MAIL_INBOUND_BODY_LIMIT) {
-      throw new HttpError(413, "payload_too_large", `Inbound mail body exceeds ${MAIL_INBOUND_BODY_LIMIT} bytes`);
-    }
-    const buf = await ctx.req.arrayBuffer();
-    if (buf.byteLength > MAIL_INBOUND_BODY_LIMIT) {
-      throw new HttpError(413, "payload_too_large", `Inbound mail body exceeds ${MAIL_INBOUND_BODY_LIMIT} bytes`);
-    }
-    const rawBody = new TextDecoder().decode(buf);
+    const buf = await readRawBodyBytes(ctx.req, MAIL_INBOUND_BODY_LIMIT);
+    const rawBody = new TextDecoder("utf-8", { fatal: true }).decode(buf);
     const timestamp = ctx.req.headers.get("x-mail-timestamp") ?? ctx.req.headers.get("x-timestamp");
     const signature = ctx.req.headers.get("x-mail-signature") ?? ctx.req.headers.get("x-signature");
     const verified = verifyMailInboundSignature({

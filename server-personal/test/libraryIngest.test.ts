@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { api, makeTestApp, registerUser } from "./helpers/app";
+import { api, allowPolicy, makeTestApp, registerUser } from "./helpers/app";
 import { processLibraryItem } from "../src/library/ingest";
 import { deleteLibraryItem, retryPendingLibraryDeletes, purgeLibraryByOrigin, libraryUsage } from "../src/library/retention";
 import { loadFixture } from "./helpers/fixtures";
@@ -23,6 +23,7 @@ test("library ingest text/image/audio with fake workers, chunks ~800 tokens, emb
   const t = makeTestApp(undefined, { deps: { ocrEngine: fakeOcr, transcribeAdapter: fakeTranscribe } });
   try {
     const owner = await registerUser(t.app, "lib-owner@example.test");
+    await allowPolicy(t.app, owner.token);
     // text upload through multipart route
     const form = new FormData();
     form.set("file", new Blob(["hello library content ".repeat(500)], { type: "text/plain" }), "doc.txt");
@@ -98,6 +99,7 @@ test("sensitive flag encrypts at rest (DB/files no plaintext canary) and sensiti
   const t = makeTestApp();
   try {
     const owner = await registerUser(t.app, "lib-sensitive@example.test");
+    await allowPolicy(t.app, owner.token);
     const canary = "sensitive-canary-account-number-987654321";
     const content = `My statement ${canary} shows balance alpha`;
     const res = await api(t.app, "POST", "/v1/library/items", owner.token, {
@@ -139,6 +141,7 @@ test("delete/purge removes original file/chunks/FTS/embeddings/derivatives/share
   const t = makeTestApp();
   try {
     const owner = await registerUser(t.app, "lib-delete@example.test");
+    await allowPolicy(t.app, owner.token);
     const a = await api(t.app, "POST", "/v1/library/items", owner.token, {
       title: "one.txt",
       origin: "email",
@@ -206,6 +209,7 @@ test("job failure/retry state is visible and retry succeeds", async () => {
   const t = makeTestApp();
   try {
     const owner = await registerUser(t.app, "lib-retry@example.test");
+    await allowPolicy(t.app, owner.token);
     const created = await api(t.app, "POST", "/v1/library/items", owner.token, {
       title: "retry.txt",
       content: "retry content",

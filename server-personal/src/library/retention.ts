@@ -12,6 +12,8 @@ export interface DeleteLibraryOptions {
   metrics?: Metrics;
   /** Test hook to simulate blob/derivative deletion failure and pendingDelete retries. */
   failBlobDelete?: boolean;
+  /** Mail rows currently being deleted in the same operation (excluded from reference checks). */
+  fileReferenceExclusions?: { mailThreadId?: string; mailMessageIds?: Set<string> };
 }
 
 export interface DeleteLibraryResult {
@@ -52,8 +54,19 @@ export function deleteLibraryItem(
     let blobRemoved = true;
     if (opts.failBlobDelete) throw new Error("blob_delete_failed");
     if (item.file_id) {
-      const res = deleteFile(db, userId, item.file_id, config.dataDir, { now, metrics: opts.metrics });
-      blobRemoved = Boolean(res);
+      const { isFileReferencedElsewhere } = require("../files/refs");
+      const referencedElsewhere = isFileReferencedElsewhere(db, userId, item.file_id, {
+        excludeLibraryItemIds: new Set([itemId]),
+        excludeMailThreadId: opts.fileReferenceExclusions?.mailThreadId,
+        excludeMailMessageIds: opts.fileReferenceExclusions?.mailMessageIds,
+      });
+      if (referencedElsewhere) {
+        // Another owner (mail attachment/meeting/room) still shares this file row; keep it.
+        blobRemoved = false;
+      } else {
+        const res = deleteFile(db, userId, item.file_id, config.dataDir, { now, metrics: opts.metrics });
+        blobRemoved = Boolean(res);
+      }
     }
     // Phase 2: all derivatives and blobs removed -> remove item row and emit deletion sync.
     db.query("DELETE FROM library_items WHERE id = ? AND user_id = ?").run(itemId, userId);

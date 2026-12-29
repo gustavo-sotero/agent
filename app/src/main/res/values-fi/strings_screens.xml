@@ -671,4 +671,7 @@
     <string name="places_action_help_remind">Lähettää vain ilmoituksen saapuessasi tai poistuessasi. Se ei luo tehtävää tai herätystä.</string>
     <string name="places_action_help_task">Luo juuri silloin erääntyvän tehtävän, enintään kerran päivässä.</string>
     <string name="places_action_help_wake">Suunnittelee herätyksen sillä hetkellä.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

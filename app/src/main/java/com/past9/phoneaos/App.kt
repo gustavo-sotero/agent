@@ -61,6 +61,7 @@ class Graph(context: Context) {
         // Wakes (reasoned, self-scheduled follow-ups and the calendar's meeting wakes): armed again on every start, so a
         // killed or updated app never loses its next one. Plain code, no AI.
         scope.launch { runCatching { com.past9.phoneaos.triggers.Wakes.rearm(app) } }
+        runCatching { com.past9.phoneaos.channels.ChannelWorker.schedule(app) }
         // A consumer (ck_) Composio key: fetch Composio Connect's tools so the agent has them.
         com.past9.phoneaos.tools.ComposioConnect.onActiveApps = { settings.rememberComposioApps(it) }
         // Only the account's own apps need their tools spelled out; the catalogue ones are known by name.
@@ -186,6 +187,19 @@ class Graph(context: Context) {
             override val canFork get() = settings.state.value.subKind == com.past9.phoneaos.data.SubKind.CLAUDE
             override fun forkTurn(prompt: String, system: String, parent: String, mcpUrl: String, mcpToken: String, images: List<String>, model: String?, role: String) =
                 subRuntime().turn(prompt, system, parent, model ?: settings.state.value.subModel.ifBlank { null }, mcpUrl, mcpToken, images, role, fork = true)
+            override suspend fun oneShot(system: String, prompt: String, model: String?): String? {
+                var last = ""; var ok = true
+                subRuntime().turn(prompt, system, null,
+                    model ?: settings.state.value.subHelperModel.ifBlank { null },
+                    runtime.mcp.url, settings.localToken(), emptyList(), "helper").collect { e ->
+                    when (e.optString("type")) {
+                        "text" -> e.optString("text").takeIf { it.isNotBlank() }?.let { last = it }
+                        "done" -> if (e.has("ok") && !e.optBoolean("ok")) ok = false
+                        "error" -> ok = false
+                    }
+                }
+                return if (ok && last.isNotBlank()) last else null
+            }
         }
         // After a start or an update, and whenever the AI in use changes: one trivial tool call, so a provider that can't run tools is found now.
         // After an update that moved the runtimes out of the APK (or brought a newer pack): fetch them in the background,

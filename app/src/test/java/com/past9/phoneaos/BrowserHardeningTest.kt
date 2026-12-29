@@ -2,9 +2,12 @@ package com.past9.phoneaos
 
 import com.past9.phoneaos.agent.MemoryRules
 import com.past9.phoneaos.browser.BrowserDialog
+import com.past9.phoneaos.browser.BrowserEngine
 import com.past9.phoneaos.browser.BrowserScript
 import com.past9.phoneaos.browser.BrowserSnapshot
 import com.past9.phoneaos.browser.Consent
+import com.past9.phoneaos.browser.DialogJournal
+import com.past9.phoneaos.browser.DialogShim
 import com.past9.phoneaos.browser.PageRef
 import com.past9.phoneaos.browser.PageSnapshot
 import com.past9.phoneaos.browser.PendingJsDialog
@@ -148,5 +151,75 @@ class BrowserHardeningTest {
         assertEquals("confirm", BrowserDialog.json(pending)!!.getString("kind"))
         assertNull(BrowserDialog.summaryBlock(null))
         assertEquals("no_dialog", BrowserDialog.check("dismiss", null, null).getString("error"))
+    }
+
+    @Test fun nonBlockingDialogShimReportsWithoutAcceptingAndJournalRecordsReason() {
+        val js = DialogShim.SHIM
+        assertTrue(js.contains("__aosDialog.report"))
+        assertTrue(js.contains("window.alert") && js.contains("window.confirm") && js.contains("window.prompt"))
+        assertTrue("confirm returns false, never accepts", js.contains("return false;"))
+        assertTrue("prompt returns null, never accepts", js.contains("return null;"))
+        assertTrue("alert returns undefined", js.contains("return undefined;"))
+        val journal = DialogJournal(max = 2)
+        journal.record("confirm", "Continue?", accept = false, promptText = "", reason = "timeout")
+        assertNull("timeout auto-dismisses and records its reason", journal.last()?.takeIf { it.action == "accept" })
+        assertEquals("timeout", journal.last()?.reason)
+        journal.record("prompt", "Name?", accept = true, promptText = "Sam", reason = "agent")
+        assertEquals("agent", journal.last()?.reason)
+        assertEquals("Sam", journal.last()?.promptText)
+        journal.record("alert", "Hi", accept = false, promptText = "", reason = "navigation")
+        assertEquals(2, journal.recent().size)
+        assertEquals("navigation", journal.recent().last().reason)
+        assertTrue(journal.recent().none { it.reason == "timeout" })
+    }
+
+    @Test fun scriptRejectsUnknownStepFieldsAndCopiesBoundedWaitSeconds() {
+        fun step(s: JSONObject) = BrowserScript.validate(JSONObject().put("steps", JSONArray().put(s)))
+        val unknown = step(JSONObject().put("op", "click").put("ref", "1").put("bogus", true))
+        assertEquals("invalid_input", (unknown as BrowserScript.Check.Invalid).code)
+        assertTrue(unknown.message.contains("bogus"))
+        val wait = step(JSONObject().put("op", "waitFor").put("text", "Done").put("seconds", 90))
+        val args = (wait as BrowserScript.Check.Ok).steps.single().args
+        assertEquals("bounded seconds kept", 30, args.getInt("seconds"))
+        val defaultWait = (step(JSONObject().put("op", "waitFor").put("text", "Done")) as BrowserScript.Check.Ok).steps.single().args
+        assertEquals(15, defaultWait.getInt("seconds"))
+        val badWait = step(JSONObject().put("op", "waitFor").put("text", "Done").put("seconds", "ten"))
+        assertEquals("invalid_input", (badWait as BrowserScript.Check.Invalid).code)
+    }
+
+    @Test fun snapshotResultCarriesFullFlagAndStableMetadataIgnoresTypedValue() {
+        val rendered = BrowserSnapshot.render(snap(), snap(), "auto")
+        assertTrue(rendered.has("full") && !rendered.getBoolean("full"))
+        assertTrue(BrowserSnapshot.render(snap(), snap(), "full").getBoolean("full"))
+        assertTrue(BrowserSnapshot.render(snap(url = "https://other.test/"), snap(), "auto").getBoolean("full"))
+        val old = snap(text = "one two three four", refs = """[{"ref":"1","role":"textbox","name":"Email","tag":"input","text":""}]""")
+        val new = snap(text = "one two three five", refs = """[{"ref":"1","role":"textbox","name":"Email","tag":"input","text":""}]""")
+        val diff = BrowserSnapshot.render(new, old, "auto")
+        assertFalse(diff.getBoolean("full"))
+        assertTrue(diff.has("diff"))
+        val snapshotJs = BrowserEngine.SNAPSHOT_JS
+        assertTrue("snapshot uses stable label helper", snapshotJs.contains("stableLabel"))
+        assertTrue("snapshot uses stable text helper", snapshotJs.contains("stableText"))
+        assertFalse("typed value must not enter snapshot metadata", snapshotJs.contains("e.value"))
+        assertFalse("typed value must not enter live ref metadata", snapshotJs.contains("e.innerText||e.value"))
+        assertTrue(BrowserEngine.FIELD_LABEL_JS.contains("aria-label") && BrowserEngine.FIELD_LABEL_JS.contains("placeholder"))
+    }
+
+    @Test fun consentHandoffPolicyStaysOffForNavigationAndPopupRules() {
+        // Both the doc-start handler and the legacy onPageStarted fallback use this same gate.
+        assertFalse(Consent.shouldAutoReject("Personal", handoffTab = true, enabled = true))
+        assertFalse(Consent.shouldAutoReject("handoff", handoffTab = false, enabled = true))
+        assertTrue(Consent.shouldAutoReject("Personal", handoffTab = false, enabled = true))
+        // The document-start script installs/removes through the same predicate; handoff state toggles it off/on.
+        val target = com.past9.phoneaos.browser.BrowserHandoffTarget("main/Personal", "main", "Personal",
+            "https://example.com/login", "example.com", "Sign in")
+        com.past9.phoneaos.browser.BrowserHandoffNav.shared.claim(target)
+        try {
+            val handoffActive = com.past9.phoneaos.browser.BrowserHandoffNav.shared.pending.value?.let { it.owner == "main" && it.profile == "Personal" } == true
+            assertFalse(Consent.shouldAutoReject("Personal", handoffTab = handoffActive, enabled = true))
+        } finally {
+            com.past9.phoneaos.browser.BrowserHandoffNav.shared.clear(target)
+        }
+        assertTrue(Consent.shouldAutoReject("Personal", handoffTab = false, enabled = true))
     }
 }

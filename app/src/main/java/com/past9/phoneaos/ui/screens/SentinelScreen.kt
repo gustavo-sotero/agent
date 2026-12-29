@@ -38,6 +38,8 @@ import com.past9.phoneaos.App
 import com.past9.phoneaos.R
 import com.past9.phoneaos.server.ServerClient
 import com.past9.phoneaos.server.ServerLink
+import com.past9.phoneaos.server.WatchEvidenceRecord
+import com.past9.phoneaos.server.WatchEvidenceSync
 import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.ConfirmSheet
 import com.past9.phoneaos.ui.MinTarget
@@ -234,6 +236,24 @@ object SentinelParse {
             )
         }
     }
+
+    /** Converts cited sync cache rows to the same evidence view; uncited rows are dropped by the same rule. */
+    fun cached(records: List<WatchEvidenceRecord>): List<SentinelEvidenceView> = records.mapNotNull { r ->
+        val citations = r.citations.mapNotNull { c ->
+            if (c.source.isBlank() || c.url.isBlank() || c.time.isBlank() || c.sha256.isBlank() || c.digest.isBlank()) null
+            else SentinelCitationView(c.source, c.url, c.time, c.sha256, c.digest)
+        }
+        if (citations.isEmpty()) null else SentinelEvidenceView(
+            id = r.id, sourceUrl = r.sourceUrl, changed = r.changed, relevant = r.relevant,
+            summary = r.summary, citations = citations, capturedAt = r.capturedAt,
+        )
+    }
+
+    /** Live evidence first, then cached sync evidence not already present; both require complete citations. */
+    fun mergeEvidence(live: List<SentinelEvidenceView>, cached: List<SentinelEvidenceView>): List<SentinelEvidenceView> {
+        val seen = HashSet<String>()
+        return (live + cached).filter { it.citations.isNotEmpty() && seen.add(it.id) }
+    }
 }
 
 @Composable
@@ -249,10 +269,15 @@ fun SentinelRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
         if (!link.configured) return@rememberLoaded SentinelState(configured = false, loading = false)
         val client = ServerClient(); val base = link.url!!; val token = link.token!!
         try {
+            val sync = WatchEvidenceSync(App.graph(ctx).settings, ServerLink.cache(ctx))
+            runCatching { sync.pull(0) }
             val topics = SentinelParse.topics(client.request(base, token, "GET", "/watch-topics"))
             val selected = selectedId?.let { id -> topics.firstOrNull { it.id == id } }
-            val evidence = selected?.let { t -> SentinelParse.evidence(client.request(base, token, "GET", "/watch-topics/${java.net.URLEncoder.encode(t.id, "UTF-8")}/evidence")) }.orEmpty()
-            SentinelState(configured = true, loading = false, topics = topics, selected = selected, evidence = evidence)
+            val live = selected?.let { t ->
+                runCatching { SentinelParse.evidence(client.request(base, token, "GET", "/watch-topics/${java.net.URLEncoder.encode(t.id, "UTF-8")}/evidence")) }.getOrDefault(emptyList())
+            }.orEmpty()
+            val cached = selected?.let { t -> SentinelParse.cached(sync.cached(t.id)) }.orEmpty()
+            SentinelState(configured = true, loading = false, topics = topics, selected = selected, evidence = SentinelParse.mergeEvidence(live, cached))
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             SentinelState(configured = true, loading = false, error = e.message ?: e.javaClass.simpleName)
         }
@@ -285,6 +310,7 @@ fun SentinelRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
                     try {
                         val link = ServerLink(App.graph(ctx).settings)
                         ServerClient().request(link.url!!, link.token!!, "DELETE", "/watch-topics/${java.net.URLEncoder.encode(id, "UTF-8")}")
+                        WatchEvidenceSync(App.graph(ctx).settings, ServerLink.cache(ctx)).forgetTopic(id)
                         null
                     } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                 }

@@ -8,8 +8,10 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -44,6 +46,7 @@ export interface BackupManifest {
 export interface BackupResult {
   ok: true;
   path: string;
+  offsitePath?: string;
   createdAt: string;
   sizeBytes: number;
   schemaVersion: number;
@@ -63,6 +66,8 @@ export interface CreateBackupOptions {
   weeklyKeep?: number;
   metrics?: Metrics;
   logger?: Logger;
+  /** Optional off-host directory (mounted external copy target); encrypted file is copied 0600. */
+  offsiteDir?: string;
 }
 
 export function deriveBackupKey(key: string): Buffer {
@@ -283,7 +288,16 @@ export interface PruneResult {
   pruned: number;
 }
 
-/** Keeps the newest `dailyKeep` backups plus up to `weeklyKeep` older backups (one per week). */
+function utcDayStartMs(ms: number): number {
+  const d = new Date(ms);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+/**
+ * Keeps the newest backup per UTC day for up to `dailyKeep` days, plus the newest
+ * file for each of up to `weeklyKeep` older ISO weeks. Multiple backups on the same
+ * day only retain the newest one and never consume another day's slot.
+ */
 export function pruneBackups(
   backupDir: string,
   opts: { dailyKeep?: number; weeklyKeep?: number } = {},
@@ -295,21 +309,33 @@ export function pruneBackups(
     .filter((name) => name.endsWith(".enc") && name.startsWith("backup-"))
     .map((name) => ({ name, path: join(backupDir, name), at: parseBackupTimestamp(name, join(backupDir, name)) }))
     .sort((a, b) => (b.at - a.at) || b.name.localeCompare(a.name));
-  const kept: typeof files = [];
-  for (let i = 0; i < files.length && i < dailyKeep; i++) kept.push(files[i]);
+  const keptSet = new Set<typeof files[number]>();
+  const dailyDays = new Set<string>();
+  let oldestDailyDayMs = Number.POSITIVE_INFINITY;
+  for (const file of files) {
+    if (dailyDays.size >= dailyKeep) break;
+    const dayKey = new Date(file.at).toISOString().slice(0, 10);
+    if (dailyDays.has(dayKey)) continue;
+    dailyDays.add(dayKey);
+    keptSet.add(file);
+    oldestDailyDayMs = Math.min(oldestDailyDayMs, utcDayStartMs(file.at));
+  }
   const weeks = new Set<string>();
   let weeklyCount = 0;
-  const removed: string[] = [];
-  for (const file of files.slice(dailyKeep)) {
+  for (const file of files) {
+    if (weeklyCount >= weeklyKeep) break;
+    if (keptSet.has(file)) continue;
+    // Weekly archives only cover days older than the daily window so same-day
+    // bursts can never slip in as a weekly representative.
+    if (dailyKeep > 0 && utcDayStartMs(file.at) >= oldestDailyDayMs) continue;
     const key = weekKey(file.at);
-    if (weeklyCount < weeklyKeep && !weeks.has(key)) {
-      weeks.add(key);
-      kept.push(file);
-      weeklyCount += 1;
-      continue;
-    }
-    removed.push(file.path);
+    if (weeks.has(key)) continue;
+    weeks.add(key);
+    keptSet.add(file);
+    weeklyCount += 1;
   }
+  const kept = files.filter((file) => keptSet.has(file));
+  const removed = files.filter((file) => !keptSet.has(file)).map((file) => file.path);
   for (const path of removed) {
     try {
       rmSync(path, { force: true });
@@ -358,6 +384,38 @@ export function createBackup(db: Database, opts: CreateBackupOptions): BackupRes
       // ignore on platforms without POSIX perms
     }
 
+    let offsitePath: string | undefined;
+    if (opts.offsiteDir) {
+      const offsiteDir = opts.offsiteDir;
+      try {
+        mkdirSync(offsiteDir, { recursive: true });
+        const offsiteTarget = join(offsiteDir, filename);
+        const tmpOffsite = `${offsiteTarget}.tmp-${process.pid}-${Date.now()}`;
+        writeFileSync(tmpOffsite, encrypted, { mode: 0o600 });
+        try {
+          chmodSync(tmpOffsite, 0o600);
+        } catch {
+          // ignore non-POSIX filesystems
+        }
+        try {
+          renameSync(tmpOffsite, offsiteTarget);
+        } catch {
+          writeFileSync(offsiteTarget, encrypted, { mode: 0o600 });
+          try {
+            unlinkSync(tmpOffsite);
+          } catch {
+            // ignore temp cleanup
+          }
+        }
+        offsitePath = offsiteTarget;
+        metrics?.inc("backup_offsite_copies_total");
+      } catch (err) {
+        metrics?.inc("backup_offsite_failures_total");
+        opts.logger?.error("backup offsite copy failed", { offsiteDir, error: err instanceof Error ? err.message : String(err) });
+        throw err;
+      }
+    }
+
     const prune = pruneBackups(backupDir, { dailyKeep: opts.dailyKeep, weeklyKeep: opts.weeklyKeep });
     try {
       db.query(
@@ -386,6 +444,7 @@ export function createBackup(db: Database, opts: CreateBackupOptions): BackupRes
     return {
       ok: true,
       path: target,
+      ...(offsitePath ? { offsitePath } : {}),
       createdAt,
       sizeBytes: encrypted.length,
       schemaVersion: manifest.schemaVersion,

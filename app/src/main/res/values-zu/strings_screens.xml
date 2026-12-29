@@ -672,4 +672,7 @@
     <string name="places_action_help_remind">Ithumela isaziso kuphela uma ufika noma uhamba. Ayidali umsebenzi noma ukuvuka.</string>
     <string name="places_action_help_task">Idala umsebenzi okufanele uwenze ngaleso sikhathi, okungenani kanye ngosuku.</string>
     <string name="places_action_help_wake">Ihlela ukuvuka ngaleso sikhathi.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

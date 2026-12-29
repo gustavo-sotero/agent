@@ -24,6 +24,13 @@ async function post(app: any, path: string, body: any, token?: string) {
   return { res, body: await res.json() as any };
 }
 
+async function patch(app: any, path: string, body: any, token?: string) {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (token) headers.authorization = `Bearer ${token}`;
+  const res = await fetch(`${app.url}${path}`, { method: "PATCH", headers, body: JSON.stringify(body) });
+  return { res, body: await res.json() as any };
+}
+
 async function get(app: any, path: string, token?: string) {
   const headers: Record<string, string> = {};
   if (token) headers.authorization = `Bearer ${token}`;
@@ -99,6 +106,43 @@ test("POST /v1/devices registers an additional device with optional push token",
     // push token is optional
     const plain = await post(app, "/v1/devices", { name: "Headless" }, owner.body.token);
     expect(plain.res.status).toBe(201);
+  } finally {
+    await app.stop();
+  }
+});
+
+test("PATCH /v1/devices/me registers, rotates and clears only the current device push token", async () => {
+  const app = makeApp();
+  try {
+    const owner = await post(app, "/v1/auth/register", { email: "owner@example.com", password: "correct-horse-1", deviceName: "Phone", platform: "android" });
+    const otherDevice = await post(app, "/v1/auth/login", { email: "owner@example.com", password: "correct-horse-1", deviceName: "Tablet", platform: "android" });
+
+    const first = await patch(app, "/v1/devices/me", { pushToken: "fcm-token-1" }, owner.body.token);
+    expect(first.res.status).toBe(200);
+    expect(first.body.ok).toBe(true);
+    expect(JSON.stringify(first.body)).not.toContain("fcm-token-1");
+    expect(JSON.stringify(first.body)).not.toContain(owner.body.token);
+    expect(app.db.query("SELECT push_token FROM devices WHERE id = ?").get(owner.body.deviceId) as any).toMatchObject({ push_token: "fcm-token-1" });
+    expect(app.db.query("SELECT push_token FROM devices WHERE id = ?").get(otherDevice.body.deviceId) as any).toMatchObject({ push_token: null });
+
+    // Token rotation overwrites the old token (snake_case accepted too).
+    const rotated = await patch(app, "/v1/devices/me", { push_token: "fcm-token-2", platform: "android" }, owner.body.token);
+    expect(rotated.res.status).toBe(200);
+    expect(app.db.query("SELECT push_token FROM devices WHERE id = ?").get(owner.body.deviceId) as any).toMatchObject({ push_token: "fcm-token-2" });
+
+    // Listing still never exposes the push token.
+    const list = await get(app, "/v1/devices", owner.body.token);
+    expect(JSON.stringify(list.body)).not.toContain("fcm-token-2");
+
+    // Empty/null clears the token (sign-out).
+    const cleared = await patch(app, "/v1/devices/me", { pushToken: null }, owner.body.token);
+    expect(cleared.res.status).toBe(200);
+    expect(app.db.query("SELECT push_token FROM devices WHERE id = ?").get(owner.body.deviceId) as any).toMatchObject({ push_token: null });
+
+    expect((await patch(app, "/v1/devices/me", { pushToken: "x" })).res.status).toBe(401);
+    expect((await patch(app, "/v1/devices/me", { pushToken: 123 }, owner.body.token)).res.status).toBe(422);
+    const events = Audit.list(app.db, owner.body.userId).map((e) => e.event);
+    expect(events).toContain("device.push_updated");
   } finally {
     await app.stop();
   }

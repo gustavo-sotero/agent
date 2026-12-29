@@ -18,6 +18,7 @@ export interface ModelRoutineRequest {
   prompt: string;
   title?: string;
   now?: Date;
+  signal?: AbortSignal;
 }
 
 export interface ModelRunResult {
@@ -180,6 +181,23 @@ export async function runModelRoutine(
   const providerUrl = /\/chat\/completions$/.test(baseUrl) ? baseUrl : `${baseUrl}/chat/completions`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? 120_000);
+  const onRequestAbort = () => controller.abort();
+  if (req.signal) {
+    if (req.signal.aborted) controller.abort();
+    else req.signal.addEventListener("abort", onRequestAbort, { once: true });
+  }
+  if (controller.signal.aborted && req.signal?.aborted) {
+    clearTimeout(timer);
+    finishUsageMeta(db, usageId, {
+      status: "failed",
+      model,
+      routineId: req.routineId ?? null,
+      jobId: req.jobId ?? null,
+      error: "cancelled",
+    });
+    audit("routine.model_cancelled", { reason: "cancelled", model, ...baseMeta });
+    return { state: "failed", result: "cancelled", errorCode: "cancelled", usageId, model };
+  }
   let res: Response;
   try {
     res = await (deps.fetchImpl ?? fetch)(providerUrl, {
@@ -206,6 +224,19 @@ export async function runModelRoutine(
     });
   } catch (err) {
     clearTimeout(timer);
+    req.signal?.removeEventListener("abort", onRequestAbort);
+    if (req.signal?.aborted) {
+      finishUsageMeta(db, usageId, {
+        status: "failed",
+        model,
+        routineId: req.routineId ?? null,
+        jobId: req.jobId ?? null,
+        error: "cancelled",
+      });
+      audit("routine.model_cancelled", { reason: "cancelled", model, ...baseMeta });
+      metrics?.inc("model_calls_total", { model, outcome: "cancelled" });
+      return { state: "failed", result: "cancelled", errorCode: "cancelled", usageId, model };
+    }
     const raw = err instanceof Error ? err.message : String(err);
     const message = sanitize(raw, config, key);
     finishUsageMeta(db, usageId, {
@@ -233,6 +264,7 @@ export async function runModelRoutine(
     };
   }
   clearTimeout(timer);
+  req.signal?.removeEventListener("abort", onRequestAbort);
 
   if (!res.ok) {
     let detail = "";

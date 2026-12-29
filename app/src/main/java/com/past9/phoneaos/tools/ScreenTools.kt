@@ -11,6 +11,9 @@ import com.past9.phoneaos.agent.schema
 import com.past9.phoneaos.agent.str
 import com.past9.phoneaos.screen.ScreenSession
 import com.past9.phoneaos.screen.Screens
+import com.past9.phoneaos.screen.TeachDraft
+import com.past9.phoneaos.screen.TeachMe
+import org.json.JSONArray
 import org.json.JSONObject
 
 /*
@@ -123,10 +126,42 @@ class ScreenStatusTool(private val session: () -> ScreenSession) : Tool {
     override suspend fun run(input: JSONObject, ctx: ToolContext): String = session().status()
 }
 
-fun screenTools(session: () -> ScreenSession): List<Tool> = listOf(ScreenOpenAppTool(session), ScreenLookTool(session), ScreenTapTool(session), ScreenTypeTool(session),
-    ScreenSwipeTool(session), ScreenKeyTool(session), ScreenWaitTool(session), ScreenCloseTool(session), ScreenStatusTool(session), AppShareTool(session))
+class ScreenTeachStartTool(private val session: () -> ScreenSession) : Tool {
+    override val spec = ToolSpec("screen_teach_start",
+        "Start teach-me on the background screen: records ONLY with the user's explicit consent (asks first) and shows a visible recording indicator. " +
+            "Sensitive fields (passwords, OTP codes, card data), banking/money apps and raw pixels are never captured. Use screen_teach_stop to end and post the draft for approval; nothing is saved without approval.",
+        schema(emptyList(), "app" to str("Optional app label the user sees in the indicator")))
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val answer = ctx.ask("Start teach-me recording on the background screen? A recording indicator stays visible; passwords, OTP and payment fields are excluded and nothing is saved until you approve the draft.", listOf("Start", "Cancel"))
+        if (answer != "Start") return JSONObject().put("ok", false).put("error", "refused_user_action").toString()
+        val err = session().startTeach(userInitiated = true, consent = true, appLabel = input.optString("app"))
+        if (err != null) return JSONObject().put("ok", false).put("error", err).toString()
+        return JSONObject().put("ok", true).put("teaching", true).put("indicator", true).toString()
+    }
+}
 
-fun screenTools(context: Context): List<Tool> = screenTools { Screens.session(context) }
+class ScreenTeachStopTool(private val session: () -> ScreenSession, private val propose: suspend (TeachDraft) -> String? = { null }) : Tool {
+    override val spec = ToolSpec("screen_teach_stop",
+        "Stop teach-me on the background screen and turn the recorded text-only steps into a skill draft. Posts an approval card; nothing is saved until the user approves (the approval saves through the same skill_save path). Reports fragile selectors honestly.",
+        schema())
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val draft = session().stopTeach()
+            ?: return JSONObject().put("ok", false).put("error", "no_draft").put("note", "Nothing was recorded; no skill draft was created.").toString()
+        val cardId = runCatching { propose(draft) }.getOrNull()
+        return JSONObject().put("ok", true).put("draft", draft.toJson()).put("approvalPosted", cardId != null)
+            .put("fragileSteps", JSONArray(TeachMe.fragileSteps(draft))).put("details", TeachMe.details(draft))
+            .put("note", if (cardId != null) "Draft posted for approval; not saved yet." else "Draft ready (approval card unavailable in this run); not saved.").toString()
+    }
+}
+
+fun screenToolsWithDraft(session: () -> ScreenSession, propose: suspend (TeachDraft) -> String?): List<Tool> = listOf(ScreenOpenAppTool(session), ScreenLookTool(session), ScreenTapTool(session), ScreenTypeTool(session),
+    ScreenSwipeTool(session), ScreenKeyTool(session), ScreenWaitTool(session), ScreenCloseTool(session), ScreenStatusTool(session), AppShareTool(session),
+    ScreenTeachStartTool(session), ScreenTeachStopTool(session, propose))
+
+fun screenTools(session: () -> ScreenSession): List<Tool> = screenToolsWithDraft(session) { null }
+
+fun screenTools(context: Context): List<Tool> =
+    screenToolsWithDraft({ Screens.session(context) }) { draft -> com.past9.phoneaos.App.graph(context).runtime.proposeTaughtSkill(draft)?.toString() }
 
 /** The share door: the quickest way to start a job that begins with a file or some words. */
 class AppShareTool(private val session: () -> ScreenSession) : Tool {

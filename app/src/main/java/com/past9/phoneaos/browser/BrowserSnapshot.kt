@@ -140,6 +140,8 @@ object BrowserSnapshot {
         out.put("refs", refsJson(new.refs))
         out.put("text", fitBytes(new.text, MAX_TEXT))
         val d = if (old == null || mode == "full") null else diff(old, new)
+        val full = d == null || d.fullFallback
+        out.put("full", full)
         if (d != null && !d.fullFallback) {
             out.put("diff", JSONObject()
                 .put("added", refsJson(d.added))
@@ -147,7 +149,7 @@ object BrowserSnapshot {
                 .put("removed", JSONArray(d.removed))
                 .put("wordChanges", d.wordChanges))
         }
-        if (d == null || d.fullFallback) out.put("els", fitLinesBytes(new.els, MAX_NODES, MAX_BYTES / 2))
+        if (full) out.put("els", fitLinesBytes(new.els, MAX_NODES, MAX_BYTES / 2))
         // Enforce the real serialized byte budget without ever cutting JSON mid-token.
         var s = out.toString()
         if (byteLen(s) > MAX_BYTES) {
@@ -224,6 +226,7 @@ object BrowserSnapshot {
             minimal.put("truncated", true)
             minimal.put("url", fitBytes(out.optString("url"), (maxChars / 4).coerceAtLeast(16)))
             minimal.put("title", fitBytes(out.optString("title"), 80))
+            if (out.has("full")) minimal.put("full", out.opt("full"))
             if (out.has("dialog")) minimal.put("dialog", out.opt("dialog"))
             if (out.has("consent")) minimal.put("consent", out.opt("consent"))
             s = minimal.toString()

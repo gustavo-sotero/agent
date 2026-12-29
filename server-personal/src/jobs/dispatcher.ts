@@ -19,6 +19,8 @@ import {
 } from "./queue";
 import { writeCommandResult, writeHandoffResult } from "./handoffResult";
 import { runModelRoutine, type ModelRoutineRequest, type ModelRunResult } from "../routines/modelRunner";
+import type { GateDeps } from "../policy/gate";
+import type { WebhookOutboundDeps } from "../webhooks/outbound";
 import { InternalClient } from "./internalClient";
 
 export type ModelRunnerFn = (
@@ -50,6 +52,10 @@ export interface DispatcherOptions {
   browserEngineFactory?: any;
   browserLookup?: any;
   browserAllowLoopback?: boolean;
+  /** Auto-review / gate dependency overrides (tests inject fake classifier fetch). */
+  gateDeps?: GateDeps;
+  /** Outbound webhook delivery overrides (tests inject fetchImpl/sleep/ssrf options). */
+  webhookOutbound?: WebhookOutboundDeps;
 }
 
 interface ExecutedOutcome {
@@ -83,6 +89,8 @@ export class Dispatcher {
   private readonly browserEngineFactory?: any;
   private readonly browserLookup?: any;
   private readonly browserAllowLoopback?: boolean;
+  private readonly gateDeps?: GateDeps;
+  private readonly webhookOutbound?: WebhookOutboundDeps;
 
   constructor(opts: DispatcherOptions) {
     this.db = opts.db;
@@ -99,6 +107,8 @@ export class Dispatcher {
     this.browserEngineFactory = opts.browserEngineFactory;
     this.browserLookup = opts.browserLookup;
     this.browserAllowLoopback = opts.browserAllowLoopback;
+    this.gateDeps = opts.gateDeps;
+    this.webhookOutbound = opts.webhookOutbound;
     this.modelRunner = opts.modelRunner ?? ((req, deps) => runModelRoutine(this.db, this.config, req, deps));
     if (opts.hostClient) {
       this.hostClient = opts.hostClient;
@@ -164,7 +174,9 @@ export class Dispatcher {
             ? pausedPayload.agentId
             : typeof pausedPayload.agent === "string"
               ? pausedPayload.agent
-              : null,
+              : typeof pausedPayload.sessionId === "string"
+                ? pausedPayload.sessionId
+                : null,
       }).paused
     ) {
       const nowPaused = this.now();
@@ -385,40 +397,73 @@ export class Dispatcher {
         : typeof payload.grantId === "string" && payload.grantId
           ? payload.grantId
           : undefined;
-    const gateData: Record<string, any> = { ...payload };
-    delete gateData._grantId;
-    delete gateData.grantId;
-    // Every job kind is an external effect: default policy applies (ask) even with no saved
-    // policy. Grants are validated by the gate and consumed exactly once before execution.
-    const isSessionBrowserJob = job.kind === "browser" && typeof payload.sessionId === "string" && payload.sessionId;
-    const gate = await gateEffect(this.db, this.config, {
-      userId: job.userId,
-      tool: isSessionBrowserJob ? "browser" : "jobs",
-      action: isSessionBrowserJob ? "session_job" : job.kind,
-      actionData: isSessionBrowserJob
-        ? { sessionId: payload.sessionId, actions: payload.actions, site: payload.site }
-        : gateData,
-      scope: "job",
-      target: isSessionBrowserJob ? payload.sessionId : job.id,
-      context: {
-        externalOutput: job.kind === "agent" || job.kind === "model",
-        grantId,
-      },
-      now: this.now(),
-      metrics: this.metrics,
-    });
-    if (gate.decision !== "allow") {
-      return {
-        state: "failed",
-        result: gate.status,
-        error: `policy_${gate.decision}:${gate.reason}`,
-        retryable: false,
-      };
+    const trustedGatePassed = payload._gatePassed === true;
+    const gateData: Record<string, any> = {};
+    for (const [key, value] of Object.entries(payload)) {
+      if (key === "grantId" || key.startsWith("_")) continue;
+      gateData[key] = value;
     }
-    if (grantId) {
+    // Every job kind is an external effect unless a trusted server-side producer already ran
+    // the gate and consumed its grant. External payloads can never carry `_`-prefixed flags.
+    // A trusted producer accepting a webhook only gates the inbound dispatch; agent/model
+    // jobs still produce external text output, so they always re-run the gate (and its
+    // fail-closed auto-review) at execution time — later policy changes are respected too.
+    const isSessionBrowserJob = job.kind === "browser" && typeof payload.sessionId === "string" && payload.sessionId;
+    const isExternalOutputJob = job.kind === "agent" || job.kind === "model";
+    const mustRunGate = !trustedGatePassed || isExternalOutputJob;
+    let gateDecision: { decision: "allow" | "ask" | "deny"; status: string; reason: string; actionHash?: string } = {
+      decision: "allow",
+      status: "allowed",
+      reason: "gate_passed",
+    };
+    if (mustRunGate) {
+      const gate = await gateEffect(
+        this.db,
+        this.config,
+        {
+          userId: job.userId,
+          tool: isSessionBrowserJob ? "browser" : "jobs",
+          action: isSessionBrowserJob ? "session_job" : job.kind,
+          actionData: isSessionBrowserJob
+            ? { sessionId: payload.sessionId, actions: payload.actions, site: payload.site }
+            : gateData,
+          scope: "tool",
+          target: isSessionBrowserJob ? payload.sessionId : job.id,
+          context: {
+            externalOutput: isExternalOutputJob,
+            // A trusted producer already consumed its approval grant; do not re-present it.
+            grantId: trustedGatePassed ? undefined : grantId,
+            ...(isExternalOutputJob
+              ? {
+                  text:
+                    typeof payload.prompt === "string"
+                      ? payload.prompt
+                      : typeof payload.text === "string"
+                        ? payload.text
+                        : undefined,
+                  context: gateData,
+                }
+              : {}),
+          },
+          now: this.now(),
+          metrics: this.metrics,
+        },
+        this.gateDeps ?? {},
+      );
+      gateDecision = gate;
+      if (gate.decision !== "allow") {
+        return {
+          state: "failed",
+          result: gate.status,
+          error: `policy_${gate.decision}:${gate.reason}`,
+          retryable: false,
+        };
+      }
+    }
+    if (grantId && !trustedGatePassed) {
       const consumed = requireGrant(this.db, {
         grantId,
-        actionHash: gate.actionHash ?? "",
+        actionHash: gateDecision.actionHash ?? "",
         userId: job.userId,
         now: this.now(),
         metrics: this.metrics,
@@ -432,6 +477,26 @@ export class Dispatcher {
         };
       }
     }
+    // Internal routing flags (grant id, gate-passed) must never leak to runners/host payloads.
+    const cleanPayload: Record<string, any> = {};
+    for (const [key, value] of Object.entries(payload)) {
+      if (key === "grantId" || key.startsWith("_")) continue;
+      cleanPayload[key] = value;
+    }
+    if (job.kind === "webhook_outbound") {
+      const { runWebhookOutboundJob } = await import("../webhooks/outbound");
+      return await runWebhookOutboundJob(this.db, this.config, job, {
+        ...(this.webhookOutbound ?? {}),
+        metrics: this.metrics,
+        logger: this.logger,
+        now: this.now,
+      });
+    }
+    if (job.kind === "room_turn") {
+      // Room turns execute inline in the API request (durable row tracks cancel/pause).
+      // A stale reclaimed row is not re-run out of band; mark it non-retryable.
+      return { state: "failed", error: "room_turn_not_resumable", retryable: false };
+    }
     if (job.kind === "browser" && typeof payload.sessionId === "string" && payload.sessionId) {
       const actions = Array.isArray(payload.actions) ? payload.actions : Array.isArray(payload.steps) ? payload.steps : null;
       if (!actions) return { state: "failed", error: "invalid_action: payload.actions must be an array", retryable: false };
@@ -443,16 +508,32 @@ export class Dispatcher {
             userId: job.userId,
             sessionId: payload.sessionId,
             actions,
-            payload,
+            payload: cleanPayload,
           });
         } else {
           const { runBrowserSessionJob } = await import("../browser/worker");
           const { join } = await import("node:path");
           const workspace = join(this.config.dataDir, "workspaces", job.id);
+          const host = this.hostClient as any;
+          const remoteRunner =
+            !this.browserEngineFactory && host && typeof host.browserSessionJob === "function"
+              ? (input: any) =>
+                host.browserSessionJob({
+                  jobId: job.id,
+                  userId: job.userId,
+                  sessionId: payload.sessionId,
+                  routineId: typeof payload.routineId === "string" ? payload.routineId : null,
+                  origin: input.origin,
+                  actions: input.actions,
+                  profile: input.profile,
+                  timeoutMs: input.timeoutMs,
+                })
+              : undefined;
           const out = await runBrowserSessionJob(this.db, this.config, job.userId, payload.sessionId, actions, {
             workspace,
             outputDir: join(workspace, "output"),
             timeoutMs: typeof payload.timeoutMs === "number" ? payload.timeoutMs : 60_000,
+            remoteRunner,
             engineFactory: this.browserEngineFactory,
             lookup: this.browserLookup,
             allowLoopback: this.browserAllowLoopback,
@@ -475,9 +556,11 @@ export class Dispatcher {
     if (job.kind === "index" && typeof payload.libraryItemId === "string" && payload.libraryItemId) {
       try {
         const { runLibraryIndexJob } = await import("../library/jobs");
-        const item = await runLibraryIndexJob(this.db, this.config, job.userId, payload, {
+        const item = await runLibraryIndexJob(this.db, this.config, job.userId, cleanPayload, {
           now: this.now(),
           metrics: this.metrics,
+          hostClient: this.hostClient,
+          useHostIndex: true,
         });
         if (item.status === "ready") return { state: "done", result: { itemId: item.id, status: item.status, chunks: item.chunks } };
         return { state: "failed", result: { itemId: item.id, status: item.status }, error: item.error ?? "library_index_failed", retryable: false };
@@ -509,7 +592,7 @@ export class Dispatcher {
       return { state: "failed", error: "host_not_configured: agent-host internal client is not configured" };
     }
     try {
-      const res = await this.hostClient.runJob({ id: job.id, kind: job.kind, payload });
+      const res = await this.hostClient.runJob({ id: job.id, kind: job.kind, payload: cleanPayload });
       if (res.state === "done") return { state: "done", result: res.result };
       if (res.state === "cancelled") return { state: "cancelled", result: res.result, error: res.error ?? "cancelled" };
       return { state: "failed", result: res.result, error: res.error ?? "host_job_failed" };

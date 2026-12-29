@@ -119,6 +119,23 @@ class SkillReviewTest {
         assertTrue(db.memory().list().first { it.kind == SKILL }.body.endsWith("steps one"))
     }
 
+    @Test fun userControlledSkillIsNeverOverwrittenBySkillSaveOrOvernightApproval() = runBlocking {
+        db.memory().insert(com.past9.phoneaos.data.MemoryRow(title = "Takealot prices", body = "mine",
+            kind = SKILL, userControlled = true))
+        val review = SkillReview.parse("""{"skills":[{"name":"Takealot prices","description":"d","body":"overwrite"}]}""")
+        val applied = SkillReview.approve(db.memory(), review)
+        assertEquals(0, applied.skills)
+        assertEquals(1, applied.refused)
+        val row = db.memory().byTitle("Takealot prices")!!
+        assertEquals("mine", row.body)
+        assertTrue(row.userControlled)
+
+        val out = com.past9.phoneaos.tools.SkillSaveTool(db.memory()).run(
+            JSONObject().put("name", "Takealot prices").put("when", "x").put("steps", "y"), quiet)
+        assertTrue(out, out.contains("forbidden"))
+        assertEquals("mine", db.memory().byTitle("Takealot prices")!!.body)
+    }
+
     @Test fun skillIndexIsCapped() {
         val rows = (1..120).map { com.past9.phoneaos.data.MemoryRow(it.toLong(), "Skill number $it", "d".repeat(200), kind = SKILL) }
         val block = com.past9.phoneaos.agent.SkillIndex.build(rows)

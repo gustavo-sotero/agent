@@ -105,11 +105,23 @@ fun ServerConnectionsScreen(state: ServerConnectionsState, actions: ServerConnec
             }
             ServerLine(state.error, isError = true)
             state.newToken?.let { token ->
+                val ctx = LocalContext.current
                 AppCard(modifier = Modifier.testTag("mcp-new-token")) {
                     Text(stringResource(R.string.connections_mcp_token_once), style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(4.dp))
-                    Text(token, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                    TextButton(onClick = actions.onDismissToken, modifier = Modifier.heightIn(min = MinTarget).testTag("mcp-new-token-dismiss")) { Text(stringResource(R.string.ui_cancel)) }
+                    Text(token, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("mcp-new-token-value"))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = {
+                                runCatching {
+                                    val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("MCP token", token))
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = MinTarget).testTag("mcp-new-token-copy"),
+                        ) { Text(stringResource(R.string.settings_copy)) }
+                        TextButton(onClick = actions.onDismissToken, modifier = Modifier.heightIn(min = MinTarget).testTag("mcp-new-token-dismiss")) { Text(stringResource(R.string.ui_cancel)) }
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -304,7 +316,8 @@ fun ServerConnectionsRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = nul
     var bump by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var newToken by remember { mutableStateOf<String?>(null) }
+    // A token created by mcp_token_create is handed off in memory only and consumed here exactly once.
+    var newToken by remember { mutableStateOf(com.past9.phoneaos.server.McpTokenReveal.consume()?.token) }
     val loaded = rememberLoaded(bump) {
         val link = ServerLink(App.graph(ctx).settings)
         if (!link.configured) return@rememberLoaded ServerConnectionsState(configured = false, loading = false)

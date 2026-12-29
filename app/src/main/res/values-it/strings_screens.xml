@@ -690,4 +690,7 @@
     <string name="places_action_help_remind">Invia una notifica solo quando arrivi o parti. Non crea un\'attività o una sveglia.</string>
     <string name="places_action_help_task">Crea un\'attività con scadenza in quel momento, al massimo una volta al giorno.</string>
     <string name="places_action_help_wake">Pianifica una sveglia in quel momento.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

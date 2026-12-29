@@ -4,6 +4,7 @@ import com.past9.phoneaos.agent.Tool
 import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.agent.ToolSpec
 import com.past9.phoneaos.agent.bool
+import com.past9.phoneaos.agent.enumOf
 import com.past9.phoneaos.agent.int
 import com.past9.phoneaos.agent.schema
 import com.past9.phoneaos.agent.str
@@ -56,26 +57,52 @@ class McpClientRemoveTool(private val route: ServerRoute) : Tool {
 }
 
 class McpTokenCreateTool(private val route: ServerRoute) : Tool {
-    override val spec = ToolSpec("mcp_token_create", "Create a scoped bearer token for an external MCP client; plaintext is shown once for the user to copy and stored hashed.",
+    override val spec = ToolSpec("mcp_token_create", "Create a scoped bearer token for an external MCP client; plaintext is shown once for the user to copy in Settings > Server > Connections and stored hashed. The plaintext is never returned to the model or written to chat/logs/files; the app holds it in memory only for up to 5 minutes for the one-time reveal.",
         schema(listOf("client_id", "scopes"), "client_id" to str("MCP client id"), "scopes" to str("Comma-separated scopes")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val raw = route.call("POST", "/mcp/clients/${enc(input.optString("client_id"))}/tokens", JSONObject().put("scopes", listArg(input, "scopes")))
         val parsed = runCatching { JSONObject(raw) }.getOrNull() ?: return raw
         if (parsed.has("error")) return raw
         val rec = parsed.optJSONObject("tokenRecord")
+        val id = rec?.optString("id")?.takeIf { it.isNotBlank() } ?: parsed.optString("id")
+        val clientId = parsed.optString("clientId").ifBlank { rec?.optString("clientId").orEmpty() }
+        val plaintext = parsed.optString("token").takeIf { it.isNotBlank() }
+        if (plaintext != null) com.past9.phoneaos.server.McpTokenReveal.stage(plaintext, id, clientId)
         return JSONObject().put("created", true)
-            .put("id", rec?.optString("id") ?: parsed.optString("id"))
-            .put("clientId", parsed.optString("clientId"))
-            .put("tokenPrefix", rec?.optString("tokenPrefix") ?: "")
-            .put("note", "Plaintext token is not returned to the model; reveal it once in Server > Connections.")
+            .put("id", id)
+            .put("clientId", clientId)
+            .put("tokenPrefix", rec?.optString("tokenPrefix")?.ifBlank { plaintext?.take(12) }.orEmpty())
+            .put("plaintextStored", false)
+            .put("revealAvailable", plaintext != null)
+            .put("revealTtlSeconds", com.past9.phoneaos.server.McpTokenReveal.TTL_MS / 1000)
+            .put("note", if (plaintext != null)
+                "Plaintext token was not returned to the model, chat, turns or logs and is not saved. It is held in memory only and shown once in Settings > Server > Connections for up to 5 minutes; copy it there now. If it is lost, create a new token and revoke the old one."
+            else "The server did not return a one-time plaintext token; create another token to reveal it once in Settings > Server > Connections.")
             .toString()
     }
 }
 
 class McpTokenListTool(private val route: ServerRoute) : Tool {
-    override val spec = ToolSpec("mcp_token_list", "List MCP client tokens (hashed metadata and last use only; raw tokens are never returned after creation).",
+    override val spec = ToolSpec("mcp_token_list", "List MCP client tokens as masked metadata only (id, client, prefix, scopes, last use, revoked); raw tokens and hashes are never returned.",
         schema(emptyList()))
-    override suspend fun run(input: JSONObject, ctx: ToolContext): String = route.call("GET", "/mcp/tokens")
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val raw = route.call("GET", "/mcp/tokens")
+        val parsed = runCatching { JSONObject(raw) }.getOrNull() ?: return raw
+        if (parsed.has("error")) return raw
+        val arr = parsed.optJSONArray("tokens") ?: return raw
+        val out = org.json.JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val prefix = o.optString("tokenPrefix").let { if (it.length > 16) it.take(12) + "…" else it }
+            val scopes = org.json.JSONArray()
+            o.optJSONArray("scopes")?.let { s -> for (j in 0 until s.length()) scopes.put(s.optString(j)) }
+            out.put(JSONObject().put("id", o.optString("id")).put("clientId", o.optString("clientId"))
+                .put("label", o.optString("label")).put("tokenPrefix", prefix).put("scopes", scopes)
+                .put("lastUsedAt", o.optString("lastUsedAt")).put("revokedAt", o.optString("revokedAt"))
+                .put("createdAt", o.optString("createdAt")))
+        }
+        return JSONObject().put("tokens", out).toString()
+    }
 }
 
 class McpTokenRevokeTool(private val route: ServerRoute) : Tool {
@@ -138,15 +165,37 @@ class RoomAgentAddTool(private val route: ServerRoute) : Tool {
 }
 
 class RoomAgentUpdateTool(private val route: ServerRoute) : Tool {
-    override val spec = ToolSpec("room_agent_update", "Update a room agent's instructions or enabled state; scope/model/cost expansion requires the user's explicit approval.",
-        schema(listOf("room_id", "agent_id"), "room_id" to str("Room id"), "agent_id" to str("Agent id"), "instructions" to str("New instructions"), "enabled" to bool("Enabled")))
+    override val spec = ToolSpec("room_agent_update", "Update a room agent's role, instructions, enabled state or budget; role/instructions/scope/model/cost changes require the user's explicit approval on the phone, and the server's two-phase approval grant is answered and retried with its grant id.",
+        schema(listOf("room_id", "agent_id"), "room_id" to str("Room id"), "agent_id" to str("Agent id"), "role" to enumOf("Agent role", "leader", "specialist"), "instructions" to str("New instructions"), "enabled" to bool("Enabled"), "memory_scope" to str("Memory scope"), "model" to str("Model"), "budget_cents" to int("Optional budget in integer cents")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-        val expands = input.has("memory_scope") || input.has("model")
-        if (expands) {
-            val ok = ctx.ask("APPROVAL|Expand room agent scope or model|Agent ${input.optString("agent_id")} in room ${input.optString("room_id")}", listOf("Approve", "Decline"))
-            if (ok != "Approve") return if (ok == null) "approval_required: scope expansion needs the user." else "policy_denied: the user declined."
+        val roomId = input.optString("room_id").trim(); val agentId = input.optString("agent_id").trim()
+        if (roomId.isEmpty() || agentId.isEmpty()) return "invalid_input: room_id and agent_id are required."
+        val role = input.optString("role").trim()
+        if (role.isNotEmpty() && role !in setOf("leader", "specialist")) return "invalid_input: role must be leader or specialist."
+        val expanding = input.has("memory_scope") || input.has("model") || input.has("budget_cents") || input.has("budgetCents") ||
+            role.isNotEmpty() || input.has("instructions")
+        var asked = false
+        if (expanding) {
+            val ok = ctx.ask("APPROVAL|Approve room agent update|Agent $agentId in room $roomId: role/instructions/scope/model/budget changes need your explicit approval.", listOf("Approve", "Decline"))
+            if (ok != "Approve") return if (ok == null) "approval_required: room agent update needs the user." else "policy_denied: the user declined."
+            asked = true
         }
-        return route.call("PATCH", "/rooms/${enc(input.optString("room_id"))}/agents/${enc(input.optString("agent_id"))}", JSONObject(input.toString()))
+        val path = "/rooms/${enc(roomId)}/agents/${enc(agentId)}"
+        val body = JSONObject(input.toString())
+        val first = route.call("PATCH", path, body)
+        val parsed = runCatching { JSONObject(first) }.getOrNull() ?: return first
+        if (!parsed.optBoolean("approvalRequired", false)) return first
+        val approvalId = parsed.optString("approvalId").trim()
+        if (approvalId.isBlank()) return first
+        if (!asked) {
+            val ok = ctx.ask("APPROVAL|Approve room agent update|The server requires your approval for agent $agentId in room $roomId.", listOf("Approve", "Decline"))
+            if (ok != "Approve") return if (ok == null) "approval_required: the server requires user approval for this room agent update." else "policy_denied: the user declined."
+        }
+        val responded = route.respondApproval(approvalId, "approve")
+        if (responded.isFailure) return "approval_failed: ${responded.exceptionOrNull()?.message ?: "could not answer approval"}"
+        val retry = JSONObject(body.toString()).put("grantId", approvalId)
+        parsed.optString("actionHash").takeIf { it.isNotBlank() }?.let { retry.put("approvedActionHash", it) }
+        return route.call("PATCH", path, retry)
     }
 }
 
@@ -168,14 +217,75 @@ class RoomControlTool(private val route: ServerRoute, private val action: String
     override suspend fun run(input: JSONObject, ctx: ToolContext): String = route.call("POST", "/rooms/${enc(input.optString("room_id"))}/$action")
 }
 
+/** Whitelists one server vault item response to metadata only, never ciphertext/nonce or secret-like fields. */
+private fun serverVaultMetadata(o: JSONObject): JSONObject? {
+    val id = o.optString("id").trim()
+    if (id.isEmpty()) return null
+    val label = o.optString("label").trim()
+    val rawOrigin = o.optString("origin").trim()
+    val origin = com.past9.phoneaos.vault.LocalVault.originOf(rawOrigin) ?: rawOrigin
+    val kind = o.optString("kind").trim().ifBlank { "unknown" }
+    val algorithm = o.optString("algorithm").trim()
+    return JSONObject().put("id", id).put("label", label).put("origin", origin).put("kind", kind)
+        .put("algorithm", algorithm)
+        .put("createdAt", o.opt("createdAt") ?: "")
+        .apply { if (o.has("updatedAt")) put("updatedAt", o.opt("updatedAt") ?: "") }
+        .put("source", "server").put("secretOnPhone", false).put("fillable", false)
+        .put("reason", "server_metadata_only")
+        .put("note", "Server keeps ciphertext/nonce metadata only and cannot decrypt it; this phone has no secret for it. Add the secret on this phone to fill or use TOTP.")
+}
+
+private suspend fun fetchServerVaultItems(route: ServerRoute): Pair<List<JSONObject>, String?> {
+    if (!route.configured()) return emptyList<JSONObject>() to "not_configured"
+    val raw = route.call("GET", "/vault/items")
+    val parsed = runCatching { JSONObject(raw) }.getOrNull()
+    if (parsed == null) return emptyList<JSONObject>() to "unavailable"
+    if (parsed.has("error")) return emptyList<JSONObject>() to (parsed.optJSONObject("error")?.optString("code")?.ifBlank { "server_error" } ?: "server_error")
+    val arr = parsed.optJSONArray("items") ?: return emptyList<JSONObject>() to null
+    val out = ArrayList<JSONObject>(arr.length())
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        serverVaultMetadata(o)?.let { out += it }
+    }
+    return out to null
+}
+
+private suspend fun serverVaultItem(route: ServerRoute, itemId: String): JSONObject? =
+    fetchServerVaultItems(route).first.firstOrNull { it.optString("id") == itemId }
+
+private fun serverOnlyFillRefusal(itemId: String, kind: String): String = JSONObject()
+    .put("filled", false)
+    .put("error", "secret_not_on_phone")
+    .put("message", "Item $itemId is only server-side ciphertext metadata (${kind.ifBlank { "unknown" }}); the secret is not on this phone, so it cannot be filled or used for TOTP. Add the secret on this phone and retry. Nothing was sent to the server.")
+    .toString()
+
 class VaultItemListTool(private val route: ServerRoute, private val local: com.past9.phoneaos.vault.LocalVault) : Tool {
-    override val spec = ToolSpec("vault_item_list", "List vault item metadata only (label, origin, kind, createdAt). Secrets never appear in prompts, cards, tool results, logs or backups; card data is never stored.",
+    override val spec = ToolSpec("vault_item_list", "List vault item metadata only (label, origin, kind, createdAt, source). Local items are fillable/TOTP on this phone after biometrics; server-listed items are ciphertext metadata only and cannot be filled/TOTP from this phone unless the secret is also stored on the phone. Secrets never appear in prompts, cards, tool results, logs or backups; card data is never stored.",
         schema(emptyList()))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-        val arr = org.json.JSONArray()
-        local.list().forEach { m -> arr.put(JSONObject().put("id", m.id).put("label", m.label).put("origin", m.origin).put("kind", m.kind).put("createdAt", m.createdAt)) }
-        val server = route.call("GET", "/vault/items").let { if (it.startsWith("{")) it else "not_configured" }
-        return JSONObject().put("local", arr).put("server", server).toString()
+        val localArr = org.json.JSONArray()
+        val localById = local.list().associateBy { it.id }
+        localById.values.forEach { m ->
+            localArr.put(JSONObject().put("id", m.id).put("label", m.label).put("origin", m.origin).put("kind", m.kind)
+                .put("createdAt", m.createdAt).put("source", "local").put("secretOnPhone", true).put("fillable", true)
+                .put("totp", m.kind == "totp"))
+        }
+        val (serverItems, serverStatus) = fetchServerVaultItems(route)
+        val serverArr = org.json.JSONArray()
+        serverItems.forEach { item ->
+            val localMatch = localById[item.optString("id")]
+            val sameOrigin = localMatch != null && localMatch.origin == item.optString("origin")
+            if (sameOrigin) {
+                item.put("secretOnPhone", true).put("fillable", true)
+                    .put("reason", "local_secret_available")
+                    .put("note", "The secret for this server metadata item is also stored on this phone under the same id; fill/TOTP uses the local copy after biometrics.")
+            }
+            serverArr.put(item)
+        }
+        return JSONObject().put("local", localArr).put("server", serverArr)
+            .put("serverConfigured", route.configured() && serverStatus == null)
+            .apply { serverStatus?.let { put("serverStatus", it) } }
+            .toString()
     }
 }
 
@@ -191,7 +301,18 @@ class VaultFillTool(private val route: ServerRoute, private val local: com.past9
         val sessionId = input.optString("browser_session_id").trim()
         val selector = input.optString("selector").trim()
         if (itemId.isEmpty() || origin.isEmpty() || sessionId.isEmpty() || selector.isEmpty()) return "invalid_input: item_id, browser_session_id, origin and selector are required."
-        val meta = local.list().firstOrNull { it.id == itemId } ?: return "not_found"
+        val localMeta = local.list().firstOrNull { it.id == itemId }
+        if (localMeta == null) {
+            val serverItem = serverVaultItem(route, itemId) ?: return "not_found"
+            val serverOrigin = serverItem.optString("origin")
+            val requested = com.past9.phoneaos.vault.LocalVault.originOf(origin) ?: return "invalid_input: origin must be an http(s) URL."
+            val savedOrigin = com.past9.phoneaos.vault.LocalVault.originOf(serverOrigin)
+            if (savedOrigin == null || requested != savedOrigin) return "forbidden: origin does not match the saved item origin."
+            val serverKind = serverItem.optString("kind")
+            if (serverKind == "totp") return "invalid_input: use vault_totp for one-time code items."
+            return serverOnlyFillRefusal(itemId, serverKind)
+        }
+        val meta = localMeta
         if (meta.kind == "totp") return "invalid_input: use vault_totp for one-time code items."
         val canonical = com.past9.phoneaos.vault.LocalVault.originOf(origin) ?: return "invalid_input: origin must be an http(s) URL."
         if (canonical != meta.origin) return "forbidden: origin does not match the saved item origin."
@@ -264,7 +385,7 @@ class VaultPaymentRequestTool(private val route: ServerRoute,
         if (outcome != com.past9.phoneaos.vaultgate.BiometricOutcome.APPROVED) {
             return if (outcome == com.past9.phoneaos.vaultgate.BiometricOutcome.UNAVAILABLE) "approval_required: biometric confirmation is unavailable on this phone or in a background run." else "policy_denied: the user declined the payment request."
         }
-        val raw = route.call("POST", "/vault/payment-request", JSONObject().put("merchant", merchant.take(200)).put("amountCents", cents).put("currency", currency))
+        val raw = route.call("POST", "/vault/payment-request", JSONObject().put("merchant", merchant.take(200)).put("amountCents", cents).put("currency", currency).put("biometric", true))
         val parsed = runCatching { JSONObject(raw) }.getOrNull() ?: return raw
         if (parsed.has("error")) return raw
         val invoice = parsed.optJSONObject("invoice")
@@ -305,7 +426,18 @@ class VaultTotpTool(private val route: ServerRoute, private val local: com.past9
         val sessionId = input.optString("browser_session_id").trim()
         val selector = input.optString("selector").trim()
         if (itemId.isEmpty() || origin.isEmpty() || sessionId.isEmpty() || selector.isEmpty()) return "invalid_input: item_id, browser_session_id, origin and selector are required."
-        val meta = local.list().firstOrNull { it.id == itemId } ?: return "not_found"
+        val localMeta = local.list().firstOrNull { it.id == itemId }
+        if (localMeta == null) {
+            val serverItem = serverVaultItem(route, itemId) ?: return "not_found"
+            val serverOrigin = serverItem.optString("origin")
+            val requested = com.past9.phoneaos.vault.LocalVault.originOf(origin) ?: return "invalid_input: origin must be an http(s) URL."
+            val savedOrigin = com.past9.phoneaos.vault.LocalVault.originOf(serverOrigin)
+            if (savedOrigin == null || requested != savedOrigin) return "forbidden: origin does not match the saved item origin."
+            val serverKind = serverItem.optString("kind")
+            if (serverKind.isNotBlank() && serverKind != "unknown" && serverKind != "totp") return "invalid_input: item is not a one-time code item."
+            return serverOnlyFillRefusal(itemId, serverKind)
+        }
+        val meta = localMeta
         if (meta.kind != "totp") return "invalid_input: item is not a one-time code item."
         val canonical = com.past9.phoneaos.vault.LocalVault.originOf(origin) ?: return "invalid_input: origin must be an http(s) URL."
         if (canonical != meta.origin) return "forbidden: origin does not match the saved item origin."

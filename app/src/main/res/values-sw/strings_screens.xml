@@ -671,4 +671,7 @@
     <string name="places_action_help_remind">Inatuma arifa tu unapofika au kuondoka. Haifanyi kazi au kuamka.</string>
     <string name="places_action_help_task">Huunda jukumu wakati huo huo, mara moja kwa siku.</string>
     <string name="places_action_help_wake">Inapanga kuamka wakati huo.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

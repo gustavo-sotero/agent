@@ -8,7 +8,19 @@ data class ScriptStep(val index: Int, val op: String, val args: JSONObject)
 object BrowserScript {
     const val MAX_STEPS = 20
     const val MAX_EVAL_LENGTH = 300
+    const val WAIT_DEFAULT_SECONDS = 15
+    const val WAIT_MAX_SECONDS = 30
     val OPS = setOf("navigate", "click", "type", "press", "selectOption", "setChecked", "waitFor", "evaluate")
+    private val STEP_KEYS = mapOf(
+        "navigate" to setOf("op", "url"),
+        "click" to setOf("op", "ref", "selector", "text"),
+        "type" to setOf("op", "ref", "selector", "text", "value"),
+        "press" to setOf("op", "key"),
+        "selectOption" to setOf("op", "ref", "selector", "value", "label"),
+        "setChecked" to setOf("op", "ref", "selector", "checked"),
+        "waitFor" to setOf("op", "text", "seconds"),
+        "evaluate" to setOf("op", "expr", "expression"),
+    )
 
     /** Only read-only document properties may be chained; no calls, brackets, templates or constructors. */
     private val SAFE_DOM_PROPS = setOf(
@@ -45,6 +57,9 @@ object BrowserScript {
             val s = arr.optJSONObject(i) ?: return Check.Invalid("invalid_input", "Step $i is not an object.")
             val op = s.optString("op")
             if (op !in OPS) return Check.Invalid("invalid_input", "Step $i has unknown op '$op'.")
+            val allowed = STEP_KEYS.getValue(op)
+            val unknown = s.keys().asSequence().firstOrNull { it !in allowed }
+            if (unknown != null) return Check.Invalid("invalid_input", "Step $i $op has unknown field '$unknown'.")
             val args = JSONObject()
             when (op) {
                 "navigate" -> s.optString("url").trim().takeIf { it.isNotEmpty() }?.let { args.put("url", it) }
@@ -73,8 +88,14 @@ object BrowserScript {
                     if (!s.has("checked")) return Check.Invalid("invalid_input", "Step $i setChecked needs checked.")
                     args.put("checked", s.optBoolean("checked"))
                 }
-                "waitFor" -> s.optString("text").trim().takeIf { it.isNotEmpty() }?.let { args.put("text", it) }
-                    ?: return Check.Invalid("invalid_input", "Step $i waitFor needs text.")
+                "waitFor" -> {
+                    val text = s.optString("text").trim().takeIf { it.isNotEmpty() }
+                        ?: return Check.Invalid("invalid_input", "Step $i waitFor needs text.")
+                    args.put("text", text)
+                    val rawSeconds = if (s.has("seconds")) s.opt("seconds") else WAIT_DEFAULT_SECONDS
+                    if (rawSeconds !is Number) return Check.Invalid("invalid_input", "Step $i waitFor seconds must be a number.")
+                    args.put("seconds", rawSeconds.toInt().coerceIn(1, WAIT_MAX_SECONDS))
+                }
                 "evaluate" -> {
                     val expr = s.optString("expr").ifBlank { s.optString("expression") }.trim()
                     if (expr.isEmpty()) return Check.Invalid("invalid_input", "Step $i evaluate needs expr.")

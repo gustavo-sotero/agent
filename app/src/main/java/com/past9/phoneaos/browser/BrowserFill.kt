@@ -20,7 +20,7 @@ object BrowserFill {
     }
 
     private val SECRET_AUTOCOMPLETE = listOf(
-        "current-password", "new-password", "one-time-code", "cc-number", "cc-csc", "cc-exp",
+        "current-password", "new-password", "one-time-code", "otp", "sms-otp", "cc-number", "cc-csc", "cc-exp",
         "cc-exp-month", "cc-exp-year", "cc-name", "cc-type", "transaction-amount", "transaction-currency"
     )
     private val SECRET_WORDS = listOf(
@@ -56,7 +56,7 @@ object BrowserFill {
         val t = type.orEmpty().lowercase()
         if (t == "password") return "password field"
         val ac = autocomplete.orEmpty().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        if (ac.any { a -> SECRET_AUTOCOMPLETE.any { a == it || a.startsWith("cc-") || a == "one-time-code" } }) return "secret or payment autocomplete field"
+        if (ac.any { a -> a.startsWith("cc-") || a in SECRET_AUTOCOMPLETE }) return "secret or payment autocomplete field"
         val hints = listOf(name, id, placeholder, label).mapNotNull { it }
             .joinToString(" ")
             .replace(Regex("([a-z0-9])([A-Z])"), "$1 $2")

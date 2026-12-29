@@ -69,7 +69,7 @@ fun HandoffSheet(onDone: () -> Unit) {
             if (signedIn != null) {
                 Text(stringResource(R.string.handoff_signed_in_as, signedIn ?: ""), style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(16.dp))
-                OutlinedButton(onClick = { Handoffs.offScreen(); HandoffStore(App.graph(ctx).settings).signOut(); signedOut = true; signedInEdit = null }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text(stringResource(R.string.handoff_sign_out)) }
+                OutlinedButton(onClick = { Handoffs.signOut(ctx); signedOut = true; signedInEdit = null }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text(stringResource(R.string.handoff_sign_out)) }
             } else {
                 com.past9.phoneaos.ui.AppTextField(url, { url = it }, label = { Text(stringResource(R.string.handoff_url_label)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium)
                 Spacer(Modifier.height(8.dp))

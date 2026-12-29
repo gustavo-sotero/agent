@@ -710,4 +710,7 @@
     <string name="places_action_help_remind">Надсилає сповіщення, лише коли ви прибуваєте чи від’їжджаєте. Це не створює завдання чи пробудження.</string>
     <string name="places_action_help_task">Створює завдання, яке потрібно виконати саме тоді, щонайбільше раз на день.</string>
     <string name="places_action_help_wake">Призначає пробудження на цей момент.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

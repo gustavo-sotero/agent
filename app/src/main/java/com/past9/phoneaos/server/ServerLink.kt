@@ -11,7 +11,7 @@ import java.io.File
  * sync already stores. Nothing here is configured until the user saves a server address and signs in: with no
  * server, every server-backed tool is not registered and every row stays disabled.
  */
-class ServerLink(private val settings: SettingsStore, private val client: HandoffClient = HandoffClient()) {
+class ServerLink(private val settings: SettingsStore, private val client: HandoffClient = HandoffClient(), private val cacheFile: File? = null) {
     private val store = HandoffStore(settings)
 
     val configured: Boolean get() = store.signedIn
@@ -20,16 +20,35 @@ class ServerLink(private val settings: SettingsStore, private val client: Handof
     val email: String? get() = store.email
     val deviceId: String get() = store.device
 
-    fun signIn(url: String, email: String, password: String, create: Boolean = false): String {
-        val token = client.signIn(url, email, password, create)
+    fun signIn(url: String, email: String, password: String, create: Boolean = false, inviteToken: String? = null): String {
+        val token = client.signIn(url, email, password, create, inviteToken)
         store.save(normalize(url), email.trim(), token)
         return token
     }
 
-    fun signOut() = store.signOut()
+    /** Creates a single-use 10-minute invite for a second account on the configured server; token shown once. */
+    fun createInvite(): org.json.JSONObject {
+        val base = url ?: throw ServerException("server_not_configured", "No personal server is configured.")
+        val tok = token ?: throw ServerException("server_not_configured", "No personal server is configured.")
+        return ServerClient(client).request(base, tok, "POST", "/auth/invite")
+    }
+
+    fun signOut() {
+        McpTokenReveal.clear()
+        RemoteBrowserBackend.clearShared()
+        RemoteTakeoverGrants.clearAll()
+        store.signOut()
+        cacheFile?.let { runCatching { if (it.exists()) it.delete() } }
+    }
+
     fun signOut(context: Context) {
+        PushSync.forget(context)
+        McpTokenReveal.clear()
+        RemoteBrowserBackend.clearShared()
+        RemoteTakeoverGrants.clearAll()
         store.signOut()
         cache(context).clear()
+        cacheFile?.let { runCatching { if (it.exists()) it.delete() } }
     }
 
     fun devices(): List<DeviceInfo> {
@@ -51,8 +70,31 @@ class ServerLink(private val settings: SettingsStore, private val client: Handof
     private fun normalize(raw: String): String = raw.trim().trimEnd('/')
 
     companion object {
+        private const val DEVICES_KEY = "devices"
+
         /** A small file-backed cache for server-owned summaries; never holds tokens or secrets. */
         fun cache(context: Context): ServerCache = ServerCache(File(context.filesDir, "server-cache.json"))
+
+        /** Stores the last read-only device list summary (id/name/platform/lastSeen/revoked; never tokens). */
+        fun cacheDevices(context: Context, devices: List<DeviceInfo>) {
+            val arr = org.json.JSONArray()
+            devices.forEach { d ->
+                arr.put(org.json.JSONObject().put("id", d.id).put("name", d.name).put("platform", d.platform)
+                    .put("lastSeen", d.lastSeen).put("revoked", d.revoked))
+            }
+            cache(context).put(DEVICES_KEY, org.json.JSONObject().put("devices", arr))
+        }
+
+        /** Last cached device list within TTL, used only as a read-only fallback when the server is unreachable. */
+        fun cachedDevices(context: Context): List<DeviceInfo>? {
+            val arr = cache(context).get(DEVICES_KEY)?.optJSONArray("devices") ?: return null
+            return (0 until arr.length()).mapNotNull { i ->
+                val d = arr.optJSONObject(i) ?: return@mapNotNull null
+                DeviceInfo(d.optString("id"), d.optString("name"), d.optString("platform"), d.optLong("lastSeen"), d.optBoolean("revoked"))
+            }
+        }
+
+        fun clearCachedDevices(context: Context) = cache(context).clear()
     }
 }
 

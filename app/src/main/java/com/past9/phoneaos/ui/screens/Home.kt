@@ -62,6 +62,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.past9.phoneaos.R
 
+/** Latest agent/voice row for the Home preview; quiet routine rows never become the preview. */
+fun homePreviewItem(items: List<ChatItem>): ChatItem? = items.lastOrNull { item ->
+    (item.kind == "agent" || item.kind == "voice") &&
+        !runCatching { JSONObject(item.meta).optBoolean("quiet") }.getOrDefault(false)
+}
+
 data class HomeState(
     val agentName: String = "Your agent",
     val userName: String = "",
@@ -208,7 +214,7 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
     }
     val openGoals = s.goals.filter { it.status == "open" }
     val focusGoal = openGoals.firstOrNull { g -> s.tasks.any { it.goalId == g.id && it.status == "doing" } } ?: openGoals.firstOrNull()
-    val latest = s.items.lastOrNull { it.kind == "agent" || it.kind == "voice" }
+    val latest = homePreviewItem(s.items)
     // A short date says the day without taking the width of the greeting; the long form was the first thing on a
     // screen that should open with what the day asks, not with a calendar line (A.5).
     val headerDate = DateText.weekdayShort(context, s.now) + " " + DateText.shortDate(context, s.now)

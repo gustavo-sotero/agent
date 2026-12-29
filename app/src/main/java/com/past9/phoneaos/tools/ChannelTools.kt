@@ -52,8 +52,10 @@ private fun resultJson(result: ChannelResult<SendResult>): String = when (result
 class ChannelSendTool(private val service: ChannelService, private val enabled: () -> Boolean) : Tool {
     override val spec = ToolSpec("channel_send",
         "Append an immutable message to a channel task thread through the local mailbox model and create one delivery per target channel (feature-flagged off; local adapter only, no WhatsApp/SMS bridge). Optional idempotency_key makes retries return the same message id; optional expects_reply marks it awaiting a linked reply.",
-        schema(listOf("thread_id", "body"),
+        schema(listOf("body"),
             "thread_id" to int("Task thread id"),
+            "task_id" to int("Task id whose local thread should be reused or opened when thread_id is absent"),
+            "title" to str("Optional title when auto-opening a task thread"),
             "body" to str("Message body (up to 8000 characters)"),
             "channel" to str("Target channel (default: the thread's channel, local)"),
             "expects_reply" to bool("Mark this message as awaiting a reply"),
@@ -64,12 +66,27 @@ class ChannelSendTool(private val service: ChannelService, private val enabled: 
 
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         if (!enabled()) return CHANNELS_OFF
-        val threadId = optLong(input.opt("thread_id")) ?: return "invalid_input: thread_id is required"
+        val channelArg = input.optString("channel").trim().takeIf { it.isNotEmpty() }
+        val threadId = optLong(input.opt("thread_id")) ?: run {
+            val taskId = optLong(input.opt("task_id")) ?: return "invalid_input: thread_id is required"
+            val opened = service.openTaskThread(
+                taskId = taskId,
+                title = input.optString("title").trim().takeIf { it.isNotEmpty() } ?: "Task #$taskId",
+                owner = "user",
+                actor = "user",
+                channel = channelArg ?: "local",
+            )
+            when (opened) {
+                is ChannelResult.Ok -> opened.value.id
+                is ChannelResult.Refused -> return JSONObject()
+                    .put("refused", true).put("code", opened.code).put("message", opened.message).toString()
+            }
+        }
         val result = service.send(
             threadId = threadId,
             sender = "agent",
             body = input.optString("body"),
-            channel = input.optString("channel").trim().takeIf { it.isNotEmpty() },
+            channel = channelArg,
             replyToMessageId = optLong(input.opt("reply_to_message_id")),
             expectsReply = input.optBoolean("expects_reply", false),
             idempotencyKey = input.optString("idempotency_key").trim().takeIf { it.isNotEmpty() },

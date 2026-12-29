@@ -24,11 +24,11 @@ class WebSearchToolTest {
 
     private val html = """
         <div class="result">
-          <h2><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=${URLEncoder.encode("https://example.com/docs?x=1&y=2", "UTF-8")}&amp;rut=abc">Example <b>Docs</b></a></h2>
+          <h2><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=${URLEncoder.encode("https://93.184.216.34/docs?x=1&y=2", "UTF-8")}&amp;rut=abc">Example <b>Docs</b></a></h2>
           <a class="result__snippet" href="x">Read the <em>documentation</em> &amp; guide.</a>
         </div>
         <div class="result">
-          <a class="result__a" href="https://second.example/page">Second &quot;page&quot;</a>
+          <a class="result__a" href="https://1.1.1.1/page">Second &quot;page&quot;</a>
           <a class="result__snippet" href="x">Second snippet.</a>
         </div>
         <div class="result">
@@ -40,7 +40,7 @@ class WebSearchToolTest {
         val results = WebSearch.parseDuckDuckGo(html, 10)
         assertEquals(2, results.size)
         assertEquals("Example Docs", results[0].title)
-        assertEquals("https://example.com/docs?x=1&y=2", results[0].url)
+        assertEquals("https://93.184.216.34/docs?x=1&y=2", results[0].url)
         assertEquals("Read the documentation & guide.", results[0].snippet)
         assertEquals("Second \"page\"", results[1].title)
         // Never raw HTML tags in title or snippet.
@@ -50,7 +50,7 @@ class WebSearchToolTest {
     }
 
     @Test fun ssrfGuardBlocksPrivateAndUnsupportedUrls() {
-        assertTrue(WebSearch.checkUrl("https://example.com/a") is WebSearch.UrlCheck.Ok)
+        assertTrue(WebSearch.checkUrl("https://93.184.216.34/a") is WebSearch.UrlCheck.Ok)
         listOf("http://localhost/x", "http://127.0.0.1/x", "http://10.0.0.5/x", "http://192.168.1.2/x",
             "http://169.254.169.254/latest/meta-data", "http://[::1]/x", "file:///etc/passwd",
             "https://user:pass@example.com/x", "https://example.com:8443/x").forEach {
@@ -75,7 +75,7 @@ class WebSearchToolTest {
 
     @Test fun toolUsesProviderKeyWhenConfigured() = runBlocking {
         val server = MockWebServer()
-        server.enqueue(MockResponse().setBody("""{"web":{"results":[{"title":"Brave <b>Hit</b>","url":"https://example.org/x","description":"A hit."},{"title":"Bad","url":"http://10.1.1.1/x","description":"no"}]}}"""))
+        server.enqueue(MockResponse().setBody("""{"web":{"results":[{"title":"Brave <b>Hit</b>","url":"https://93.184.216.34/x","description":"A hit."},{"title":"Bad","url":"http://10.1.1.1/x","description":"no"}]}}"""))
         server.start()
         try {
             val tool = WebSearchTool(providerKey = { "canary-key" }, providerUrl = server.url("/search").toString(), allowPrivate = true)
@@ -84,6 +84,26 @@ class WebSearchToolTest {
             assertEquals(1, out.getJSONArray("results").length())
             assertEquals("Brave Hit", out.getJSONArray("results").getJSONObject(0).getString("title"))
             assertEquals("canary-key", server.takeRequest().getHeader("X-Subscription-Token"))
+        } finally { server.shutdown() }
+    }
+
+    @Test fun ssrfFailsClosedOnDnsFailureInspectsRedirectsAndCoversWebFetch() = runBlocking {
+        assertTrue(WebSearch.checkUrl("https://no-such-host.invalid/x") is WebSearch.UrlCheck.Blocked)
+        val blockedFetch = com.past9.phoneaos.tools.WebFetchTool().run(JSONObject().put("url", "http://127.0.0.1/secret"), context())
+        assertTrue(blockedFetch, blockedFetch.contains("Blocked"))
+
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "https://blocked.example/x"))
+        server.enqueue(MockResponse().setBody("must not be fetched"))
+        server.start()
+        try {
+            val err = runCatching {
+                WebSearch.safeExecute(server.url("/start").toString(), allowPrivate = true) { url, _ ->
+                    if (url.contains("blocked.example")) WebSearch.UrlCheck.Blocked("private") else WebSearch.UrlCheck.Ok
+                }.use { it.code }
+            }.exceptionOrNull()
+            assertTrue("redirect hop is rechecked", err?.message?.contains("blocked") == true)
+            assertEquals("the blocked redirect target is never requested", 1, server.requestCount)
         } finally { server.shutdown() }
     }
 

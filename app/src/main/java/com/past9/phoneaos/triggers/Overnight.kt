@@ -94,6 +94,11 @@ object Overnight {
             val name = s.userName.ifBlank { "there" }
 
             val prompt = buildPrompt(full, name, story, recent, memories, tasks, routines)
+            // Kill switch: a paused agent or paused overnight scope never starts a quiet model call.
+            g.runtime.quietPauseReason()?.let { reason ->
+                AgentLog.record(g.db, "policy", 0, "Overnight", "kill_switch: $reason", "denied", g.app)
+                return "kill_switch: $reason"
+            }
             // Proposal-only: no memory/skill/task tools; durable changes come back as JSON and need approval.
             val out = g.runtime.quietRun(prompt, withMemoryTools = false) ?: run {
                 AgentLog.record(g.db, "night", 0, "Overnight", "no answer", "failed", g.app)

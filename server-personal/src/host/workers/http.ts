@@ -1,4 +1,4 @@
-import { assertSafeHttpUrl, SsrfError } from "../../security/ssrf";
+import { assertSafeHttpUrl, assertSafeHttpUrlSync, SsrfError, ssrfFetch } from "../../security/ssrf";
 import type { JobLimits } from "../limits";
 import type { WorkerResult } from "../runner";
 
@@ -18,6 +18,7 @@ export interface HttpWorkerContext {
   timeoutMs: number;
   signal: AbortSignal;
   allowLoopback?: boolean;
+  allowPorts?: number[];
   nowMs: () => number;
   fetchImpl?: typeof fetch;
   lookup?: (hostname: string) => Promise<{ address: string; family?: number }[]>;
@@ -88,22 +89,31 @@ export async function runHttpWorker(ctx: HttpWorkerContext): Promise<WorkerResul
     controller.abort();
   }, ctx.timeoutMs);
 
-  const fetchFn = ctx.fetchImpl ?? fetch;
+  const fetchFn = ctx.fetchImpl;
+  const ssrfOpts = {
+    allowLoopback: ctx.allowLoopback,
+    allowPorts: ctx.allowPorts,
+    lookup: ctx.lookup,
+  };
 
   try {
-    let currentUrl = await assertSafeHttpUrl(payload.url, {
-      allowLoopback: ctx.allowLoopback,
-      lookup: ctx.lookup,
-    });
+    // Injected fetch hooks (tests) keep the explicit validation; production uses ssrfFetch,
+    // which validates and pins the resolved address in a single DNS resolution per hop.
+    let currentUrl = fetchFn
+      ? await assertSafeHttpUrl(payload.url, ssrfOpts)
+      : assertSafeHttpUrlSync(payload.url, ssrfOpts);
     let response: Response | null = null;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const res = await fetchFn(currentUrl.toString(), {
+      const init: RequestInit = {
         method,
         headers,
         body: requestBody,
         redirect: "manual",
         signal: controller.signal,
-      });
+      };
+      const res = fetchFn
+        ? await fetchFn(currentUrl.toString(), init)
+        : await ssrfFetch(currentUrl, init, ssrfOpts);
       if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
         const location = res.headers.get("location")!;
         if (hop === MAX_REDIRECTS) throw new Error("too_many_redirects: redirect limit exceeded");
@@ -114,10 +124,9 @@ export async function runHttpWorker(ctx: HttpWorkerContext): Promise<WorkerResul
           // ignore
         }
         const nextRaw = new URL(location, currentUrl);
-        currentUrl = await assertSafeHttpUrl(nextRaw, {
-          allowLoopback: ctx.allowLoopback,
-          lookup: ctx.lookup,
-        });
+        currentUrl = fetchFn
+          ? await assertSafeHttpUrl(nextRaw, ssrfOpts)
+          : assertSafeHttpUrlSync(nextRaw, ssrfOpts);
         continue;
       }
       response = res;

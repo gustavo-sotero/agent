@@ -7,6 +7,7 @@ import { parsePullParams } from "../sync/pull";
 import { longPollPull } from "../sync/longpoll";
 import { expireCommands } from "../commands/commands";
 import { sendSyncWake } from "../fcm/send";
+import { flushWakeNotifier, hasWakeFlush } from "../fcm/wake";
 
 export function registerSyncRoutes(router: Router): void {
   router.get("/v1/sync/pull", async (ctx) => {
@@ -49,7 +50,10 @@ export function registerSyncRoutes(router: Router): void {
       ctx.metrics.inc("sync_changes_pushed_total", {}, count);
       ctx.metrics.inc("sync_push_requests_total");
       try {
-        await sendSyncWake(ctx.db, ctx.config, auth.userId, { metrics: ctx.metrics });
+        // createServer wraps the notifier so pushChanges() already scheduled the wake;
+        // await it here to preserve the previous response-before-return behavior.
+        if (hasWakeFlush(ctx.notifier)) await flushWakeNotifier(ctx.notifier);
+        else await sendSyncWake(ctx.db, ctx.config, auth.userId, { metrics: ctx.metrics });
       } catch {
         // optional FCM wake never fails sync push
       }

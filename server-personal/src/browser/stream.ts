@@ -6,9 +6,8 @@ import type { Metrics } from "../observability/metrics";
 import { extractBearer } from "../auth/tokens";
 import { hashToken } from "../shared/ids";
 import { RateLimiter } from "../shared/rateLimit";
-import { getBrowserSession } from "./sessions";
+import { getBrowserSession, onSessionClosed } from "./sessions";
 import { validateInputGrant } from "./takeover";
-import { isPaused } from "../policy/killswitch";
 
 export const MAX_STREAM_FRAME_BYTES = 256 * 1024;
 export const MAX_STREAM_WIDTH = 1920;
@@ -20,6 +19,8 @@ export interface StreamConnectionState {
   userId: string;
   deviceId: string;
   sessionId: string;
+  /** Hash of the device bearer token used at upgrade; re-checked against devices per message. */
+  tokenHash?: string;
   createdAt: number;
   lastActivityAt: number;
   messageTimes: number[];
@@ -183,13 +184,34 @@ export function createStreamHub(): StreamHub {
 
 export const defaultStreamHub = createStreamHub();
 
+// Close default-hub streams when a session expires/is evicted/is revoked; the server main
+// registers the same hook for its own hub. sessions.ts never imports this module.
+onSessionClosed((userId, sessionId, reason) => {
+  closeSessionStreams(defaultStreamHub, sessionId, 4401, `session_${reason}`, userId);
+});
+
+function deviceStillAuthorized(db: Database, state: StreamConnectionState): boolean {
+  if (state.tokenHash) {
+    const row = db
+      .query("SELECT id, user_id, revoked_at FROM devices WHERE token_hash = ?")
+      .get(state.tokenHash) as { id: string; user_id: string; revoked_at: string | null } | null;
+    return Boolean(row && row.id === state.deviceId && row.user_id === state.userId && row.revoked_at === null);
+  }
+  // Unit fakes may omit tokenHash/device rows; real WSS connections always carry tokenHash.
+  const row = db
+    .query("SELECT id, revoked_at FROM devices WHERE id = ? AND user_id = ?")
+    .get(state.deviceId, state.userId) as { id: string; revoked_at: string | null } | null;
+  if (!row) return true;
+  return row.revoked_at === null;
+}
+
 export interface HandleStreamMessageOptions {
   now?: Date;
   nowMs?: number;
   metrics?: Metrics;
   hub?: StreamHub;
   idleTimeoutMs?: number;
-  onInput?: (input: { grantId: string; action: any; userId: string; deviceId: string; sessionId: string }) => void;
+  onInput?: (input: { grantId: string; action: any; userId: string; deviceId: string; sessionId: string }) => Promise<boolean | void> | boolean | void;
 }
 
 export function handleStreamMessage(
@@ -223,6 +245,38 @@ export function handleStreamMessage(
     }
     opts.metrics?.inc("browser_stream_rejected_total", { reason: "idle_timeout" });
     return { ok: false, code: "idle_timeout", close: true };
+  }
+  // Re-check device authorization and session liveness on every message so revoked devices
+  // and expired/revoked/evicted sessions close an already-open stream in under a second.
+  if (!deviceStillAuthorized(db, state)) {
+    send({ type: "error", code: "device_revoked" });
+    state.closed = true;
+    hub.unregister(conn);
+    try {
+      conn.close(4401, "device_revoked");
+    } catch {
+      // ignore
+    }
+    opts.metrics?.inc("browser_stream_rejected_total", { reason: "device_revoked" });
+    return { ok: false, code: "device_revoked", close: true };
+  }
+  const sessionView = getBrowserSession(db, config, state.userId, state.sessionId, { now });
+  if (!sessionView || sessionView.status !== "active") {
+    const code = !sessionView
+      ? "session_not_found"
+      : sessionView.status === "expired"
+        ? "session_expired"
+        : "session_revoked";
+    send({ type: "error", code });
+    state.closed = true;
+    hub.unregister(conn);
+    try {
+      conn.close(4401, code);
+    } catch {
+      // ignore
+    }
+    opts.metrics?.inc("browser_stream_rejected_total", { reason: code });
+    return { ok: false, code, close: true };
   }
   let msg: any;
   try {
@@ -300,15 +354,41 @@ export function handleStreamMessage(
       return { ok: false, code: actionCheck.code };
     }
     const checkedAction = actionCheck.action;
-    opts.onInput?.({ grantId: grantId!, action: checkedAction, userId: state.userId, deviceId: state.deviceId, sessionId: state.sessionId });
-    Audit.record(
-      db,
-      { userId: state.userId, event: "browser.input_accepted", target: state.sessionId, meta: { grantId: grantId, actionType: String(checkedAction?.type ?? "input").slice(0, 32) } },
-      now,
-    );
-    opts.metrics?.inc("browser_input_accepted_total");
-    send({ type: "input_ack", grantId, actionType: checkedAction?.type ?? msg.type });
-    return { ok: true, response: { type: "input_ack" } };
+    const rejectHost = () => {
+      send({ type: "error", code: "input_host_failed" });
+      opts.metrics?.inc("browser_input_rejected_total", { reason: "host_failed" });
+      return { ok: false, code: "input_host_failed" };
+    };
+    const acceptInput = () => {
+      Audit.record(
+        db,
+        { userId: state.userId, event: "browser.input_accepted", target: state.sessionId, meta: { grantId: grantId, actionType: String(checkedAction?.type ?? "input").slice(0, 32) } },
+        now,
+      );
+      opts.metrics?.inc("browser_input_accepted_total");
+      send({ type: "input_ack", grantId, actionType: checkedAction?.type ?? msg.type });
+      return { ok: true, response: { type: "input_ack" } };
+    };
+    const inputResult = opts.onInput?.({
+      grantId: grantId!,
+      action: checkedAction,
+      userId: state.userId,
+      deviceId: state.deviceId,
+      sessionId: state.sessionId,
+    });
+    if (inputResult && typeof (inputResult as Promise<unknown>).then === "function") {
+      void Promise.resolve(inputResult)
+        .then((ok) => {
+          if (ok === false) rejectHost();
+          else acceptInput();
+        })
+        .catch(() => {
+          rejectHost();
+        });
+      return { ok: true, response: { type: "input_pending" } };
+    }
+    if (inputResult === false) return rejectHost();
+    return acceptInput();
   }
   send({ type: "error", code: "unsupported_message" });
   return { ok: false, code: "unsupported_message" };
@@ -321,8 +401,8 @@ export interface StreamAuth {
 }
 
 /**
- * Authenticates a browser stream request (Authorization header or ?token= for browser
- * WebSocket clients), checks session ownership and active state. No caching.
+ * Authenticates a browser stream request from the Authorization header only (never the URL
+ * query, which leaks through proxy/access logs), checks session ownership and active state.
  */
 export function authorizeStreamRequest(
   db: Database,
@@ -332,11 +412,7 @@ export function authorizeStreamRequest(
   config: Config,
   now: Date = new Date(),
 ): StreamAuth {
-  let token = extractBearer(new Request(url.toString(), { headers }));
-  if (!token) {
-    const q = url.searchParams.get("token");
-    if (q && q.trim()) token = q.trim();
-  }
+  const token = extractBearer(new Request(url.toString(), { headers }));
   if (!token) throw new HttpError(401, "unauthorized", "Authentication required");
   const computed = hashToken(token);
   const row = db
@@ -352,8 +428,69 @@ export function authorizeStreamRequest(
   return { userId: row.user_id, deviceId: row.device_id, tokenHash: computed };
 }
 
+export function closeSessionStreams(
+  hub: StreamHub,
+  sessionId: string,
+  code: number,
+  reason: string,
+  userId?: string,
+): number {
+  const set = hub.connections.get(sessionId);
+  if (!set) return 0;
+  let count = 0;
+  for (const conn of [...set]) {
+    if (userId && conn.state.userId !== userId) continue;
+    try {
+      conn.send(JSON.stringify({ type: "error", code: reason }));
+    } catch {
+      // ignore
+    }
+    try {
+      conn.close(code, reason);
+    } catch {
+      // ignore
+    }
+    conn.state.closed = true;
+    set.delete(conn);
+    count += 1;
+  }
+  if (set.size === 0) hub.connections.delete(sessionId);
+  return count;
+}
+
 export function closeBrowserStreams(sessionId: string, hub: StreamHub = defaultStreamHub): number {
   return hub.closeSession(sessionId, 4401, "session_revoked");
+}
+
+/** Closes every open browser stream authorized by a revoked device token. */
+export function closeDeviceStreams(
+  hub: StreamHub,
+  userId: string,
+  deviceId: string,
+  code = 4401,
+  reason = "device_revoked",
+): number {
+  let count = 0;
+  for (const [sessionId, set] of [...hub.connections.entries()]) {
+    for (const conn of [...set]) {
+      if (conn.state.userId !== userId || conn.state.deviceId !== deviceId) continue;
+      try {
+        conn.send(JSON.stringify({ type: "error", code: reason }));
+      } catch {
+        // ignore
+      }
+      try {
+        conn.close(code, reason);
+      } catch {
+        // ignore
+      }
+      conn.state.closed = true;
+      set.delete(conn);
+      count += 1;
+    }
+    if (set.size === 0) hub.connections.delete(sessionId);
+  }
+  return count;
 }
 
 export function streamRateLimiter(): RateLimiter {

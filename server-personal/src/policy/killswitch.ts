@@ -202,11 +202,12 @@ export async function cancelJobsForPause(
       payload = {};
     }
     if (scope === "routine") {
-      return payload?.routineId === targetId || targetId === "*";
+      return targetId === "*" || payload?.routineId === targetId || payload?.monitorId === targetId;
     }
     if (scope === "agent") {
-      const agentId = payload?.agentId ?? payload?.agent;
-      return targetId === "*" || agentId === targetId;
+      if (targetId === "*") return true;
+      const agentId = payload?.agentId ?? payload?.agent ?? payload?.sessionId;
+      return agentId === targetId;
     }
     return false;
   });

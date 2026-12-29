@@ -3,11 +3,13 @@ import { HttpError, jsonResponse, readJson } from "../shared/http";
 import { authenticate } from "../auth/tokens";
 import {
   createMeeting,
+  deleteMeeting,
   getMeeting,
   getMeetingRow,
   listMeetings,
   updateMeeting,
 } from "../meetings/meetings";
+import type { HostJobClient } from "../host/workers/remote";
 import { prepareMeetingBrief } from "../meetings/brief";
 import {
   createFollowupDraft,
@@ -16,10 +18,13 @@ import {
   getMeetingTranscript,
   uploadMeetingNotes,
 } from "../meetings/notes";
+import { deleteFile, saveFileFromTemp } from "../files/store";
+import { parseMultipartToTemp } from "../files/upload";
 
 export interface MeetingRouteDeps {
   fetchImpl?: typeof fetch;
   transcribeAdapter?: any;
+  hostClient?: HostJobClient;
   extractModel?: any;
   modelText?: any;
   embeddingEngine?: string;
@@ -52,6 +57,13 @@ export function registerMeetingRoutes(router: Router, deps: MeetingRouteDeps = {
     return jsonResponse({ meeting });
   });
 
+  router.delete("/v1/meetings/:id", (ctx) => {
+    const auth = authenticate(ctx);
+    const result = deleteMeeting(ctx.db, ctx.config, auth.userId, ctx.params.id, { now: new Date(), metrics: ctx.metrics });
+    if (!result) throw new HttpError(404, "meeting_not_found", "Meeting not found");
+    return jsonResponse(result);
+  });
+
   router.post("/v1/meetings/:id/brief/prepare", async (ctx) => {
     const auth = authenticate(ctx);
     const body = await readJson<any>(ctx.req, 32 * 1024).catch(() => ({}));
@@ -69,36 +81,50 @@ export function registerMeetingRoutes(router: Router, deps: MeetingRouteDeps = {
     const auth = authenticate(ctx);
     const contentType = (ctx.req.headers.get("content-type") ?? "").toLowerCase();
     let input: any;
+    let savedFileId: string | undefined;
     if (contentType.startsWith("multipart/form-data")) {
-      let form: FormData;
+      const upload = await parseMultipartToTemp(ctx.req, { maxBytes: 2 * 1024 * 1024 * 1024, dataDir: ctx.config.dataDir });
       try {
-        form = await ctx.req.formData();
-      } catch {
-        throw new HttpError(400, "invalid_multipart", "Request body must be valid multipart form data");
-      }
-      const entry = form.get("file") ?? form.get("audio") ?? form.get("notes");
-      const consentRaw = form.get("consent");
-      const consent = consentRaw === "true" || consentRaw === "1" || consentRaw === "on";
-      const consentAt = form.get("consent_at") ?? form.get("consentAt");
-      if (!entry || typeof entry === "string") {
-        const textField = typeof entry === "string" ? entry : form.get("text") ?? form.get("notes");
-        if (typeof textField === "string" && textField.length > 0) {
-          input = { consent, consentAt, text: textField, fileName: "notes.txt", mime: "text/plain" };
-        } else {
-          throw new HttpError(422, "validation_error", "A file (or notes text) part is required");
+        const fields = upload.fields;
+        const consentRaw = fields.consent;
+        const consent = consentRaw === "true" || consentRaw === "1" || consentRaw === "on";
+        const consentAt = fields.consent_at ?? fields.consentAt;
+        if (!consent) {
+          throw new HttpError(422, "consent_required", "Meeting consent is required before saving media");
         }
-      } else {
-        const file = entry as File;
-        const data = new Uint8Array(await file.arrayBuffer());
-        if (data.byteLength > 500 * 1024 * 1024) throw new HttpError(413, "file_too_large", "Meeting media exceeds size limit");
-        input = {
-          consent,
-          consentAt,
-          data,
-          fileName: String(form.get("name") ?? form.get("fileName") ?? file.name ?? "notes.bin"),
-          mime: String(form.get("mime") ?? file.type ?? "application/octet-stream"),
-          kind: form.get("kind") ?? undefined,
-        };
+        if (!consentAt) {
+          throw new HttpError(422, "validation_error", "Meeting consentAt is required");
+        }
+        if (!upload.file) {
+          const textField = fields.text ?? fields.notes ?? fields.file ?? fields.audio;
+          if (typeof textField === "string" && textField.length > 0) {
+            input = { consent, consentAt, text: textField, fileName: "notes.txt", mime: "text/plain" };
+          } else {
+            throw new HttpError(422, "validation_error", "A file (or notes text) part is required");
+          }
+        } else {
+          const file = upload.file;
+          const fileName = String(fields.name ?? fields.fileName ?? file.name ?? "notes.bin");
+          const mime = String(fields.mime ?? file.mime ?? "application/octet-stream");
+          const saved = saveFileFromTemp(
+            ctx.db,
+            auth.userId,
+            { name: fileName, mime, tempPath: file.tempPath, sizeBytes: file.sizeBytes, sha256: file.sha256 },
+            { dataDir: ctx.config.dataDir, now: new Date(), metrics: ctx.metrics, maxFileBytes: 2 * 1024 * 1024 * 1024 },
+          );
+          savedFileId = saved.id;
+          input = {
+            consent,
+            consentAt,
+            fileId: saved.id,
+            sourceFileOwned: true,
+            fileName,
+            mime,
+            kind: fields.kind ?? undefined,
+          };
+        }
+      } finally {
+        upload.cleanup();
       }
     } else {
       const body = await readJson<any>(ctx.req, 32 * 1024 * 1024);
@@ -119,16 +145,29 @@ export function registerMeetingRoutes(router: Router, deps: MeetingRouteDeps = {
         fileId: body.fileId,
       };
     }
-    const result = await uploadMeetingNotes(ctx.db, ctx.config, auth.userId, ctx.params.id, input, {
-      now: new Date(),
-      metrics: ctx.metrics,
-      transcribeAdapter: deps.transcribeAdapter,
-      model: deps.extractModel,
-      modelText: deps.modelText,
-      fetchImpl: deps.fetchImpl,
-      embeddingEngine: deps.embeddingEngine,
-      process: true,
-    });
+    let result: Awaited<ReturnType<typeof uploadMeetingNotes>>;
+    try {
+      result = await uploadMeetingNotes(ctx.db, ctx.config, auth.userId, ctx.params.id, input, {
+        now: new Date(),
+        metrics: ctx.metrics,
+        transcribeAdapter: deps.transcribeAdapter,
+        hostClient: deps.hostClient,
+        model: deps.extractModel,
+        modelText: deps.modelText,
+        fetchImpl: deps.fetchImpl,
+        embeddingEngine: deps.embeddingEngine,
+        process: true,
+      });
+    } catch (err) {
+      if (savedFileId) {
+        try {
+          deleteFile(ctx.db, auth.userId, savedFileId, ctx.config.dataDir, { now: new Date(), metrics: ctx.metrics });
+        } catch {
+          // original error wins; cleanup is best effort
+        }
+      }
+      throw err;
+    }
     return jsonResponse(
       {
         ...result,

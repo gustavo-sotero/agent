@@ -672,4 +672,7 @@
     <string name="places_action_help_remind">നിങ്ങൾ എത്തുമ്പോഴോ പോകുമ്പോഴോ മാത്രമേ അറിയിപ്പ് അയയ്‌ക്കൂ. ഇത് ഒരു ടാസ്‌ക് അല്ലെങ്കിൽ ഉണർവ് സൃഷ്ടിക്കുന്നില്ല.</string>
     <string name="places_action_help_task">ദിവസത്തിൽ ഒരിക്കലെങ്കിലും ചെയ്യേണ്ട ഒരു ടാസ്ക് സൃഷ്ടിക്കുന്നു.</string>
     <string name="places_action_help_wake">ആ നിമിഷത്തിൽ ഒരു ഉണർവ് ഷെഡ്യൂൾ ചെയ്യുന്നു.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

@@ -52,6 +52,8 @@ class BrowserFillTest {
     @Test fun refusesPasswordOtpAndPaymentFieldsButAllowsOrdinaryOnes() {
         assertNotNull(BrowserFill.forbiddenReason("password", null, null, null, null, null))
         assertNotNull(BrowserFill.forbiddenReason("text", "one-time-code", null, null, null, null))
+        assertNotNull("otp autocomplete token", BrowserFill.forbiddenReason("text", "otp", null, null, null, null))
+        assertNotNull("sms-otp autocomplete token", BrowserFill.forbiddenReason("text", "sms-otp", null, null, null, null))
         assertNotNull(BrowserFill.forbiddenReason("text", "cc-number", null, null, null, null))
         assertNotNull(BrowserFill.forbiddenReason("text", "section-blue cc-csc", null, null, null, null))
         assertNotNull(BrowserFill.forbiddenReason("text", null, "user_password", null, null, null))
@@ -66,6 +68,16 @@ class BrowserFillTest {
         assertNull(BrowserFill.forbiddenReason("text", "street-address", "address1", null, "Street address", "Address"))
         // "shipping" must not match "pin" inside the word.
         assertNull(BrowserFill.forbiddenReason("text", null, "shippingCity", null, null, null))
+    }
+
+    @Test fun typeAndFillShareCamelCaseOtpAndPaymentPredicate() {
+        val js = com.past9.phoneaos.browser.BrowserEngine.FORBIDDEN_JS
+        assertTrue("camelCase split", js.contains("([a-z0-9])([A-Z])"))
+        assertTrue("otp token", js.contains("'otp'"))
+        assertTrue("sms-otp token", js.contains("'sms-otp'"))
+        // The shared predicate rejects userPassword/otpCode via the camelCase split and both OTP tokens.
+        assertNotNull(BrowserFill.forbiddenReason("text", "sms-otp", null, null, null, null))
+        assertNotNull(BrowserFill.forbiddenReason("text", "otp", null, null, null, null))
     }
 
     @Test fun toolSchemaIsBoundedAndNeverOffersSubmitByDefault() {

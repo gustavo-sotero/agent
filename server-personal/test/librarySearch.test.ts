@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
-import { api, makeTestApp, registerUser } from "./helpers/app";
+import { api, allowPolicy, makeTestApp, registerUser } from "./helpers/app";
 import { sha256Hex } from "../src/shared/ids";
 
 test("library hybrid search ranking, excerpts/source/citations, topK<=20, cross-user isolation", async () => {
   const t = makeTestApp();
   try {
     const owner = await registerUser(t.app, "search-owner@example.test");
+    await allowPolicy(t.app, owner.token);
     const other = await registerUser(t.app, "search-other@example.test");
     const docA = await api(t.app, "POST", "/v1/library/items", owner.token, {
       title: "Alpha Guide",
@@ -51,6 +52,7 @@ test("library share token TTL/revoke/content and token redaction in logs", async
   const t = makeTestApp();
   try {
     const owner = await registerUser(t.app, "share-lib@example.test");
+    await allowPolicy(t.app, owner.token);
     const other = await registerUser(t.app, "share-lib-other@example.test");
     const item = await api(t.app, "POST", "/v1/library/items", owner.token, {
       title: "Shareable",

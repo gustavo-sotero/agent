@@ -158,8 +158,9 @@ object WebAppRun {
             android.util.Log.w("AgentWebApp", "${app.name}.${t.name} failed", e)
             "Error: couldn't run ${t.name} (${e.message ?: e::class.java.simpleName}). If it says too many browsers, finish a helper or close one and try again."
         }
-        ctx.updateActivity(id, "${app.name}: ${t.name.replace('_', ' ')}${if (out.startsWith("Error:")) " (failed)" else ""}", JSONObject().put("tool", "browser"))
-        return out
+        val withHint = if (out.startsWith("Error:")) out + "\n\n" + com.past9.phoneaos.browser.SiteSkillRevision.forFailure(app, t) else out
+        ctx.updateActivity(id, "${app.name}: ${t.name.replace('_', ' ')}${if (withHint.startsWith("Error:")) " (failed)" else ""}", JSONObject().put("tool", "browser"))
+        return withHint
     }
 }
 

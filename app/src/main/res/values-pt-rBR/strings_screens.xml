@@ -687,4 +687,7 @@
     <string name="places_action_help_remind">Envia apenas uma notifica??o quando voc? chega ou sai. N?o cria uma tarefa nem um despertar.</string>
     <string name="places_action_help_task">Cria uma tarefa com vencimento imediato, no máximo uma vez por dia.</string>
     <string name="places_action_help_wake">Agenda um despertar naquele momento.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

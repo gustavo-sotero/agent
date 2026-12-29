@@ -55,6 +55,29 @@ class CommandPollerTest {
         server.takeRequest()
     }
 
+    @Test fun ackFailureDoesNotReexecuteAndRetriesWithSeenState(): Unit = runBlocking {
+        var ran = 0
+        val poller = CommandPoller(settings, clock = { now }, execute = { ran++; "done ${it.commandId}" })
+        server.enqueue(pull(row(1, "c1"), cursor = 1))
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":{"code":"internal","message":"boom"}}"""))
+        val first = poller.pollOnce()
+        assertEquals(1, first.executed); assertEquals(1, ran)
+        // Cursor did not advance and the command repeats; seen prevents re-execution, pending ack is retried.
+        server.enqueue(pull(row(1, "c1"), cursor = 1))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        val second = poller.pollOnce()
+        assertEquals(0, second.executed); assertEquals(1, ran)
+        assertEquals("1", settings.extra("command_cursor"))
+        val acks = mutableListOf<JSONObject>()
+        repeat(4) {
+            val req = server.takeRequest() ?: return@repeat
+            if (req.path.orEmpty().contains("/ack")) acks += JSONObject(req.body.readUtf8())
+        }
+        assertTrue(acks.isNotEmpty())
+        assertEquals("done c1", acks.last().getString("result"))
+        assertTrue(acks.all { it.getString("state") == "done" })
+    }
+
     @Test fun noServerIsNoOpAndFailedCommandAcksFailed(): Unit = runBlocking {
         settings.resetAll()
         var calls = 0

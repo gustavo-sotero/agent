@@ -6,7 +6,7 @@ import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { sha256Hex } from "../shared/ids";
 import { resolveConfined } from "../security/paths";
-import { assertSafeHttpUrl, SsrfError, type SsrfOptions } from "../security/ssrf";
+import { assertSafeHttpUrl, assertSafeHttpUrlSync, SsrfError, ssrfFetch, type SsrfOptions } from "../security/ssrf";
 import { normalizeSnapshotText } from "./diff";
 import { evaluateSemanticRelevance } from "./semantic";
 import { insertEvidence, type WatchCitation } from "./evidence";
@@ -18,6 +18,7 @@ export interface CollectOptions {
   fetchImpl?: typeof fetch;
   lookup?: SsrfOptions["lookup"];
   allowLoopback?: boolean;
+  allowPorts?: number[];
   timeoutMs?: number;
   maxBytes?: number;
   costPerSource?: number;
@@ -101,22 +102,24 @@ export function parseRobotsDisallow(text: string): string[] {
 
 async function fetchSafeText(
   url: string,
-  opts: { fetchImpl?: typeof fetch; lookup?: SsrfOptions["lookup"]; allowLoopback?: boolean; timeoutMs?: number; maxBytes?: number },
+  opts: { fetchImpl?: typeof fetch; lookup?: SsrfOptions["lookup"]; allowLoopback?: boolean; allowPorts?: number[]; timeoutMs?: number; maxBytes?: number },
 ): Promise<{ text: string; status: number; contentType: string | null; finalUrl: string }> {
-  const fetchFn = opts.fetchImpl ?? fetch;
+  const fetchFn = opts.fetchImpl;
+  const ssrfOpts = { lookup: opts.lookup, allowLoopback: opts.allowLoopback, allowPorts: opts.allowPorts };
   const maxBytes = opts.maxBytes ?? 2 * 1024 * 1024;
-  let current = await assertSafeHttpUrl(url, { lookup: opts.lookup, allowLoopback: opts.allowLoopback });
+  let current = fetchFn ? await assertSafeHttpUrl(url, ssrfOpts) : assertSafeHttpUrlSync(url, ssrfOpts);
   for (let hop = 0; hop <= 5; hop++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Math.max(1, opts.timeoutMs ?? 15_000));
     let res: Response;
     try {
-      res = await fetchFn(current.toString(), {
+      const init: RequestInit = {
         method: "GET",
         redirect: "manual",
         headers: { "user-agent": "agent-personal-sentinel/1.0 (read-only)" },
         signal: controller.signal,
-      });
+      };
+      res = fetchFn ? await fetchFn(current.toString(), init) : await ssrfFetch(current, init, ssrfOpts);
     } finally {
       clearTimeout(timer);
     }
@@ -127,7 +130,7 @@ async function fetchSafeText(
         // ignore
       }
       const next = new URL(res.headers.get("location")!, current);
-      current = await assertSafeHttpUrl(next, { lookup: opts.lookup, allowLoopback: opts.allowLoopback });
+      current = fetchFn ? await assertSafeHttpUrl(next, ssrfOpts) : assertSafeHttpUrlSync(next, ssrfOpts);
       continue;
     }
     const declared = Number(res.headers.get("content-length") ?? "");
@@ -141,7 +144,7 @@ async function fetchSafeText(
 
 async function robotsAllows(
   url: string,
-  opts: { fetchImpl?: typeof fetch; lookup?: SsrfOptions["lookup"]; allowLoopback?: boolean; timeoutMs?: number },
+  opts: { fetchImpl?: typeof fetch; lookup?: SsrfOptions["lookup"]; allowLoopback?: boolean; allowPorts?: number[]; timeoutMs?: number },
 ): Promise<{ allowed: boolean; disallow: string[] }> {
   const target = new URL(url);
   const robotsUrl = `${target.origin}/robots.txt`;
@@ -234,11 +237,15 @@ export async function collectTopic(
       continue;
     }
     try {
-      const safe = await assertSafeHttpUrl(source.url, { lookup: opts.lookup, allowLoopback: opts.allowLoopback });
+      const ssrfOpts = { lookup: opts.lookup, allowLoopback: opts.allowLoopback, allowPorts: opts.allowPorts };
+      const safe = opts.fetchImpl
+        ? await assertSafeHttpUrl(source.url, ssrfOpts)
+        : assertSafeHttpUrlSync(source.url, ssrfOpts);
       const robots = await robotsAllows(safe.toString(), {
         fetchImpl: opts.fetchImpl,
         lookup: opts.lookup,
         allowLoopback: opts.allowLoopback,
+        allowPorts: opts.allowPorts,
         timeoutMs: opts.timeoutMs,
       });
       if (!robots.allowed) {
@@ -249,6 +256,7 @@ export async function collectTopic(
         fetchImpl: opts.fetchImpl,
         lookup: opts.lookup,
         allowLoopback: opts.allowLoopback,
+        allowPorts: opts.allowPorts,
         timeoutMs: opts.timeoutMs,
         maxBytes: opts.maxBytes,
       });

@@ -25,4 +25,6 @@ directory is passed as the `contractsDir` Gradle test system property (falling b
 
 ## Validacao dos fixtures (Sessao 2)
 - `ContractFixturesTest` (Kotlin) valida versao positiva dos 28 fixtures e shapes-chave: browser fill fields/submit, browser script passos/stopOnError, policy rules/version, approval decision object/action_hash, webhook headers/deliveryId/body, vault fill grant bindings/TTL<=120, mcp tools/call, browser session status, web search results, watcher fire/message/state, handoff payload.
-- Bun cobre os mesmos fixtures em `test/fixtures.test.ts` e `test/contracts.test.ts`; alteracoes de contrato devem atualizar fixture + ambos os lados.
+- Bun cobre os mesmos fixtures em `test/fixtures.test.ts` (tabela de validacao shape/semantica para todos os 28 fixtures) e `test/contracts.test.ts`; alteracoes de contrato devem atualizar fixture + ambos os lados.
+- Approval fixtures keep additive `action_json`, `action_hash`, `created_at`, `decided_at`, `decided_by` and `grant_consumed_at` fields; `oauth_callback` carries no `pkceVerifier` (PKCE verifier stays server-side state).
+- Browser dialog contract: remote session jobs accept `{type:"dialog", action:"accept"|"dismiss", promptText?}` (same `BrowserDialog.check` semantics as the phone: bounded promptText <=4000, result shape in `browser_dialog_result.json`). Sentinel `budget` is integer cents (server rejects fractions with 422); app tools should send an integer.

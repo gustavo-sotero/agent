@@ -112,7 +112,7 @@ object Wakes {
                         // No way to see a transcript arrive (no notification access to any notes app): let the agent look once,
                         // on the second try (about 25 min after the end), rather than never.
                         !canSeeTranscripts(context) && w.tries >= 1 ->
-                            Probe.Found("(The phone can't see notes apps' notifications, so look for the transcript yourself: Fathom, Gmail, Teams. If there is none yet, reply QUIET.)")
+                            Probe.Found("(The phone can't see notes apps' notifications, so look for the transcript yourself: Fathom, Gmail, Teams. If there is none yet, reply [SILENT].)")
                         else -> Probe.Nothing
                     }
                 }

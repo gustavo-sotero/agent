@@ -97,6 +97,21 @@ class PauseEnforcementTest {
         assertTrue(db.agentEvents().recent(20).any { it.kind == "policy" && it.line.contains("kill_switch") })
     }
 
+    @Test fun emptyPolicyAsksByDefaultAndTargetOnlyToolRuleMatches() = runBlocking {
+        val enforcer = PolicyEnforcer(settings)
+        val background = Ctx()
+        val empty = enforcer.check("web_fetch", JSONObject().put("url", "https://example.com"), background, "agent", "main", interactive = false)
+        assertNotNull("an external action with no policy rules must not be implicitly allowed", empty)
+        assertEquals("approval_required", errorCode(empty!!))
+        assertTrue(ApprovalStore(settings).list("pending").any { it.tool == "web_fetch" })
+
+        policies.save("""{"version":1,"rules":[{"id":"allow-fetch","scope":"tool","target":"example","decision":"allow"}]}""")
+        val enforcer2 = PolicyEnforcer(settings)
+        assertTrue(enforcer2.check("web_fetch", JSONObject(), Ctx(), "tool", "example") == null)
+        val other = enforcer2.check("web_fetch", JSONObject(), Ctx(), "tool", "other", interactive = false)
+        assertEquals("approval_required", errorCode(other!!))
+    }
+
     @Test fun denyRuleRefusesWithStructuredErrorAndAudit() = runBlocking {
         policies.save("""{"version":1,"rules":[{"id":"no-tasks","scope":"tool","tool":"task_add","decision":"deny"}]}""")
         val out = tool(runtime(), "task_add").run(JSONObject().put("title", "Blocked by policy"), Ctx())

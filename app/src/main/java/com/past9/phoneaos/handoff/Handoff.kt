@@ -39,6 +39,7 @@ class HandoffStore(private val settings: SettingsStore) {
         settings.setSecret("sync_token", null); settings.setExtra("sync_url", null); settings.setExtra("sync_email", null)
         settings.setExtra("handoff_cursor", null); settings.setExtra("handoff_seen", null)
         settings.setExtra("command_cursor", null); settings.setExtra("command_seen", null)
+        settings.setExtra("push_token_hash", null)
     }
 
     fun seen(jobId: String) = settings.extra("handoff_seen")?.split('\n')?.contains(jobId) == true
@@ -56,10 +57,13 @@ class HandoffClient(private val http: OkHttpClient = OkHttpClient.Builder().conn
     private val json = "application/json; charset=utf-8".toMediaType()
 
     /** Sign in (or create the account) and get this phone's token. */
-    fun signIn(url: String, email: String, password: String, create: Boolean): String {
+    fun signIn(url: String, email: String, password: String, create: Boolean, inviteToken: String? = null): String {
         val base = clean(url)
-        val body = JSONObject().put("email", email.trim()).put("password", password).toString().toRequestBody(json)
-        call(Request.Builder().url("$base/v1/auth/${if (create) "register" else "login"}").post(body).build()).let { return it.optString("token").ifBlank { throw HandoffException("The service did not give a sign-in token.") } }
+        val body = JSONObject().put("email", email.trim()).put("password", password)
+        if (create && !inviteToken.isNullOrBlank()) body.put("inviteToken", inviteToken.trim())
+        val payload = body.toString().toRequestBody(json)
+        call(Request.Builder().url("$base/v1/auth/${if (create) "register" else "login"}").post(payload).build())
+            .let { return it.optString("token").ifBlank { throw HandoffException("The service did not give a sign-in token.") } }
     }
 
     data class Pull(val handoffs: List<Handoff>, val cursor: Long)

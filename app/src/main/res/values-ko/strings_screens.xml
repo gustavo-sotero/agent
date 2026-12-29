@@ -653,4 +653,7 @@
     <string name="places_action_help_remind">도착하거나 떠날 때만 알림을 보냅니다. 작업이나 깨우기를 생성하지 않습니다.</string>
     <string name="places_action_help_task">최대 하루에 한 번, 바로 마감인 작업을 생성합니다.</string>
     <string name="places_action_help_wake">그 순간에 일어나도록 예약합니다.</string>
+    <string name="memory_user_controlled">User-controlled</string>
+    <string name="memory_user_controlled_sub">Only you can edit or delete this page; the agent may read it but cannot change it.</string>
+    <string name="screen_teach_active">Teaching in progress ? recording this screen</string>
 </resources>

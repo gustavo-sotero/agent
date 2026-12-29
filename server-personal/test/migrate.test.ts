@@ -114,10 +114,68 @@ test("migration lock rejects concurrent run", () => {
   db.close();
 });
 
+test("migration lock with a dead pid or stale age is reclaimed", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mig-stale-"));
+  const dbPath = join(dir, "data.db");
+  writeFileSync(dbPath + ".migrate.lock", JSON.stringify({ pid: 999999, at: Date.now() }));
+  const db = openDb(dbPath);
+  expect(() => runMigrations(db, { dir: migrationsDir, dbPath })).not.toThrow();
+  db.close();
+  expect(existsSync(dbPath + ".migrate.lock")).toBe(false);
+});
+
 test("001 schema has no plaintext secret columns", () => {
   const sqlFiles = readdirSync(migrationsDir).filter((f) => f.endsWith(".sql"));
   for (const f of sqlFiles) {
     const sql = readFileSync(join(migrationsDir, f), "utf8").toLowerCase();
     expect(sql).not.toMatch(/\b(password|secret|token|api_key)\b(?!_hash)/);
+  }
+});
+
+test("per-migration upgrade preserves rows, constraints and reaches latest", () => {
+  const all = readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort();
+  const latest = all.length;
+  expect(latest).toBeGreaterThanOrEqual(13);
+  const stageTables: Record<number, string[]> = {
+    2: ["routines", "kv_state"],
+    3: ["policies", "approvals", "user_flags"],
+    4: ["monitors"],
+    5: ["commands", "command_acks", "mail_inbound_messages", "pages", "share_links", "vault_items"],
+    6: ["mail_identities", "mail_owners", "mail_aliases", "mail_threads", "mail_messages", "mail_drafts", "library_items", "library_chunks", "library_derivatives", "library_shares", "receipts", "subscriptions", "obligations"],
+    7: ["browser_sessions", "browser_profiles", "browser_input_grants", "oauth_states", "connections", "mcp_clients", "mcp_tokens", "mcp_requests", "app_data_snapshots"],
+    8: ["watch_topics", "watch_evidence", "meetings", "meeting_media", "meeting_transcripts", "meeting_chunks", "meeting_suggestions"],
+    9: ["rooms", "room_agents", "room_tasks", "room_messages", "room_shared_files", "room_agent_memory"],
+    10: ["vault_fill_grants", "vault_origin_consents", "vault_issuer_consumed"],
+  };
+  for (let v = 2; v <= latest; v++) {
+    const dir = mkdtempSync(join(tmpdir(), `mig-upgrade-${v}-`));
+    const partial = join(dir, "partial");
+    const dbPath = join(dir, "data.db");
+    const fs = require("node:fs");
+    fs.mkdirSync(partial, { recursive: true });
+    for (const file of all.slice(0, v - 1)) {
+      fs.copyFileSync(join(migrationsDir, file), join(partial, file));
+    }
+    const db = openDb(dbPath);
+    const first = runMigrations(db, { dir: partial, dbPath });
+    expect(first.currentVersion).toBe(v - 1);
+    db.query("INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)").run(
+      "u1", "keep@example.test", "hash", "2026-12-16T00:00:00Z",
+    );
+    const second = runMigrations(db, { dir: migrationsDir, dbPath });
+    expect(second.currentVersion).toBe(latest);
+    expect(second.applied).toEqual(Array.from({ length: latest - (v - 1) }, (_, i) => v + i));
+    const user = db.query("SELECT email FROM users WHERE id = 'u1'").get() as any;
+    expect(user?.email).toBe("keep@example.test");
+    const tables = (db.query("SELECT name FROM sqlite_master WHERE type='table'").all() as any[]).map((r) => r.name);
+    for (const [stage, names] of Object.entries(stageTables)) {
+      if (Number(stage) <= v) for (const table of names) expect(tables).toContain(table);
+    }
+    if (v >= 13) {
+      const cols = (db.query("PRAGMA table_info(approvals)").all() as any[]).map((r) => r.name);
+      expect(cols).toContain("decided_by");
+    }
+    expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+    db.close();
   }
 });

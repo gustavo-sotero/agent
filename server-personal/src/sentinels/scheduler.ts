@@ -19,6 +19,7 @@ export interface WatchRuntimeOptions {
   fetchImpl?: typeof fetch;
   lookup?: CollectOptions["lookup"];
   allowLoopback?: boolean;
+  allowPorts?: number[];
   costPerSource?: number;
   embed?: CollectOptions["embed"];
   gateDeps?: any;
@@ -76,6 +77,7 @@ export class WatchScheduler {
         fetchImpl: this.opts.fetchImpl,
         lookup: this.opts.lookup,
         allowLoopback: this.opts.allowLoopback,
+        allowPorts: this.opts.allowPorts,
         embed: this.opts.embed,
         costPerSource: this.opts.costPerSource,
       });

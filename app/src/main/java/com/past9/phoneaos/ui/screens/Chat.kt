@@ -605,7 +605,17 @@ fun ChatScreen(
                         "report" -> { val path = JSONObject(r.item.meta).optString("path")
                             Column { quotes[r.item.id]?.let { ReplyQuote(it) { jumpTo(it.id) }; Spacer(Modifier.height(8.dp)) }; ReportCard(r.item) { actions.onReport(path) } } }
                         "question" -> when {
-                            Approval.isApproval(r.item) -> ApprovalCard(r.item, actions.onAnswer, agentName)
+                            Approval.isApproval(r.item) -> {
+                                // Assisted checkout approval card: merchant, exact total and items come from the page
+                                // quote stored outside model text; approve/deny/confirm go through the runtime gate.
+                                val checkout = CheckoutApprovalState.from(JSONObject(r.item.meta).optJSONObject("checkout"))
+                                if (checkout != null) CheckoutApprovalCard(
+                                    state = checkout,
+                                    onApprove = { actions.onAnswer(r.item.id, "Approve") },
+                                    onDeny = { actions.onAnswer(r.item.id, "Deny") },
+                                    onConfirmManualPurchase = { actions.onAnswer(r.item.id, "Confirm manual purchase") },
+                                ) else ApprovalCard(r.item, actions.onAnswer, agentName)
+                            }
                             r.item.text.startsWith(com.past9.phoneaos.tools.ConnectRequest.PREFIX) -> ConnectCard(r.item, actions.onAnswer)
                             else -> QuestionCard(r.item, actions.onAnswer, actions.onBrowser, actions.onQuestionSubmit?.let { submit -> { a -> submit(r.item.id, a) } })
                         }

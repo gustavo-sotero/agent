@@ -13,7 +13,7 @@ import { MonitorScheduler, type MonitorRuntimeOptions } from "../monitors/schedu
 
 export function registerMonitorRoutes(
   router: Router,
-  runtime?: Partial<Pick<MonitorRuntimeOptions, "engineFactory" | "lookup" | "allowLoopback" | "gateDeps">>,
+  runtime?: Partial<Pick<MonitorRuntimeOptions, "engineFactory" | "lookup" | "allowLoopback" | "gateDeps" | "hostClient">>,
 ): void {
   router.get("/v1/monitors", (ctx) => {
     const auth = authenticate(ctx);
@@ -49,6 +49,12 @@ export function registerMonitorRoutes(
     const auth = authenticate(ctx);
     const found = deleteMonitor(ctx.db, auth.userId, ctx.params.id, new Date());
     if (!found) throw new HttpError(404, "monitor_not_found", "Monitor not found");
+    try {
+      const { cleanupMonitorWorkspace } = require("../observability/retention");
+      cleanupMonitorWorkspace(ctx.config.dataDir, ctx.params.id);
+    } catch {
+      // workspace cleanup is best-effort; orphan scan/retention still owns leftovers
+    }
     return jsonResponse({ ok: true, id: ctx.params.id });
   });
 
@@ -68,6 +74,7 @@ export function registerMonitorRoutes(
       lookup: runtime?.lookup,
       allowLoopback: runtime?.allowLoopback,
       gateDeps: runtime?.gateDeps,
+      hostClient: runtime?.hostClient,
       grantId: typeof body?.grantId === "string" ? body.grantId : typeof body?.approvalId === "string" ? body.approvalId : undefined,
     });
     const result = await scheduler.runMonitor(row, new Date());

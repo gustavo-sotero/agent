@@ -34,6 +34,24 @@ class ContractFixturesTest {
         assertTrue(fill.getJSONArray("fields").length() in 1..16)
         assertTrue(fill.has("submit") && !fill.getBoolean("submit"))
 
+        // browser_read returns the flat BrowserSnapshot.render shape with full:Boolean, never a nested snapshot/mode wrapper.
+        val read = ContractFixtures.load("tool_browser_read_result")
+        assertTrue(read.has("full") && read.get("full") is Boolean)
+        assertTrue("no mode wrapper", !read.has("mode"))
+        assertTrue("no nested snapshot", !read.has("snapshot"))
+        listOf("url", "title", "refs", "text", "diff").forEach { assertTrue("browser read lacks $it", read.has(it)) }
+        val dialog = ContractFixtures.load("browser_dialog_result")
+        val pending = dialog.getJSONObject("pending")
+        val pendingDialog = com.past9.phoneaos.browser.PendingJsDialog(
+            pending.getString("kind"), pending.getString("message"), pending.optString("defaultValue"))
+        val checked = com.past9.phoneaos.browser.BrowserDialog.check(dialog.getString("action"), null, pendingDialog)
+        val result = dialog.getJSONObject("result")
+        listOf("ok", "answered", "kind", "action", "promptText", "result").forEach { assertTrue("dialog result lacks $it", result.has(it)) }
+        assertTrue(checked.getBoolean("ok"))
+        assertTrue(result.getBoolean("ok") && result.getBoolean("answered"))
+        assertTrue("dialog result mirrors BrowserDialog.check", result.getString("kind") == checked.getString("kind") &&
+            result.getString("action") == checked.getString("action") && result.getString("promptText") == checked.getString("promptText"))
+
         val script = ContractFixtures.load("browser_script")
         assertTrue(script.getJSONArray("steps").length() in 1..20)
         assertTrue(script.has("stopOnError"))
@@ -46,7 +64,11 @@ class ContractFixturesTest {
             listOf("id", "scope", "decision").forEach { assertTrue("policy rule lacks $it", r.has(it)) }
         }
         val approval = ContractFixtures.load("approval_decision")
-        assertTrue(approval.getJSONObject("approval").has("id"))
+        val approvalRecord = approval.getJSONObject("approval")
+        assertTrue(approvalRecord.has("id"))
+        listOf("action_json", "action_hash", "created_at", "decided_at", "decided_by", "grant_consumed_at").forEach {
+            assertTrue("approval record lacks $it", approvalRecord.has(it))
+        }
         val decision = approval.getJSONObject("decision")
         assertTrue(decision.getString("decision").isNotBlank())
         assertTrue(decision.has("action_hash"))
