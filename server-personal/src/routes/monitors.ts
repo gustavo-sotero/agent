@@ -49,6 +49,12 @@ export function registerMonitorRoutes(
     const auth = authenticate(ctx);
     const found = deleteMonitor(ctx.db, auth.userId, ctx.params.id, new Date());
     if (!found) throw new HttpError(404, "monitor_not_found", "Monitor not found");
+    try {
+      const { cleanupMonitorWorkspace } = require("../observability/retention");
+      cleanupMonitorWorkspace(ctx.config.dataDir, ctx.params.id);
+    } catch {
+      // workspace cleanup is best-effort; orphan scan/retention still owns leftovers
+    }
     return jsonResponse({ ok: true, id: ctx.params.id });
   });
 

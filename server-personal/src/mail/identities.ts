@@ -76,13 +76,20 @@ export function putMailIdentity(
   }
   const now = opts.now ?? new Date();
   const ts = now.toISOString();
-  let address: string | null = null;
-  if (input.address !== undefined && input.address !== null && input.address !== "") {
-    const normalized = normalizeAddress(input.address);
-    if (!normalized) throw new HttpError(422, "validation_error", "address must be a valid email address");
-    address = normalized;
+  const existing = getMailIdentity(db, userId, config);
+  let address: string | null = existing.address;
+  if (input.address !== undefined) {
+    if (input.address === null || input.address === "") {
+      address = null;
+    } else if (typeof input.address === "string") {
+      const normalized = normalizeAddress(input.address);
+      if (!normalized) throw new HttpError(422, "validation_error", "address must be a valid email address");
+      address = normalized;
+    } else {
+      throw new HttpError(422, "validation_error", "address must be a valid email address");
+    }
   }
-  const aliasesInput = input.aliases === undefined ? [] : input.aliases;
+  const aliasesInput = input.aliases === undefined ? existing.aliases : input.aliases;
   if (!Array.isArray(aliasesInput)) throw new HttpError(422, "validation_error", "aliases must be an array");
   if (aliasesInput.length > 100) throw new HttpError(422, "validation_error", "too many aliases");
   const aliases: { alias: string; context: string | null }[] = [];
@@ -108,24 +115,29 @@ export function putMailIdentity(
     if (!normalized) throw new HttpError(422, "validation_error", "verifiedOwners contains an invalid address");
     owners.push(normalized);
   }
-  let dailyLimit = config.mailEgressDailyLimit ?? 50;
+  let dailyLimit = existing.dailyLimit;
   if (input.dailyLimit !== undefined) {
     if (typeof input.dailyLimit !== "number" || !Number.isInteger(input.dailyLimit) || input.dailyLimit < 1 || input.dailyLimit > 10000) {
       throw new HttpError(422, "validation_error", "dailyLimit must be a positive integer");
     }
     dailyLimit = input.dailyLimit;
   }
-  let assistantDisclosure = true;
+  let assistantDisclosure = existing.assistantDisclosure;
   if (input.assistantDisclosure !== undefined) {
     if (typeof input.assistantDisclosure !== "boolean") throw new HttpError(422, "validation_error", "assistantDisclosure must be a boolean");
     assistantDisclosure = input.assistantDisclosure;
   }
-  let enabled = true;
+  let enabled = existing.enabled;
   if (input.enabled !== undefined) {
     if (typeof input.enabled !== "boolean") throw new HttpError(422, "validation_error", "enabled must be a boolean");
     enabled = input.enabled;
   }
-  const context = typeof input.context === "string" ? input.context.slice(0, 2000) : null;
+  const context =
+    input.context === undefined
+      ? existing.context
+      : typeof input.context === "string"
+        ? input.context.slice(0, 2000)
+        : null;
   db.query(
     `INSERT INTO mail_identities (user_id, address, aliases_json, context, verified_owners_json, daily_limit, assistant_disclosure, enabled, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -145,14 +157,22 @@ export function putMailIdentity(
     ts,
   );
   db.query("DELETE FROM mail_aliases WHERE user_id = ?").run(userId);
-  for (const entry of aliases) {
-    db.query("INSERT INTO mail_aliases (id, user_id, alias, context, created_at) VALUES (?, ?, ?, ?, ?)").run(
-      newId("al"),
-      userId,
-      entry.alias,
-      entry.context,
-      ts,
-    );
+  try {
+    for (const entry of aliases) {
+      db.query("INSERT INTO mail_aliases (id, user_id, alias, context, created_at) VALUES (?, ?, ?, ?, ?)").run(
+        newId("al"),
+        userId,
+        entry.alias,
+        entry.context,
+        ts,
+      );
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/unique|constraint/i.test(message)) {
+      throw new HttpError(422, "validation_error", "alias is already in use");
+    }
+    throw err;
   }
   setOwners(db, userId, owners, now);
   Audit.record(db, { userId, event: "mail.identity_updated", target: "identity", meta: { hasAddress: Boolean(address), aliases: aliases.length, owners: owners.length, enabled } }, now);

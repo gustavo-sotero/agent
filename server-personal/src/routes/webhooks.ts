@@ -78,8 +78,17 @@ export function registerWebhookRoutes(router: Router, getDispatcher?: () => Disp
 
   router.delete("/v1/webhooks/:id", (ctx) => {
     const auth = authenticate(ctx);
+    const deliveries = (
+      ctx.db.query("SELECT delivery_id FROM webhook_receipts WHERE webhook_id = ?").all(ctx.params.id) as { delivery_id: string }[]
+    ).map((r) => r.delivery_id);
     const found = deleteWebhook(ctx.db, auth.userId, ctx.params.id, { now: new Date() });
     if (!found) throw new HttpError(404, "webhook_not_found", "Webhook not found");
+    try {
+      const { cleanupWebhookPayloadFiles } = require("../observability/retention");
+      cleanupWebhookPayloadFiles(ctx.config.dataDir, auth.userId, deliveries);
+    } catch {
+      // payload cleanup is best-effort; orphan scan/retention still owns leftovers
+    }
     return jsonResponse({ ok: true, id: ctx.params.id });
   });
 

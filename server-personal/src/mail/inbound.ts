@@ -260,7 +260,7 @@ export function storeInboundMail(
   const previewCipher = encryptString(preview, cryptoSecretFor(config, "mail-inbound-preview"), "mail-inbound-preview");
   const res = db
     .query(
-      `INSERT INTO mail_inbound_messages (user_id, message_id, from_addr, to_addr, subject, body_preview, body_preview_ciphertext, body_file,
+      `INSERT OR IGNORE INTO mail_inbound_messages (user_id, message_id, from_addr, to_addr, subject, body_preview, body_preview_ciphertext, body_file,
          body_chars, raw_json, raw_ciphertext, untrusted, created_at)
        VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, '{}', ?, 1, ?)`,
     )
@@ -276,6 +276,23 @@ export function storeInboundMail(
       rawCipher,
       now.toISOString(),
     );
+  if (res.changes === 0) {
+    // A concurrent/retried delivery inserted the same (user_id, message_id) first;
+    // return the stored row as a 202 duplicate instead of surfacing SQLITE_CONSTRAINT.
+    const raced = db
+      .query("SELECT * FROM mail_inbound_messages WHERE user_id = ? AND message_id = ?")
+      .get(userId, normalized.messageId) as any | null;
+    if (raced) {
+      return {
+        duplicate: true,
+        id: raced.id,
+        normalized,
+        preview: decryptInboundPreview(raced, config),
+        truncated: Boolean(raced.body_file),
+        bodyFile: raced.body_file,
+      };
+    }
+  }
   Audit.record(
     db,
     {
