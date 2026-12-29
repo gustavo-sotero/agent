@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../src/shared/config";
+import { loadConfig, loadHostRuntimeConfig } from "../src/shared/config";
 
 const secretFile = join(mkdtempSync(join(tmpdir(), "cfg-secret-")), "key");
 writeFileSync(secretFile, "sk-canary-secret-value-1234567890\n");
@@ -79,6 +79,57 @@ test("config checks secret file mode 0600 and loads content as canary", () => {
 test("config refuses configured secret file that does not exist, but ignores unconfigured one", () => {
   expect(() => loadConfig(baseEnv({ SERVER_MODEL_KEY_FILE: secretFile + ".missing" }))).toThrow();
   expect(() => loadConfig(baseEnv())).not.toThrow();
+});
+
+test("loadHostRuntimeConfig parses tool bins and transcribe settings with defaults/validation", () => {
+  const defaults = loadHostRuntimeConfig({});
+  expect(defaults).toEqual({
+    transcribeEngine: "local",
+    transcribeBaseUrl: undefined,
+    transcribeModel: undefined,
+    transcribeKey: undefined,
+    ocrLang: "eng",
+    ocrBin: "tesseract",
+    pdftotextBin: "pdftotext",
+    pdftoppmBin: "pdftoppm",
+    ffmpegBin: "ffmpeg",
+    whisperBin: "whisper",
+  });
+
+  const custom = loadHostRuntimeConfig({
+    TRANSCRIBE_ENGINE: " API ",
+    TRANSCRIBE_BASE_URL: "https://transcribe.example.test/v1/",
+    TRANSCRIBE_MODEL: "whisper-large",
+    TRANSCRIBE_KEY: "transcribe-key-0123456789",
+    OCR_LANG: "por",
+    OCR_BIN: "/opt/ocr/tesseract",
+    PDFTOTEXT_BIN: "/opt/poppler/pdftotext",
+    PDFTOPPM_BIN: "/opt/poppler/pdftoppm",
+    FFMPEG_BIN: "/opt/media/ffmpeg",
+    WHISPER_BIN: "/opt/media/whisper",
+  });
+  expect(custom.transcribeEngine).toBe("api");
+  expect(custom.transcribeBaseUrl).toBe("https://transcribe.example.test/v1");
+  expect(custom.transcribeModel).toBe("whisper-large");
+  expect(custom.transcribeKey).toBe("transcribe-key-0123456789");
+  expect(custom.ocrLang).toBe("por");
+  expect(custom.ocrBin).toBe("/opt/ocr/tesseract");
+  expect(custom.pdftotextBin).toBe("/opt/poppler/pdftotext");
+  expect(custom.pdftoppmBin).toBe("/opt/poppler/pdftoppm");
+  expect(custom.ffmpegBin).toBe("/opt/media/ffmpeg");
+  expect(custom.whisperBin).toBe("/opt/media/whisper");
+
+  // WHISPER_MODEL is honored as a fallback model and the key file is read via the 0600 reader.
+  const fromFile = loadHostRuntimeConfig(
+    { TRANSCRIBE_ENGINE: "api", TRANSCRIBE_KEY_FILE: "/secret/key", WHISPER_MODEL: "base-model" },
+    secureDeps as any,
+  );
+  expect(fromFile.transcribeKey).toBe("model-secret-value-for-tests");
+  expect(fromFile.transcribeModel).toBe("base-model");
+
+  expect(() => loadHostRuntimeConfig({ TRANSCRIBE_ENGINE: "bogus" })).toThrow(/TRANSCRIBE_ENGINE/);
+  expect(() => loadHostRuntimeConfig({ TRANSCRIBE_KEY: "short" })).toThrow(/TRANSCRIBE_KEY/);
+  expect(() => loadHostRuntimeConfig({ TRANSCRIBE_BASE_URL: "http://provider.example.test" })).toThrow(/https/);
 });
 
 test("config parses allow registration, port and secret values", () => {

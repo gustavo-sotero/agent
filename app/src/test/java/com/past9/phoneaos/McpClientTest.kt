@@ -13,6 +13,8 @@ import com.past9.phoneaos.mcp.McpClientException
 import com.past9.phoneaos.mcp.McpConfig
 import com.past9.phoneaos.mcp.McpConfigValidator
 import com.past9.phoneaos.mcp.McpServerStore
+import com.past9.phoneaos.mcp.McpStdioRuntime
+import com.past9.phoneaos.mcp.McpStdioTransport
 import com.past9.phoneaos.policy.PolicyStore
 import com.past9.phoneaos.tools.McpClientCallTool
 import com.past9.phoneaos.tools.McpServerAddTool
@@ -112,10 +114,50 @@ class McpClientTest {
         assertNotNull("bad env passthrough", McpConfigValidator.validate(base.copy(envPassthrough = listOf("OPENAI_API_KEY"))))
         assertNotNull("bad env name", McpConfigValidator.validate(base.copy(envPassthrough = listOf("1BAD"))))
         assertNull("env passthrough safe names", McpConfigValidator.validate(base.copy(envPassthrough = listOf("HOME", "PATH"))))
-        assertNotNull("stdio rejected honestly", McpConfigValidator.validate(base.copy(transport = "stdio", url = null, command = "npx")))
+        assertNull("stdio accepts a node command", McpConfigValidator.validate(base.copy(transport = "stdio", url = null, command = "node", args = listOf("server.mjs"))))
+        assertNotNull("stdio needs a command", McpConfigValidator.validate(base.copy(transport = "stdio", url = null, command = "")))
         val stdio = runBlocking { McpServerAddTool(store).run(JSONObject().put("name", "local").put("transport", "stdio").put("command", "npx").put("args", JSONArray().put("-y")), Ctx()) }
-        assertTrue(stdio, stdio.contains("stdio", ignoreCase = true) && (stdio.contains("not", ignoreCase = true) || stdio.contains("unavailable", ignoreCase = true)))
+        assertTrue(stdio, stdio.contains("stdio", ignoreCase = true))
         assertTrue(store.list().isEmpty())
+    }
+
+    private class FakeStdio(private val toolName: String) : McpStdioTransport {
+        val methods = CopyOnWriteArrayList<String>()
+        val notifications = CopyOnWriteArrayList<String>()
+        var closed = false
+        override fun request(payload: JSONObject, id: Int, timeoutMs: Long): JSONObject {
+            val method = payload.optString("method")
+            methods += method
+            val result = when (method) {
+                "initialize" -> JSONObject().put("protocolVersion", "2024-11-05").put("serverInfo", JSONObject().put("name", "fake-stdio"))
+                "tools/list" -> JSONObject().put("tools", JSONArray().put(JSONObject().put("name", toolName).put("description", "Fake").put("inputSchema", JSONObject().put("type", "object"))))
+                "tools/call" -> JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "ok from stdio")))
+                else -> JSONObject()
+            }
+            return JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result)
+        }
+        override fun notify(payload: JSONObject) { notifications += payload.optString("method") }
+        override fun close() { closed = true }
+    }
+
+    @Test fun stdioProbesCallsAndClosesThroughFakeTransport() = runBlocking {
+        val missing = runCatching {
+            McpClient(McpConfig(id = "s", name = "s", transport = "stdio", command = "node"),
+                stdioRuntime = McpStdioRuntime(java.io.File("missing-node-bin"), java.io.File("missing-mcp-dir"))).probe()
+        }
+        assertTrue(missing.isFailure)
+        assertTrue(missing.exceptionOrNull()!!.message.orEmpty().contains("runtime", ignoreCase = true))
+        val fake = FakeStdio("fake_echo")
+        val config = McpConfig(id = "s", name = "s", transport = "stdio", command = "node", args = listOf("server.mjs"), env = mapOf("MY_TOKEN" to "secret-canary"))
+        val client = McpClient(config, stdioTransport = fake)
+        val probe = client.probe()
+        assertEquals(listOf("initialize", "tools/list"), fake.methods.toList())
+        assertEquals(listOf("notifications/initialized"), fake.notifications.toList())
+        assertEquals(listOf("fake_echo"), probe.tools.map { it.name })
+        val result = client.callTool("fake_echo", JSONObject().put("q", 1))
+        assertEquals("ok from stdio", result.getJSONArray("content").getJSONObject(0).getString("text"))
+        client.close()
+        assertTrue(fake.closed)
     }
 
     @Test fun probeInitializesAndPaginatesToolsListAndUsesFixture() = runBlocking {

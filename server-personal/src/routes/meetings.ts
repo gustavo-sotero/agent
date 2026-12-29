@@ -9,6 +9,7 @@ import {
   updateMeeting,
 } from "../meetings/meetings";
 import { prepareMeetingBrief } from "../meetings/brief";
+import { withTransaction } from "../db/Db";
 import {
   createFollowupDraft,
   deleteMeetingTranscript,
@@ -34,8 +35,32 @@ export function registerMeetingRoutes(router: Router, deps: MeetingRouteDeps = {
   router.post("/v1/meetings", async (ctx) => {
     const auth = authenticate(ctx);
     const body = await readJson<any>(ctx.req, 128 * 1024);
-    const meeting = createMeeting(ctx.db, ctx.config, auth.userId, body ?? {}, { now: new Date(), metrics: ctx.metrics });
-    return jsonResponse({ meeting }, 201);
+    const eventId =
+      typeof body?.eventId === "string"
+        ? body.eventId.trim().slice(0, 256)
+        : typeof body?.event_id === "string"
+          ? body.event_id.trim().slice(0, 256)
+          : "";
+    const result = withTransaction(ctx.db, () => {
+      if (eventId) {
+        const existingRow = ctx.db
+          .query("SELECT * FROM meetings WHERE user_id = ? AND event_id = ? ORDER BY created_at ASC LIMIT 1")
+          .get(auth.userId, eventId) as any;
+        if (existingRow) {
+          const meeting = updateMeeting(ctx.db, ctx.config, auth.userId, existingRow.id, body ?? {}, {
+            now: new Date(),
+            metrics: ctx.metrics,
+          });
+          return { meeting, existing: true };
+        }
+      }
+      const meeting = createMeeting(ctx.db, ctx.config, auth.userId, body ?? {}, {
+        now: new Date(),
+        metrics: ctx.metrics,
+      });
+      return { meeting, existing: false };
+    });
+    return jsonResponse(eventId ? result : { meeting: result.meeting }, result.existing ? 200 : 201);
   });
 
   router.get("/v1/meetings/:id", (ctx) => {
@@ -119,7 +144,7 @@ export function registerMeetingRoutes(router: Router, deps: MeetingRouteDeps = {
         fileId: body.fileId,
       };
     }
-    const result = await uploadMeetingNotes(ctx.db, ctx.config, auth.userId, ctx.params.id, input, {
+    const result: any = await uploadMeetingNotes(ctx.db, ctx.config, auth.userId, ctx.params.id, input, {
       now: new Date(),
       metrics: ctx.metrics,
       transcribeAdapter: deps.transcribeAdapter,
@@ -139,7 +164,7 @@ export function registerMeetingRoutes(router: Router, deps: MeetingRouteDeps = {
             }
           : {}),
       },
-      201,
+      result.duplicate ? 200 : 201,
     );
   });
 

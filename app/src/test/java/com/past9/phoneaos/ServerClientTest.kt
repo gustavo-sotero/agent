@@ -75,6 +75,32 @@ class ServerClientTest {
         assertEquals(1, pull.getLong("cursor"))
     }
 
+    @Test fun updatePushTokenUsesSelfRouteAndMapsErrors() {
+        server.enqueue(MockResponse().setBody("""{"ok":true,"updated":true,"hasToken":true}"""))
+        val base = server.url("/").toString()
+        val res = ServerClient().updatePushToken(base, "tok", "fcm-token-canary")
+        assertTrue(res.getBoolean("ok")); assertTrue(res.getBoolean("hasToken"))
+        val req = server.takeRequest()
+        assertEquals("/v1/devices/self/push-token", req.path)
+        assertEquals("PUT", req.method)
+        assertEquals("Bearer tok", req.getHeader("Authorization"))
+        val body = req.body.readUtf8()
+        assertTrue(body, body.contains("\"pushToken\":\"fcm-token-canary\""))
+        assertFalse(body.contains("platform"))
+
+        server.enqueue(MockResponse().setBody("""{"ok":true,"updated":true,"hasToken":false}"""))
+        val cleared = ServerClient().updatePushToken(base, "tok", null)
+        assertFalse(cleared.getBoolean("hasToken"))
+        val clearReq = server.takeRequest()
+        assertEquals("/v1/devices/self/push-token", clearReq.path)
+        assertTrue(clearReq.body.readUtf8().contains("\"pushToken\":null"))
+
+        server.enqueue(MockResponse().setResponseCode(422).setBody("""{"error":{"code":"invalid_push_token","message":"bad token"}}"""))
+        val e = runCatching { ServerClient().updatePushToken(base, "tok", "bad token") }.exceptionOrNull() as ServerException
+        assertEquals("invalid_push_token", e.code)
+        assertEquals("bad token", e.message)
+    }
+
     @Test fun cacheExpiresAndClearsWithoutSecrets() {
         var now = 1000L
         val f = File(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "srv-cache-test.json").also { it.delete() }

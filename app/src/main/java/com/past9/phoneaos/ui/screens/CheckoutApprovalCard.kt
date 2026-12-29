@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.R
 import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.MinTarget
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Checkout approval card state shown outside the model: merchant, exact total, currency and items come from the
@@ -40,16 +42,39 @@ data class CheckoutApprovalState(
     val blocked: String? = null,
     val readOnly: Boolean = true,
 ) {
-    val totalLine: String get() = String.format(java.util.Locale.US, "%.2f %s", totalCents / 100.0, currency)
+    val totalLine: String get() = com.past9.phoneaos.checkout.MoneyFormat.formatMoney(totalCents, currency)
     val canApprove: Boolean get() = blocked == null && stage == "AWAIT_APPROVAL"
     val canAutoSubmitPayment: Boolean get() = false
+
+    companion object {
+        /** Parses the card metadata stored in the chat activity row; returns null when the quote is incomplete. */
+        fun fromCard(card: JSONObject?): CheckoutApprovalState? {
+            if (card == null) return null
+            val merchant = card.optString("merchant").trim()
+            val cents = card.optInt("totalCents", -1)
+            val currency = card.optString("currency").trim()
+            if (merchant.isEmpty() || cents <= 0 || currency.isEmpty()) return null
+            val arr = card.optJSONArray("items") ?: JSONArray()
+            val items = (0 until arr.length()).mapNotNull { i -> arr.optString(i).trim().takeIf { it.isNotEmpty() } }.take(40)
+            val blocked = if (card.has("blocked") && !card.isNull("blocked")) card.optString("blocked").takeIf { it.isNotBlank() } else null
+            return CheckoutApprovalState(
+                id = card.optString("id"),
+                merchant = merchant,
+                totalCents = cents,
+                currency = currency,
+                items = items,
+                stage = card.optString("stage").ifBlank { "AWAIT_APPROVAL" },
+                blocked = blocked,
+            )
+        }
+    }
 }
 
 @Composable
 fun CheckoutApprovalCard(
     state: CheckoutApprovalState,
-    onApprove: () -> Unit = {},
-    onDeny: () -> Unit = {},
+    onApprove: (() -> Unit)? = {},
+    onDeny: (() -> Unit)? = {},
     onConfirmManualPurchase: (() -> Unit)? = null,
 ) {
     AppCard(modifier = Modifier.testTag("checkout-approval")) {
@@ -76,12 +101,16 @@ fun CheckoutApprovalCard(
                 }
             }
             state.stage == "DONE" -> Text(stringResource(R.string.checkout_done), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
-            else -> Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onDeny, enabled = state.blocked == null, modifier = Modifier.weight(1f).heightIn(min = MinTarget).testTag("checkout-deny")) {
-                    Text(stringResource(R.string.checkout_deny))
+            else -> if (onApprove != null || onDeny != null) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                onDeny?.let { deny ->
+                    OutlinedButton(onClick = deny, enabled = state.blocked == null, modifier = Modifier.weight(1f).heightIn(min = MinTarget).testTag("checkout-deny")) {
+                        Text(stringResource(R.string.checkout_deny))
+                    }
                 }
-                Button(onClick = onApprove, enabled = state.canApprove, modifier = Modifier.weight(1f).heightIn(min = MinTarget).testTag("checkout-approve")) {
-                    Text(stringResource(R.string.checkout_approve))
+                onApprove?.let { approve ->
+                    Button(onClick = approve, enabled = state.canApprove, modifier = Modifier.weight(1f).heightIn(min = MinTarget).testTag("checkout-approve")) {
+                        Text(stringResource(R.string.checkout_approve))
+                    }
                 }
             }
         }

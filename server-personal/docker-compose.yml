@@ -35,7 +35,9 @@ services:
     command: ["bun", "run", "src/host/main.ts"]
     restart: unless-stopped
     # Least privilege: the host never needs provider/model/backup/approval keys, and it
-    # must not mount the server database volume. Only the internal HMAC secret is passed.
+    # does not receive server secrets. It shares /data with the server so files written
+    # by jobs (handoff, library, meeting media, room workspaces) are visible to the API
+    # process; only agent-server opens the SQLite database (WAL on the shared volume).
     environment:
       HOST_INTERNAL_SECRET: ${HOST_INTERNAL_SECRET:?HOST_INTERNAL_SECRET is required}
       HOST_PORT: "8081"
@@ -43,8 +45,20 @@ services:
       HOME: /tmp
       TMPDIR: /tmp
       CHROMIUM_BIN: /usr/bin/chromium
+      OCR_LANG: ${OCR_LANG:-eng}
+      OCR_BIN: ${OCR_BIN:-/usr/bin/tesseract}
+      PDFTOTEXT_BIN: ${PDFTOTEXT_BIN:-/usr/bin/pdftotext}
+      PDFTOPPM_BIN: ${PDFTOPPM_BIN:-/usr/bin/pdftoppm}
+      FFMPEG_BIN: ${FFMPEG_BIN:-/usr/bin/ffmpeg}
+      WHISPER_BIN: ${WHISPER_BIN:-/usr/local/bin/whisper}
+      TRANSCRIBE_ENGINE: ${TRANSCRIBE_ENGINE:-local}
+      TRANSCRIBE_MODEL: ${TRANSCRIBE_MODEL:-}
+      TRANSCRIBE_BASE_URL: ${TRANSCRIBE_BASE_URL:-}
+      TRANSCRIBE_KEY_FILE: ${TRANSCRIBE_KEY_FILE:-}
+      BROWSER_MAX_STREAMS: ${BROWSER_MAX_STREAMS:-1}
+      BROWSER_STREAM_FPS: ${BROWSER_STREAM_FPS:-2}
     volumes:
-      - agent-host-data:/data
+      - agent-data:/data
     tmpfs:
       - /tmp:rw,size=256m,mode=1777
     read_only: true
@@ -63,4 +77,3 @@ services:
 
 volumes:
   agent-data:
-  agent-host-data:

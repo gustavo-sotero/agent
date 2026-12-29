@@ -1,4 +1,13 @@
 import { signInternalRequest } from "../security/hmac";
+import type { HostToolReadiness } from "../host/tools";
+
+export interface HostHealthResponse {
+  status: string;
+  service?: string;
+  ok?: boolean;
+  tools?: HostToolReadiness;
+  browserStream?: boolean;
+}
 
 export interface InternalClientOptions {
   baseUrl: string;
@@ -16,6 +25,15 @@ export interface HostRunResponse {
   result?: unknown;
   error?: string;
   durationMs?: number;
+}
+
+export interface HostStreamFrame {
+  seq: number;
+  width: number;
+  height: number;
+  data: string;
+  imageType: "jpeg";
+  bytes: number;
 }
 
 export class InternalClientError extends Error {
@@ -112,9 +130,48 @@ export class InternalClient {
     return this.request("POST", "/internal/vault/fill", input, 30_000);
   }
 
-  async health(): Promise<{ status: string; service?: string }> {
+  /** Signed internal WebSocket URL for the agent-host browser proxy bridge. */
+  browserProxyUrl(sessionId: string): string {
+    const path = `/internal/browser/proxy/${encodeURIComponent(sessionId)}`;
+    const { timestamp, signature } = signInternalRequest(this.secret, {
+      method: "GET",
+      path,
+      timestampMs: this.nowMs(),
+    });
+    const wsBase = this.baseUrl.replace(/^http/i, "ws");
+    return `${wsBase}${path}?timestamp=${encodeURIComponent(timestamp)}&signature=${encodeURIComponent(signature)}`;
+  }
+
+  async health(): Promise<HostHealthResponse> {
     const res = await this.fetchImpl(`${this.baseUrl}/health`);
     if (!res.ok) throw new InternalClientError(`Host health failed with HTTP ${res.status}`, { status: res.status });
-    return (await res.json()) as { status: string; service?: string };
+    return (await res.json()) as HostHealthResponse;
+  }
+
+  async streamOpen(input: {
+    streamId: string;
+    userId: string;
+    sessionId: string;
+    site: string;
+    storageState?: unknown;
+  }): Promise<{ ok: true; width: number; height: number }> {
+    return this.request("POST", "/internal/browser/stream/open", input, 20_000);
+  }
+
+  async streamFrame(streamId: string, waitMs = 250): Promise<{ frame: HostStreamFrame | null }> {
+    const path = `/internal/browser/stream/frame?streamId=${encodeURIComponent(streamId)}&waitMs=${encodeURIComponent(String(Math.max(0, Math.trunc(waitMs))))}`;
+    const raw = await this.request<any>("GET", path, undefined, 10_000);
+    if (raw && typeof raw.seq === "number" && typeof raw.data === "string") {
+      return { frame: raw as HostStreamFrame };
+    }
+    return { frame: raw?.frame && typeof raw.frame.seq === "number" ? (raw.frame as HostStreamFrame) : null };
+  }
+
+  async streamInput(streamId: string, action: unknown): Promise<{ ok: true }> {
+    return this.request("POST", "/internal/browser/stream/input", { streamId, action }, 10_000);
+  }
+
+  async streamClose(streamId: string, exportProfile = true): Promise<{ ok: true; profile?: unknown }> {
+    return this.request("POST", "/internal/browser/stream/close", { streamId, exportProfile }, 15_000);
   }
 }

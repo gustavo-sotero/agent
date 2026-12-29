@@ -111,6 +111,14 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // Results of jobs handed to the user's machines: caught up and awaited only while the app is on screen.
         com.past9.phoneaos.handoff.Handoffs.onScreen(this)
+        runCatching { com.past9.phoneaos.server.PushWakeHandler.ensureFallback(this) }
+        com.past9.phoneaos.App.graph(this).scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.past9.phoneaos.server.PushRegistration.refresh(this@MainActivity) }
+        }
+        com.past9.phoneaos.App.graph(this).scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.past9.phoneaos.server.MeetingCalendarHook.sync(this@MainActivity) }
+            runCatching { com.past9.phoneaos.library.LibraryUploads.resume(this@MainActivity) }
+        }
         com.past9.phoneaos.remote.RemoteHub.onForeground()
         // The wake word listener starts (or tries again) while the app is on screen, which is when Android always allows it.
         runCatching { com.past9.phoneaos.wakeword.WakeWord.sync(this) }
@@ -1472,6 +1480,31 @@ class MainActivity : ComponentActivity() {
                 // The calendar is a projection: tasks by due date, habits by the days they apply to.
                 composable(Routes.Calendar) {
                     var calendarHabits by rememberSaveable { mutableStateOf(g.settings.calendarShowHabits()) }
+                    var calendarDay by remember { mutableStateOf(java.time.LocalDate.now()) }
+                    var calendarPrep by remember { mutableStateOf<com.past9.phoneaos.ui.screens.CalendarMeetingPrep?>(null) }
+                    LaunchedEffect(calendarDay) {
+                        calendarPrep = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching {
+                                val zone = java.time.ZoneId.systemDefault()
+                                val from = calendarDay.atStartOfDay(zone).toInstant().toEpochMilli()
+                                val to = calendarDay.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                                val read = com.past9.phoneaos.triggers.Calendar.read(this@MainActivity, from, to, 20, zone)
+                                val events = (read as? com.past9.phoneaos.triggers.Calendar.ReadResult.Events)?.events.orEmpty()
+                                val event = events.filter { it.isMeeting }.minByOrNull { it.begin } ?: return@runCatching null
+                                val link = com.past9.phoneaos.server.ServerLink(g.settings)
+                                val res = com.past9.phoneaos.calendar.MeetingCalendar.prepForEvent(g.settings, link, event)
+                                val items = com.past9.phoneaos.ui.screens.MeetingParse.briefItems(res.brief)
+                                com.past9.phoneaos.ui.screens.CalendarMeetingPrep(
+                                    title = event.title.ifBlank { getString(R.string.home_next_commitment) },
+                                    items = items,
+                                    citations = res.brief?.optInt("citationsCount") ?: items.size,
+                                    empty = res.brief == null || res.brief?.optBoolean("empty") == true || items.isEmpty(),
+                                    note = res.brief?.optString("note").orEmpty(),
+                                    offline = res.offline,
+                                )
+                            }.getOrNull()
+                        }
+                    }
                     com.past9.phoneaos.ui.screens.CalendarScreen(
                         tasks = tasks,
                         habits = habits.filter { it.active },
@@ -1482,6 +1515,8 @@ class MainActivity : ComponentActivity() {
                             calendarHabits = on
                             g.settings.setCalendarShowHabits(on)
                         },
+                        meetingPrep = calendarPrep,
+                        onDaySelected = { calendarDay = it },
                         actions = com.past9.phoneaos.ui.screens.CalendarActions(
                             onBack = { nav.popBackStack() },
                             onOpenTask = { t ->
@@ -1972,11 +2007,30 @@ class MainActivity : ComponentActivity() {
                 composable("activity") {
                     val now = remember { System.currentTimeMillis() }
                     val events = com.past9.phoneaos.ui.rememberLoaded { g.db.agentEvents().recent(200) }
+                    val status = com.past9.phoneaos.ui.rememberLoaded {
+                        val policy = com.past9.phoneaos.policy.PolicyStore(g.settings)
+                        val doc = policy.document()
+                        val pending = com.past9.phoneaos.policy.ApprovalStore(g.settings).list().count { it.state == "pending" }
+                        val recent = g.db.agentEvents().recent(200)
+                        com.past9.phoneaos.ui.screens.ActivityStatus(
+                            policyVersion = doc.version,
+                            policyRules = doc.rules.size,
+                            paused = policy.paused("global"),
+                            pendingApprovals = pending,
+                            externalRequests = recent.count { it.kind == "policy" || it.kind == "checkout" },
+                        )
+                    }
                     ActivityScreen(
                         events = events,
                         now = now,
                         onBack = { nav.popBackStack() },
                         onOpen = { route -> if (route == "chat") nav.openChat() else nav.navigate(route) },
+                        policyVersion = status?.policyVersion,
+                        policyRules = status?.policyRules ?: 0,
+                        paused = status?.paused ?: false,
+                        pendingApprovals = status?.pendingApprovals ?: 0,
+                        externalRequests = status?.externalRequests ?: 0,
+                        onOpenRooms = { nav.navigate("rooms") },
                     )
                 }
                 composable("connections") {

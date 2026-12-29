@@ -4,21 +4,28 @@ import com.past9.phoneaos.agent.Tool
 import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.agent.ToolSpec
 import com.past9.phoneaos.agent.enumOf
-import com.past9.phoneaos.agent.int
 import com.past9.phoneaos.agent.schema
 import com.past9.phoneaos.agent.str
+import com.past9.phoneaos.checkout.CheckoutCaptureParser
+import com.past9.phoneaos.checkout.CheckoutCaptureResult
+import com.past9.phoneaos.checkout.CheckoutCaptureSource
+import com.past9.phoneaos.checkout.CheckoutContact
+import com.past9.phoneaos.checkout.CheckoutFillResult
 import com.past9.phoneaos.checkout.CheckoutFlow
 import com.past9.phoneaos.checkout.CheckoutPageBridge
 import com.past9.phoneaos.checkout.CheckoutQuotes
+import com.past9.phoneaos.checkout.CheckoutReceipts
 import com.past9.phoneaos.checkout.CheckoutSessionStore
+import com.past9.phoneaos.checkout.NoCheckoutCapture
 import com.past9.phoneaos.policy.PolicyStore
+import com.past9.phoneaos.vaultgate.BiometricConfirmRequest
 import com.past9.phoneaos.vaultgate.BiometricGate
 import com.past9.phoneaos.vaultgate.BiometricOutcome
-import com.past9.phoneaos.vaultgate.biometricRequest
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 
-/** Accessor constants for checkout tool names. */
+/** Accessor constants and shared helpers for checkout tools. */
 object CheckoutTools {
     const val START = "checkout_start"
     const val STATUS = "checkout_status"
@@ -26,8 +33,10 @@ object CheckoutTools {
     fun all(policy: PolicyStore, store: CheckoutSessionStore = CheckoutSessionStore.shared,
             gate: BiometricGate = BiometricGate.Unavailable,
             pageBridge: CheckoutPageBridge = NoCheckoutPageBridge,
+            captureSource: CheckoutCaptureSource = NoCheckoutCapture,
+            clock: () -> Long = { System.currentTimeMillis() },
             onReceipt: suspend (JSONObject) -> Unit = {}): List<Tool> =
-        listOf(CheckoutStartTool(policy, store, gate, pageBridge), CheckoutStatusTool(policy, store, onReceipt, gate))
+        listOf(CheckoutStartTool(policy, store, captureSource, gate, pageBridge, clock), CheckoutStatusTool(policy, store, onReceipt, gate))
 }
 
 private fun blockedJson(message: String): String = JSONObject().put("ok", false).put("stage", CheckoutFlow.Stage.BLOCKED.name)
@@ -36,63 +45,162 @@ private fun blockedJson(message: String): String = JSONObject().put("ok", false)
 private fun quoteJson(quote: CheckoutFlow.Quote?): JSONObject? = quote?.let { q ->
     JSONObject().put("merchant", q.merchant).put("totalCents", q.totalCents).put("currency", q.currency)
         .put("total", CheckoutQuotes.totalLine(q)).put("items", JSONArray(q.items))
+        .put("origin", q.origin).put("pageUrl", q.pageUrl).put("capturedAt", q.capturedAt).put("domHash", q.domHash)
 }
 
-private fun approvalCard(quote: CheckoutFlow.Quote): String {
+private fun capturedAtText(ms: Long): String = if (ms > 0) runCatching { Instant.ofEpochMilli(ms).toString() }.getOrDefault(ms.toString()) else "unknown"
+
+private fun approvalCard(quote: CheckoutFlow.Quote): List<String> {
     val items = if (quote.items.isEmpty()) "-" else quote.items.joinToString(", ")
-    return "Purchase at ${quote.merchant}. Total ${CheckoutQuotes.totalLine(quote)}; items: $items. " +
-        "The agent never submits a payment or stores card data. Approving lets you complete the payment yourself in the merchant's private form."
+    return listOf(
+        "Purchase at ${quote.merchant}.",
+        "Total ${CheckoutQuotes.totalLine(quote)}; items: $items.",
+        "Captured from ${quote.origin.ifBlank { quote.pageUrl }} at ${capturedAtText(quote.capturedAt)} (page DOM SHA-256 ${quote.domHash.ifBlank { "unavailable" }}).",
+        "The agent never submits a payment or stores card data. Approving lets you complete the payment yourself in the merchant's private form.",
+    )
 }
 
-private fun quoteAmount(quote: CheckoutFlow.Quote): String = "%d.%02d".format(quote.totalCents / 100, quote.totalCents % 100)
+private fun confirmCard(quote: CheckoutFlow.Quote): List<String> {
+    val items = if (quote.items.isEmpty()) "-" else quote.items.joinToString(", ")
+    return listOf(
+        "Confirm you paid ${quote.merchant} ${CheckoutQuotes.totalLine(quote)} yourself in the merchant's private form.",
+        "Captured from ${quote.origin.ifBlank { quote.pageUrl }} at ${capturedAtText(quote.capturedAt)}; items: $items.",
+        "The agent never submits payments; this only records a manual-purchase receipt.",
+    )
+}
+
+private fun quoteAmount(quote: CheckoutFlow.Quote): String = com.past9.phoneaos.checkout.MoneyFormat.formatAmount(quote.totalCents, quote.currency)
+
+/** Approval card metadata shown in chat outside the model; carries captured quote fields only, never secrets. */
+private fun checkoutCardMeta(id: String, quote: CheckoutFlow.Quote, stage: String, blocked: String?, biometricConfirmed: Boolean): JSONObject {
+    val card = JSONObject().put("id", id).put("merchant", quote.merchant).put("totalCents", quote.totalCents)
+        .put("currency", quote.currency).put("items", JSONArray(quote.items)).put("stage", stage)
+        .put("origin", quote.origin).put("pageUrl", quote.pageUrl).put("capturedAt", quote.capturedAt).put("domHash", quote.domHash)
+        .put("biometricConfirmed", biometricConfirmed)
+    if (!blocked.isNullOrBlank()) card.put("blocked", blocked)
+    return JSONObject().put("checkout_card", card).put("tool", "checkout")
+}
+
+private suspend fun refreshCheckoutCard(ctx: ToolContext, store: CheckoutSessionStore, id: String, quote: CheckoutFlow.Quote,
+                                        flow: CheckoutFlow, blocked: String? = null) {
+    val cardId = store.cardItem(id) ?: return
+    runCatching {
+        ctx.updateActivity(cardId, "Checkout approval", checkoutCardMeta(
+            id, quote, flow.currentStage.name, blocked ?: flow.blocked,
+            flow.currentApproval?.biometricConfirmed == true,
+        ))
+    }
+}
+
+private suspend fun showCheckoutCard(ctx: ToolContext, store: CheckoutSessionStore, id: String, quote: CheckoutFlow.Quote,
+                                     flow: CheckoutFlow, blocked: String? = null): Long {
+    val existing = store.cardItem(id)
+    if (existing != null) {
+        refreshCheckoutCard(ctx, store, id, quote, flow, blocked)
+        return existing
+    }
+    val cardId = runCatching {
+        ctx.activity("Checkout approval", checkoutCardMeta(
+            id, quote, flow.currentStage.name, blocked, flow.currentApproval?.biometricConfirmed == true,
+        ))
+    }.getOrDefault(0L)
+    if (cardId > 0L) { val sessionStore = store; sessionStore.setCardItem(id, cardId) }
+    return cardId
+}
 
 object NoCheckoutPageBridge : CheckoutPageBridge {
     override suspend fun capture(): CheckoutFlow.Quote? = null
 }
 
-class CheckoutStartTool(private val policy: PolicyStore, private val store: CheckoutSessionStore = CheckoutSessionStore.shared,
+class CheckoutStartTool(private val policy: PolicyStore,
+                        private val store: CheckoutSessionStore = CheckoutSessionStore.shared,
+                        private val captureSource: CheckoutCaptureSource = NoCheckoutCapture,
                         private val gate: BiometricGate = BiometricGate.Unavailable,
-                        private val pageBridge: CheckoutPageBridge = NoCheckoutPageBridge) : Tool {
+                        private val pageBridge: CheckoutPageBridge = NoCheckoutPageBridge,
+                        private val clock: () -> Long = { System.currentTimeMillis() }) : Tool {
     override val spec = ToolSpec("checkout_start",
-        "Start assisted checkout: captures the quote (merchant, total, currency, items) directly from the live checkout page outside the model and shows it on a strong platform-biometric approval sheet. Accepts no quote, secret or card arguments; never auto-submits a payment, never accepts card PAN/CVV and stores no card data. Without a card issuer partner the purchase is paid by the user in the merchant's private form. The kill switch blocks checkout immediately.",
-        schema(emptyList()))
+        "Start assisted checkout. Accepts no quote, secret, card or navigation arguments: captures merchant, total, currency and items directly from the live checkout page DOM outside the model with a deterministic strict parser and DOM hash, then shows them on a strong platform-biometric approval sheet. Attempts to fill only allowlisted non-secret contact/address fields from local profile/settings (never card, PAN, CVV, expiry, OTP or password fields); reports field names only and treats missing local fields honestly without blocking manual checkout. Never auto-submits a payment and stores no card data. Without a card issuer partner the purchase is paid by the user in the merchant's private form. The kill switch blocks checkout immediately.",
+        schema(emptyList()).put("additionalProperties", false))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-        if (CheckoutQuotes.hasSecretArg(input)) return "forbidden: checkout_start never accepts secrets, card numbers or security codes; use the vault for secrets and never a card form."
-        if (input.length() > 0) return "invalid_input: checkout_start accepts no arguments; the quote is captured from the live checkout page outside the model."
-        val flow = CheckoutFlow(paused = { policy.paused("global") })
+        // Any model-supplied quote or secret field is refused before touching the page or biometric gate.
+        if (CheckoutQuotes.hasSecretArg(input) || input.length() > 0) {
+            return JSONObject().put("ok", false).put("error", "quote_must_be_captured")
+                .put("message", "checkout_start accepts no arguments; the quote must be captured from the live checkout page outside the model.")
+                .put("canAutoSubmitPayment", false).put("cardDataStored", false).toString()
+        }
+        val flow = CheckoutFlow(paused = { policy.paused("global") }, clock = clock)
         if (flow.apply(CheckoutFlow.Event.FILL_NON_SECRET_DONE) == CheckoutFlow.Stage.BLOCKED) return blockedJson("paused")
-        val quote = pageBridge.capture() ?: return JSONObject().put("ok", false).put("stage", flow.currentStage.name)
-            .put("error", "no_page_quote").put("canAutoSubmitPayment", false)
-            .put("note", "no_page_quote: checkout_start could not capture merchant, total, currency and items from the current checkout page; nothing was approved or stored.").toString()
+        val noFill = CheckoutFillResult.notAttempted(CheckoutContact())
+        var captureFailure: Pair<String, String>? = null
+        val rawPage: JSONObject? = try {
+            captureSource.captureFor(ctx.agentLabel)
+        } catch (e: com.past9.phoneaos.server.ServerException) {
+            captureFailure = if (e.code == "browser_session_required" || e.code == "not_found") {
+                "quote_not_found" to "no active checkout page could be captured"
+            } else {
+                "quote_unsupported" to "remote checkout capture is unavailable"
+            }
+            null
+        } catch (e: Exception) {
+            captureFailure = "quote_unsupported" to "checkout page capture failed"
+            null
+        }
+        if (rawPage == null) {
+            val (code, message) = captureFailure ?: ("quote_not_found" to "no checkout page metadata could be captured")
+            return CheckoutCaptureResult(false, error = code, message = message).errorJson()
+                .put("stage", flow.currentStage.name).put("nonSecretFill", noFill.toJson()).put("nonSecretFillStatus", noFill.status).toString()
+        }
+        val captured = CheckoutCaptureParser.parse(rawPage, clock())
+        if (!captured.ok || captured.quote == null) {
+            return captured.errorJson().put("stage", flow.currentStage.name)
+                .put("nonSecretFill", noFill.toJson()).put("nonSecretFillStatus", noFill.status).toString()
+        }
+        val quote = captured.quote
+        // QUOTE_CAPTURED always stores biometricConfirmed=false; only a fresh APPROVED confirmation may approve.
         flow.apply(CheckoutFlow.Event.QUOTE_CAPTURED, quote = quote)
+        // The kill switch may have been flipped while the page was being captured; never create a session or prompt then.
+        if (flow.currentStage == CheckoutFlow.Stage.BLOCKED) return blockedJson(flow.blocked ?: "paused")
         val id = store.newSession(flow)
         val base = JSONObject().put("id", id).put("where", "manual").put("manualPrivateForm", true)
             .put("canAutoSubmitPayment", false).put("cardDataStored", false).put("secretsAccepted", false)
+            .put("origin", quote.origin).put("pageUrl", quote.pageUrl).put("capturedAt", quote.capturedAt).put("domHash", quote.domHash)
         base.put("quote", quoteJson(quote))
-        val outcome = gate.confirm(biometricRequest(
-            kind = "payment", itemId = "checkout:$id", itemName = quote.merchant,
-            action = approvalCard(quote), merchant = quote.merchant,
-            amount = quoteAmount(quote), currency = quote.currency,
-            purpose = "Approve this exact quote; no automatic payment or card storage. You pay manually in the merchant's private form.",
-            fields = quote.items, requester = ctx.agentLabel,
+        base.put("nonSecretFill", noFill.toJson()).put("nonSecretFillStatus", noFill.status)
+        showCheckoutCard(ctx, store, id, quote, flow, null)
+        val outcome = gate.confirm(BiometricConfirmRequest(
+            title = "Approve purchase at ${quote.merchant}",
+            details = approvalCard(quote),
         ))
-        if (outcome == BiometricOutcome.UNAVAILABLE) {
-            base.put("ok", false).put("stage", flow.currentStage.name).put("blocked", "awaiting_user")
-                .put("note", "approval_required: strong biometric confirmation is unavailable on this phone or in a background run; nothing was approved or submitted.")
-            return base.toString()
-        }
         if (outcome != BiometricOutcome.APPROVED) {
             flow.apply(CheckoutFlow.Event.DENY)
-            base.put("ok", false).put("stage", flow.currentStage.name).put("blocked", flow.blocked ?: "denied")
+            refreshCheckoutCard(ctx, store, id, quote, flow, flow.blocked ?: "denied")
+            base.put("ok", false).put("stage", flow.currentStage.name).put("error", "checkout_declined")
+                .put("biometricOutcome", outcome.name).put("blocked", flow.blocked ?: "denied")
+                .put("note", "Approval was not granted (${outcome.name.lowercase()}); nothing was approved, submitted or stored as a receipt.")
             return base.toString()
         }
         val stage = flow.apply(CheckoutFlow.Event.APPROVE, biometric = true)
         if (stage == CheckoutFlow.Stage.BLOCKED) {
-            base.put("ok", false).put("stage", stage.name).put("blocked", flow.blocked ?: "blocked")
+            refreshCheckoutCard(ctx, store, id, quote, flow, flow.blocked ?: "blocked")
+            base.put("ok", false).put("stage", stage.name).put("error", "approval_invalid").put("blocked", flow.blocked ?: "blocked")
             return base.toString()
         }
+        // Only after the captured quote is approved: fill allowlisted non-secret contact/address fields.
+        // A prompt-injected checkout_start cannot write profile data onto the page before approval.
+        val contact = runCatching { pageBridge.contact() }.getOrDefault(CheckoutContact())
+        val fill = runCatching { pageBridge.fillNonSecret(contact) }.getOrElse {
+            CheckoutFillResult(attempted = true, missing = contact.missingFields(), unsafeProfileFields = contact.unsafeFields(), error = "fill_failed")
+        }
+        base.put("nonSecretFill", fill.toJson()).put("nonSecretFillStatus", fill.status)
+        if (fill.status != "non_secret_fields_filled") {
+            base.put("nonSecretFillNote", when (fill.status) {
+                "non_secret_fields_missing" -> "non_secret_fields_missing: no safe non-secret contact/address fields were available locally; nothing secret was filled and the manual purchase path is unchanged."
+                else -> "non_secret_fields_partial: only locally available non-secret contact/address fields were attempted; card/payment fields are never touched and the manual purchase path is unchanged."
+            })
+        }
+        refreshCheckoutCard(ctx, store, id, quote, flow, null)
         base.put("ok", true).put("stage", stage.name).put("approved", true)
-            .put("instruction", "Approved for the exact quote only. No card issuer partner is configured: no card form exists here and the agent cannot pay. Complete the payment yourself in the merchant's own private checkout form, then confirm completion with checkout_status.")
+            .put("instruction", "Approved for the exact captured quote at ${quote.origin.ifBlank { "unknown origin" }} only. No card issuer partner is configured: no card form exists here and the agent cannot pay. Complete the payment yourself in the merchant's own private checkout form, then confirm completion with checkout_status.")
         return base.toString()
     }
 }
@@ -101,48 +209,72 @@ class CheckoutStatusTool(private val policy: PolicyStore, private val store: Che
                          private val onReceipt: suspend (JSONObject) -> Unit = {},
                          private val gate: BiometricGate = BiometricGate.Unavailable) : Tool {
     override val spec = ToolSpec("checkout_status",
-        "Read an assisted checkout's stage (FILL, REVIEW, AWAIT_APPROVAL, MANUAL_PURCHASE, DONE, BLOCKED), quote merchant/total/currency/items and kill-switch state; never submits payment or accepts card data. action confirm_manual_purchase requires a fresh strong platform-biometric confirmation that the user completed the payment themselves after explicit approval.",
+        "Read an assisted checkout's stage (FILL, REVIEW, AWAIT_APPROVAL, MANUAL_PURCHASE, DONE, BLOCKED), captured quote merchant/total/currency/items/origin/hash and kill-switch state; never submits payment, accepts receipt fields or accepts card data. action confirm_manual_purchase requires a fresh strong platform-biometric confirmation that the user completed the payment themselves after explicit approval and only then records a manual-purchase receipt.",
         schema(listOf("id"), "id" to str("Checkout id returned by checkout_start"),
-            "action" to enumOf("Action to take", "status", "confirm_manual_purchase")))
+            "action" to enumOf("Action to take", "status", "confirm_manual_purchase")).put("additionalProperties", false))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         if (CheckoutQuotes.hasSecretArg(input)) return "forbidden: checkout_status never accepts secrets, card numbers or security codes."
+        val unknownKeys = input.keys().asSequence().filter { it != "id" && it != "action" }.toList()
+        if (unknownKeys.isNotEmpty()) {
+            return JSONObject().put("ok", false).put("error", "invalid_input")
+                .put("message", "checkout_status accepts only id and action; receipt fields are never accepted from the model.").toString()
+        }
         val id = input.optString("id").trim()
         if (id.isEmpty()) return "invalid_input: id is required."
         val flow = store.get(id) ?: return JSONObject().put("ok", false).put("error", "not_found").put("id", id).toString()
         val action = input.optString("action", "status").ifBlank { "status" }
         if (action !in setOf("status", "confirm_manual_purchase")) return "invalid_input: action must be status or confirm_manual_purchase."
+        if (flow.approvalExpired()) flow.apply(CheckoutFlow.Event.EXPIRE)
         val quote = flow.currentQuote
-        val base = JSONObject().put("id", id).put("stage", flow.currentStage.name).put("blocked", flow.blocked)
+        val blockedReason = flow.blocked ?: if (flow.currentStage == CheckoutFlow.Stage.BLOCKED && policy.paused("global")) "paused" else null
+        val base = JSONObject().put("id", id).put("stage", flow.currentStage.name).put("blocked", blockedReason)
             .put("canAutoSubmitPayment", false).put("cardDataStored", false).put("secretsAccepted", false)
         quoteJson(quote)?.let { base.put("quote", it) }
+        if (quote != null) {
+            base.put("origin", quote.origin).put("pageUrl", quote.pageUrl).put("capturedAt", quote.capturedAt).put("domHash", quote.domHash)
+        }
         if (flow.currentStage == CheckoutFlow.Stage.BLOCKED) base.put("ok", false).put("paused", policy.paused("global"))
+        if (quote != null) {
+            refreshCheckoutCard(ctx, store, id, quote, flow,
+                if (flow.currentStage == CheckoutFlow.Stage.BLOCKED) (blockedReason ?: "blocked") else null)
+        }
         if (action == "confirm_manual_purchase") {
+            if (flow.currentStage == CheckoutFlow.Stage.BLOCKED) {
+                base.put("ok", false).put("completed", false)
+                    .put("error", if (blockedReason == "expired") "expired" else "blocked")
+                    .put("note", "This checkout is ${blockedReason ?: "blocked"}; no fresh biometric prompt or receipt was issued.")
+                return base.toString()
+            }
             if (flow.currentStage != CheckoutFlow.Stage.MANUAL_PURCHASE || quote == null) {
-                base.put("ok", false).put("note", "confirm_manual_purchase is only available after an approved quote while the flow awaits the user's own payment.")
+                base.put("ok", false).put("completed", false).put("error", "invalid_stage")
+                    .put("note", "confirm_manual_purchase is only available after an approved quote while the flow awaits the user's own payment.")
                 return base.toString()
             }
-            val outcome = gate.confirm(biometricRequest(
-                kind = "payment", itemId = id, itemName = quote.merchant,
-                action = "Confirm you paid ${quote.merchant} ${CheckoutQuotes.totalLine(quote)} yourself in the merchant's private form. The agent never submits payments.",
-                merchant = quote.merchant, amount = quoteAmount(quote), currency = quote.currency,
-                purpose = "Manual purchase confirmation after explicit approval; creates the order receipt only.",
-                fields = quote.items, requester = ctx.agentLabel,
+            val outcome = gate.confirm(BiometricConfirmRequest(
+                title = "Confirm manual purchase at ${quote.merchant}",
+                details = confirmCard(quote),
             ))
-            if (outcome == BiometricOutcome.UNAVAILABLE) {
-                base.put("ok", false).put("note", "approval_required: strong biometric confirmation is unavailable on this phone or in a background run.")
+            if (outcome != BiometricOutcome.APPROVED) {
+                base.put("ok", false).put("completed", false).put("error", "checkout_declined")
+                    .put("biometricOutcome", outcome.name)
+                    .put("note", "Fresh strong biometric confirmation was not granted; no receipt was recorded.")
                 return base.toString()
             }
-            if (outcome != BiometricOutcome.APPROVED) { base.put("ok", false).put("completed", false); return base.toString() }
-            val stage = flow.apply(CheckoutFlow.Event.CONFIRM_MANUAL_PURCHASE)
+            // Fresh APPROVED confirmation is passed explicitly; a stored approval alone never reaches DONE.
+            val stage = flow.apply(CheckoutFlow.Event.CONFIRM_MANUAL_PURCHASE, biometric = true)
             base.put("stage", stage.name).put("ok", stage == CheckoutFlow.Stage.DONE).put("completed", stage == CheckoutFlow.Stage.DONE)
             if (flow.blocked != null) base.put("blocked", flow.blocked)
             if (stage == CheckoutFlow.Stage.DONE) {
                 val receipt = JSONObject().put("merchant", quote.merchant).put("total", CheckoutQuotes.totalLine(quote))
                     .put("totalCents", quote.totalCents).put("currency", quote.currency).put("items", JSONArray(quote.items))
-                    .put("source", "user_confirmed_manual_purchase")
+                    .put("source", CheckoutReceipts.SOURCE)
+                    .put("origin", quote.origin).put("pageUrl", quote.pageUrl).put("capturedAt", quote.capturedAt).put("domHash", quote.domHash)
                 onReceipt(receipt)
                 base.put("receipt", receipt)
+            } else if (stage == CheckoutFlow.Stage.BLOCKED) {
+                base.put("error", if (flow.blocked == "expired") "expired" else (flow.blocked ?: "blocked"))
             }
+            refreshCheckoutCard(ctx, store, id, quote, flow, if (flow.currentStage == CheckoutFlow.Stage.BLOCKED) flow.blocked else null)
             return base.toString()
         }
         base.put("ok", flow.currentStage != CheckoutFlow.Stage.BLOCKED)

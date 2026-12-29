@@ -526,7 +526,7 @@ class AgentRuntime(
 
     private fun rawWorkerTools(): List<Tool> {
         val list = mutableListOf<Tool>(
-            NowTool(), WebFetchTool(), com.past9.phoneaos.tools.WebSearchTool(providerKey = { settings.extra("web_search_key") }), com.past9.phoneaos.tools.CalendarReadTool(context),
+            NowTool(), WebFetchTool(), com.past9.phoneaos.tools.WebSearchTool(providerKey = { settings.secret("web_search_key") }), com.past9.phoneaos.tools.CalendarReadTool(context),
             MemorySearchTool(db.memory()), MemoryGetTool(db.memory()),
             TaskListTool(db.tasks()), TaskUpdateTool(db.tasks(), quiet = { com.past9.phoneaos.triggers.Wakes.state(context) }),
             NotificationsTool(db.notifications()) { settings.state.value.notifApps }, com.past9.phoneaos.tools.NotificationActTool { settings.state.value.notifApps },
@@ -555,12 +555,29 @@ class AgentRuntime(
         val serverLink = com.past9.phoneaos.server.ServerLink(settings)
         val policyStore = com.past9.phoneaos.policy.PolicyStore(settings)
         list += com.past9.phoneaos.tools.PolicyGetTool(policyStore)
+        val syncKill: suspend (String, String?, Boolean) -> String = { scope, id, paused ->
+            if (!serverLink.configured) "not_configured"
+            else try {
+                val c = com.past9.phoneaos.server.ServerClient()
+                if (paused) c.pause(serverLink.url!!, serverLink.token!!, scope, id) else c.resume(serverLink.url!!, serverLink.token!!, scope, id)
+                "synced"
+            } catch (e: com.past9.phoneaos.server.ServerException) {
+                "server_error: ${e.code}: ${e.message}"
+            } catch (e: Exception) {
+                "server_unavailable: ${e.message ?: e.javaClass.simpleName}"
+            }
+        }
         list += com.past9.phoneaos.tools.PolicySetTool(policyStore) { doc ->
             if (!serverLink.configured) "not_configured"
             else try {
                 val rules = com.past9.phoneaos.policy.PolicyStore.toJson(doc).optJSONArray("rules") ?: org.json.JSONArray()
-                com.past9.phoneaos.server.ServerClient().putPolicy(serverLink.url!!, serverLink.token!!, doc.version, rules, null)
-                "synced"
+                val client = com.past9.phoneaos.server.ServerClient()
+                val current = client.getPolicy(serverLink.url!!, serverLink.token!!).optInt("version", 0)
+                if (current >= doc.version) "conflict: server policy is already at version $current (local ${doc.version})"
+                else {
+                    client.putPolicy(serverLink.url!!, serverLink.token!!, doc.version, rules, ifMatch = current)
+                    "synced"
+                }
             } catch (e: com.past9.phoneaos.server.ServerException) {
                 if (e.code.contains("conflict")) "conflict: ${e.message}" else "server_error: ${e.code}: ${e.message}"
             } catch (e: Exception) {
@@ -569,27 +586,62 @@ class AgentRuntime(
         }
         list += com.past9.phoneaos.tools.ApprovalListTool(com.past9.phoneaos.policy.ApprovalStore(settings))
         list += com.past9.phoneaos.tools.ApprovalRespondTool(com.past9.phoneaos.policy.ApprovalStore(settings))
-        list += com.past9.phoneaos.tools.AgentPauseTool(policyStore)
-        list += com.past9.phoneaos.tools.AgentResumeTool(policyStore)
-        list += com.past9.phoneaos.tools.ActivityReportTool(policyStore, com.past9.phoneaos.policy.PolicyGate(policyStore))
+        list += com.past9.phoneaos.tools.AgentPauseTool(policyStore, syncKill)
+        list += com.past9.phoneaos.tools.AgentResumeTool(policyStore, syncKill)
+        val localWeekly: suspend () -> org.json.JSONObject = {
+            val now = System.currentTimeMillis()
+            val rows = db.agentEvents().since(now - 7L * 24 * 60 * 60 * 1000, 500)
+            val byKind = org.json.JSONObject()
+            rows.groupingBy { it.kind }.eachCount().forEach { (k, v) -> byKind.put(k, v) }
+            org.json.JSONObject().put("total", rows.size)
+                .put("ok", rows.count { it.status == "ok" })
+                .put("failed", rows.count { it.status != "ok" })
+                .put("byKind", byKind)
+        }
+        val serverWeekly: (suspend () -> org.json.JSONObject)? = if (!serverLink.configured) null else {
+            val now = System.currentTimeMillis()
+            val call: suspend () -> org.json.JSONObject = {
+                com.past9.phoneaos.server.ServerClient().activity(serverLink.url!!, serverLink.token!!, now - 7L * 24 * 60 * 60 * 1000, now)
+            }
+            call
+        }
+        list += com.past9.phoneaos.tools.ActivityReportTool(policyStore, com.past9.phoneaos.policy.PolicyGate(policyStore), localWeekly, serverWeekly)
         val localVault = com.past9.phoneaos.vault.LocalVault(settings)
-        val biometricGate = com.past9.phoneaos.vaultgate.PlatformBiometricGate(context)
+        val biometricGate = com.past9.phoneaos.vaultgate.AndroidBiometricGate(context)
         val libraryQueue = com.past9.phoneaos.library.LibraryUploadQueue(settings)
         list += com.past9.phoneaos.tools.ServerRev2Tools.all(serverLink, libraryQueue) {
             com.past9.phoneaos.library.LibraryUploads.schedule(context)
         }
         list += com.past9.phoneaos.tools.ServerRev2Tools.advanced(serverLink, localVault, biometricGate)
+        val checkoutRemoteBackend = com.past9.phoneaos.server.RemoteBrowserBackend.wired(serverLink)
         list += com.past9.phoneaos.tools.CheckoutTools.all(
             policyStore, gate = biometricGate, pageBridge = com.past9.phoneaos.checkout.BrowserCheckoutPageBridge(context),
+            captureSource = com.past9.phoneaos.checkout.RoutedCheckoutCapture(
+                local = com.past9.phoneaos.checkout.LocalCheckoutCapture(context),
+                remote = com.past9.phoneaos.checkout.RemoteCheckoutCapture(checkoutRemoteBackend),
+                remoteActive = {
+                    serverLink.configured && serverLink.flag("remote_browser") && checkoutRemoteBackend.cachedSessionId != null
+                },
+            ),
         ) { receipt ->
-            db.chat().insert(ChatItem(kind = "notice",
-                text = "Receipt saved: ${receipt.optString("merchant")} - ${receipt.optString("total")} (manual purchase confirmed by you)",
-                meta = JSONObject().put("receipt", receipt).put("source", receipt.optString("source")).toString()))
-            runCatching { com.past9.phoneaos.system.AgentLog.record(db, "checkout", 0, "checkout", "manual purchase confirmed: ${receipt.optString("merchant")} ${receipt.optString("total")}", "ok", context) }
+            val saved = com.past9.phoneaos.checkout.CheckoutReceipts(settings, serverLink).save(receipt)
+            val stored = saved.receipt
+            val meta = JSONObject().put("source", stored?.optString("source") ?: com.past9.phoneaos.checkout.CheckoutReceipts.SOURCE)
+            stored?.let { meta.put("receipt", it) }
+            saved.localId?.let { meta.put("guardianLocalId", it) }
+            meta.put("libraryIndexed", saved.libraryIndexed)
+            saved.error?.let { meta.put("persistenceError", it) }
+            val text = if (saved.ok && stored != null) {
+                "Receipt saved: ${stored.optString("merchant")} - ${stored.optString("total")} (manual purchase confirmed by you)"
+            } else "Receipt not saved: checkout receipt rejected (${saved.error ?: "unknown"})."
+            db.chat().insert(ChatItem(kind = "notice", text = text, meta = meta.toString()))
+            if (saved.ok && stored != null) {
+                runCatching { com.past9.phoneaos.system.AgentLog.record(db, "checkout", 0, "checkout", "manual purchase confirmed: ${stored.optString("merchant")} ${stored.optString("total")}", "ok", context) }
+            }
         }
         list += AskUserTool { settings.askFormsEnabled() }; list += ApprovalTool(); list += NotifyTool()
         // P2 on-demand capabilities: each is off until its SettingsStore flag is explicitly enabled.
-        if (settings.mcpClientEnabled()) list += com.past9.phoneaos.tools.McpClientTools.all(settings)
+        if (settings.mcpClientEnabled()) list += com.past9.phoneaos.tools.McpClientTools.all(settings, context)
         if (settings.webhooksEnabled()) {
             val webhooks = com.past9.phoneaos.automation.WebhookStore(settings)
             list += com.past9.phoneaos.tools.WebhookTools.all(webhooks) { "http://127.0.0.1:${settings.automationPort()}" }
@@ -729,6 +781,7 @@ class AgentRuntime(
             appendLine("- run_code runs JavaScript (Node) on the phone: maths, data crunching, building files (CSV, HTML, SVG, images).")
             appendLine("- Images can be seen: photos the user sends, gallery photos (photos_recent), page screenshots (browser_look), scanned PDFs, and images code makes.")
             appendLine("- The browser_* tools drive a background browser that keeps going while the user is in other apps. If a page needs the user (sign-in, captcha), browser_handoff.")
+            appendLine("- For quick current facts, links or a list of results, prefer web_search (with its DuckDuckGo fallback when no provider key is set); its results carry their sources. Use browser_open when you need to read or interact with a specific page.")
             appendLine("- 'Sign in with Google' on other sites works best once the browser profile is signed in to Google: if it fails, open accounts.google.com first (handoff so the user signs in), then retry. Read any NOTE at the top of a page outline: it tells you about blocked sign-ins, downloads and app links.")
             appendLine("- Be proactive, but only for a reason. Nothing wakes you on a timer: you are woken only by a WAKE you (or the calendar) scheduled, each with a reason, a job and a cheap check. Any to-do with a due time rings by itself at that minute (no wake needed). The phone's calendar adds its own wakes: for each meeting it arms three marks: get ready (prep minutes before, 20 by default), leave (travel minutes before, 25 by default, the only urgent one) and start (at the beginning); both minutes can be changed per event and 0 turns that mark off, and once the leave mark is dismissed one late notice follows ten minutes later; after the meeting ends a check for the transcript or notes wakes you only once they arrive, to pull out the user's action items.")
             appendLine("- After every conversation, finished helper result or wake, ask yourself: what needs following up, and when? Schedule each with wake_schedule: a reason, a time that fits (a reply to an email: next morning; an application: in 5 days; a deadline: the day before), the job, and the CHEAPEST check that tells, in code, whether it is worth waking you: notification (an app's notification mentioning words, e.g. Gmail + 'Brightwater'), task_open (only if that to-do is still not done), script (a watcher-style script for a page or an API), or none (only when you must act regardless). Look at wake_list first and merge into a wake already near that time instead of adding another. Never schedule repeating wakes 'to check in'.")
@@ -2345,7 +2398,7 @@ class AgentRuntime(
             val msg = friendlyError(e, context)
             Crashes.record(context, "background \"$name\": ${e::class.java.simpleName} ${e.message}", e)
             if (post == Post.CHAT_AND_NOTIFY) db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_routine_failed, name, msg)))
-            else if (notifyFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), msg)
+            if (notifyFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), msg)
             onError?.invoke(msg)
             msg
         } finally { phone.workFinished() }

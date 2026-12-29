@@ -76,6 +76,37 @@ import java.io.File
  * out of its content:// uris at once (the read grant ends with this screen), shows a preview, and sends it to
  * the agent as a normal chat message, with or without a note. It never opens the full app.
  */
+/** Pure outbox bridge for the share sheet's "save to library" action (files or text/URL). */
+internal object ShareLibrary {
+    fun enqueue(
+        queue: com.past9.phoneaos.library.LibraryUploadQueue,
+        files: List<File>,
+        subject: String?,
+        text: String,
+        sourceRef: String,
+        origin: String = "share",
+    ): Int {
+        if (files.isNotEmpty()) {
+            files.forEach { f ->
+                queue.enqueue(
+                    f, subject?.takeIf { it.isNotBlank() } ?: f.name, origin,
+                    com.past9.phoneaos.library.LibraryUploadQueue.guessMime(f), false,
+                    owned = false, sourceRef = sourceRef,
+                ).getOrThrow()
+            }
+            return files.size
+        }
+        if (text.isBlank()) error("nothing to save")
+        val title = subject?.takeIf { it.isNotBlank() } ?: text.take(60)
+        val looksUrl = runCatching { java.net.URI(text.trim()).scheme in setOf("http", "https") }.getOrDefault(false)
+        queue.enqueueContent(
+            text.toByteArray(Charsets.UTF_8), title, origin = origin,
+            mime = if (looksUrl) "text/uri-list" else "text/plain", sourceRef = sourceRef,
+        ).getOrThrow()
+        return 1
+    }
+}
+
 class ShareActivity : ComponentActivity() {
     private val items = mutableStateListOf<Prepared>()
     private var copying by mutableStateOf(true)
@@ -90,6 +121,7 @@ class ShareActivity : ComponentActivity() {
     private var playingPath by mutableStateOf<String?>(null)
     private var canSaveLibrary by mutableStateOf(false)
     private var savedToLibrary by mutableStateOf(false)
+    private var canMeetingNotes by mutableStateOf(false)
 
     private enum class Phase { EDIT, SENDING, SENT }
 
@@ -115,8 +147,22 @@ class ShareActivity : ComponentActivity() {
             withContext(Dispatchers.Main) { copying = false }
             runCatching {
                 val g = withContext(Dispatchers.Default) { App.graph(this@ShareActivity) }
-                val linked = com.past9.phoneaos.server.ServerLink(g.settings).configured
-                withContext(Dispatchers.Main) { canSaveLibrary = linked }
+                val link = com.past9.phoneaos.server.ServerLink(g.settings)
+                val linked = link.configured
+                val meetings = linked && link.flag("meetings")
+                withContext(Dispatchers.Main) { canSaveLibrary = linked; canMeetingNotes = meetings }
+                // Audio/PDF shares import into the personal library when linked; the same files can still be
+                // sent to the agent. Text/URL/image shares stay manual through the "library" button.
+                if (linked) {
+                    val audioOrPdf = withContext(Dispatchers.Main) {
+                        items.filter { it.kind == ShareKind.AUDIO || it.kind == ShareKind.PDF }.map { File(it.path) }
+                    }
+                    if (audioOrPdf.isNotEmpty()) {
+                        val queue = com.past9.phoneaos.library.LibraryUploadQueue(g.settings)
+                        ShareLibrary.enqueue(queue, audioOrPdf, input.subject, input.text.orEmpty(), "share://$stamp")
+                        com.past9.phoneaos.library.LibraryUploads.schedule(this@ShareActivity)
+                    }
+                }
             }
         }
         setContent {
@@ -179,18 +225,9 @@ class ShareActivity : ComponentActivity() {
                 if (copied.isEmpty() && text.isBlank()) error("nothing to save")
                 val g = withContext(Dispatchers.Default) { App.graph(this@ShareActivity) }
                 val queue = com.past9.phoneaos.library.LibraryUploadQueue(g.settings)
-                if (copied.isNotEmpty()) {
-                    for (path in copied) {
-                        val f = File(path)
-                        queue.enqueue(f, f.name, "upload", com.past9.phoneaos.library.LibraryUploadQueue.guessMime(f), false).getOrThrow()
-                    }
-                    com.past9.phoneaos.library.LibraryUploads.schedule(this@ShareActivity)
-                } else {
-                    val link = com.past9.phoneaos.server.ServerLink(g.settings)
-                    if (!link.configured) error("no personal server connected")
-                    com.past9.phoneaos.server.ServerClient().request(link.url!!, link.token!!, "POST", "/library/items",
-                        JSONObject().put("text", text).put("title", input.subject?.takeIf { it.isNotBlank() } ?: text.take(60)).put("origin", "page"))
-                }
+                val sourceRef = "share://" + System.currentTimeMillis()
+                ShareLibrary.enqueue(queue, copied.map { File(it) }, input.subject, text, sourceRef)
+                com.past9.phoneaos.library.LibraryUploads.schedule(this@ShareActivity)
             }.onFailure { e ->
                 phase = Phase.EDIT
                 problem = e.message ?: getString(R.string.share_send_failed_why, "")
@@ -199,6 +236,22 @@ class ShareActivity : ComponentActivity() {
             savedToLibrary = true
             phase = Phase.SENT
             delay(850)
+            finish()
+        }
+    }
+
+    /** Forwards the shared audio/file/text to Meetings; the user still picks the meeting and checks consent there. */
+    private fun openMeetingNotes(note: String) {
+        if (phase != Phase.EDIT) return
+        lifecycleScope.launch {
+            runCatching { prep?.join() }
+            val draft = com.past9.phoneaos.meetings.MeetingShare.draftFrom(items, input.text, input.subject, note)
+            if (draft == null) { problem = getString(R.string.share_nothing_read); return@launch }
+            com.past9.phoneaos.meetings.MeetingShare.put(draft)
+            startActivity(Intent(this@ShareActivity, MainActivity::class.java).apply {
+                putExtra("open", "meetings")
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            })
             finish()
         }
     }
@@ -304,6 +357,11 @@ class ShareActivity : ComponentActivity() {
                                     if (canSaveLibrary && (items.isNotEmpty() || !input.text.isNullOrBlank())) {
                                         TextButton({ saveToLibrary(note) }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("share-save-library"), enabled = phase == Phase.EDIT) {
                                             Text(stringResource(R.string.library_title))
+                                        }
+                                    }
+                                    if (canMeetingNotes && (items.any { it.kind != ShareKind.IMAGE } || !input.text.isNullOrBlank())) {
+                                        TextButton({ openMeetingNotes(note) }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("share-meeting-notes"), enabled = phase == Phase.EDIT) {
+                                            Text(stringResource(R.string.share_meeting_notes))
                                         }
                                     }
                                     if (copying && items.isNotEmpty()) Text(stringResource(R.string.share_still_preparing), style = MaterialTheme.typography.labelMedium,

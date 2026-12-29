@@ -143,6 +143,62 @@ test("rooms CRUD owner-only, cap 4 rejects 5th, validation, scope expansion appr
   }
 });
 
+test("room message and task creation honor Idempotency-Key / idempotencyKey retries without duplicate rows", async () => {
+  const t = makeTestApp();
+  try {
+    const owner = await registerUser(t.app, "room-idem-owner@example.test");
+    const roomRes = await api(t.app, "POST", "/v1/rooms", owner.token, { title: "Idem", maxAgents: 3 });
+    const roomId = roomRes.json.room.id;
+    const lead = await api(t.app, "POST", `/v1/rooms/${roomId}/agents`, owner.token, { name: "Lead", role: "leader" });
+    const agentId = lead.json.agent.id;
+
+    const taskBody = { title: "Ship it", ownerAgentId: agentId };
+    const t1 = await api(t.app, "POST", `/v1/rooms/${roomId}/tasks`, owner.token, taskBody, { "idempotency-key": "task-key-1" });
+    expect(t1.status).toBe(201);
+    const t2 = await api(t.app, "POST", `/v1/rooms/${roomId}/tasks`, owner.token, taskBody, { "idempotency-key": "task-key-1" });
+    expect(t2.status).toBe(200);
+    expect(t2.json.duplicate).toBe(true);
+    expect(t2.json.task.id).toBe(t1.json.task.id);
+    expect(t1.json.task.id).toBeTruthy();
+    expect((t.app.db.query("SELECT COUNT(*) AS n FROM room_tasks WHERE room_id = ?").get(roomId) as any).n).toBe(1);
+
+    const t3 = await api(t.app, "POST", `/v1/rooms/${roomId}/tasks`, owner.token, { ...taskBody, idempotencyKey: "task-key-1" });
+    expect(t3.status).toBe(200);
+    expect(t3.json.task.id).toBe(t1.json.task.id);
+    expect((t.app.db.query("SELECT COUNT(*) AS n FROM room_tasks WHERE room_id = ?").get(roomId) as any).n).toBe(1);
+
+    const t4 = await api(t.app, "POST", `/v1/rooms/${roomId}/tasks`, owner.token, taskBody, { "idempotency-key": "task-key-2" });
+    expect(t4.status).toBe(201);
+    expect(t4.json.task.id).not.toBe(t1.json.task.id);
+    expect((t.app.db.query("SELECT COUNT(*) AS n FROM room_tasks WHERE room_id = ?").get(roomId) as any).n).toBe(2);
+
+    const msgBody = { content: "hello room" };
+    const m1 = await api(t.app, "POST", `/v1/rooms/${roomId}/messages`, owner.token, msgBody, { "idempotency-key": "msg-key-1" });
+    expect(m1.status).toBe(201);
+    const m2 = await api(t.app, "POST", `/v1/rooms/${roomId}/messages`, owner.token, msgBody, { "idempotency-key": "msg-key-1" });
+    expect(m2.status).toBe(200);
+    expect(m2.json.duplicate).toBe(true);
+    expect(m2.json.message.id).toBe(m1.json.message.id);
+    expect(m2.json.message.content).toBe("hello room");
+    expect((t.app.db.query("SELECT COUNT(*) AS n FROM room_messages WHERE room_id = ?").get(roomId) as any).n).toBe(1);
+
+    const m3 = await api(t.app, "POST", `/v1/rooms/${roomId}/messages`, owner.token, { ...msgBody, idempotencyKey: "msg-key-1" });
+    expect(m3.status).toBe(200);
+    expect(m3.json.message.id).toBe(m1.json.message.id);
+    const m4 = await api(t.app, "POST", `/v1/rooms/${roomId}/messages`, owner.token, msgBody, { "idempotency-key": "msg-key-2" });
+    expect(m4.status).toBe(201);
+    expect(m4.json.message.id).not.toBe(m1.json.message.id);
+    expect((t.app.db.query("SELECT COUNT(*) AS n FROM room_messages WHERE room_id = ?").get(roomId) as any).n).toBe(2);
+
+    // Long keys are rejected cleanly rather than silently ignored.
+    const tooLong = await api(t.app, "POST", `/v1/rooms/${roomId}/messages`, owner.token, msgBody, { "idempotency-key": "x".repeat(257) });
+    expect(tooLong.status).toBe(422);
+    expect(tooLong.json.error.code).toBe("validation_error");
+  } finally {
+    await t.stop();
+  }
+});
+
 test("room cap 3 configurable maxAgents=3 rejects 4th; close retention prunes messages older than 90d", async () => {
   const t = makeTestApp();
   try {

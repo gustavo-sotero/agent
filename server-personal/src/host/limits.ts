@@ -76,6 +76,28 @@ export function getJobLimits(kind: string): JobLimits | null {
 
 export const FILE_LIMITS = JOB_LIMITS.files;
 export const WORKER_KINDS = ["script", "http"] as const;
+
+/**
+ * Kinds accepted by POST /v1/jobs. Every entry has either a host worker or a dispatcher
+ * implementation; limits rows such as transcode/files stay for file/feature checks but
+ * are not runnable job kinds.
+ */
+export const IMPLEMENTED_JOB_KINDS = [
+  "agent",
+  "script",
+  "http",
+  "browser",
+  "ocr",
+  "transcribe",
+  "index",
+] as const;
+
+export type ImplementedJobKind = (typeof IMPLEMENTED_JOB_KINDS)[number];
+
+export function isImplementedJobKind(kind: string): kind is ImplementedJobKind {
+  return (IMPLEMENTED_JOB_KINDS as readonly string[]).includes(kind);
+}
+
 // Compatibility aliases for callers that expect a generic limits name.
 export const LIMITS = JOB_LIMITS;
 export const getLimits = getJobLimits;

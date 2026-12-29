@@ -171,7 +171,7 @@ export interface CreateApprovalInput {
   actionData?: unknown;
   scope?: string | null;
   ttl?: number;
-  onTimeout?: "deny" | "ask";
+  onTimeout?: "deny" | "cancel";
   now?: Date;
   key: string;
   canaries?: string[];
@@ -217,7 +217,7 @@ export function createApproval(db: Database, input: CreateApprovalInput): Create
     tokenHash,
     nonce,
     expiresAt,
-    input.onTimeout === "ask" ? "ask" : "deny",
+    input.onTimeout === "cancel" ? "cancel" : "deny",
     ts,
     ts,
   );

@@ -46,9 +46,13 @@ import com.past9.phoneaos.App
 import com.past9.phoneaos.R
 import com.past9.phoneaos.policy.ApprovalStore
 import com.past9.phoneaos.policy.PolicyDocument
+import com.past9.phoneaos.policy.PolicyLimits
 import com.past9.phoneaos.policy.PolicyModel
 import com.past9.phoneaos.policy.PolicyRule
 import com.past9.phoneaos.policy.PolicyStore
+import com.past9.phoneaos.policy.QuietHours
+import com.past9.phoneaos.server.ServerClient
+import com.past9.phoneaos.server.ServerLink
 import com.past9.phoneaos.ui.AgentSheet
 import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.AppTextField
@@ -63,6 +67,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+data class P2FlagState(
+    val mcp: Boolean = false,
+    val webhooks: Boolean = false,
+    val askForms: Boolean = false,
+    val routineFlows: Boolean = false,
+    val crm: Boolean = false,
+    val localVault: Boolean = false,
+    val workflows: Boolean = false,
+    val channels: Boolean = false,
+)
+
 data class AutonomyState(
     val policy: PolicyDocument = PolicyDocument(),
     val paused: Boolean = false,
@@ -70,6 +85,7 @@ data class AutonomyState(
     val loading: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
+    val p2Flags: P2FlagState = P2FlagState(),
 )
 
 data class AutonomyActions(
@@ -78,6 +94,7 @@ data class AutonomyActions(
     val onRespond: (String, String) -> Unit = { _, _ -> },
     val onAddRule: (PolicyRule) -> Unit = {},
     val onDeleteRule: (String) -> Unit = {},
+    val onSetP2Flag: (String, Boolean) -> Unit = { _, _ -> },
 )
 
 @Composable
@@ -122,6 +139,32 @@ fun AutonomyScreen(state: AutonomyState, actions: AutonomyActions) {
             }
             OutlinedButton(onClick = { adding = true }, modifier = Modifier.heightIn(min = MinTarget).testTag("autonomy-add-rule")) {
                 Icon(Icons.Rounded.Add, null, Modifier.width(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.autonomy_add_rule))
+            }
+            SectionHeader(stringResource(R.string.p2_flags_title), stringResource(R.string.p2_flags_sub), Modifier.padding(start = 4.dp, top = 6.dp))
+            AppCard(padding = PaddingValues(vertical = 4.dp), modifier = Modifier.testTag("p2-flags")) {
+                val flags = listOf(
+                    Triple("mcp", R.string.p2_flag_mcp, state.p2Flags.mcp),
+                    Triple("webhooks", R.string.p2_flag_webhooks, state.p2Flags.webhooks),
+                    Triple("ask_forms", R.string.p2_flag_ask_forms, state.p2Flags.askForms),
+                    Triple("routine_flows", R.string.p2_flag_routine_flows, state.p2Flags.routineFlows),
+                    Triple("crm", R.string.p2_flag_crm, state.p2Flags.crm),
+                    Triple("local_vault", R.string.p2_flag_local_vault, state.p2Flags.localVault),
+                    Triple("workflows", R.string.p2_flag_workflows, state.p2Flags.workflows),
+                    Triple("channels", R.string.p2_flag_channels, state.p2Flags.channels),
+                )
+                flags.forEachIndexed { index, (key, label, on) ->
+                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = on, onCheckedChange = { actions.onSetP2Flag(key, it) },
+                            modifier = Modifier.testTag("p2-flag-$key"),
+                        )
+                    }
+                }
             }
             SectionHeader(stringResource(R.string.autonomy_approvals_title), null, Modifier.padding(start = 4.dp, top = 6.dp))
             AppCard(padding = PaddingValues(vertical = 4.dp), modifier = Modifier.testTag("autonomy-approvals")) {
@@ -195,6 +238,14 @@ private fun AddRuleSheet(existing: Set<String>, onDismiss: () -> Unit, onAdd: (P
     var action by remember { mutableStateOf("") }
     var decision by remember { mutableStateOf("ask") }
     var ttl by remember { mutableStateOf("900") }
+    var money by remember { mutableStateOf("") }
+    var tokens by remember { mutableStateOf("") }
+    var messages by remember { mutableStateOf("") }
+    var jobs by remember { mutableStateOf("") }
+    var quietStart by remember { mutableStateOf("") }
+    var quietEnd by remember { mutableStateOf("") }
+    var quietTz by remember { mutableStateOf("") }
+    var onTimeout by remember { mutableStateOf("deny") }
     var invalid by remember { mutableStateOf<String?>(null) }
     val invalidTemplate = stringResource(R.string.autonomy_rule_invalid)
     AgentSheet(onDismiss) {
@@ -215,6 +266,21 @@ private fun AddRuleSheet(existing: Set<String>, onDismiss: () -> Unit, onAdd: (P
             AppTextField(ttl, { ttl = it }, Modifier.fillMaxWidth().testTag("rule-ttl"), label = { Text(stringResource(R.string.autonomy_rule_ttl)) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 supportingText = invalid?.let { { Text(it) } })
+            Text(stringResource(R.string.autonomy_limits_title), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
+            AppTextField(money, { money = it }, Modifier.fillMaxWidth().testTag("rule-money"), label = { Text(stringResource(R.string.autonomy_limit_money)) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            AppTextField(tokens, { tokens = it }, Modifier.fillMaxWidth().testTag("rule-tokens"), label = { Text(stringResource(R.string.autonomy_limit_tokens)) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            AppTextField(messages, { messages = it }, Modifier.fillMaxWidth().testTag("rule-messages"), label = { Text(stringResource(R.string.autonomy_limit_messages)) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            AppTextField(jobs, { jobs = it }, Modifier.fillMaxWidth().testTag("rule-jobs"), label = { Text(stringResource(R.string.autonomy_limit_jobs)) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            Text(stringResource(R.string.rel_quiet_hours), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
+            AppTextField(quietStart, { quietStart = it }, Modifier.fillMaxWidth().testTag("rule-quiet-start"), label = { Text(stringResource(R.string.autonomy_quiet_start)) }, singleLine = true)
+            AppTextField(quietEnd, { quietEnd = it }, Modifier.fillMaxWidth().testTag("rule-quiet-end"), label = { Text(stringResource(R.string.autonomy_quiet_end)) }, singleLine = true)
+            AppTextField(quietTz, { quietTz = it }, Modifier.fillMaxWidth().testTag("rule-quiet-tz"), label = { Text(stringResource(R.string.autonomy_quiet_timezone)) }, singleLine = true)
+            Text(stringResource(R.string.autonomy_on_timeout), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
+            ChoiceChips(listOf("deny", "cancel").map { Triple(it, it, null) }, onTimeout, { onTimeout = it })
             Button(
                 onClick = {
                     val cleanId = id.trim()
@@ -222,17 +288,39 @@ private fun AddRuleSheet(existing: Set<String>, onDismiss: () -> Unit, onAdd: (P
                     val cleanTool = tool.trim().takeIf { it.isNotBlank() }
                     val cleanAction = action.trim().takeIf { it.isNotBlank() }
                     val ttlValue = ttl.trim().toIntOrNull()
+                    fun cap(raw: String): Pair<Int?, Boolean> {
+                        val text = raw.trim()
+                        if (text.isEmpty()) return null to true
+                        val n = text.toIntOrNull()
+                        return if (n == null || n < 0) null to false else n to true
+                    }
+                    val (moneyValue, moneyOk) = cap(money)
+                    val (tokensValue, tokensOk) = cap(tokens)
+                    val (messagesValue, messagesOk) = cap(messages)
+                    val (jobsValue, jobsOk) = cap(jobs)
+                    val quietParts = listOf(quietStart.trim(), quietEnd.trim(), quietTz.trim())
+                    val quietSet = quietParts.any { it.isNotBlank() }
+                    val clock = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
+                    val quietOk = !quietSet || (quietParts.all { it.isNotBlank() } && clock.matches(quietParts[0]) && clock.matches(quietParts[1]) &&
+                        runCatching { java.time.ZoneId.of(quietParts[2]) }.isSuccess)
                     val problem = when {
                         cleanId.isBlank() || cleanId in existing -> "rule id is required and unique"
                         scope in setOf("agent", "routine") && cleanTarget == null -> "scope $scope needs a target"
                         scope == "tool" && cleanTool == null && cleanTarget == null -> "tool scope needs tool or target"
                         ttlValue == null || ttlValue !in 60..86400 -> "TTL must be 60 to 86400 seconds"
+                        !(moneyOk && tokensOk && messagesOk && jobsOk) -> "limits must be non-negative integers"
+                        !quietOk -> "quiet hours need HH:MM start/end and a valid timezone"
                         else -> null
                     }
                     if (problem != null) {
                         invalid = invalidTemplate.format(problem)
                     } else {
-                        onAdd(PolicyRule(cleanId, scope, if (scope == "global") null else cleanTarget, cleanTool, cleanAction, decision, approvalTtlS = ttlValue!!))
+                        val limits = if (listOf(moneyValue, tokensValue, messagesValue, jobsValue).any { it != null }) {
+                            PolicyLimits(moneyValue, tokensValue, messagesValue, jobsValue)
+                        } else null
+                        val quiet = if (quietSet) QuietHours(quietParts[0], quietParts[1], quietParts[2]) else null
+                        onAdd(PolicyRule(cleanId, scope, if (scope == "global") null else cleanTarget, cleanTool, cleanAction, decision,
+                            limits = limits, quietHours = quiet, approvalTtlS = ttlValue!!, onTimeout = onTimeout))
                     }
                 },
                 enabled = id.isNotBlank(),
@@ -252,7 +340,19 @@ fun AutonomyRoute(onBack: () -> Unit) {
     val loaded = rememberLoaded(bump) {
         val settings = App.graph(ctx).settings
         val store = PolicyStore(settings)
-        AutonomyState(store.document(), store.paused("global"), ApprovalStore(settings).list())
+        AutonomyState(
+            store.document(), store.paused("global"), ApprovalStore(settings).list(),
+            p2Flags = P2FlagState(
+                mcp = settings.mcpClientEnabled(),
+                webhooks = settings.webhooksEnabled(),
+                askForms = settings.askFormsEnabled(),
+                routineFlows = settings.routineFlowsEnabled(),
+                crm = settings.crmEnabled(),
+                localVault = settings.localVaultEnabled(),
+                workflows = settings.workflowsEnabled(),
+                channels = settings.channelsEnabled(),
+            ),
+        )
     }
     val state = loaded?.copy(error = error) ?: AutonomyState(loading = true)
     AutonomyScreen(state, AutonomyActions(
@@ -260,10 +360,20 @@ fun AutonomyRoute(onBack: () -> Unit) {
         onSetPaused = { on ->
             scope.launch {
                 error = null
-                withContext(Dispatchers.IO) {
-                    val store = PolicyStore(App.graph(ctx).settings)
-                    if (on) store.pause("global") else store.resume("global")
+                val failure = withContext(Dispatchers.IO) {
+                    try {
+                        val settings = App.graph(ctx).settings
+                        val store = PolicyStore(settings)
+                        if (on) store.pause("global") else store.resume("global")
+                        val link = ServerLink(settings)
+                        if (link.configured) {
+                            if (on) ServerClient().pause(link.url!!, link.token!!, "global")
+                            else ServerClient().resume(link.url!!, link.token!!, "global")
+                        }
+                        null
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                 }
+                if (failure != null) error = failure
                 bump++
             }
         },
@@ -283,10 +393,11 @@ fun AutonomyRoute(onBack: () -> Unit) {
                 error = null
                 val failure = withContext(Dispatchers.IO) {
                     try {
-                        val store = PolicyStore(App.graph(ctx).settings)
+                        val settings = App.graph(ctx).settings
+                        val store = PolicyStore(settings)
                         val doc = store.document()
-                        store.saveVersioned(doc.rules + rule)
-                        null
+                        val saved = store.saveVersioned(doc.rules + rule)
+                        pushPolicy(settings, saved)
                     } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                 }
                 if (failure != null) error = failure
@@ -296,13 +407,52 @@ fun AutonomyRoute(onBack: () -> Unit) {
         onDeleteRule = { id ->
             scope.launch {
                 error = null
+                val failure = withContext(Dispatchers.IO) {
+                    try {
+                        val settings = App.graph(ctx).settings
+                        val store = PolicyStore(settings)
+                        val doc = store.document()
+                        val saved = store.saveVersioned(doc.rules.filterNot { it.id == id })
+                        pushPolicy(settings, saved)
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+                }
+                if (failure != null) error = failure
+                bump++
+            }
+        },
+        onSetP2Flag = { key, on ->
+            scope.launch {
+                error = null
                 withContext(Dispatchers.IO) {
-                    val store = PolicyStore(App.graph(ctx).settings)
-                    val doc = store.document()
-                    store.saveVersioned(doc.rules.filterNot { it.id == id })
+                    val settings = App.graph(ctx).settings
+                    when (key) {
+                        "mcp" -> settings.setMcpClientEnabled(on)
+                        "webhooks" -> settings.setWebhooksEnabled(on)
+                        "ask_forms" -> settings.setAskFormsEnabled(on)
+                        "routine_flows" -> settings.setRoutineFlowsEnabled(on)
+                        "crm" -> settings.setCrmEnabled(on)
+                        "local_vault" -> settings.setLocalVaultEnabled(on)
+                        "workflows" -> settings.setWorkflowsEnabled(on)
+                        "channels" -> settings.setChannelsEnabled(on)
+                    }
                 }
                 bump++
             }
         },
     ))
+}
+
+/** Mirrors the local policy to the paired server with optimistic If-Match; local saves work offline. */
+private suspend fun pushPolicy(settings: com.past9.phoneaos.data.SettingsStore, doc: PolicyDocument): String? {
+    val link = ServerLink(settings)
+    if (!link.configured) return null
+    val client = ServerClient()
+    val url = link.url ?: return null
+    val token = link.token ?: return null
+    val server = client.getPolicy(url, token)
+    val current = server.optInt("version", 0)
+    if (current >= doc.version) return "conflict: server policy is already at version $current (local ${doc.version})"
+    val rules = PolicyStore.toJson(doc).optJSONArray("rules") ?: return null
+    client.putPolicy(url, token, doc.version, rules, current)
+    return null
 }

@@ -149,11 +149,15 @@ export function createMailDraft(
     const key = stripBrackets(String(inReplyToRaw));
     parent = getMessageRowByMessageId(db, userId, key);
     if (!parent) throw new HttpError(404, "mail_message_not_found", "Parent message not found");
-  } else if (replyAll) {
+  } else if (replyAll || threadIdInput) {
     if (threadIdInput) {
       parent = db.query("SELECT * FROM mail_messages WHERE user_id = ? AND thread_id = ? ORDER BY COALESCE(sent_at, created_at) DESC, id DESC LIMIT 1").get(userId, threadIdInput);
     }
-    if (!parent) throw new HttpError(422, "validation_error", "reply-all requires inReplyTo or a thread with messages");
+    if (!parent && (replyAll || threadIdInput)) {
+      if (replyAll) throw new HttpError(422, "validation_error", "reply-all requires inReplyTo or a thread with messages");
+      // A reply draft for an existing thread still threads correctly; recipients are required if no message exists.
+      parent = null;
+    }
   }
   const bodyRaw = input.body ?? input.text ?? input.bodyText ?? "";
   if (typeof bodyRaw !== "string") throw new HttpError(422, "validation_error", "body must be a string");
@@ -170,6 +174,17 @@ export function createMailDraft(
   } else {
     to = normalizeRecipients(input.to, "to");
     cc = normalizeRecipients(input.cc, "cc");
+    if (parent && to.length === 0 && cc.length === 0) {
+      // Default reply goes to the sender of the parent message (or the original recipients for an outbound parent).
+      const self = selfAddress ? normalizeAddress(selfAddress) : "";
+      const sender = normalizeAddress(parent.from_addr ?? "");
+      if (sender && sender !== self) {
+        to.push(sender);
+      } else {
+        const first = parseJsonArray(parent.to_json).map(normalizeAddress).find((a) => a && a !== self);
+        if (first) to.push(first);
+      }
+    }
   }
   for (const addr of [...to, ...cc, ...bcc]) {
     // normalize already validated; dedupe bcc against to/cc

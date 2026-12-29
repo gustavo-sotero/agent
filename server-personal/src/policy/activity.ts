@@ -151,6 +151,47 @@ export function buildActivityReport(
     endedAt: r.ended_at ?? null,
   }));
 
+  const weekFromIso = new Date(query.to.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const weeklyAudit = db
+    .query("SELECT event, meta FROM audit WHERE user_id = ? AND created_at >= ? AND created_at <= ? LIMIT 5000")
+    .all(userId, weekFromIso, toIso) as any[];
+  let weeklyActions = 0;
+  let weeklyDenials = 0;
+  for (const row of weeklyAudit) {
+    const meta = safeParse(row.meta);
+    const metaDecision = meta && typeof meta === "object" ? (meta as any).decision : undefined;
+    const denied = /denied|deny|rejected|rejected_|consume_rejected|refused/.test(String(row.event)) || metaDecision === "deny";
+    if (denied) weeklyDenials += 1;
+    else weeklyActions += 1;
+  }
+  const weeklyUsage = db
+    .query("SELECT kind, quantity, meta FROM usage WHERE user_id = ? AND created_at >= ? AND created_at <= ?")
+    .all(userId, weekFromIso, toIso) as { kind: string; quantity: number; meta: string | null }[];
+  let weeklyTokens = 0;
+  let weeklyCents = 0;
+  for (const row of weeklyUsage) {
+    const qty = Number(row.quantity ?? 0);
+    if (!Number.isFinite(qty)) continue;
+    if (row.kind === "money_cents" || row.kind === "cost_cents") weeklyCents += qty;
+    if (row.kind === "tokens" || row.kind === "model_tokens" || row.kind === "auto_review_tokens") weeklyTokens += qty;
+    const meta = safeParse(row.meta);
+    if (meta && typeof meta === "object") {
+      if (typeof meta.tokens === "number" && Number.isFinite(meta.tokens)) weeklyTokens += meta.tokens;
+      if (typeof meta.cents === "number" && Number.isFinite(meta.cents)) weeklyCents += meta.cents;
+      if (typeof meta.money_cents === "number" && Number.isFinite(meta.money_cents)) weeklyCents += meta.money_cents;
+    }
+  }
+  const weeklyOutputs = Number(
+    (
+      db
+        .query(
+          `SELECT COUNT(*) AS c FROM jobs WHERE user_id = ? AND state IN ('done','failed','cancelled')
+             AND COALESCE(ended_at, updated_at) >= ? AND COALESCE(ended_at, updated_at) <= ?`,
+        )
+        .get(userId, weekFromIso, toIso) as { c: number }
+    )?.c ?? 0,
+  );
+
   const report: ActivityReport = {
     from: fromIso,
     to: toIso,
@@ -166,12 +207,12 @@ export function buildActivityReport(
       costs: { tokens, cents },
     },
     weekly: {
-      from: fromIso,
+      from: weekFromIso,
       to: toIso,
-      actions: actions.length,
-      denials: denials.length,
-      outputs: outputs.length,
-      costs: { tokens, cents },
+      actions: weeklyActions,
+      denials: weeklyDenials,
+      outputs: weeklyOutputs,
+      costs: { tokens: weeklyTokens, cents: weeklyCents },
     },
   };
   return redactDeep(report, canaries) as ActivityReport;

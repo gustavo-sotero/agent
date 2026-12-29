@@ -329,10 +329,12 @@ test("G4 script sandbox compose separation and env allowlist/memory limit", asyn
   const compose = readFileSync(join(import.meta.dir, "..", "docker-compose.yml"), "utf8");
   const hostBlock = compose.slice(compose.indexOf("agent-host:"), compose.indexOf("\nvolumes:"));
   expect(hostBlock).not.toContain("env_file");
-  expect(hostBlock).not.toContain("agent-data:/data");
-  expect(hostBlock).toContain("agent-host-data:/data");
+  // Shared /data volume: host jobs write files that agent-server serves, while only
+  // agent-server opens the SQLite DB (host gets no server secrets or env_file).
+  expect(hostBlock).toContain("agent-data:/data");
+  expect(hostBlock).not.toContain("agent-host-data");
   expect(hostBlock).toContain("no-new-privileges:true");
-  expect(compose).toContain("agent-host-data:");
+  expect(compose).not.toContain("agent-host-data:");
   const dockerfile = readFileSync(join(import.meta.dir, "..", "Dockerfile"), "utf8");
   expect(dockerfile).toContain("Sandboxing notes");
 
@@ -489,7 +491,7 @@ test("G5 global pause stops watch scheduler; close/delete abort rooms and cancel
       timeoutMs: 200,
     });
     expect(ocrTimeout.ok).toBe(false);
-    expect((ocrTimeout as any).error).toBe("timeout");
+    expect((ocrTimeout as any).error).toBe("ocr_timeout");
     expect(Date.now() - started).toBeLessThan(4000);
     const ac = new AbortController();
     setTimeout(() => ac.abort(new Error("cancelled")), 80);
@@ -500,8 +502,20 @@ test("G5 global pause stops watch scheduler; close/delete abort rooms and cancel
     });
     expect(ocrCancel.ok).toBe(false);
     expect((ocrCancel as any).error).toBe("cancelled");
+    const hangSpawn = ((_bin: string, _args?: string[]) => ({
+      pid: 777,
+      stdout: { getReader: () => ({ read: () => new Promise(() => {}), cancel: async () => {} }) },
+      stderr: "",
+      exited: new Promise<number>(() => {}),
+      kill() {},
+    })) as any;
+    Object.defineProperty(hangSpawn, "length", { value: 3 });
     const trTimeout = await runTranscribeWorker(
-      { payload: { dataBase64: script, fileName: "sleep.ts", mime: "application/octet-stream" }, adapter: new LocalWhisperAdapter(), timeoutMs: 200 },
+      {
+        payload: { dataBase64: script, fileName: "sleep.ts", mime: "application/octet-stream" },
+        adapter: new LocalWhisperAdapter({ which: () => "/fake/bin", spawn: hangSpawn }),
+        timeoutMs: 200,
+      },
       undefined,
       {},
     );

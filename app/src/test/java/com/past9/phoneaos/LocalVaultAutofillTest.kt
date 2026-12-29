@@ -39,9 +39,9 @@ class LocalVaultAutofillTest {
     private lateinit var bridge: FakeBridge
     private lateinit var tools: Map<String, Tool>
     private var gateOutcome = BiometricOutcome.APPROVED
-    private val gateRequests = mutableListOf<VaultGateLogic.Request>()
+    private val gateRequests = mutableListOf<com.past9.phoneaos.vaultgate.BiometricConfirmRequest>()
     private val gate = object : BiometricGate {
-        override suspend fun confirm(request: VaultGateLogic.Request): BiometricOutcome {
+        override suspend fun confirm(request: com.past9.phoneaos.vaultgate.BiometricConfirmRequest): BiometricOutcome {
             gateRequests += request
             return gateOutcome
         }
@@ -174,13 +174,13 @@ class LocalVaultAutofillTest {
         // First use without biometric confirmation (unavailable or denied): nothing filled, no consent recorded.
         gateOutcome = BiometricOutcome.UNAVAILABLE
         var out = JSONObject(call("vault_local_fill", JSONObject().put("vault_ref", id).put("origin", "https://mail.example.com").put("selector", "#pw"), Ctx()))
-        assertFalse(out.getBoolean("filled"))
+        assertEquals("biometric_denied", out.getString("error"))
         assertEquals(1, gateRequests.size)
         assertTrue(bridge.filled.isEmpty())
         assertFalse(vault.hasConsent("https://mail.example.com"))
         gateOutcome = BiometricOutcome.DENIED
         out = JSONObject(call("vault_local_fill", JSONObject().put("vault_ref", id).put("selector", "#pw"), Ctx()))
-        assertFalse(out.getBoolean("filled"))
+        assertEquals("biometric_denied", out.getString("error"))
         assertEquals(2, gateRequests.size)
         assertTrue(bridge.filled.isEmpty())
 
@@ -193,14 +193,14 @@ class LocalVaultAutofillTest {
         assertFalse(rawOut.contains(canary))
         assertEquals(listOf(Triple("", "#pw", canary)).map { it.second to it.third }, bridge.filled.map { it.second to it.third })
         assertTrue(vault.hasConsent("https://mail.example.com"))
-        assertEquals("https://mail.example.com", gateRequests.last().host)
-        assertTrue(gateRequests.last().action.contains("First use"))
+        assertTrue(gateRequests.last().details.joinToString("\n").contains("https://mail.example.com"))
+        assertTrue(gateRequests.last().details.joinToString("\n").contains("First use"))
 
         // Every subsequent fill still requires a fresh biometric; consent only replaces the first-use consent step.
         gateOutcome = BiometricOutcome.UNAVAILABLE
         bridge.filled.clear()
         out = JSONObject(call("vault_local_fill", JSONObject().put("vault_ref", id).put("selector", "#pw"), Ctx()))
-        assertFalse(out.getBoolean("filled"))
+        assertEquals("biometric_denied", out.getString("error"))
         assertTrue(bridge.filled.isEmpty())
         gateOutcome = BiometricOutcome.APPROVED
         out = JSONObject(call("vault_local_fill", JSONObject().put("vault_ref", id).put("selector", "#pw"), Ctx()))
@@ -221,9 +221,9 @@ class LocalVaultAutofillTest {
         bridge.pageUrl = "https://mail.example.com/login"
         bridge.filled.clear()
         out = JSONObject(call("vault_local_fill", JSONObject().put("vault_ref", id).put("selector", "#pw").put("scripted", true), Ctx()))
-        assertFalse(out.getBoolean("filled"))
+        assertEquals("biometric_denied", out.getString("error"))
         assertTrue(bridge.filled.isEmpty())
-        assertTrue(gateRequests.last().action.contains("Agent-scripted"))
+        assertTrue(gateRequests.last().details.joinToString("\n").contains("Agent-scripted"))
         gateOutcome = BiometricOutcome.APPROVED
         out = JSONObject(call("vault_local_fill", JSONObject().put("vault_ref", id).put("selector", "#pw").put("scripted", true), Ctx()))
         assertTrue(out.getBoolean("filled"))
@@ -232,7 +232,7 @@ class LocalVaultAutofillTest {
         gateOutcome = BiometricOutcome.UNAVAILABLE
         bridge.filled.clear()
         out = JSONObject(call("vault_local_fill", JSONObject().put("vault_ref", id).put("selector", "#pw"), Ctx(agentLabel = "helper")))
-        assertFalse(out.getBoolean("filled"))
+        assertEquals("biometric_denied", out.getString("error"))
         assertTrue(bridge.filled.isEmpty())
 
         // A merchant/checkout page requires a fresh biometric prompt with the merchant reason.
@@ -242,8 +242,8 @@ class LocalVaultAutofillTest {
         bridge.pageUrl = "https://shop.example.com/checkout/pay"
         gateOutcome = BiometricOutcome.UNAVAILABLE
         out = JSONObject(call("vault_local_fill", JSONObject().put("vault_ref", shopId).put("selector", "#pw"), Ctx()))
-        assertFalse(out.getBoolean("filled"))
-        assertTrue(gateRequests.last().action.contains("Merchant/checkout"))
+        assertEquals("biometric_denied", out.getString("error"))
+        assertTrue(gateRequests.last().details.joinToString("\n").contains("Merchant/checkout"))
         gateOutcome = BiometricOutcome.APPROVED
         out = JSONObject(call("vault_local_fill", JSONObject().put("vault_ref", shopId).put("selector", "#pw"), Ctx()))
         assertTrue(out.getBoolean("filled"))
@@ -260,11 +260,24 @@ class LocalVaultAutofillTest {
         bridge.scripted = true
         bridge.filled.clear()
         gateOutcome = BiometricOutcome.UNAVAILABLE
-        assertFalse(JSONObject(call("vault_local_fill", JSONObject().put("vault_ref", id).put("selector", "#pw"), Ctx())).getBoolean("filled"))
+        assertEquals("biometric_denied", JSONObject(call("vault_local_fill", JSONObject().put("vault_ref", id).put("selector", "#pw"), Ctx())).getString("error"))
         assertTrue(bridge.filled.isEmpty())
-        assertTrue(gateRequests.last().action.contains("Agent-scripted"))
+        assertTrue(gateRequests.last().details.joinToString("\n").contains("Agent-scripted"))
         gateOutcome = BiometricOutcome.APPROVED
         assertTrue(JSONObject(call("vault_local_fill", JSONObject().put("vault_ref", id).put("selector", "#pw"), Ctx())).getBoolean("filled"))
+    }
+
+    @Test fun totpKindIsRejectedByLoginFillWithoutPromptingOrFilling() = runBlocking {
+        seed("v-otp", "Bank OTP", "https://bank.example", "totp", "JBSWY3DPEHPK3PXP")
+        val otpId = itemId("Bank OTP")
+        bridge.pageUrl = "https://bank.example/login"
+        gateOutcome = BiometricOutcome.APPROVED
+        val out = call("vault_local_fill", JSONObject().put("vault_ref", otpId).put("selector", "#otp"), Ctx())
+        assertTrue(out.startsWith("invalid_input"))
+        assertFalse(out.contains("JBSWY3DPEHPK3PXP"))
+        assertTrue(bridge.filled.isEmpty())
+        assertTrue(gateRequests.isEmpty())
+        assertFalse(vault.hasConsent("https://bank.example"))
     }
 
     @Test fun featureFlagIsOffByDefaultAndRegistersToolsOnlyWhenOn() {

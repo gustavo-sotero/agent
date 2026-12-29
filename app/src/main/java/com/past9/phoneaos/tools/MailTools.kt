@@ -82,7 +82,13 @@ class MailThreadGetTool(private val route: ServerRoute) : Tool {
 class MailReplyDraftTool(private val route: ServerRoute) : Tool {
     override val spec = ToolSpec("mail_reply_draft", "Create a reply draft on the personal server. Never sends; reply-all expands and shows every recipient before any send.",
         schema(listOf("thread_id", "body"), "thread_id" to str("Thread id"), "body" to str("Draft text"), "reply_all" to bool("Reply to all recipients")))
-    override suspend fun run(input: JSONObject, ctx: ToolContext): String = route.call("POST", "/mail/drafts", JSONObject().put("threadId", input.optString("thread_id")).put("body", input.optString("body")).put("replyAll", input.optBoolean("reply_all", false)))
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        // A thread reply defaults to reply-to-sender; reply-all only when explicitly requested.
+        val body = JSONObject().put("threadId", input.optString("thread_id")).put("body", input.optString("body"))
+            .put("replyAll", input.optBoolean("reply_all", false))
+        if (input.has("reply_all")) body.put("mode", if (input.optBoolean("reply_all")) "reply_all" else "reply")
+        return route.call("POST", "/mail/drafts", body)
+    }
 }
 
 class MailInboxTool(private val route: ServerRoute) : Tool {
@@ -97,7 +103,22 @@ class MailSendTool(private val route: ServerRoute, private val link: ServerLink)
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val draft = input.optString("draft_id"); if (draft.isBlank()) return "invalid_input: draft_id is required."
         if (input.optString("approval_id").isNotBlank()) return "invalid_input: approval_id must not come from the model; the user approves after the draft is shown."
-        val ok = ctx.ask("APPROVAL|Send mail draft $draft|The personal server will send this draft after policy and auto-review. Check every recipient (including reply-all) and the text.", listOf("Approve", "Decline"))
+        val draftInfo = if (route.configured()) {
+            val raw = route.call("GET", "/mail/drafts")
+            val arr = runCatching { JSONObject(raw).optJSONArray("drafts") }.getOrNull()
+            arr?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.firstOrNull { it.optString("id") == draft } }
+        } else null
+        fun addresses(key: String): String = draftInfo?.optJSONArray(key)?.let { a ->
+            (0 until a.length()).mapNotNull { i -> a.optString(i).trim().takeIf { it.isNotEmpty() } }.joinToString(", ")
+        }.orEmpty().ifBlank { "(none)" }
+        val disclosureRaw = draftInfo?.opt("assistantDisclosure")
+        val disclosure = when {
+            disclosureRaw == null || disclosureRaw == JSONObject.NULL -> "AI disclosure: not stated"
+            disclosureRaw is Boolean -> if (disclosureRaw) "AI disclosure: included" else "AI disclosure: not included"
+            else -> "AI disclosure: ${disclosureRaw.toString().take(160)}"
+        }
+        val card = "APPROVAL|Send mail draft $draft|To: ${addresses("to")}\nCc: ${addresses("cc")}\nBcc: ${addresses("bcc")}\nSubject: ${draftInfo?.optString("subject").orEmpty().ifBlank { "(none)" }}\n$disclosure\n\nThe personal server will send this draft after policy and auto-review. Check every recipient (including reply-all) and the text."
+        val ok = ctx.ask(card, listOf("Approve", "Decline"))
         if (ok != "Approve") return if (ok == null) "approval_required: no interactive answer in a background run." else "policy_denied: the user declined sending."
         val key = "mail-$draft"
         val first = route.call("POST", "/mail/send", JSONObject().put("draftId", draft), key = key)

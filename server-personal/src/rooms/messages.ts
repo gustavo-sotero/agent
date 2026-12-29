@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { HttpError } from "../shared/http";
-import { newId } from "../shared/ids";
+import { newId, sha256Hex } from "../shared/ids";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { getRoomRow } from "./rooms";
@@ -15,6 +15,7 @@ export interface RoomMessageView {
   content: string;
   meta: unknown;
   createdAt: string;
+  duplicate?: boolean;
 }
 
 export function mapMessage(row: any): RoomMessageView {
@@ -36,17 +37,40 @@ export function mapMessage(row: any): RoomMessageView {
   };
 }
 
+function markDuplicate<T extends object>(view: T): T {
+  Object.defineProperty(view, "duplicate", { value: true, enumerable: false, configurable: true });
+  return view;
+}
+
 export function appendRoomMessage(
   db: Database,
   userId: string,
   roomId: string,
   input: any,
-  opts: { now?: Date; metrics?: Metrics } = {},
+  opts: { now?: Date; metrics?: Metrics; idempotencyKey?: string | null } = {},
 ): RoomMessageView {
   const room = getRoomRow(db, userId, roomId);
   if (!room) throw new HttpError(404, "room_not_found", "Room not found");
   if (room.status === "closed" || room.status === "cancelled") throw new HttpError(409, "room_not_active", `Room is ${room.status}`);
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new HttpError(422, "validation_error", "Request body must be a JSON object");
+  const rawKey =
+    typeof input.idempotencyKey === "string" && input.idempotencyKey.trim()
+      ? input.idempotencyKey
+      : typeof input.idempotency_key === "string" && input.idempotency_key.trim()
+        ? input.idempotency_key
+        : typeof opts.idempotencyKey === "string" && opts.idempotencyKey.trim()
+          ? opts.idempotencyKey
+          : "";
+  const idempotencyKey = rawKey.trim();
+  if (idempotencyKey.length > 256) throw new HttpError(422, "validation_error", "idempotencyKey is too long");
+  if (idempotencyKey) {
+    const existing = db.query("SELECT * FROM room_messages WHERE id = ? AND room_id = ? AND user_id = ?").get(
+      `rmsg_${sha256Hex(`room_message:${userId}:${roomId}:${idempotencyKey}`).slice(0, 32)}`,
+      roomId,
+      userId,
+    ) as any;
+    if (existing) return markDuplicate(mapMessage(existing));
+  }
   const content = typeof input.content === "string" ? input.content : typeof input.text === "string" ? input.text : "";
   if (!content.trim()) throw new HttpError(422, "validation_error", "content is required");
   if (content.length > 20_000) throw new HttpError(413, "payload_too_large", "content is too large");
@@ -70,12 +94,22 @@ export function appendRoomMessage(
     throw new HttpError(422, "validation_error", "channel is invalid");
   }
   const now = opts.now ?? new Date();
-  const id = newId("rmsg");
+  const id = idempotencyKey
+    ? `rmsg_${sha256Hex(`room_message:${userId}:${roomId}:${idempotencyKey}`).slice(0, 32)}`
+    : newId("rmsg");
   const ts = now.toISOString();
   const meta = input.meta && typeof input.meta === "object" ? input.meta : {};
-  db.query(
-    "INSERT INTO room_messages (id, room_id, user_id, sender_type, sender_agent_id, channel, content, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-  ).run(id, roomId, userId, senderType, senderAgentId, channel, content, JSON.stringify(meta), ts);
+  try {
+    db.query(
+      "INSERT INTO room_messages (id, room_id, user_id, sender_type, sender_agent_id, channel, content, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(id, roomId, userId, senderType, senderAgentId, channel, content, JSON.stringify(meta), ts);
+  } catch (err: any) {
+    if (idempotencyKey && String(err?.message ?? err).toLowerCase().includes("unique")) {
+      const raced = db.query("SELECT * FROM room_messages WHERE id = ? AND room_id = ? AND user_id = ?").get(id, roomId, userId) as any;
+      if (raced) return markDuplicate(mapMessage(raced));
+    }
+    throw err;
+  }
   const row = db.query("SELECT * FROM room_messages WHERE id = ?").get(id) as any;
   Audit.record(db, { userId, event: "room.message_appended", target: roomId, meta: { messageId: id, senderType, senderAgentId, channel } }, now);
   opts.metrics?.inc("room_messages_total", { sender: senderType, channel });

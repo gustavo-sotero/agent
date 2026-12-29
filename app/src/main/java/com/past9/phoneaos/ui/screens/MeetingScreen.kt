@@ -1,5 +1,9 @@
 package com.past9.phoneaos.ui.screens
 
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,9 +26,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +49,13 @@ import com.past9.phoneaos.App
 import com.past9.phoneaos.R
 import com.past9.phoneaos.data.MemoryRow
 import com.past9.phoneaos.data.TaskRow
+import com.past9.phoneaos.meetings.LocalTranscribeOutcome
+import com.past9.phoneaos.meetings.MeetingLocalTranscribe
+import com.past9.phoneaos.meetings.MeetingNotesUpload
+import com.past9.phoneaos.meetings.MeetingShare
+import com.past9.phoneaos.meetings.MeetingSharedDraft
+import com.past9.phoneaos.meetings.MeetingTransfers
+import com.past9.phoneaos.meetings.RuntimeWhisperEngine
 import com.past9.phoneaos.server.ServerClient
 import com.past9.phoneaos.server.ServerLink
 import com.past9.phoneaos.ui.AgentSheet
@@ -57,11 +72,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 
 data class MeetingCitationView(val source: String, val kind: String, val title: String, val url: String)
 data class MeetingBriefItemView(val section: String, val title: String, val text: String, val status: String, val citation: MeetingCitationView?)
 data class MeetingSuggestionView(val id: String, val kind: String, val title: String, val body: String, val status: String)
 data class MeetingRowView(val id: String, val title: String, val startsAt: String, val status: String, val attendees: Int, val transcriptStatus: String, val hasBrief: Boolean)
+data class MeetingAudioSource(val uri: String? = null, val path: String? = null, val name: String = "", val mime: String = "")
 data class MeetingDetailView(
     val id: String, val title: String, val startsAt: String, val status: String,
     val briefItems: List<MeetingBriefItemView>, val briefCitations: Int, val briefEmpty: Boolean, val briefNote: String, val briefPreparedAt: String,
@@ -79,6 +96,10 @@ data class MeetingState(
     val error: String? = null,
     val notice: String? = null,
     val confirmed: Set<String> = emptySet(),
+    val localTranscript: String? = null,
+    val sharedDraft: MeetingSharedDraft? = null,
+    val pickedAudio: MeetingAudioSource? = null,
+    val recording: Boolean = false,
 )
 
 data class MeetingActions(
@@ -90,7 +111,12 @@ data class MeetingActions(
     val onConfirmTask: (MeetingSuggestionView) -> Unit = {},
     val onConfirmMemory: (MeetingSuggestionView) -> Unit = {},
     val onDeleteTranscript: (String) -> Unit = {},
-    val onUploadNotes: (String, String) -> Unit = { _, _ -> },
+    val onUploadNotes: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    val onUploadAudio: (String, MeetingAudioSource, Boolean) -> Unit = { _, _, _ -> },
+    val onTranscribeLocal: (String, MeetingAudioSource, Boolean) -> Unit = { _, _, _ -> },
+    val onPickAudio: (String) -> Unit = {},
+    val onStartRecording: (String) -> Unit = {},
+    val onStopRecording: (String) -> Unit = {},
 )
 
 @Composable
@@ -185,20 +211,32 @@ private fun MeetingDetail(state: MeetingState, m: MeetingDetailView, actions: Me
             }
         }
     }
+    var minutesQuery by remember(m.id) { mutableStateOf("") }
+    val q = minutesQuery.trim()
+    val summaryText = if (q.isEmpty() || m.summaryText.contains(q, ignoreCase = true)) m.summaryText else ""
+    val decisions = if (q.isEmpty()) m.decisions else m.decisions.filter { it.contains(q, ignoreCase = true) }
+    val commitments = if (q.isEmpty()) m.commitments else m.commitments.filter { it.contains(q, ignoreCase = true) }
+    val questions = if (q.isEmpty()) m.questions else m.questions.filter { it.contains(q, ignoreCase = true) }
+    val transcript = if (q.isEmpty()) m.transcript else m.transcript.lines().filter { it.contains(q, ignoreCase = true) }.joinToString("\n")
+    val noMatches = q.isNotEmpty() && summaryText.isBlank() && decisions.isEmpty() && commitments.isEmpty() && questions.isEmpty() && transcript.isBlank()
     SectionHeader(stringResource(R.string.meetings_minutes_title), stringResource(R.string.meetings_minutes_sub), Modifier.padding(start = 4.dp, top = 6.dp))
     AppCard(padding = PaddingValues(vertical = 4.dp), modifier = Modifier.testTag("meeting-minutes")) {
-        if (m.summaryText.isNotBlank()) Text(m.summaryText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        listOf(R.string.meetings_decisions to m.decisions, R.string.meetings_commitments to m.commitments, R.string.meetings_questions to m.questions).forEach { (label, list) ->
+        AppTextField(minutesQuery, { minutesQuery = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("meeting-minutes-search"),
+            label = { Text(stringResource(R.string.meetings_search_hint)) }, singleLine = true)
+        if (summaryText.isNotBlank()) Text(summaryText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        listOf(R.string.meetings_decisions to decisions, R.string.meetings_commitments to commitments, R.string.meetings_questions to questions).forEach { (label, list) ->
             if (list.isNotEmpty()) {
                 Text(stringResource(label), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
                 list.forEach { line -> Text("• $line", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) }
             }
         }
-        if (m.transcript.isNotBlank()) {
+        if (transcript.isNotBlank()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = 6.dp))
             Text(stringResource(R.string.meetings_transcript_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp))
-            Text(m.transcript, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-        } else if (m.summaryText.isBlank() && m.decisions.isEmpty() && m.commitments.isEmpty() && m.questions.isEmpty()) {
+            Text(transcript, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        } else if (noMatches) {
+            Text(stringResource(R.string.library_empty), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+        } else if (q.isEmpty() && summaryText.isBlank() && decisions.isEmpty() && commitments.isEmpty() && questions.isEmpty()) {
             Text(stringResource(R.string.meetings_minutes_empty), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         }
     }
@@ -222,23 +260,58 @@ private fun MeetingDetail(state: MeetingState, m: MeetingDetailView, actions: Me
             }
         }
     }
-    NotesUpload(m.id, !state.busy, actions.onUploadNotes)
+    NotesUpload(m.id, !state.busy, state.busy, actions, state.sharedDraft, state.localTranscript, state.pickedAudio, state.recording)
 }
 
 @Composable
-private fun NotesUpload(meetingId: String, enabled: Boolean, onUpload: (String, String) -> Unit) {
-    var text by remember(meetingId) { mutableStateOf("") }
+private fun NotesUpload(
+    meetingId: String,
+    enabled: Boolean,
+    busy: Boolean,
+    actions: MeetingActions,
+    shared: MeetingSharedDraft?,
+    localTranscript: String?,
+    pickedAudio: MeetingAudioSource?,
+    recording: Boolean,
+) {
+    var text by remember(meetingId, shared) { mutableStateOf(shared?.text.orEmpty()) }
     var consent by remember(meetingId) { mutableStateOf(false) }
+    LaunchedEffect(localTranscript) { if (!localTranscript.isNullOrBlank()) text = localTranscript }
+    val sharedAudio = shared?.let { s ->
+        s.audioPath?.takeIf { it.isNotBlank() }?.let { MeetingAudioSource(path = it, name = s.audioName, mime = s.audioMime) }
+    }
+    val source = pickedAudio ?: sharedAudio
+    val hasAudio = source != null
+    val pickedName = source?.name.orEmpty()
     SectionHeader(stringResource(R.string.meetings_notes_title), stringResource(R.string.meetings_notes_sub), Modifier.padding(start = 4.dp, top = 6.dp))
     AppCard(modifier = Modifier.testTag("meeting-notes")) {
         AppTextField(text, { text = it }, Modifier.fillMaxWidth().testTag("meeting-notes-text"), label = { Text(stringResource(R.string.meetings_notes_label)) })
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = consent, onCheckedChange = { consent = it }, enabled = enabled, modifier = Modifier.testTag("meeting-notes-consent"))
+            OutlinedButton(onClick = { actions.onPickAudio(meetingId) }, enabled = enabled && !busy && !recording,
+                modifier = Modifier.heightIn(min = MinTarget).testTag("meeting-notes-pick-audio")) {
+                Text(stringResource(R.string.meetings_pick_audio))
+            }
+            OutlinedButton(onClick = { if (recording) actions.onStopRecording(meetingId) else actions.onStartRecording(meetingId) },
+                enabled = enabled && !busy,
+                modifier = Modifier.heightIn(min = MinTarget).padding(start = 8.dp).testTag("meeting-notes-record-audio")) {
+                Text(stringResource(if (recording) R.string.chat_stop else R.string.rec_recording_now))
+            }
+            if (pickedName.isNotBlank()) Text(stringResource(R.string.meetings_audio_selected, pickedName), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = consent, onCheckedChange = { consent = it }, enabled = enabled && !busy, modifier = Modifier.testTag("meeting-notes-consent"))
             Text(stringResource(R.string.meetings_notes_consent), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         }
         Text(stringResource(R.string.meetings_notes_consent_required), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = { onUpload(meetingId, text.trim()) }, enabled = enabled && consent && text.isNotBlank(),
+        Button(onClick = { actions.onUploadNotes(meetingId, text.trim(), consent) }, enabled = enabled && !busy && consent && text.isNotBlank(),
             modifier = Modifier.fillMaxWidth().heightIn(min = MinTarget).padding(top = 6.dp).testTag("meeting-notes-upload")) { Text(stringResource(R.string.meetings_notes_upload)) }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = { source?.let { actions.onUploadAudio(meetingId, it, consent) } }, enabled = enabled && !busy && consent && hasAudio,
+                modifier = Modifier.heightIn(min = MinTarget).testTag("meeting-audio-upload")) { Text(stringResource(R.string.meetings_notes_upload)) }
+            TextButton(onClick = { source?.let { actions.onTranscribeLocal(meetingId, it, consent) } }, enabled = enabled && !busy && consent && hasAudio,
+                modifier = Modifier.heightIn(min = MinTarget).testTag("meeting-local-transcribe")) { Text(stringResource(R.string.meetings_transcribe_local)) }
+        }
+        if (busy) Text(stringResource(R.string.meetings_notes_uploading), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
@@ -338,7 +411,55 @@ fun MeetingRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var confirmed by remember { mutableStateOf(emptySet<String>()) }
+    var localTranscript by remember { mutableStateOf<String?>(null) }
+    var sharedDraft by remember { mutableStateOf<MeetingSharedDraft?>(null) }
+    val pendingShare by MeetingShare.pending.collectAsState()
+    LaunchedEffect(pendingShare) {
+        if (pendingShare != null) {
+            sharedDraft = pendingShare
+            MeetingShare.pending.value = null
+        }
+    }
+    var pickedAudio by remember { mutableStateOf<MeetingAudioSource?>(null) }
+    var recording by remember { mutableStateOf<MeetingNotesUpload.Recording?>(null) }
+    var pendingRecordMeeting by remember { mutableStateOf<String?>(null) }
+    val startRecord: (String) -> Unit = { id ->
+        runCatching { MeetingNotesUpload.startRecording(ctx, id) }
+            .onSuccess { recording = it; error = null }
+            .onFailure { error = it.message ?: it.javaClass.simpleName }
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val id = pendingRecordMeeting
+        pendingRecordMeeting = null
+        if (granted && id != null) startRecord(id)
+        else if (!granted) error = "microphone_permission_required"
+    }
+    fun deleteRecordingTemp(src: MeetingAudioSource?) {
+        val path = src?.path?.takeIf { it.isNotBlank() } ?: return
+        val dir = runCatching { File(ctx.cacheDir, "meeting-recordings").canonicalFile }.getOrNull() ?: return
+        val f = runCatching { File(path).canonicalFile }.getOrNull() ?: return
+        if (f.path.startsWith(dir.path + File.separator)) runCatching { f.delete() }
+    }
+    DisposableEffect(Unit) { onDispose { runCatching { recording?.cancel() }; deleteRecordingTemp(pickedAudio) } }
+    var pickMeetingId by remember { mutableStateOf<String?>(null) }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val id = pickMeetingId
+        pickMeetingId = null
+        if (uri != null && id != null) {
+            val name = runCatching {
+                ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "audio"
+            val mime = runCatching { ctx.contentResolver.getType(uri) }.getOrNull().orEmpty()
+            deleteRecordingTemp(pickedAudio)
+            pickedAudio = MeetingAudioSource(uri = uri.toString(), name = name, mime = mime)
+        }
+    }
     val uploaded = stringResource(R.string.meetings_notes_uploaded)
+    val queued = stringResource(R.string.meetings_notes_queued)
+    val uploading = stringResource(R.string.meetings_notes_uploading)
+    val localReady = stringResource(R.string.meetings_local_transcript_ready)
     val briefReady = stringResource(R.string.meetings_brief_ready)
     val taskAdded = stringResource(R.string.meetings_task_added)
     val memorySaved = stringResource(R.string.meetings_memory_saved)
@@ -359,7 +480,8 @@ fun MeetingRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
             MeetingState(configured = true, loading = false, error = e.message ?: e.javaClass.simpleName)
         }
     }
-    val state = loaded?.copy(busy = busy, error = error ?: loaded.error, notice = notice ?: loaded.notice, confirmed = confirmed)
+    val state = loaded?.copy(busy = busy, error = error ?: loaded.error, notice = notice ?: loaded.notice, confirmed = confirmed,
+        localTranscript = localTranscript, sharedDraft = sharedDraft, pickedAudio = pickedAudio, recording = recording != null)
         ?: MeetingState(configured = true, loading = true)
     fun op(okNotice: String? = null, block: suspend (ServerClient, String, String) -> String?) {
         scope.launch {
@@ -375,11 +497,89 @@ fun MeetingRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
             bump++
         }
     }
+    fun uploadMeeting(id: String, text: String?, source: MeetingAudioSource?, consent: Boolean) {
+        if (!consent) { error = "consent_required"; notice = null; return }
+        scope.launch {
+            busy = true; error = null; notice = uploading
+            var success: String? = null
+            var wasRecording = false
+            val failure = withContext(Dispatchers.IO) {
+                var temp: File? = null
+                try {
+                    val link = ServerLink(App.graph(ctx).settings)
+                    val base = link.url!!; val token = link.token!!
+                    val client = ServerClient()
+                    val nowIso = MeetingTransfers.isoNow()
+                    val raw = if (text != null) {
+                        val dir = File(ctx.cacheDir, "meeting-outbox").apply { mkdirs() }
+                        val f = File(dir, "notes-${System.nanoTime()}.txt")
+                        f.writeText(text, Charsets.UTF_8)
+                        temp = f
+                        MeetingTransfers.uploadFile(client, base, token, id, f, "text/plain", nowIso, consent = consent,
+                            idempotencyKey = MeetingTransfers.idempotencyKey(id, "notes:" + text))
+                    } else {
+                        val src = source
+                        if (src == null) return@withContext "invalid_input: no audio selected"
+                        wasRecording = !src.path.isNullOrBlank() &&
+                            runCatching { File(src.path!!).canonicalFile.path.startsWith(File(ctx.cacheDir, "meeting-recordings").canonicalFile.path + File.separator) }.getOrDefault(false)
+                        // Own the temp recording before any network call so a failed upload still cleans it in finally.
+                        if (wasRecording) temp = File(src.path!!)
+                        MeetingNotesUpload.uploadSource(
+                            context = ctx, client = client, base = base, token = token, meetingId = id,
+                            source = MeetingNotesUpload.MeetingAudioSourceValue(uri = src.uri, path = src.path, name = src.name, mime = src.mime),
+                            consent = consent,
+                            idempotencyKey = MeetingTransfers.idempotencyKey(id, "audio:${src.name}:${src.mime}:${src.path ?: src.uri}"),
+                        )
+                    }
+                    val media = raw.optJSONObject("media")
+                    success = if (media?.optString("status") == "ready" || raw.has("processed")) uploaded else queued
+                    null
+                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    e.message ?: e.javaClass.simpleName
+                } finally { temp?.delete() }
+            }
+            busy = false
+            if (failure != null) {
+                error = failure; notice = null
+                if (wasRecording) { deleteRecordingTemp(pickedAudio); pickedAudio = null }
+            } else { notice = success; error = null; sharedDraft = null; pickedAudio = null }
+            bump++
+        }
+    }
+    fun transcribeLocal(source: MeetingAudioSource, consent: Boolean) {
+        scope.launch {
+            busy = true; error = null; notice = null
+            var okText: String? = null
+            var failure: String? = null
+            withContext(Dispatchers.IO) {
+                var temp: File? = null
+                try {
+                    val file: File = if (!source.path.isNullOrBlank()) File(source.path) else {
+                        val uri = Uri.parse(source.uri ?: error("invalid_input: no audio selected"))
+                        val picked = MeetingTransfers.copyUri(ctx, uri).getOrThrow()
+                        temp = picked.file; picked.file
+                    }
+                    val engine = if (RuntimeWhisperEngine.available(ctx)) RuntimeWhisperEngine(ctx) else null
+                    val duration = MeetingLocalTranscribe.durationMs(file)
+                    when (val out = MeetingLocalTranscribe.transcribe(file, consent = consent, engine = engine, durationMs = duration)) {
+                        is LocalTranscribeOutcome.Ok -> okText = out.text
+                        is LocalTranscribeOutcome.Failed -> failure = out.code
+                    }
+                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    failure = e.message ?: e.javaClass.simpleName
+                } finally { temp?.delete() }
+            }
+            busy = false
+            if (okText != null) { localTranscript = okText; notice = localReady; error = null }
+            else error = failure ?: MeetingTransfers.CODE_LOCAL_UNAVAILABLE
+            bump++
+        }
+    }
     MeetingScreen(state, MeetingActions(
         onBack = onBack,
         onRefresh = { bump++ },
-        onOpen = { selectedId = it; bump++ },
-        onClose = { selectedId = null; bump++ },
+        onOpen = { selectedId = it; runCatching { recording?.cancel() }; recording = null; deleteRecordingTemp(pickedAudio); pickedAudio = null; bump++ },
+        onClose = { selectedId = null; runCatching { recording?.cancel() }; recording = null; deleteRecordingTemp(pickedAudio); pickedAudio = null; bump++ },
         onPrepare = { id -> op(briefReady) { c, base, token -> c.request(base, token, "POST", "/meetings/${java.net.URLEncoder.encode(id, "UTF-8")}/brief/prepare"); null } },
         onConfirmTask = { s ->
             scope.launch {
@@ -414,10 +614,44 @@ fun MeetingRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
             }
         },
         onDeleteTranscript = { id ->
-            op { c, base, token -> c.request(base, token, "DELETE", "/meetings/${java.net.URLEncoder.encode(id, "UTF-8")}/transcript"); null }
+            op { c, base, token ->
+                val path = "/meetings/${java.net.URLEncoder.encode(id, "UTF-8")}/transcript"
+                var response = c.request(base, token, "DELETE", path)
+                var tries = 0
+                while (response.optBoolean("pendingDelete", false) && tries < 2) {
+                    tries++
+                    kotlinx.coroutines.delay(500)
+                    response = c.request(base, token, "DELETE", path)
+                }
+                if (response.optBoolean("pendingDelete", false)) "pending_delete" else null
+            }
         },
-        onUploadNotes = { id, text ->
-            op(uploaded) { c, base, token -> c.request(base, token, "POST", "/meetings/${java.net.URLEncoder.encode(id, "UTF-8")}/notes", JSONObject().put("consent", true).put("consentAt", System.currentTimeMillis()).put("text", text)); null }
+        onUploadNotes = { id, text, consent -> uploadMeeting(id, text, null, consent) },
+        onUploadAudio = { id, source, consent -> uploadMeeting(id, null, source, consent) },
+        onTranscribeLocal = { _, source, consent -> transcribeLocal(source, consent) },
+        onPickAudio = { id -> pickMeetingId = id; runCatching { audioPicker.launch(arrayOf("audio/*")) } },
+        onStartRecording = { id ->
+            if (recording != null) {
+                error = "recording_already_active"
+            } else if (ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                startRecord(id)
+            } else {
+                pendingRecordMeeting = id
+                runCatching { permissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO) }
+                    .onFailure { pendingRecordMeeting = null; error = it.message ?: it.javaClass.simpleName }
+            }
+        },
+        onStopRecording = {
+            val rec = recording
+            recording = null
+            if (rec != null) {
+                runCatching { rec.stop() }.onSuccess { file ->
+                    if (file != null) {
+                        deleteRecordingTemp(pickedAudio)
+                        pickedAudio = MeetingAudioSource(path = file.absolutePath, name = file.name, mime = "audio/mp4")
+                    } else error = "recording_empty"
+                }.onFailure { error = it.message ?: it.javaClass.simpleName }
+            }
         },
     ), onOpenServer = onOpenServer)
 }

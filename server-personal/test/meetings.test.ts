@@ -302,3 +302,156 @@ test("meeting transcription api engine recorded via fake HTTPS provider", async 
     await t.stop();
   }
 });
+
+test("POST /v1/meetings with eventId is idempotent per user and updates the existing meeting", async () => {
+  const t = makeTestApp();
+  try {
+    const owner = await registerUser(t.app, "meeting-idem@example.test");
+    const other = await registerUser(t.app, "meeting-idem-other@example.test");
+    const first = await api(t.app, "POST", "/v1/meetings", owner.token, {
+      eventId: "evt-idem-1",
+      title: "Planning one",
+      startsAt: "2026-12-20T10:00:00Z",
+      endsAt: "2026-12-20T11:00:00Z",
+      attendees: [{ name: "Alice" }],
+      location: "Room A",
+    });
+    expect(first.status).toBe(201);
+    expect(first.json.existing).toBe(false);
+    const id = first.json.meeting.id;
+    const again = await api(t.app, "POST", "/v1/meetings", owner.token, {
+      eventId: "evt-idem-1",
+      title: "Planning updated",
+      startsAt: "2026-12-20T12:00:00Z",
+      endsAt: "2026-12-20T13:00:00Z",
+      attendees: [{ name: "Alice" }, { name: "Bob" }],
+      location: "Room B",
+    });
+    expect(again.status).toBe(200);
+    expect(again.json.existing).toBe(true);
+    expect(again.json.meeting.id).toBe(id);
+    expect(again.json.meeting.title).toBe("Planning updated");
+    expect(again.json.meeting.location).toBe("Room B");
+    expect(again.json.meeting.attendees.length).toBe(2);
+    // Leading/trailing whitespace in eventId is normalized before lookup and storage, so retries stay idempotent.
+    const spaced = await api(t.app, "POST", "/v1/meetings", owner.token, {
+      eventId: "  evt-idem-1  ",
+      title: "Planning spaced",
+      startsAt: "2026-12-20T12:00:00Z",
+      endsAt: "2026-12-20T13:00:00Z",
+    });
+    expect(spaced.status).toBe(200);
+    expect(spaced.json.existing).toBe(true);
+    expect(spaced.json.meeting.id).toBe(id);
+    expect(spaced.json.meeting.title).toBe("Planning spaced");
+    expect((await api(t.app, "GET", "/v1/meetings", owner.token)).json.meetings.length).toBe(1);
+    const otherUser = await api(t.app, "POST", "/v1/meetings", other.token, {
+      eventId: "evt-idem-1",
+      title: "Other user's meeting",
+      startsAt: "2026-12-20T10:00:00Z",
+      endsAt: "2026-12-20T11:00:00Z",
+    });
+    expect(otherUser.status).toBe(201);
+    expect(otherUser.json.existing).toBe(false);
+    expect(otherUser.json.meeting.id).not.toBe(id);
+    const noEvent = await api(t.app, "POST", "/v1/meetings", owner.token, { title: "No event" });
+    expect(noEvent.status).toBe(201);
+    expect(noEvent.json.meeting.id).toBeTruthy();
+    expect(noEvent.json.existing).toBeUndefined();
+
+    // Validation also covers idempotent updates and blank eventIds never persist as empty strings.
+    const badTitle = await api(t.app, "POST", "/v1/meetings", owner.token, {
+      eventId: "evt-idem-1", title: 123,
+    });
+    expect(badTitle.status).toBe(422);
+    const badRange = await api(t.app, "POST", "/v1/meetings", owner.token, {
+      eventId: "evt-idem-1",
+      startsAt: "2026-12-20T15:00:00Z",
+      endsAt: "2026-12-20T14:00:00Z",
+    });
+    expect(badRange.status).toBe(422);
+    const blankEvent = await api(t.app, "POST", "/v1/meetings", owner.token, {
+      eventId: "   ", title: "Blank event id",
+    });
+    expect(blankEvent.status).toBe(201);
+    const stored = t.app.db.query("SELECT event_id FROM meetings WHERE id = ?").get(blankEvent.json.meeting.id) as any;
+    expect(stored.event_id).toBeNull();
+  } finally { await t.stop(); }
+});
+
+test("meeting notes upload is idempotent per user/meeting/content, different content creates new media, delete retries", async () => {
+  const fakeTranscribe = {
+    name: "fake_transcriber",
+    async transcribe() {
+      return { text: "Notes content for idempotency check", engine: "local" };
+    },
+  };
+  const fakeModel = async () => ({
+    decisions: [],
+    commitments: [],
+    questions: [],
+    suggestions: { tasks: [], memories: [] },
+  });
+  const t = makeTestApp(undefined, { deps: { transcribeAdapter: fakeTranscribe, extractModel: fakeModel } });
+  try {
+    const owner = await registerUser(t.app, "meeting-idem-notes@example.test");
+    const meeting = await api(t.app, "POST", "/v1/meetings", owner.token, { title: "Idempotent notes" });
+    const id = meeting.json.meeting.id as string;
+    const consentAt = new Date().toISOString();
+    const upload = async (content: string, fileName = "notes.txt") => {
+      const form = new FormData();
+      form.set("file", new Blob([content], { type: "text/plain" }), fileName);
+      form.set("consent", "true");
+      form.set("consent_at", consentAt);
+      return api(t.app, "POST", `/v1/meetings/${id}/notes`, owner.token, form);
+    };
+    const countMedia = () =>
+      (t.app.db.query("SELECT COUNT(*) AS n FROM meeting_media WHERE user_id = ? AND meeting_id = ?").get(owner.userId, id) as any).n as number;
+    const countFiles = () =>
+      (t.app.db.query("SELECT COUNT(*) AS n FROM files WHERE user_id = ?").get(owner.userId) as any).n as number;
+
+    const first = await upload("same notes content");
+    expect(first.status).toBe(201);
+    const firstMediaId = first.json.media.id as string;
+    expect(firstMediaId).toBeTruthy();
+    expect(first.json.duplicate).toBeUndefined();
+    expect(countMedia()).toBe(1);
+    expect(countFiles()).toBe(1);
+    const firstRow = t.app.db.query("SELECT file_id FROM meeting_media WHERE id = ?").get(firstMediaId) as any;
+    const firstFile = t.app.db.query("SELECT path FROM files WHERE id = ?").get(firstRow.file_id) as any;
+    expect(existsSync(join(t.dir, "files", firstFile.path))).toBe(true);
+
+    const second = await upload("same notes content", "renamed-notes.txt");
+    expect(second.status).toBe(200);
+    expect(second.json.duplicate).toBe(true);
+    expect(second.json.media.id).toBe(firstMediaId);
+    expect(second.json.media.fileName).toBe(first.json.media.fileName);
+    expect(countMedia()).toBe(1);
+    expect(countFiles()).toBe(1);
+    expect(t.app.db.query("SELECT COUNT(*) AS n FROM meeting_transcripts WHERE meeting_id = ?").get(id)).toEqual({ n: 1 });
+
+    const third = await upload("different notes content");
+    expect(third.status).toBe(201);
+    expect(third.json.media.id).not.toBe(firstMediaId);
+    expect(third.json.duplicate).toBeUndefined();
+    expect(countMedia()).toBe(2);
+    expect(countFiles()).toBe(2);
+
+    const del1 = await api(t.app, "DELETE", `/v1/meetings/${id}/transcript`, owner.token);
+    expect(del1.status).toBe(200);
+    expect(del1.json.ok).toBe(true);
+    expect(del1.json.deleted.media).toBe(2);
+    expect(countMedia()).toBe(0);
+    expect(countFiles()).toBe(0);
+    expect(existsSync(join(t.dir, "files", firstFile.path))).toBe(false);
+
+    const del2 = await api(t.app, "DELETE", `/v1/meetings/${id}/transcript`, owner.token);
+    expect(del2.status).toBe(200);
+    expect(del2.json.ok).toBe(true);
+    expect(del2.json.deleted.media).toBe(0);
+    expect(del2.json.deleted.files).toBe(0);
+    expect((await api(t.app, "GET", `/v1/meetings/${id}`, owner.token)).json.meeting.transcriptStatus).toBe("deleted");
+  } finally {
+    await t.stop();
+  }
+});

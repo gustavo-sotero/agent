@@ -42,7 +42,7 @@ export function inQuietHours(q: QuietHours, now: Date): boolean {
 }
 
 function matchesScope(rule: PolicyRule, req: PolicyRequest): boolean {
-  if (!rule.scope || rule.scope === "global") {
+  if (!rule.scope || rule.scope === "global" || rule.scope === "tool") {
     if (rule.target && rule.target !== req.target) return false;
     return true;
   }

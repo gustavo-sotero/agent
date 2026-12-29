@@ -12,6 +12,22 @@ import java.net.URLEncoder
 
 private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
+/** Client-side room cap so the app refuses an over-cap add before touching the server. */
+object RoomLimits {
+    const val MAX_AGENTS = 4
+
+    /** Agent count from a room JSON (top-level or nested under "room"/"data"); null for errors/unparseable. */
+    fun agentCount(raw: String): Int? {
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        if (obj.has("error")) return null
+        val arr = obj.optJSONArray("agents")
+            ?: obj.optJSONObject("room")?.optJSONArray("agents")
+            ?: obj.optJSONObject("data")?.optJSONArray("agents")
+            ?: return 0
+        return arr.length()
+    }
+}
+
 private fun listArg(input: JSONObject, key: String): org.json.JSONArray {
     input.optJSONArray(key)?.let { return it }
     val arr = org.json.JSONArray()
@@ -91,13 +107,24 @@ class MeetingBriefPrepareTool(private val route: ServerRoute) : Tool {
 }
 
 class MeetingNotesUploadTool(private val route: ServerRoute) : Tool {
-    override val spec = ToolSpec("meeting_notes_upload", "Upload consented meeting notes metadata for transcription/redaction/extraction. Requires explicit consent; retention defaults to 30 days and deleting a transcript purges media and derivatives. Never auto-records.",
-        schema(listOf("meeting_id", "consent"), "meeting_id" to str("Meeting id"), "consent" to bool("Must be true: the user consented to uploading these notes"), "file_id" to str("Uploaded audio/notes file id"), "text" to str("Optional pasted notes")))
+    override val spec = ToolSpec("meeting_notes_upload", "Upload consented meeting notes as text (or reference an already uploaded notes/audio file id) for redaction/extraction. Requires explicit consent; JSON/text/file-id only, so local audio paths, multipart uploads and on-device transcription are never accepted from the model and are handled only by the app's meeting screen. Retention defaults to 30 days and deleting a transcript purges media and derivatives. Never auto-records.",
+        schema(listOf("meeting_id", "consent"),
+            "meeting_id" to str("Meeting id"),
+            "consent" to bool("Must be true: the user consented to uploading these notes"),
+            "file_id" to str("Already uploaded audio/notes file id"),
+            "text" to str("Optional pasted notes")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         if (!input.optBoolean("consent", false)) return "consent_required: meeting notes need explicit consent before upload."
-        val ok = ctx.ask("APPROVAL|Upload consented meeting notes|Meeting ${input.optString("meeting_id")}. Confirm the user consented to upload these notes for transcription and extraction. Sensitive topics are redacted before any model call and retention defaults to 30 days.", listOf("Approve", "Decline"))
+        if (input.has("file_path") || input.has("local_transcribe")) {
+            return "unsupported_argument: meeting_notes_upload accepts only notes text or an existing file_id; local audio paths, multipart uploads and on-device transcription are handled by the app's meeting screen, not the model."
+        }
+        val meetingId = input.optString("meeting_id")
+        val fileId = input.optString("file_id").trim()
+        val text = input.optString("text")
+        if (fileId.isEmpty() && text.isBlank()) return "invalid_input: text or file_id is required."
+        val ok = ctx.ask("APPROVAL|Upload consented meeting notes|Meeting $meetingId. Confirm the user consented to upload these notes for transcription and extraction. Sensitive topics are redacted before any model call and retention defaults to 30 days.", listOf("Approve", "Decline"))
         if (ok != "Approve") return if (ok == null) "approval_required: no interactive answer in a background run." else "policy_denied: the user declined uploading meeting notes."
-        return route.call("POST", "/meetings/${enc(input.optString("meeting_id"))}/notes", JSONObject().put("consent", true).put("consentAt", System.currentTimeMillis()).put("fileId", input.optString("file_id")).put("text", input.optString("text")))
+        return route.call("POST", "/meetings/${enc(meetingId)}/notes", JSONObject().put("consent", true).put("consentAt", System.currentTimeMillis()).put("fileId", fileId).put("text", text))
     }
 }
 
@@ -116,7 +143,11 @@ class MeetingFollowupDraftTool(private val route: ServerRoute) : Tool {
 class RoomCreateTool(private val route: ServerRoute) : Tool {
     override val spec = ToolSpec("room_create", "Create a project room with a leader and up to 4 named agents (hard cap 3-4); agents work in isolated workspaces and speak only in the room channel.",
         schema(listOf("name"), "name" to str("Room name"), "objective" to str("Goal of the room"), "budget_cents" to int("Optional budget")))
-    override suspend fun run(input: JSONObject, ctx: ToolContext): String = route.call("POST", "/rooms", JSONObject(input.toString()))
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val body = JSONObject().put("title", input.optString("name").ifBlank { input.optString("title") }).put("objective", input.optString("objective"))
+        if (input.has("budget_cents")) body.put("budgetCents", input.optInt("budget_cents"))
+        return route.call("POST", "/rooms", body)
+    }
 }
 
 class RoomListTool(private val route: ServerRoute) : Tool {
@@ -134,19 +165,35 @@ class RoomGetTool(private val route: ServerRoute) : Tool {
 class RoomAgentAddTool(private val route: ServerRoute) : Tool {
     override val spec = ToolSpec("room_agent_add", "Add a named specialist agent to a room; the hard cap is 4 agents and expanding scope or cost needs user approval.",
         schema(listOf("room_id", "name", "role"), "room_id" to str("Room id"), "name" to str("Agent name"), "role" to str("Role"), "instructions" to str("Agent instructions"), "model" to str("Model"), "memory_scope" to str("Memory scope")))
-    override suspend fun run(input: JSONObject, ctx: ToolContext): String = route.call("POST", "/rooms/${enc(input.optString("room_id"))}/agents", JSONObject(input.toString()))
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val roomId = input.optString("room_id")
+        val current = route.call("GET", "/rooms/${enc(roomId)}")
+        val parsed = runCatching { JSONObject(current) }.getOrNull()
+        if (parsed == null || parsed.has("error")) return current
+        val count = RoomLimits.agentCount(current) ?: 0
+        if (count >= RoomLimits.MAX_AGENTS) return "agent_cap_reached: room already has ${RoomLimits.MAX_AGENTS} agents"
+        val body = JSONObject().put("name", input.optString("name")).put("role", input.optString("role")).put("instructions", input.optString("instructions"))
+        if (input.has("model")) body.put("model", input.optString("model"))
+        if (input.has("memory_scope")) body.put("memoryScope", input.optString("memory_scope"))
+        return route.call("POST", "/rooms/${enc(roomId)}/agents", body)
+    }
 }
 
 class RoomAgentUpdateTool(private val route: ServerRoute) : Tool {
     override val spec = ToolSpec("room_agent_update", "Update a room agent's instructions or enabled state; scope/model/cost expansion requires the user's explicit approval.",
-        schema(listOf("room_id", "agent_id"), "room_id" to str("Room id"), "agent_id" to str("Agent id"), "instructions" to str("New instructions"), "enabled" to bool("Enabled")))
+        schema(listOf("room_id", "agent_id"), "room_id" to str("Room id"), "agent_id" to str("Agent id"), "instructions" to str("New instructions"), "enabled" to bool("Enabled"), "memory_scope" to str("Memory scope"), "model" to str("Model")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val expands = input.has("memory_scope") || input.has("model")
         if (expands) {
             val ok = ctx.ask("APPROVAL|Expand room agent scope or model|Agent ${input.optString("agent_id")} in room ${input.optString("room_id")}", listOf("Approve", "Decline"))
             if (ok != "Approve") return if (ok == null) "approval_required: scope expansion needs the user." else "policy_denied: the user declined."
         }
-        return route.call("PATCH", "/rooms/${enc(input.optString("room_id"))}/agents/${enc(input.optString("agent_id"))}", JSONObject(input.toString()))
+        val body = JSONObject()
+        if (input.has("instructions")) body.put("instructions", input.optString("instructions"))
+        if (input.has("enabled")) body.put("status", if (input.optBoolean("enabled")) "active" else "disabled")
+        if (input.has("memory_scope")) body.put("memoryScope", input.optString("memory_scope"))
+        if (input.has("model")) body.put("model", input.optString("model"))
+        return route.call("PATCH", "/rooms/${enc(input.optString("room_id"))}/agents/${enc(input.optString("agent_id"))}", body)
     }
 }
 
@@ -159,7 +206,11 @@ class RoomMessageSendTool(private val route: ServerRoute) : Tool {
 class RoomTaskAssignTool(private val route: ServerRoute) : Tool {
     override val spec = ToolSpec("room_task_assign", "Assign a task in a room to exactly one owner (unique owner).",
         schema(listOf("room_id", "title", "owner"), "room_id" to str("Room id"), "title" to str("Task title"), "owner" to str("Owner agent id"), "instructions" to str("Details")))
-    override suspend fun run(input: JSONObject, ctx: ToolContext): String = route.call("POST", "/rooms/${enc(input.optString("room_id"))}/tasks", JSONObject(input.toString()))
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val body = JSONObject().put("title", input.optString("title")).put("ownerAgentId", input.optString("owner").ifBlank { input.optString("ownerAgentId") })
+            .put("description", input.optString("instructions").ifBlank { input.optString("description") })
+        return route.call("POST", "/rooms/${enc(input.optString("room_id"))}/tasks", body)
+    }
 }
 
 class RoomControlTool(private val route: ServerRoute, private val action: String) : Tool {
@@ -199,12 +250,13 @@ class VaultFillTool(private val route: ServerRoute, private val local: com.past9
         val action = if (firstUse)
             "First use at $canonical: fill saved secret and remember consent for this exact origin. Nothing is submitted."
         else "Fill one saved secret into the selected field. Nothing is submitted."
-        val outcome = com.past9.phoneaos.vaultgate.biometricRequest(
-            kind = "use", itemId = itemId, itemName = meta.label.ifBlank { itemId }, action = action,
-            host = canonical, fields = listOf(selector), requester = ctx.agentLabel,
-        ).let { req -> gate.confirm(req) }
+        val label = meta.label.ifBlank { itemId }
+        val outcome = gate.confirm(com.past9.phoneaos.vaultgate.BiometricConfirmRequest(
+            title = "Confirm vault fill for $label",
+            details = listOf("Vault item: $label", "Action: $action", "Origin: $canonical", "Field: $selector", "Requested by: ${ctx.agentLabel}"),
+        ))
         if (outcome != com.past9.phoneaos.vaultgate.BiometricOutcome.APPROVED) {
-            return if (outcome == com.past9.phoneaos.vaultgate.BiometricOutcome.UNAVAILABLE) "approval_required: biometric confirmation is unavailable on this phone or in a background run." else "{\"filled\":false}"
+            return JSONObject().put("ok", false).put("error", "biometric_denied").toString()
         }
         if (firstUse) local.grantConsent(canonical)
         val secret = local.secretForFill(itemId, canonical, confirmed = firstUse) ?: return "{\"filled\":false}"
@@ -214,9 +266,8 @@ class VaultFillTool(private val route: ServerRoute, private val local: com.past9
             .put("biometric", true).put("consent", true)
             .put("consentAt", java.time.Instant.now().toString())
             .put("secret", secret)
-        val raw = route.call("POST", "/vault/fill", body)
+        val raw = try { route.call("POST", "/vault/fill", body) } finally { body.remove("secret") }
         // The secret is decrypted on the phone and relayed ephemerally; only the filled bool is ever returned.
-        body.remove("secret")
         val parsed = runCatching { JSONObject(raw) }.getOrNull()
         val failed = parsed == null || parsed.has("error") || !parsed.optBoolean("filled", false)
         return JSONObject().put("filled", !failed).toString()
@@ -224,6 +275,19 @@ class VaultFillTool(private val route: ServerRoute, private val local: com.past9
 }
 
 private const val PAYMENT_FORBIDDEN_WORDS = "secret,password,passcode,cvv,cvc,csc,pan,card,expiry,expiration,pin,securitycode,cardnumber,credit,debit"
+
+private val PAYMENT_ZERO_DECIMAL = setOf("JPY", "KRW", "VND", "CLP", "ISK")
+private val PAYMENT_THREE_DECIMAL = setOf("BHD", "JOD", "KWD", "OMR", "TND")
+
+/** Formats minor units for the biometric prompt according to the currency's exponent (e.g. JPY 500, USD 12.90, KWD 12.345). */
+internal fun formatMinorAmount(amountMinor: Long, currency: String): String {
+    val code = currency.uppercase()
+    return when {
+        code in PAYMENT_ZERO_DECIMAL -> amountMinor.toString()
+        code in PAYMENT_THREE_DECIMAL -> "%d.%03d".format(amountMinor / 1000, amountMinor % 1000)
+        else -> "%d.%02d".format(amountMinor / 100, amountMinor % 100)
+    }
+}
 
 private fun paymentSecretKey(key: String): Boolean {
     val k = key.lowercase().replace("-", "").replace("_", "")
@@ -253,18 +317,16 @@ class VaultPaymentRequestTool(private val route: ServerRoute,
         if (cents <= 0) return "invalid_input: amount_cents must be a positive integer."
         val currency = input.optString("currency", "USD").trim().uppercase().ifBlank { "USD" }
         if (!Regex("^[A-Z]{3}$").matches(currency)) return "invalid_input: currency must be a 3-letter code."
-        val total = "%d.%02d".format(cents / 100, cents % 100)
-        val outcome = gate.confirm(com.past9.phoneaos.vaultgate.biometricRequest(
-            kind = "payment", itemId = "payment-intent:$merchant", itemName = merchant.take(80),
-            action = "Approve a metadata-only payment request; no card data is stored and the agent cannot pay.",
-            merchant = merchant.take(120), amount = total, currency = currency,
-            purpose = "Manual payment request on the merchant's own private form; never auto-submitted.",
-            requester = ctx.agentLabel,
+        val total = formatMinorAmount(cents.toLong(), currency)
+        val merchantShown = merchant.take(120)
+        val outcome = gate.confirm(com.past9.phoneaos.vaultgate.BiometricConfirmRequest(
+            title = "Confirm payment request",
+            details = listOf("Merchant: $merchantShown", "Amount: $currency $total", "Action: metadata-only payment request; no card data is stored and the agent cannot pay.", "Purpose: manual payment request on the merchant's own private form; never auto-submitted.", "Requested by: ${ctx.agentLabel}"),
         ))
         if (outcome != com.past9.phoneaos.vaultgate.BiometricOutcome.APPROVED) {
-            return if (outcome == com.past9.phoneaos.vaultgate.BiometricOutcome.UNAVAILABLE) "approval_required: biometric confirmation is unavailable on this phone or in a background run." else "policy_denied: the user declined the payment request."
+            return JSONObject().put("ok", false).put("error", "biometric_denied").toString()
         }
-        val raw = route.call("POST", "/vault/payment-request", JSONObject().put("merchant", merchant.take(200)).put("amountCents", cents).put("currency", currency))
+        val raw = route.call("POST", "/vault/payment-request", JSONObject().put("merchant", merchantShown).put("amountCents", cents).put("currency", currency).put("biometric", true))
         val parsed = runCatching { JSONObject(raw) }.getOrNull() ?: return raw
         if (parsed.has("error")) return raw
         val invoice = parsed.optJSONObject("invoice")
@@ -313,12 +375,13 @@ class VaultTotpTool(private val route: ServerRoute, private val local: com.past9
         val action = if (firstUse)
             "First use at $canonical: fill a one-time code and remember consent for this exact origin. Nothing is submitted."
         else "Fill a one-time code into the selected field. Nothing is submitted."
-        val outcome = gate.confirm(com.past9.phoneaos.vaultgate.biometricRequest(
-            kind = "use", itemId = itemId, itemName = meta.label.ifBlank { itemId }, action = action,
-            host = canonical, fields = listOf(selector), requester = ctx.agentLabel,
+        val label = meta.label.ifBlank { itemId }
+        val outcome = gate.confirm(com.past9.phoneaos.vaultgate.BiometricConfirmRequest(
+            title = "Confirm one-time code fill for $label",
+            details = listOf("Vault item: $label", "Action: $action", "Origin: $canonical", "Field: $selector", "Requested by: ${ctx.agentLabel}"),
         ))
         if (outcome != com.past9.phoneaos.vaultgate.BiometricOutcome.APPROVED) {
-            return if (outcome == com.past9.phoneaos.vaultgate.BiometricOutcome.UNAVAILABLE) "approval_required: biometric confirmation is unavailable on this phone or in a background run." else "{\"filled\":false}"
+            return JSONObject().put("ok", false).put("error", "biometric_denied").toString()
         }
         if (firstUse) local.grantConsent(canonical)
         val code = local.totp(itemId) ?: return "{\"filled\":false}"
@@ -328,9 +391,8 @@ class VaultTotpTool(private val route: ServerRoute, private val local: com.past9
             .put("biometric", true).put("consent", true)
             .put("consentAt", java.time.Instant.now().toString())
             .put("code", code)
-        val raw = route.call("POST", "/vault/fill", body)
+        val raw = try { route.call("POST", "/vault/fill", body) } finally { body.remove("code") }
         // The code is generated and delivered ephemerally on the phone path; only the filled bool is returned.
-        body.remove("code")
         val parsed = runCatching { JSONObject(raw) }.getOrNull()
         val failed = parsed == null || parsed.has("error") || !parsed.optBoolean("filled", false)
         return JSONObject().put("filled", !failed).toString()

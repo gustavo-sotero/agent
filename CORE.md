@@ -1,14 +1,14 @@
 # CORE.md — Agent (com.past9.phoneaos)
 
-> Core file — always loaded via `instructions` in `opencode.json`. Full detail: `AGENTS.md`. Generated from repo evidence on 2026-12-17; re-run `inithis` when manifests, configs or skills change.
+> Core file — always loaded via `instructions` in `opencode.json`. Full detail: `AGENTS.md`. Generated from repo evidence on 2026-12-24; re-run `inithis` when manifests, configs or skills change.
 > Budget: ≤8 KB / ≤90 lines. Every skill here was verified on disk.
 
 ## What this is
 An Android agent that browses the web, keeps a wiki memory, runs routines, answers in cards and runs the day (tasks/reminders, habits, focus, day plan, lists, calendar, approvals, capture, inbox, geofenced places, Activity), can hand work to a paired computer, plus opt-in P2/A7 uncommitted. Sideloaded APK, MIT, no service of its own by default; optional personal server in `server-personal/` (Bun/TS, F1–F12), fixtures in `contracts/`; family `server/` still spec (`docs/specs/`). Entry: `App.kt` → `MainActivity.kt` → `agent/AgentRuntime.kt`/`AgentLoop.kt`.
 
-**Estado (2026-12-17):** `main` em `69facd43` (0.15.83/186); servidor F1–F12/fixtures commitados (`bun test` 211/47, intacto); árvore: 189 modificados + 342 novos (531) da trilha app A1–A7 + P2.1–P2.8 sem commit (Room v19, Settings 15 seções/56 linhas, drawer 19 rotas; P2 flag off; A7 telas/cards); 140 testes targeted; traduções 54 locales 0 problemas/28 testes; suíte completa/device/live/screenshots não re-run. Abertos: FCM app, routine location, BiometricPrompt, streaming takeover, meeting áudio/share, rooms compose, CRM; família `server/` não construída — `docs/verification-capacidades-2026-12-17.md`.
+**Estado (2026-12-24):** `main` em `11f6b3f5` (0.15.83/186) + correções não commitadas da auditoria fria (A1–A7/P2, FCM opcional `-Pfirebase*` + push-token no servidor, MCP stdio via runtime Node, bridge host-proxy WSS + stream/takeover UI, biometria de plataforma, checkout fill/recibos, biblioteca câmera/fila/uso, reuniões áudio/calendário/share, limite 4 agentes em salas, Activity política/status, flags P2 na tela Autonomia). Room v20; migrações servidor `001`–`012`; `bun test` 265/55; traduções 54 locales 0 problemas/28 testes; 61 testes targeted passaram após correções; suíte completa/device/live/screenshots registrados em `docs/verification-capacidades-2026-12-17.md`. Abertos: UI de contatos em Settings (extras opcionais apenas), tela CRM opcional, device/live/screenshots e prova live de provedores; família `server/` não construída.
 ## Stack in one line
-Kotlin 2.2.10 + Compose (BOM 2026.09.00, Material 3 1.5.0-alpha29), AGP 9.1.1 / Gradle 9.3.1 / JDK 17, compileSdk 37, minSdk 28; Room 2.7.0 + KSP (commitados 1–12; árvore v19, sem `13.json`); modules `app`/`wear`/`wearproto` + 3 watch faces; personal server Bun/TS zero deps, SQLite WAL migrations 001–010 (`server-personal/`).
+Kotlin 2.2.10 + Compose (BOM 2026.09.00, Material 3 1.5.0-alpha29), AGP 9.1.1 / Gradle 9.3.1 / JDK 17, compileSdk 37, minSdk 28; Room 2.7.0 + KSP (1–12 + `13.json`–`20.json`; árvore v20); modules `app`/`wear`/`wearproto` + 3 watch faces; personal server Bun/TS zero deps, SQLite WAL migrations 001–012 (`server-personal/`).
 
 ## Commands that matter
 ```bash
@@ -18,7 +18,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:connectedDebugAndroidTest     # real WebView; needs phone/emulator
 ./tools/build-runtime-pack.sh                # only for subscription runtimes
 python3 scripts/check-translations.py
-cd server-personal && bun test              # 47 files / 211 tests, temp dirs only
+cd server-personal && bun test              # 55 files / 265 tests, temp dirs only
 bun test test/fixtures.test.ts               # from server-personal; also test/contracts.test.ts
 ./gradlew :app:testDebugUnitTest --tests "com.past9.phoneaos.contracts.ContractFixturesTest"
 ```
@@ -31,7 +31,7 @@ bun test test/fixtures.test.ts               # from server-personal; also test/c
 - Phone and watch share `applicationId` and signing key — either breaks pairing.
 - JVM tests are Robolectric: sshd-sftp must be the service-less jar.
 - **Server/contracts:** `server-personal/` zero runtime deps; SQL migrations checksummed (never edit, add next); `bun test` temp dirs, never `/data`; only `agent-server` public; Chromium/ffmpeg/Whisper/OAuth/mail/LLM/payment fake-tested; fixture change updates Kotlin + Bun together; no secrets in fixtures/.env/logs/APK.
-- **App server gating:** server tools register only when `ServerLink.configured` (stale: `server_not_configured`); P2 tools stay flagged off until enabled; no authoritative Room copy; local equivalents work with no VPS; don't claim app FCM, hybrid location, BiometricPrompt, streaming takeover UI, meeting audio/share hooks or rooms compose UI; full suite/device/live checks not re-run.
+- **App server gating:** server tools register only when `ServerLink.configured` (stale: `server_not_configured`); P2 tools stay flagged off until enabled (toggles on Autonomy); no authoritative Room copy; local equivalents work with no VPS; optional FCM needs the four `-Pfirebase*` build properties and only data-only sync wakes the poller (15-minute fallback while signed in when off); persistent host frame stream exists (HostStreamBridge/HostStreamManager); don't claim live device/provider proof, CRM/rooms compose UI, Settings contact-field UI or roborazzi runs.
 ## Skills for this project
 Roots: `~/.agents/skills` (`always` ids + delivery) and `.agents/skills` (17 Android/Kotlin skills); invoke by exact id.
 

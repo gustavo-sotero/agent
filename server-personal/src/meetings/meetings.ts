@@ -200,7 +200,11 @@ export function createMeeting(
     title,
     startsAt,
     endsAt,
-    typeof input.eventId === "string" ? input.eventId.slice(0, 256) : typeof input.event_id === "string" ? input.event_id.slice(0, 256) : null,
+    (() => {
+      const rawEventId = typeof input.eventId === "string" ? input.eventId : typeof input.event_id === "string" ? input.event_id : null;
+      const normalized = rawEventId ? rawEventId.trim().slice(0, 256) : "";
+      return normalized || null;
+    })(),
     JSON.stringify(attendees),
     typeof input.location === "string" ? input.location.slice(0, 512) : null,
     retentionDays,
@@ -224,17 +228,30 @@ export function updateMeeting(
 ): MeetingView {
   const row = db.query("SELECT * FROM meetings WHERE id = ? AND user_id = ?").get(id, userId) as any;
   if (!row) throw new HttpError(404, "meeting_not_found", "Meeting not found");
-  if (!input || typeof input !== "object") throw new HttpError(422, "validation_error", "Request body must be a JSON object");
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new HttpError(422, "validation_error", "Request body must be a JSON object");
   assertNoMeetingBotFields(input);
   const now = opts.now ?? new Date();
   const current = meetingView(row, config);
-  const title = input.title !== undefined ? String(input.title).trim().slice(0, 256) : current.title;
+  if (input.title !== undefined && typeof input.title !== "string") {
+    throw new HttpError(422, "validation_error", "title must be a string");
+  }
+  const title = input.title !== undefined ? input.title.trim().slice(0, 256) : current.title;
   if (!title) throw new HttpError(422, "validation_error", "title is required");
   const startsAt = input.startsAt !== undefined || input.starts_at !== undefined ? parseIsoOptional(input.startsAt ?? input.starts_at, "startsAt") : current.startsAt;
   const endsAt = input.endsAt !== undefined || input.ends_at !== undefined ? parseIsoOptional(input.endsAt ?? input.ends_at, "endsAt") : current.endsAt;
+  if (startsAt && endsAt && Date.parse(endsAt) < Date.parse(startsAt)) {
+    throw new HttpError(422, "validation_error", "endsAt must be after startsAt");
+  }
   const attendees = input.attendees !== undefined ? validateAttendees(input.attendees) : current.attendees;
   const location = input.location !== undefined ? (typeof input.location === "string" ? input.location.slice(0, 512) : null) : current.location;
-  const eventId = input.eventId !== undefined ? (typeof input.eventId === "string" ? input.eventId.slice(0, 256) : null) : current.eventId;
+  const eventId =
+    input.eventId !== undefined || input.event_id !== undefined
+      ? (() => {
+          const raw = input.eventId ?? input.event_id;
+          const normalized = typeof raw === "string" ? raw.trim().slice(0, 256) : "";
+          return normalized || null;
+        })()
+      : current.eventId;
   const status = input.status !== undefined && ["scheduled", "completed", "cancelled"].includes(String(input.status)) ? String(input.status) : current.status;
   db.query(
     `UPDATE meetings SET title = ?, starts_at = ?, ends_at = ?, event_id = ?, attendees_json = ?, location = ?, status = ?, updated_at = ?

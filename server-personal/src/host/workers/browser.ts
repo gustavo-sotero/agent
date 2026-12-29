@@ -17,6 +17,24 @@ export interface BrowserAction {
   steps?: BrowserAction[];
 }
 
+export interface StreamInputAction {
+  type: string;
+  selector?: string;
+  text?: string;
+  key?: string;
+  x?: number;
+  y?: number;
+  deltaX?: number;
+  deltaY?: number;
+  [key: string]: unknown;
+}
+
+export interface CapturedStreamFrame {
+  data: string;
+  width: number;
+  height: number;
+}
+
 export interface BrowserEngine {
   goto(url: string): Promise<void>;
   click(selector: string): Promise<void>;
@@ -27,6 +45,10 @@ export interface BrowserEngine {
   evaluate?(script: string): Promise<unknown>;
   applyProfile?(profile: unknown): Promise<void> | void;
   exportProfile?(): Promise<unknown> | unknown;
+  /** Persistent browser stream (Task 2): capture a JPEG frame within server limits. */
+  captureJpeg?(): Promise<CapturedStreamFrame>;
+  /** Persistent browser stream (Task 2): map a validated input action onto CDP. */
+  streamInput?(action: StreamInputAction): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -747,9 +769,13 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
           if (entries.length > 0) {
             try {
               const json = JSON.stringify(Object.fromEntries(entries));
-              await evaluate(
-                `(() => { const data = ${json}; for (const [k, v] of Object.entries(data)) { try { localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v)); } catch {} } })()`,
-              );
+              const script = `(() => { const data = ${json}; for (const [k, v] of Object.entries(data)) { try { localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v)); } catch {} } })()`;
+              try {
+                await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: script });
+              } catch {
+                // fall back to best-effort evaluate on the current document
+              }
+              await evaluate(script);
             } catch {
               // storage application is best effort
             }
@@ -775,6 +801,142 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
           storage = {};
         }
         return { cookies, storage };
+      },
+      async captureJpeg() {
+        let metrics: any = null;
+        try {
+          metrics = await cdp.send("Page.getLayoutMetrics");
+        } catch {
+          metrics = null;
+        }
+        const viewport = metrics?.cssVisualViewport ?? metrics?.visualViewport ?? null;
+        const width = Math.max(1, Math.round(Number(viewport?.clientWidth ?? 1280)));
+        const height = Math.max(1, Math.round(Number(viewport?.clientHeight ?? 800)));
+        for (const quality of [80, 60, 45, 35]) {
+          const res = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality, fromSurface: true });
+          const data = String(res?.data ?? "");
+          if (!data) continue;
+          const bytes = Buffer.from(data, "base64").byteLength;
+          if (bytes <= 256 * 1024) return { data, width, height };
+        }
+        throw new Error("frame_too_large");
+      },
+      async streamInput(action: StreamInputAction) {
+        const selector = typeof action.selector === "string" && action.selector.length > 0 ? action.selector : null;
+        const focus = async (sel: string) => {
+          const ok = await evaluate(
+            `(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return false; try { el.scrollIntoView({block:'center',inline:'center'}); } catch {} if (typeof el.focus === 'function') el.focus(); return true; })()`,
+          );
+          if (!ok) throw new Error("element_not_found");
+        };
+        const pointFor = async (): Promise<{ x: number; y: number }> => {
+          if (typeof action.x === "number" && typeof action.y === "number") {
+            return { x: action.x, y: action.y };
+          }
+          if (!selector) throw new Error("invalid_input");
+          const point = await evaluate(
+            `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; try { el.scrollIntoView({block:'center',inline:'center'}); } catch {} const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
+          );
+          if (!point || typeof point.x !== "number" || typeof point.y !== "number") throw new Error("element_not_found");
+          return { x: point.x, y: point.y };
+        };
+        const clickAt = async (x: number, y: number) => {
+          await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
+          await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 });
+        };
+        const keyMap: Record<string, { code: string; keyCode: number; text?: string }> = {
+          Enter: { code: "Enter", keyCode: 13, text: "\r" },
+          Tab: { code: "Tab", keyCode: 9 },
+          Escape: { code: "Escape", keyCode: 27 },
+          Backspace: { code: "Backspace", keyCode: 8 },
+          Delete: { code: "Delete", keyCode: 46 },
+          ArrowUp: { code: "ArrowUp", keyCode: 38 },
+          ArrowDown: { code: "ArrowDown", keyCode: 40 },
+          ArrowLeft: { code: "ArrowLeft", keyCode: 37 },
+          ArrowRight: { code: "ArrowRight", keyCode: 39 },
+          Home: { code: "Home", keyCode: 36 },
+          End: { code: "End", keyCode: 35 },
+          PageUp: { code: "PageUp", keyCode: 33 },
+          PageDown: { code: "PageDown", keyCode: 34 },
+        };
+        switch (action.type) {
+          case "click": {
+            const p = await pointFor();
+            await clickAt(p.x, p.y);
+            return;
+          }
+          case "pointer": {
+            let p: { x: number; y: number };
+            if (typeof action.x === "number" && typeof action.y === "number") {
+              p = { x: action.x, y: action.y };
+            } else if (selector) {
+              p = await pointFor();
+            } else {
+              throw new Error("invalid_input");
+            }
+            const buttonMap: Record<string, { button: "left" | "right" | "middle"; buttons: number }> = {
+              left: { button: "left", buttons: 1 },
+              right: { button: "right", buttons: 2 },
+              middle: { button: "middle", buttons: 4 },
+            };
+            const chosen = buttonMap[String(action.button ?? "left")] ?? buttonMap.left;
+            if (action.click !== false) {
+              await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: p.x, y: p.y, button: chosen.button, buttons: chosen.buttons, clickCount: 1 });
+              await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: p.x, y: p.y, button: chosen.button, buttons: 0, clickCount: 1 });
+            } else {
+              await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: p.x, y: p.y, button: chosen.button, buttons: chosen.buttons, clickCount: 1 });
+            }
+            return;
+          }
+          case "mouseMove": {
+            const p = await pointFor();
+            await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x, y: p.y, button: "none", buttons: 0 });
+            return;
+          }
+          case "mouseDown": {
+            const p = await pointFor();
+            await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: p.x, y: p.y, button: "left", buttons: 1, clickCount: 1 });
+            return;
+          }
+          case "mouseUp": {
+            const p = await pointFor();
+            await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: p.x, y: p.y, button: "left", buttons: 0, clickCount: 1 });
+            return;
+          }
+          case "type": {
+            if (selector) await focus(selector);
+            if (typeof action.text !== "string") throw new Error("invalid_input");
+            await cdp.send("Input.insertText", { text: action.text });
+            return;
+          }
+          case "key": {
+            if (typeof action.key !== "string" || action.key.length === 0) throw new Error("invalid_input");
+            const key = action.key;
+            const mapped = keyMap[key] ?? { code: key.length === 1 && /[a-zA-Z]/.test(key) ? `Key${key.toUpperCase()}` : key, keyCode: key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0, text: key.length === 1 ? key : undefined };
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key, code: mapped.code, windowsVirtualKeyCode: mapped.keyCode, nativeVirtualKeyCode: mapped.keyCode, text: mapped.text });
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: mapped.code, windowsVirtualKeyCode: mapped.keyCode, nativeVirtualKeyCode: mapped.keyCode });
+            return;
+          }
+          case "scroll": {
+            const p = await pointFor().catch(() => ({ x: 0, y: 0 }));
+            await cdp.send("Input.dispatchMouseEvent", {
+              type: "mouseWheel",
+              x: p.x,
+              y: p.y,
+              deltaX: typeof action.deltaX === "number" ? action.deltaX : 0,
+              deltaY: typeof action.deltaY === "number" ? action.deltaY : 0,
+            });
+            return;
+          }
+          case "focus":
+          case "focusSelector": {
+            if (!selector) throw new Error("invalid_input");
+            await focus(selector);
+            return;
+          }
+          default:
+            throw new Error("input_action_forbidden");
+        }
       },
       async close() {
         if (closed) return;

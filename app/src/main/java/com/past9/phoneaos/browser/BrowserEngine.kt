@@ -43,6 +43,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         private set
     private val refStore = RefStore()
     @Volatile private var consentEnabled: Boolean = true
+    private var consentShimHandler: androidx.webkit.ScriptHandler? = null
     /** JS dialogs are tracked per WebView so a popup's dialog never overwrites the main tab's pending dialog. */
     private data class DialogSlot(val pending: PendingJsDialog, val answer: (Boolean, String) -> Unit, val token: Int)
     private val dialogs = java.util.WeakHashMap<WebView, DialogSlot>()
@@ -205,7 +206,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
             }
             override fun onCloseWindow(window: WebView) { pop(window) }
             override fun onJsAlert(view: WebView, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
-                queueDialog(view, "alert", message.orEmpty(), "") { _, _ -> result.confirm() }
+                queueDialog(view, "alert", message.orEmpty(), "") { ok, _ -> if (ok) result.confirm() else result.cancel() }
                 return true
             }
             override fun onJsConfirm(view: WebView, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
@@ -259,7 +260,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         consentEnabled = consentOn
         val handoff = isHandoffTab()
         if (Consent.shouldAutoReject(profile, handoffTab = handoff, enabled = consentOn) && androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))
-            runCatching { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, Consent.SHIM, setOf("*")) }
+            runCatching { consentShimHandler = androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, Consent.SHIM, setOf("*")) }
         // The agent's voice in a WhatsApp Web call: only when the user switched it on, only on that site, and the hooks
         // pass sound through until a call voice is started (browser_call_voice, place_whatsapp_call).
         if (runCatching { com.past9.phoneaos.App.graph(context).settings.callBridgeOn() }.getOrDefault(false)) installCallBridge(this)
@@ -569,7 +570,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         v.layout(0, 0, width, height)
     }
 
-    fun destroy() = main.post { noteModeOn = false; teach.cancel(); runCatching { callBridge?.stop() }; callReply = null; stack.forEach { finishDialog(it, false, "", "destroy"); (it.parent as? ViewGroup)?.removeView(it); it.destroy() }; stack.clear(); web = null; container = null; refStore.clearAll() }
+    fun destroy() = main.post { noteModeOn = false; teach.cancel(); runCatching { callBridge?.stop() }; callReply = null; lastPageSnapshots.clear(); stack.forEach { finishDialog(it, false, "", "destroy"); (it.parent as? ViewGroup)?.removeView(it); it.destroy() }; stack.clear(); web = null; container = null; refStore.clearAll() }
 
     /** For the Browser screen: hand the live WebView to a container, and take it back after. */
     fun attachTo(parent: ViewGroup) {
@@ -739,7 +740,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         override suspend fun snapshot() = this@BrowserEngine.snapshot()
     }
 
-    private var lastPageSnapshot: PageSnapshot? = null
+    private val lastPageSnapshots = java.util.concurrent.ConcurrentHashMap<String, PageSnapshot>()
     private var dialogToken = 0
     private val dialogLock = Any()
 
@@ -757,6 +758,14 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         handoffTab = active
         val js = if (active) "window.__agentConsentDisabled=true" else "window.__agentConsentDisabled=false"
         stack.forEach { w -> runCatching { w.evaluateJavascript(js, null) } }
+        if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            if (active) {
+                consentShimHandler?.let { runCatching { it.remove() } }
+                consentShimHandler = null
+            } else if (consentShimHandler == null && consentEnabled && Consent.shouldAutoReject(profile, handoffTab = false, enabled = consentEnabled)) {
+                runCatching { web?.let { consentShimHandler = androidx.webkit.WebViewCompat.addDocumentStartJavaScript(it, Consent.SHIM, setOf("*")) } }
+            }
+        }
     }
 
     /** For snapshots/debug: whether the consent shim is off, inactive, watching, or already dismissed a banner. */
@@ -850,8 +859,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         val raw = js(SNAPSHOT_JS)
         val cur = BrowserSnapshot.parse(raw) ?: return org.json.JSONObject().put("error", org.json.JSONObject().put("code", "snapshot_failed").put("message", "page did not answer")).toString()
         rememberSnapshot(cur)
-        val old = lastPageSnapshot
-        lastPageSnapshot = cur
+        val old = lastPageSnapshots.put(tabKey(), cur)
         val out = BrowserSnapshot.render(cur, old, mode)
         BrowserDialog.json(currentDialog)?.let { out.put("dialog", it) }
         out.put("consent", consentState())

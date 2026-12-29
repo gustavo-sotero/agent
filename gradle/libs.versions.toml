@@ -25,6 +25,7 @@ robolectric = "4.16.1"
 roborazzi = "1.75.0"
 testCore = "1.6.1"
 camerax = "1.4.2"
+firebaseMessaging = "24.1.0"
 
 [libraries]
 androidx-camera-core = { group = "androidx.camera", name = "camera-core", version.ref = "camerax" }
@@ -81,6 +82,7 @@ concurrent-futures = { group = "androidx.concurrent", name = "concurrent-futures
 play-services-wearable = { group = "com.google.android.gms", name = "play-services-wearable", version = "19.0.0" }
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version = "21.3.0" }
 kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version.ref = "coroutines" }
+firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging", version.ref = "firebaseMessaging" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -132,6 +132,15 @@ export async function uploadMeetingNotes(
   const kind = input.kind === "audio" || mime.startsWith("audio/") || mime.startsWith("video/") ? "audio" : "notes";
   const sizeBytes = data.byteLength;
   const sha256 = sha256Bytes(data);
+  const existing = db
+    .query(
+      "SELECT * FROM meeting_media WHERE user_id = ? AND meeting_id = ? AND sha256 = ? AND kind = ? ORDER BY created_at ASC LIMIT 1",
+    )
+    .get(userId, meetingId, sha256, kind) as any;
+  if (existing) {
+    const freshMeeting = meetingView(db.query("SELECT * FROM meetings WHERE id = ?").get(meetingId), config);
+    return { media: mediaView(existing), meeting: freshMeeting, duplicate: true } as any;
+  }
   let fileId = sourceFileId;
   if (!fileId) {
     const saved = saveFile(

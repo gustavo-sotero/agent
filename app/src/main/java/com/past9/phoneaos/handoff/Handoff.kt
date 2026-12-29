@@ -39,6 +39,7 @@ class HandoffStore(private val settings: SettingsStore) {
         settings.setSecret("sync_token", null); settings.setExtra("sync_url", null); settings.setExtra("sync_email", null)
         settings.setExtra("handoff_cursor", null); settings.setExtra("handoff_seen", null)
         settings.setExtra("command_cursor", null); settings.setExtra("command_seen", null)
+        com.past9.phoneaos.server.PushTokenStore(settings).clear()
     }
 
     fun seen(jobId: String) = settings.extra("handoff_seen")?.split('\n')?.contains(jobId) == true
@@ -72,9 +73,20 @@ class HandoffClient(private val http: OkHttpClient = OkHttpClient.Builder().conn
             val r = rows!!.getJSONObject(i); val p = r.optJSONObject("payload") ?: return@mapNotNull null
             if (r.optBoolean("deleted")) return@mapNotNull null
             Handoff(r.optLong("seq"), r.optString("id").ifBlank { p.optString("jobId") }, p.optString("ref").takeIf { it.isNotBlank() && it != "null" },
-                p.optString("title").ifBlank { "a job" }, p.optString("state", "done"), p.optString("result"), p.optString("host"), p.optLong("endedAt"))
+                p.optString("title").ifBlank { "a job" }, p.optString("state", "done"), p.optString("result"), p.optString("host"), parseEndedAt(p))
         }
         return Pull(list, o.optLong("cursor", since))
+    }
+
+    private fun parseEndedAt(p: JSONObject): Long {
+        val raw = p.opt("endedAt") ?: return 0L
+        if (raw is Number) return raw.toLong()
+        val s = raw.toString().trim()
+        if (s.isEmpty() || s == "null") return 0L
+        s.toLongOrNull()?.let { return it }
+        return runCatching { java.time.Instant.parse(s).toEpochMilli() }.getOrElse {
+            runCatching { java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli() }.getOrDefault(0L)
+        }
     }
 
     private fun clean(url: String): String {

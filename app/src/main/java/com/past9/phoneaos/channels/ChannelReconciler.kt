@@ -1,6 +1,7 @@
 package com.past9.phoneaos.channels
 
 import com.past9.phoneaos.data.ChannelDeliveryRow
+import com.past9.phoneaos.data.SettingsStore
 
 data class ReconcileOutcome(
     val requestId: String,
@@ -74,5 +75,21 @@ class ChannelReconciler(
             retrying = rows.count { it.status == "retrying" },
             failed = rows.count { it.status == "failed" },
         )
+    }
+}
+
+/**
+ * Production entry point for the local channel reconciler: the app's background maintenance loop calls
+ * [tick], which does nothing while the feature flag is off and retries due local deliveries when it is on.
+ */
+object ChannelMaintenance {
+    suspend fun tick(
+        settings: SettingsStore,
+        service: ChannelService,
+        now: Long = System.currentTimeMillis(),
+        limit: Int = 50,
+    ): ReconcileSummary? {
+        if (!settings.channelsEnabled()) return null
+        return ChannelReconciler(service, { now }).reconcile(now, limit)
     }
 }

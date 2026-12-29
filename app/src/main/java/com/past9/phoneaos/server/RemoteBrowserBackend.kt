@@ -26,6 +26,22 @@ object RemoteTakeoverGrants {
 }
 
 /**
+ * Process-wide active remote browser session per server (scoped by base URL and a token fingerprint).
+ * Every wired [RemoteBrowserBackend] shares this state so opening a page through browser_open/server tools
+ * is visible to checkout capture, and forgetting a session clears it everywhere.
+ */
+object RemoteBrowserSessions {
+    private data class Active(val sessionId: String, val origin: String?)
+    private val sessions = java.util.concurrent.ConcurrentHashMap<String, Active>()
+
+    fun sessionId(key: String): String? = sessions[key]?.sessionId
+    fun origin(key: String): String? = sessions[key]?.origin
+    fun set(key: String, sessionId: String, origin: String?) { sessions[key] = Active(sessionId, origin) }
+    fun clearIf(key: String, sessionId: String) { sessions.computeIfPresent(key) { _, v -> if (v.sessionId == sessionId) null else v } }
+    fun clear() { sessions.clear() }
+}
+
+/**
  * Persistent server Chromium backend over the personal-server browser routes. It speaks the shared browser
  * contract (snapshot/fill/script/select/check) using the server's bounded browser action DSL, runs jobs
  * asynchronously (POST /browser/jobs, poll GET /jobs/:id) and keeps sessions/takeover server-gated.
@@ -37,14 +53,37 @@ class RemoteBrowserBackend(
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val pollDelayMs: Long = 200,
     private val maxPolls: Int = 120,
-    /** Stream forwarder for human takeover input; tests inject a fake, production leaves null until a stream is attached. */
+    /** Stream forwarder for human takeover input; tests inject a fake, production uses the session stream registry. */
     private val inputSender: (suspend (sessionId: String, grantId: String, action: JSONObject) -> JSONObject)? = null,
+    /** Optional per-session stream factory; tests inject a fake, production opens [OkHttpRemoteBrowserStream]. */
+    private val streamFactory: ((sessionId: String) -> RemoteBrowserStream)? = null,
+    private val httpClient: okhttp3.OkHttpClient = OkHttpRemoteBrowserStream.defaultHttpClient(),
 ) : BrowserBackend {
     override val where = "server"
-    @Volatile var cachedSessionId: String? = null; private set
-    @Volatile var cachedOrigin: String? = null; private set
+    private val sessionKey: String = (link.url?.trimEnd('/').orEmpty() + "|" + (link.token?.hashCode() ?: 0))
+    val cachedSessionId: String? get() = RemoteBrowserSessions.sessionId(sessionKey)
+    val cachedOrigin: String? get() = RemoteBrowserSessions.origin(sessionKey)
+    private fun setSession(sessionId: String, origin: String?) { RemoteBrowserSessions.set(sessionKey, sessionId, origin) }
+    private val ownedStreams = java.util.concurrent.ConcurrentHashMap<String, RemoteBrowserStream>()
 
     val configured: Boolean get() = link.configured
+
+    /** True while a non-expired takeover grant is held locally for this session. The grant id stays private. */
+    fun hasActiveGrant(sessionId: String): Boolean {
+        val id = sessionId.trim()
+        clearGrantIfStreamClosed(id)
+        return RemoteTakeoverGrants.active(id, clock()) != null
+    }
+
+    /** Drops any local takeover grant for a session (stream closed, expiry or UI reset); never touches the server. */
+    fun clearTakeoverGrant(sessionId: String) {
+        RemoteTakeoverGrants.clear(sessionId.trim())
+    }
+
+    private fun clearGrantIfStreamClosed(id: String) {
+        val stream = RemoteBrowserStreamRegistry.attached(id) ?: ownedStreams[id] ?: return
+        if (stream.state.value is RemoteStreamState.Closed) RemoteTakeoverGrants.clear(id)
+    }
 
     private fun base(): String = link.url ?: throw ServerException("server_not_configured", "No personal server is configured.")
     private fun token(): String = link.token ?: throw ServerException("server_not_configured", "No personal server is configured.")
@@ -54,7 +93,18 @@ class RemoteBrowserBackend(
     }
 
     fun inputSenderForTest(sender: suspend (String, String, JSONObject) -> JSONObject): RemoteBrowserBackend =
-        RemoteBrowserBackend(link, client, clock, pollDelayMs, maxPolls, sender)
+        RemoteBrowserBackend(link, client, clock, pollDelayMs, maxPolls, sender, streamFactory, httpClient)
+
+    companion object {
+        /** Production factory wired to the process-wide session stream registry. */
+        fun wired(
+            link: ServerLink,
+            client: ServerClient = ServerClient(),
+            clock: () -> Long = { System.currentTimeMillis() },
+            pollDelayMs: Long = 200,
+            maxPolls: Int = 120,
+        ): RemoteBrowserBackend = RemoteBrowserBackend(link, client, clock, pollDelayMs, maxPolls)
+    }
 
     override suspend fun open(url: String, profile: String?): String {
         val sessionId = ensureSession(url, profile)
@@ -81,15 +131,16 @@ class RemoteBrowserBackend(
             for (i in 0 until existing.length()) {
                 val o = existing.optJSONObject(i) ?: continue
                 if (o.optString("status") == "active" && (o.optString("origin") == origin || o.optString("site") == origin)) {
-                    cachedSessionId = o.optString("id"); cachedOrigin = origin
-                    return o.optString("id")
+                    val existingId = o.optString("id")
+                    setSession(existingId, origin)
+                    return existingId
                 }
             }
         }
         val created = request("POST", "/browser/sessions", JSONObject().put("site", url).put("profile", profile?.ifBlank { "default" } ?: "default"))
         val sid = created.optJSONObject("session")?.optString("id")?.takeIf { it.isNotBlank() }
             ?: throw ServerException("invalid_response", "The server did not return a browser session id.")
-        cachedSessionId = sid; cachedOrigin = origin
+        setSession(sid, origin)
         return sid
     }
 
@@ -155,6 +206,22 @@ class RemoteBrowserBackend(
         val result = job.optJSONObject("result") ?: JSONObject()
         val lastText = result.optString("lastText").ifBlank { result.optJSONArray("texts")?.optString(0).orEmpty() }
         return snapshotJson(lastText, cachedOrigin ?: "", result).toString()
+    }
+
+    /** Fixed-script checkout capture on the active remote session; never model script or quote arguments. */
+    suspend fun captureCheckout(): JSONObject? {
+        val sid = currentSessionId()
+        val job = runJob(sid, listOf(JSONObject().put("type", "script").put("script", com.past9.phoneaos.checkout.CheckoutCapture.JS)))
+        if (jobError(job) != null) return null
+        val result = job.optJSONObject("result") ?: return null
+        val text = result.optString("lastText").ifBlank { result.optJSONArray("texts")?.optString(0).orEmpty() }.trim()
+        if (text.isEmpty() || text == "null") return null
+        val decoded = runCatching { org.json.JSONTokener(text).nextValue() }.getOrNull()
+        return when (decoded) {
+            is JSONObject -> decoded
+            is String -> runCatching { JSONObject(decoded) }.getOrNull()
+            else -> runCatching { JSONObject(text) }.getOrNull()
+        }
     }
 
     /** Shared safety rules: bounded, never submits and refuses password/OTP/payment selectors. */
@@ -259,19 +326,58 @@ class RemoteBrowserBackend(
 
     suspend fun listSessions(): JSONObject = request("GET", "/browser/sessions")
 
+    /** Opens (or reuses) the frame/input stream for one session and attaches it to the registry. */
+    fun openStream(sessionId: String): RemoteBrowserStream {
+        val id = sessionId.trim().ifEmpty { throw ServerException("invalid_input", "session_id is required.") }
+        if (!link.configured) throw ServerException("server_not_configured", "No personal server is configured.")
+        val stream = ownedStreams[id] ?: RemoteBrowserStreamRegistry.attached(id) ?: run {
+            val created = streamFactory?.invoke(id) ?: OkHttpRemoteBrowserStream(httpClient, base(), token())
+            ownedStreams[id] = created
+            RemoteBrowserStreamRegistry.attach(id, created)
+            created
+        }
+        stream.connect(id)
+        return stream
+    }
+
+    /** Closes and detaches the session stream if one is open (release, forget or screen dispose). */
+    fun closeStream(sessionId: String) {
+        val id = sessionId.trim()
+        RemoteTakeoverGrants.clear(id)
+        val owned = ownedStreams.remove(id)
+        owned?.disconnect()
+        // A stream opened through another wired backend instance only lives in the process registry.
+        val attached = RemoteBrowserStreamRegistry.attached(id)
+        if (attached != null && attached !== owned) attached.disconnect()
+        RemoteBrowserStreamRegistry.detach(id)
+    }
+
+    /** Test seam: make a fake stream the active channel for one session without opening a socket. */
+    fun attachStreamForTest(sessionId: String, stream: RemoteBrowserStream) {
+        val id = sessionId.trim()
+        ownedStreams.remove(id)
+        RemoteBrowserStreamRegistry.attach(id, stream)
+    }
+
     suspend fun forget(sessionId: String): JSONObject {
         val id = sessionId.trim().ifEmpty { throw ServerException("invalid_input", "session_id is required.") }
-        val res = request("DELETE", "/browser/sessions/${URLEncoder.encode(id, "UTF-8")}")
-        RemoteTakeoverGrants.clear(id)
-        if (cachedSessionId == id) { cachedSessionId = null; cachedOrigin = null }
+        val res = try {
+            request("DELETE", "/browser/sessions/${URLEncoder.encode(id, "UTF-8")}")
+        } finally {
+            RemoteTakeoverGrants.clear(id)
+            closeStream(id)
+            RemoteBrowserSessions.clearIf(sessionKey, id)
+        }
         return res.put("forgotten", true).put("sessionId", id)
     }
 
-    suspend fun startTakeover(sessionId: String, ttlSeconds: Int = 60): JSONObject {
+    suspend fun startTakeover(sessionId: String, ttlSeconds: Int = 60, approvalId: String? = null): JSONObject {
         val id = sessionId.trim()
         if (id.isEmpty()) throw ServerException("invalid_input", "session_id is required.")
         val ttl = ttlSeconds.coerceIn(1, 300)
-        val res = request("POST", "/browser/sessions/${URLEncoder.encode(id, "UTF-8")}/takeover", JSONObject().put("ttlSeconds", ttl))
+        val body = JSONObject().put("ttlSeconds", ttl)
+        if (!approvalId.isNullOrBlank()) body.put("grantId", approvalId.trim())
+        val res = request("POST", "/browser/sessions/${URLEncoder.encode(id, "UTF-8")}/takeover", body)
         if (res.optBoolean("ok", false)) {
             val grant = res.optJSONObject("grant")
             val grantId = grant?.optString("id")?.takeIf { it.isNotBlank() }
@@ -290,19 +396,51 @@ class RemoteBrowserBackend(
             request("POST", "/browser/sessions/${URLEncoder.encode(id, "UTF-8")}/release")
         } finally {
             RemoteTakeoverGrants.clear(id)
+            closeStream(id)
         }
     }
 
     /**
      * Human input for a remote session while a takeover grant is active. Without an active grant (never started,
-     * stopped, expired or a different grant) it is rejected locally and never forwarded.
+     * stopped, expired or a different grant) it is rejected locally and never forwarded. Production forwards through
+     * the live session stream; when no stream is connected it answers `input_stream_unavailable` instead of pretending.
      */
     suspend fun sendTakeoverInput(sessionId: String, grantId: String?, action: JSONObject): JSONObject {
-        val active = RemoteTakeoverGrants.active(sessionId, clock())
+        val id = sessionId.trim()
+        RemoteBrowserInputPolicy.check(action)?.let {
+            return JSONObject().put("ok", false).put("error", it.code).put("message", it.message ?: "Input was rejected.")
+        }
+        clearGrantIfStreamClosed(id)
+        val active = RemoteTakeoverGrants.active(id, clock())
             ?: return JSONObject().put("ok", false).put("error", "input_grant_required").put("message", "No active takeover grant for this session; input was rejected.")
-        if (!grantId.isNullOrBlank() && grantId != active.grantId)
+        if (!grantId.isNullOrBlank() && grantId.trim() != active.grantId)
             return JSONObject().put("ok", false).put("error", "binding_mismatch").put("message", "Input grant does not match the active takeover for this session.")
-        val sender = inputSender ?: return JSONObject().put("ok", false).put("error", "input_stream_unavailable").put("message", "No active stream is attached to forward input.")
-        return sender(sessionId, active.grantId, action).put("ok", true)
+        val sender = inputSender
+        if (sender != null) {
+            val out = sender(id, active.grantId, action)
+            if (!out.has("ok")) out.put("ok", true)
+            return out
+        }
+        val result = RemoteBrowserStreamRegistry.sendInput(id, active.grantId, action)
+
+        if (result.isSuccess) return JSONObject().put("ok", true)
+        val error = result.exceptionOrNull()
+        val code = (error as? ServerException)?.code
+        val mapped = when {
+            code == null -> "input_stream_unavailable"
+            code.startsWith("input_grant_") -> "input_grant_required"
+            code == "input_binding_mismatch" || code == "binding_mismatch" -> "binding_mismatch"
+            code == "input_paused" || code == "paused" -> "paused"
+            code == "forbidden_action" -> "forbidden_action"
+            code == "input_action_forbidden" || code == "input_rejected" || code == "invalid_input" ||
+                code == "input_text_too_large" || code.startsWith("invalid_") || code.endsWith("_too_large") -> "input_rejected"
+            code == "input_stream_unavailable" -> "input_stream_unavailable"
+            else -> "input_stream_unavailable"
+        }
+        val known = code != null && code != "input_stream_unavailable" &&
+            (code.startsWith("input_") || code in setOf("binding_mismatch", "paused", "forbidden_action", "invalid_input"))
+        return JSONObject().put("ok", false)
+            .put("error", mapped)
+            .put("message", if (known) (error?.message ?: "Input was rejected.") else "The browser stream could not accept the input.")
     }
 }

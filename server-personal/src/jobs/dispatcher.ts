@@ -344,6 +344,7 @@ export class Dispatcher {
     emit = true,
   ): void {
     if (!emit) return;
+    let wrote = false;
     if (typeof payload.routineId === "string" && payload.routineId) {
       writeHandoffResult(
         this.db,
@@ -357,8 +358,9 @@ export class Dispatcher {
           host: "server",
           endedAt: now,
         },
-        { notifier: this.notifier, metrics: this.metrics, now },
+        { metrics: this.metrics, now },
       );
+      wrote = true;
     }
     if (typeof payload.commandId === "string" && payload.commandId) {
       writeCommandResult(
@@ -371,9 +373,12 @@ export class Dispatcher {
           endedAt: now,
           routineId: payload.routineId ?? null,
         },
-        { notifier: this.notifier, metrics: this.metrics, now },
+        { metrics: this.metrics, now },
       );
+      wrote = true;
     }
+    // One job result may write both a routine handoff and a command result; wake once.
+    if (wrote) this.notifier?.notify(job.userId);
   }
 
   private async execute(job: JobRecord): Promise<ExecutedOutcome> {

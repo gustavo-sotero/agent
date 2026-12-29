@@ -14,8 +14,12 @@ class LibrarySaveTool(private val route: ServerRoute, private val queue: com.pas
     override val spec = ToolSpec("library_save", "Save text, a URL, a local file/photo path (persisted offline upload queue, multipart with idempotency key and retry backoff) or an existing server file id into the personal library; indexing (OCR/transcribe/embed) runs asynchronously and dedupes by sha256. Sensitive content is encrypted and retained briefly.",
         schema(emptyList(), "text" to str("Text to save"), "url" to str("URL to save"), "file_id" to str("Existing server file id"),
             "file_path" to str("Local file, photo or audio path to queue as a multipart upload"), "title" to str("Optional title"),
-            "origin" to str("Where it came from: upload, email, meeting, camera, page"), "sensitive" to com.past9.phoneaos.agent.bool("Mark sensitive content for encryption and short retention")))
+            "origin" to str("Where it came from: upload, email, meeting, camera, page, share, url, text"), "sensitive" to com.past9.phoneaos.agent.bool("Mark sensitive content for encryption and short retention")))
+    private val sensitiveKeys = listOf("secret", "password", "passcode", "token", "api_key", "apikey", "cookie", "authorization", "credential", "card", "cvv", "cvc", "pin")
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        if (input.keys().asSequence().any { k -> val n = k.lowercase().replace("-", "_"); sensitiveKeys.any { n.contains(it) } || n == "pan" }) {
+            return "forbidden: library_save never accepts secrets or credentials."
+        }
         val filePath = input.optString("file_path").trim()
         if (filePath.isNotEmpty()) {
             val q = queue ?: return "not_configured: library upload queue is unavailable."
@@ -25,8 +29,37 @@ class LibrarySaveTool(private val route: ServerRoute, private val queue: com.pas
             val enqueued = q.enqueue(file, title, origin, mime = com.past9.phoneaos.library.LibraryUploadQueue.guessMime(file), sensitive = input.optBoolean("sensitive", false))
             return enqueued.fold(
                 { e ->
+                    if (route.configured() && e.localPath != null && e.state == "pending") {
+                        var responseText: String? = null
+                        val outcome = q.flushOnce { entry ->
+                            val response = route.uploadMultipart(
+                                "/library/items?async=1", file, entry.mime,
+                                mapOf("title" to entry.title, "origin" to entry.origin, "mime" to entry.mime, "sensitive" to entry.sensitive.toString()),
+                                entry.idempotencyKey,
+                            )
+                            responseText = response
+                            uploadOutcome(response)
+                        }
+                        if (outcome.uploaded) {
+                            val out = JSONObject().put("uploaded", true).put("queued", false)
+                                .put("id", e.id).put("title", e.title).put("origin", e.origin)
+                                .put("mime", e.mime).put("idempotencyKey", e.idempotencyKey)
+                            runCatching { JSONObject(responseText.orEmpty()) }.getOrNull()?.let { parsed ->
+                                parsed.optJSONObject("item")?.let { item ->
+                                    out.put("item", item)
+                                    item.optString("id").takeIf { it.isNotBlank() }?.let { out.put("itemId", it) }
+                                }
+                                parsed.optString("jobId").takeIf { it.isNotBlank() }?.let { out.put("jobId", it) }
+                            }
+                            return@fold out.toString()
+                        }
+                        if (outcome.failed && !outcome.retryable) {
+                            return@fold JSONObject().put("uploaded", false).put("queued", false).put("failed", true)
+                                .put("id", e.id).put("error", outcome.error ?: "upload_failed").toString()
+                        }
+                    }
                     scheduleUpload()
-                    JSONObject().put("queued", true).put("id", e.id).put("title", e.title).put("origin", e.origin)
+                    JSONObject().put("queued", true).put("uploaded", false).put("id", e.id).put("title", e.title).put("origin", e.origin)
                         .put("mime", e.mime).put("idempotencyKey", e.idempotencyKey).toString()
                 },
                 { "not_saved: ${it.message ?: "upload queue error"}" },
@@ -44,8 +77,11 @@ class LibrarySaveTool(private val route: ServerRoute, private val queue: com.pas
             .digest(input.toString().toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }.take(32)
         val key = input.optString("idempotency_key").takeIf { it.isNotBlank() } ?: "lib-$hash"
-        return route.call("POST", "/library/items", body, key = key)
+            return route.call("POST", "/library/items", body, key = key)
     }
+
+    private fun uploadOutcome(response: String): com.past9.phoneaos.library.LibraryUploadOutcome =
+        com.past9.phoneaos.library.LibraryUploadResponse.outcome(response)
 }
 
 class LibrarySearchTool(private val route: ServerRoute) : Tool {

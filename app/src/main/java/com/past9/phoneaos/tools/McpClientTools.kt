@@ -13,6 +13,7 @@ import com.past9.phoneaos.mcp.McpClient
 import com.past9.phoneaos.mcp.McpConfig
 import com.past9.phoneaos.mcp.McpConfigValidator
 import com.past9.phoneaos.mcp.McpServerStore
+import com.past9.phoneaos.mcp.McpStdioRuntime
 import com.past9.phoneaos.policy.PolicyGate
 import com.past9.phoneaos.policy.PolicyRequest
 import com.past9.phoneaos.policy.PolicyStore
@@ -62,19 +63,20 @@ private fun redact(text: String, secrets: List<String>): String {
     return out
 }
 
-class McpServerAddTool(private val store: McpServerStore) : Tool {
+class McpServerAddTool(private val store: McpServerStore, private val stdio: McpStdioRuntime? = null) : Tool {
     override val spec = ToolSpec("mcp_server_add",
-        "Configure an outbound MCP server over HTTP or SSE after probing its initialize and tools/list (paginated, capped at 10000 tools, schema loop checks). Headers and env values are stored encrypted and never returned or shown; config is returned masked. Pass enabled: true only after the user explicitly enabled calls to this server. stdio is refused honestly. Feature-flagged off by default.",
+        "Configure an outbound MCP server over HTTP/SSE or a stdio node script via the downloaded Node runtime pack, after probing its initialize and tools/list (paginated, capped at 10000 tools, schema loop checks). Headers and env values are stored encrypted and never returned or shown; config is returned masked. Pass enabled: true only after the user explicitly enabled calls to this server. Feature-flagged off by default.",
         schema(listOf("name"),
             "name" to str("A short unique name for this MCP server"),
-            "transport" to enumOf("Transport: http or sse (stdio is unavailable)", "http", "sse", "stdio"),
-            "url" to str("http(s) URL of the MCP endpoint (plain http is only allowed on loopback)"),
+            "transport" to enumOf("Transport: http, sse, or stdio (stdio runs a node script with the downloaded Node runtime pack)", "http", "sse", "stdio"),
+            "url" to str("http(s) URL of the MCP endpoint (plain http is only allowed on loopback; not used for stdio)"),
+            "command" to str("For stdio: node (runtime pack) or a .js/.mjs/.cjs script path"),
             "headers" to JSONObject().put("type", "object").put("description", "Optional HTTP headers (values are secrets, stored encrypted and masked in results)"),
             "env" to JSONObject().put("type", "object").put("description", "Optional environment values (secrets, stored encrypted and masked in results)"),
-            "args" to strList("Optional stdio arguments (stdio is unavailable in this build)"),
+            "args" to strList("Optional stdio arguments"),
             "env_passthrough" to strList("Optional env variable names passed through; only safe non-secret names are allowed"),
             "enabled" to bool("Explicit user enablement for mcp_client_call (default false)"),
-            "config" to JSONObject().put("type", "object").put("description", "Optional config JSON {transport,url,headers,env,args,envPassthrough,enabled}; top-level fields override it"),
+            "config" to JSONObject().put("type", "object").put("description", "Optional config JSON {transport,url,command,headers,env,args,envPassthrough,enabled}; top-level fields override it"),
         ),
     )
 
@@ -106,7 +108,7 @@ class McpServerAddTool(private val store: McpServerStore) : Tool {
         } else false
         val approved = raw.copy(enabled = enabled)
         return try {
-            val record = store.add(approved)
+            val record = store.add(approved, stdio = stdio)
             val result = record.maskedJson().put("secretStored", true)
             redact(result.toString(), secrets)
         } catch (e: Exception) {
@@ -150,6 +152,7 @@ class McpClientCallTool(
     private val store: McpServerStore,
     private val policy: PolicyStore,
     private val gate: PolicyGate = PolicyGate(policy),
+    private val stdio: McpStdioRuntime? = null,
 ) : Tool {
     override val spec = ToolSpec("mcp_client_call",
         "Call one tool on an enabled outbound MCP server. Requires the server to be explicitly enabled and passes the local autonomy policy (deny blocks; ask shows an approval card). Stored secrets are applied only on the phone and redacted from the result. Feature-flagged off by default.",
@@ -180,7 +183,7 @@ class McpClientCallTool(
         val config = store.configFor(record)
         val secrets = secretValues(config)
         return try {
-            val result = McpClient(config).use { client ->
+            val result = McpClient(config, stdioRuntime = stdio).use { client ->
                 client.initialize()
                 client.callTool(toolName, args)
             }
@@ -207,9 +210,20 @@ class McpClientCallTool(
 
 /** The outbound MCP tool set, registered only while the P2.1 feature flag is on. */
 object McpClientTools {
-    fun all(settings: SettingsStore): List<Tool> {
+    fun all(settings: SettingsStore, context: android.content.Context? = null): List<Tool> {
         val store = McpServerStore(settings)
         val policy = PolicyStore(settings)
-        return listOf(McpServerAddTool(store), McpServerRemoveTool(store), McpServerListTool(store), McpClientCallTool(store, policy))
+        val stdio = context?.let {
+            McpStdioRuntime(
+                node = com.past9.phoneaos.runtime.RuntimePacks.bin(it, "node"),
+                workspace = java.io.File(it.filesDir, "mcp"),
+            )
+        }
+        return listOf(
+            McpServerAddTool(store, stdio),
+            McpServerRemoveTool(store),
+            McpServerListTool(store),
+            McpClientCallTool(store, policy, stdio = stdio),
+        )
     }
 }

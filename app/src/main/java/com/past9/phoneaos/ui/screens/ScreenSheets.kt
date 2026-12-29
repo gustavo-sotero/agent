@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.past9.phoneaos.App
 import com.past9.phoneaos.screen.ScreenState
 import com.past9.phoneaos.screen.ScreenStarter
 import com.past9.phoneaos.screen.ScreenUi
@@ -65,6 +66,8 @@ class ScreenPeekActions(
     val onBringToMyScreen: () -> Unit = {},
     /** Type into the app while they have it, and save what was done as a learned app. */
     val onType: () -> Unit = {}, val onSave: () -> Unit = {},
+    /** Teach-me on the hidden screen: start only after the consent sheet, stop posts the text-only draft for approval. */
+    val onTeachStart: () -> Unit = {}, val onTeachStop: () -> Unit = {},
 )
 
 /**
@@ -74,6 +77,7 @@ class ScreenPeekActions(
 @Composable
 fun ScreenPeekSheet(state: ScreenState, picture: ImageBitmap?, agentName: String, actions: ScreenPeekActions, onDismiss: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    var teachConfirm by remember { mutableStateOf(false) }
     AgentSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 20.dp).navigationBarsPadding()) {
             SheetHead(Icons.Rounded.Layers, stringResource(R.string.screen_bg), when {
@@ -89,6 +93,17 @@ fun ScreenPeekSheet(state: ScreenState, picture: ImageBitmap?, agentName: String
             })
             Spacer(Modifier.height(16.dp))
             if (state.open) {
+                if (state.teaching) {
+                    Surface(Modifier.fillMaxWidth().testTag("screen-teach-indicator"), color = cs.tertiaryContainer, contentColor = cs.onTertiaryContainer, shape = MaterialTheme.shapes.large) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.School, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.browser_teach_recording, state.steps), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            TextButton(onClick = actions.onTeachStop, modifier = Modifier.heightIn(min = MinTarget).testTag("screen-teach-stop")) { Text(stringResource(R.string.chat_stop)) }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
                 val ratio = if (state.width > 0 && state.height > 0) state.width.toFloat() / state.height else 0.45f
                 // The frame's colour says who has the screen: yours, stopped, or the agent's.
                 val edge = when { state.stopped -> cs.error; state.takenOver -> cs.tertiary; else -> cs.primary }
@@ -128,10 +143,13 @@ fun ScreenPeekSheet(state: ScreenState, picture: ImageBitmap?, agentName: String
                     Text(stringResource(R.string.screen_steps_of_limit, state.steps, com.past9.phoneaos.screen.ScreenLearned.MAX_STEPS),
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
                 }
-                if (state.steps >= 2 || state.takenOver) {
+                if (state.steps >= 2 || state.takenOver || !state.teaching) {
                     Spacer(Modifier.height(4.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (state.steps >= 2) TextButton(onClick = actions.onSave, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.screen_save_learned)) }
+                        if (!state.teaching) AssistChip(onClick = { teachConfirm = true }, label = { Text(stringResource(R.string.browser_teach_start)) },
+                            leadingIcon = { Icon(Icons.Rounded.School, null, Modifier.size(18.dp)) }, shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                            modifier = Modifier.heightIn(min = MinTarget).testTag("screen-teach-toggle"))
                         Spacer(Modifier.weight(1f))
                         if (state.takenOver) TextButton(onClick = actions.onBringToMyScreen, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.screen_on_my_screen)) }
                     }
@@ -151,6 +169,13 @@ fun ScreenPeekSheet(state: ScreenState, picture: ImageBitmap?, agentName: String
                 }
             }
         }
+    }
+    if (teachConfirm) {
+        com.past9.phoneaos.ui.ConfirmSheet(Icons.Rounded.School, stringResource(R.string.browser_teach_start),
+            stringResource(R.string.browser_teach_start), stringResource(R.string.browser_teach_body),
+            confirm = stringResource(R.string.browser_teach_confirm),
+            onConfirm = { teachConfirm = false; actions.onTeachStart() },
+            onDismiss = { teachConfirm = false })
     }
 }
 
@@ -474,6 +499,15 @@ private fun PeekHost(agentName: String, onDismiss: () -> Unit) {
         onKey = { k -> scope.launch { session.userKey(k) } },
         onBringToMyScreen = { scope.launch { if (session.userBringToMyScreen()) onDismiss() else com.past9.phoneaos.ui.AppNotice.say(context.getString(R.string.screen_cant_move)) } },
         onType = { ScreenUi.show.value = ScreenUi.TYPE }, onSave = { ScreenUi.show.value = ScreenUi.SAVE },
+        onTeachStart = {
+            val why = session.startTeach(userInitiated = true, consent = true)
+            if (why != null) com.past9.phoneaos.ui.AppNotice.say(context.getString(R.string.browser_teach_start) + ": " + why)
+        },
+        onTeachStop = {
+            val draft = session.stopTeach()
+            if (draft == null) com.past9.phoneaos.ui.AppNotice.say(context.getString(R.string.ui_helper_stopped))
+            else scope.launch { com.past9.phoneaos.App.graph(context).runtime.proposeTaughtSkill(draft) }
+        },
     ), onDismiss)
 }
 
@@ -547,8 +581,10 @@ private object QuietScreenContext : com.past9.phoneaos.agent.ToolContext {
  * Take over (the real app moves onto his own screen) and Stop.
  */
 @Composable
-fun ScreenWatchFull(state: ScreenState, picture: ImageBitmap?, agentName: String, onTakeOver: () -> Unit, onStop: () -> Unit, onClose: () -> Unit, recent: List<String> = emptyList()) {
+fun ScreenWatchFull(state: ScreenState, picture: ImageBitmap?, agentName: String, onTakeOver: () -> Unit, onStop: () -> Unit, onClose: () -> Unit, recent: List<String> = emptyList(),
+                    onTeachStart: () -> Unit = {}, onTeachStop: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
+    var teachConfirm by remember { mutableStateOf(false) }
     val glow by androidx.compose.animation.core.rememberInfiniteTransition(label = "screen-glow").animateFloat(0.35f, 1f,
         androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1400), androidx.compose.animation.core.RepeatMode.Reverse), label = "screen-glow")
     run {
@@ -574,6 +610,23 @@ fun ScreenWatchFull(state: ScreenState, picture: ImageBitmap?, agentName: String
                     // What it has just done, oldest first, the newest in full weight.
                     recent.dropLast(1).takeLast(3).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(top = 2.dp)) }
                     Text(if (state.stopped) stringResource(R.string.ui_helper_stopped) else recent.lastOrNull() ?: state.step.ifBlank { stringResource(R.string.ui_helper_working) }, style = MaterialTheme.typography.titleLarge, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
+                    if (state.open) {
+                        Spacer(Modifier.height(8.dp))
+                        if (state.teaching) {
+                            Surface(Modifier.fillMaxWidth().testTag("screen-teach-indicator"), color = cs.tertiaryContainer, contentColor = cs.onTertiaryContainer, shape = MaterialTheme.shapes.large) {
+                                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.School, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(stringResource(R.string.browser_teach_recording, state.steps), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = onTeachStop, modifier = Modifier.heightIn(min = MinTarget).testTag("screen-teach-stop")) { Text(stringResource(R.string.chat_stop)) }
+                                }
+                            }
+                        } else {
+                            AssistChip(onClick = { teachConfirm = true }, label = { Text(stringResource(R.string.browser_teach_start)) },
+                                leadingIcon = { Icon(Icons.Rounded.School, null, Modifier.size(18.dp)) }, shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                                modifier = Modifier.heightIn(min = MinTarget).testTag("screen-teach-toggle-full"))
+                        }
+                    }
                     Spacer(Modifier.height(16.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Button(onClick = onStop, modifier = Modifier.weight(1f).height(64.dp), shapes = ButtonDefaults.shapes(), colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError)) {
@@ -587,6 +640,13 @@ fun ScreenWatchFull(state: ScreenState, picture: ImageBitmap?, agentName: String
                 }
             }
         }
+    }
+    if (teachConfirm) {
+        com.past9.phoneaos.ui.ConfirmSheet(Icons.Rounded.School, stringResource(R.string.browser_teach_start),
+            stringResource(R.string.browser_teach_start), stringResource(R.string.browser_teach_body),
+            confirm = stringResource(R.string.browser_teach_confirm),
+            onConfirm = { teachConfirm = false; onTeachStart() },
+            onDismiss = { teachConfirm = false })
     }
 }
 
@@ -613,5 +673,14 @@ internal fun WatchHost(agentName: String, onDismiss: () -> Unit) {
         onTakeOver = { scope.launch { val said = session.userTakeOverReal(); if (said.isNotBlank()) com.past9.phoneaos.ui.AppNotice.say(said.take(90)) } },
         onStop = { session.userStop(); scope.launch { runCatching { session.close() } }; onDismiss() },
         onClose = onDismiss,
-        recent = remember(state.step, state.steps) { session.runSteps.filter { it.kind != "look" }.takeLast(4).map { it.say } })
+        recent = remember(state.step, state.steps) { session.runSteps.filter { it.kind != "look" }.takeLast(4).map { it.say } },
+        onTeachStart = {
+            val why = session.startTeach(userInitiated = true, consent = true)
+            if (why != null) com.past9.phoneaos.ui.AppNotice.say(context.getString(R.string.browser_teach_start) + ": " + why)
+        },
+        onTeachStop = {
+            val draft = session.stopTeach()
+            if (draft == null) com.past9.phoneaos.ui.AppNotice.say(context.getString(R.string.ui_helper_stopped))
+            else scope.launch { App.graph(context).runtime.proposeTaughtSkill(draft) }
+        })
 }

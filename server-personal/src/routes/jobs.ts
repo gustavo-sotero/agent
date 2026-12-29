@@ -3,7 +3,7 @@ import type { RequestContext } from "../shared/http";
 import { HttpError, jsonResponse, readJson } from "../shared/http";
 import { authenticate } from "../auth/tokens";
 import { Audit } from "../observability/audit";
-import { getJobLimits } from "../host/limits";
+import { getJobLimits, isImplementedJobKind } from "../host/limits";
 import { enqueueJob, getJob, listJobs, type JobState } from "../jobs/queue";
 import type { Dispatcher } from "../jobs/dispatcher";
 import { gateIfPolicyExists } from "../policy/gate";
@@ -38,7 +38,10 @@ export function registerJobRoutes(router: Router, getDispatcher: () => Dispatche
     const auth = authenticate(ctx);
     const body = await readJson<any>(ctx.req);
     const kind = typeof body.kind === "string" ? body.kind.trim() : "";
-    if (!kind || !getJobLimits(kind)) throw new HttpError(422, "validation_error", "kind is not supported");
+    if (!kind) throw new HttpError(422, "validation_error", "kind is required");
+    if (!isImplementedJobKind(kind) || !getJobLimits(kind)) {
+      throw new HttpError(422, "unsupported_job_kind", `Job kind "${kind.slice(0, 64)}" is not supported`);
+    }
     const idempotencyKey =
       typeof body.idempotencyKey === "string" && body.idempotencyKey.trim()
         ? body.idempotencyKey.trim()

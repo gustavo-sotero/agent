@@ -11,9 +11,9 @@ import com.past9.phoneaos.agent.schema
 import com.past9.phoneaos.agent.str
 import com.past9.phoneaos.browser.BrowserService
 import com.past9.phoneaos.vault.LocalVault
+import com.past9.phoneaos.vaultgate.BiometricConfirmRequest
 import com.past9.phoneaos.vaultgate.BiometricGate
 import com.past9.phoneaos.vaultgate.BiometricOutcome
-import com.past9.phoneaos.vaultgate.biometricRequest
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -53,6 +53,8 @@ private fun metaJson(m: LocalVault.Meta): JSONObject = JSONObject()
     .put("id", m.id).put("label", m.label).put("origin", m.origin).put("kind", m.kind).put("createdAt", m.createdAt)
 
 private fun filled(v: Boolean): String = JSONObject().put("filled", v).toString()
+
+private val LOGIN_FILL_KINDS = setOf("login", "generic", "password", "secret")
 
 class LocalVaultListTool(private val vault: LocalVault) : Tool {
     override val spec = ToolSpec("vault_local_list",
@@ -108,6 +110,9 @@ class LocalVaultFillTool(private val vault: LocalVault, private val bridge: Loca
         val ref = input.optString("vault_ref").trim().ifBlank { input.optString("item_id").trim() }
         if (ref.isEmpty()) return filled(false)
         val meta = vault.list().firstOrNull { it.id == ref } ?: return filled(false)
+        if (meta.kind !in LOGIN_FILL_KINDS) {
+            return "invalid_input: item kind '${meta.kind}' cannot be filled as a login secret."
+        }
         val fieldRef = input.optString("field_ref").trim().ifBlank { input.optString("ref").trim() }.ifBlank { null }
         val selector = input.optString("selector").trim().ifBlank { null }
         if (fieldRef == null && selector == null) return filled(false)
@@ -134,12 +139,11 @@ class LocalVaultFillTool(private val vault: LocalVault, private val bridge: Loca
             scripted -> "Agent-scripted fill."
             else -> "Fill one field; nothing is submitted."
         }
-        val outcome = gate.confirm(biometricRequest(
-            kind = "use", itemId = meta.id, itemName = meta.label, action = why,
-            host = pageOrigin, fields = listOfNotNull(selector ?: fieldRef),
-            requester = ctx.agentLabel,
+        val outcome = gate.confirm(BiometricConfirmRequest(
+            title = "Confirm fill at $pageOrigin",
+            details = listOf("Vault item: ${meta.label.ifBlank { meta.id }}", "Action: $why", "Origin: $pageOrigin", "Field: ${selector ?: fieldRef}", "Requested by: ${ctx.agentLabel}"),
         ))
-        if (outcome != BiometricOutcome.APPROVED) return filled(false)
+        if (outcome != BiometricOutcome.APPROVED) return JSONObject().put("ok", false).put("error", "biometric_denied").toString()
         if (!consent) vault.grantConsent(pageOrigin)
         val secret = vault.secretForFill(meta.id, pageOrigin, confirmed = !consent) ?: return filled(false)
         val ok = try {

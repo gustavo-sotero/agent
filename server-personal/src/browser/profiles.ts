@@ -5,6 +5,9 @@ import type { Config } from "../shared/config";
 import { resolveConfined } from "../security/paths";
 import { sha256Hex } from "../shared/ids";
 import { cryptoSecretFor, decryptString, encryptString } from "../security/crypto";
+import { HttpError } from "../shared/http";
+
+export const MAX_BROWSER_PROFILE_BYTES = 512 * 1024;
 
 export interface BrowserProfileData {
   cookies: any[];
@@ -41,7 +44,11 @@ export function saveBrowserProfile(
   now: Date = new Date(),
 ): { stored: true; bytes: number } {
   const secret = profileSecret(config);
-  const ciphertext = encryptString(JSON.stringify(data), secret, "browser-profile");
+  const plaintext = JSON.stringify(data);
+  if (Buffer.byteLength(plaintext, "utf8") > MAX_BROWSER_PROFILE_BYTES) {
+    throw new HttpError(413, "profile_too_large", "Browser profile exceeds the size limit");
+  }
+  const ciphertext = encryptString(plaintext, secret, "browser-profile");
   const ts = now.toISOString();
   db.query(
     `INSERT INTO browser_profiles (session_id, user_id, ciphertext, nonce, updated_at) VALUES (?, ?, ?, ?, ?)

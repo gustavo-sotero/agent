@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { HttpError } from "../shared/http";
-import { newId } from "../shared/ids";
+import { newId, sha256Hex } from "../shared/ids";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { getRoomRow } from "./rooms";
@@ -18,6 +18,7 @@ export interface RoomTaskView {
   result: string | null;
   createdAt: string;
   updatedAt: string;
+  duplicate?: boolean;
 }
 
 export function mapTask(row: any): RoomTaskView {
@@ -36,16 +37,38 @@ export function mapTask(row: any): RoomTaskView {
   };
 }
 
+function markDuplicate<T extends object>(view: T): T {
+  Object.defineProperty(view, "duplicate", { value: true, enumerable: false, configurable: true });
+  return view;
+}
+
 export function createRoomTask(
   db: Database,
   userId: string,
   roomId: string,
   input: any,
-  opts: { now?: Date; metrics?: Metrics; allowAnyOwner?: boolean } = {},
+  opts: { now?: Date; metrics?: Metrics; allowAnyOwner?: boolean; idempotencyKey?: string | null } = {},
 ): RoomTaskView {
   const room = getRoomRow(db, userId, roomId);
   if (!room) throw new HttpError(404, "room_not_found", "Room not found");
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new HttpError(422, "validation_error", "Request body must be a JSON object");
+  const rawKey =
+    typeof input.idempotencyKey === "string" && input.idempotencyKey.trim()
+      ? input.idempotencyKey
+      : typeof input.idempotency_key === "string" && input.idempotency_key.trim()
+        ? input.idempotency_key
+        : typeof opts.idempotencyKey === "string" && opts.idempotencyKey.trim()
+          ? opts.idempotencyKey
+          : "";
+  const idempotencyKey = rawKey.trim();
+  if (idempotencyKey.length > 256) throw new HttpError(422, "validation_error", "idempotencyKey is too long");
+  const id = idempotencyKey
+    ? `rt_${sha256Hex(`room_task:${userId}:${roomId}:${idempotencyKey}`).slice(0, 32)}`
+    : newId("rt");
+  if (idempotencyKey) {
+    const existing = db.query("SELECT * FROM room_tasks WHERE id = ? AND room_id = ? AND user_id = ?").get(id, roomId, userId) as any;
+    if (existing) return markDuplicate(mapTask(existing));
+  }
   const title = typeof input.title === "string" ? input.title.trim().slice(0, 256) : typeof input.description === "string" ? input.description.trim().slice(0, 256) : "";
   if (!title) throw new HttpError(422, "validation_error", "title is required");
   const description = typeof input.description === "string" ? input.description.slice(0, 8000) : "";
@@ -67,23 +90,30 @@ export function createRoomTask(
   }
   if (!owner) throw new HttpError(422, "validation_error", "ownerAgentId does not belong to this room");
   const now = opts.now ?? new Date();
-  const id = newId("rt");
   const ts = now.toISOString();
-  db.query(
-    `INSERT INTO room_tasks (id, room_id, user_id, title, description, owner_agent_id, status, parent_task_id, created_by_agent_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'assigned', ?, ?, ?, ?)`,
-  ).run(
-    id,
-    roomId,
-    userId,
-    title,
-    description,
-    owner.id,
-    typeof input.parentTaskId === "string" ? input.parentTaskId : null,
-    typeof input.createdByAgentId === "string" ? input.createdByAgentId : null,
-    ts,
-    ts,
-  );
+  try {
+    db.query(
+      `INSERT INTO room_tasks (id, room_id, user_id, title, description, owner_agent_id, status, parent_task_id, created_by_agent_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'assigned', ?, ?, ?, ?)`,
+    ).run(
+      id,
+      roomId,
+      userId,
+      title,
+      description,
+      owner.id,
+      typeof input.parentTaskId === "string" ? input.parentTaskId : null,
+      typeof input.createdByAgentId === "string" ? input.createdByAgentId : null,
+      ts,
+      ts,
+    );
+  } catch (err: any) {
+    if (idempotencyKey && String(err?.message ?? err).toLowerCase().includes("unique")) {
+      const raced = db.query("SELECT * FROM room_tasks WHERE id = ? AND room_id = ? AND user_id = ?").get(id, roomId, userId) as any;
+      if (raced) return markDuplicate(mapTask(raced));
+    }
+    throw err;
+  }
   const row = db.query("SELECT * FROM room_tasks WHERE id = ?").get(id) as any;
   Audit.record(db, { userId, event: "room.task_assigned", target: id, meta: { roomId, ownerAgentId: owner.id } }, now);
   opts.metrics?.inc("room_tasks_created_total");

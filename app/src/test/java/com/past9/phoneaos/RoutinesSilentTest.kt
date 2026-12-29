@@ -96,6 +96,7 @@ class RoutinesSilentTest {
         assertTrue(out.contains("provider offline"))
         val items = db.chat().all().first()
         assertTrue(items.any { it.kind == "notice" })
+        assertTrue("failures always notify, even with silent markers", phone.notes.isNotEmpty())
     }
 
 }

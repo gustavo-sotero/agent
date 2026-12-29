@@ -205,6 +205,48 @@ test("timeout kills child and grandchild process tree", async () => {
   }
 });
 
+test("host job outer timeout maps a worker cancellation to failed timeout (not cancelled)", async () => {
+  const dir = tmp();
+  let aborted = false;
+  const ocrEngine = {
+    name: "sleeping_ocr",
+    async extract(input: { signal?: AbortSignal }) {
+      return await new Promise<string>((_, reject) => {
+        const cancel = () => {
+          aborted = true;
+          reject(new Error("cancelled"));
+        };
+        if (input.signal?.aborted) cancel();
+        else input.signal?.addEventListener("abort", cancel, { once: true });
+      });
+    },
+  };
+  const host = createHost({
+    port: 0,
+    hostname: "127.0.0.1",
+    dataDir: dir,
+    secret: SECRET,
+    logger: silentLogger,
+    ocrEngine,
+    env: {},
+  });
+  try {
+    const started = Date.now();
+    const res = await host.runner.run({
+      id: "job_outer_timeout",
+      kind: "ocr",
+      payload: { dataBase64: Buffer.from("fake image").toString("base64"), mime: "image/png", fileName: "x.png", timeoutMs: 50 },
+    });
+    expect(res.state).toBe("failed");
+    expect(String(res.error).startsWith("timeout")).toBe(true);
+    expect(res.error).not.toBe("cancelled");
+    expect(aborted).toBe(true);
+    expect(Date.now() - started).toBeLessThan(2000);
+  } finally {
+    await host.stop();
+  }
+});
+
 test("http worker enforces SSRF, redirect revalidation, size cap and timeout", async () => {
   const dir = tmp();
   const fake = Bun.serve({

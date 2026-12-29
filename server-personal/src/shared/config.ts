@@ -1,5 +1,6 @@
 import { readSecretFile, type SecretFileDeps } from "../security/secrets";
 import { sha256Hex } from "./ids";
+import { parseServiceAccount } from "../fcm/auth";
 
 export interface Config {
   dataDir: string;
@@ -31,11 +32,14 @@ export interface Config {
   mailEgressDkimDomain?: string;
   mailEgressDkimSelector?: string;
   mailEgressDkimKey?: string;
+  fcmServiceAccountFile?: string;
   fcmProjectId?: string;
-  fcmServerKey?: string;
   fcmEndpoint?: string;
+  fcmTokenUrl: string;
   shareLinkTtlSeconds: number;
   browserMaxSessions: number;
+  browserMaxStreams: number;
+  browserStreamFps: number;
   browserSiteAllowlist: string[];
   browserProfileKey?: string;
   embeddingEngine: "local" | "api";
@@ -47,6 +51,12 @@ export interface Config {
   transcribeBaseUrl?: string;
   transcribeModel?: string;
   transcribeKey?: string;
+  ocrLang: string;
+  ocrBin: string;
+  pdftotextBin: string;
+  pdftoppmBin: string;
+  ffmpegBin: string;
+  whisperBin: string;
   oauthClientId?: string;
   oauthClientSecret?: string;
   oauthRedirectBase?: string;
@@ -68,6 +78,54 @@ export interface Config {
 }
 
 export type ConfigDeps = SecretFileDeps;
+
+export interface HostRuntimeConfig {
+  transcribeEngine: "local" | "api";
+  transcribeBaseUrl?: string;
+  transcribeModel?: string;
+  transcribeKey?: string;
+  ocrLang: string;
+  ocrBin: string;
+  pdftotextBin: string;
+  pdftoppmBin: string;
+  ffmpegBin: string;
+  whisperBin: string;
+}
+
+/**
+ * Loads only the host-local tool configuration (no server/provider/backup secrets).
+ * Mirrors the validation used by loadConfig so the host behaves the same standalone.
+ */
+export function loadHostRuntimeConfig(
+  env: Record<string, string | undefined> = process.env,
+  deps: ConfigDeps = {},
+): HostRuntimeConfig {
+  const transcribeEngineRaw = env.TRANSCRIBE_ENGINE?.trim().toLowerCase() || "local";
+  if (transcribeEngineRaw !== "local" && transcribeEngineRaw !== "api") {
+    throw new Error("TRANSCRIBE_ENGINE must be local or api");
+  }
+  const transcribeBaseUrl = parseHttpUrl(env.TRANSCRIBE_BASE_URL, "TRANSCRIBE_BASE_URL");
+  const transcribeModel = env.TRANSCRIBE_MODEL?.trim() || env.WHISPER_MODEL?.trim() || undefined;
+  let transcribeKey: string | undefined;
+  if (env.TRANSCRIBE_KEY_FILE?.trim()) {
+    transcribeKey = readSecretFile(env.TRANSCRIBE_KEY_FILE.trim(), "TRANSCRIBE_KEY_FILE", deps);
+  } else if (env.TRANSCRIBE_KEY && env.TRANSCRIBE_KEY.trim() !== "") {
+    transcribeKey = env.TRANSCRIBE_KEY.trim();
+    if (transcribeKey.length < 8) throw new Error("TRANSCRIBE_KEY must be at least 8 characters");
+  }
+  return {
+    transcribeEngine: transcribeEngineRaw as "local" | "api",
+    transcribeBaseUrl,
+    transcribeModel,
+    transcribeKey,
+    ocrLang: env.OCR_LANG?.trim() || "eng",
+    ocrBin: env.OCR_BIN?.trim() || "tesseract",
+    pdftotextBin: env.PDFTOTEXT_BIN?.trim() || "pdftotext",
+    pdftoppmBin: env.PDFTOPPM_BIN?.trim() || "pdftoppm",
+    ffmpegBin: env.FFMPEG_BIN?.trim() || "ffmpeg",
+    whisperBin: env.WHISPER_BIN?.trim() || "whisper",
+  };
+}
 
 function positiveInt(value: string | undefined, name: string): number {
   if (value === undefined || value === "") throw new Error(`${name} is required`);
@@ -243,19 +301,35 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     redactValues.push(mailEgressDkimKey);
   }
 
-  let fcmServerKey: string | undefined;
   if (env.FCM_SERVER_KEY_FILE?.trim()) {
-    fcmServerKey = readSecretFile(env.FCM_SERVER_KEY_FILE.trim(), "FCM_SERVER_KEY_FILE", deps);
-  } else if (env.FCM_SERVER_KEY && env.FCM_SERVER_KEY.trim() !== "") {
-    fcmServerKey = env.FCM_SERVER_KEY.trim();
-    if (fcmServerKey.length < 8) throw new Error("FCM_SERVER_KEY must be at least 8 characters");
+    throw new Error(
+      "FCM_SERVER_KEY_FILE is no longer supported; configure FCM_SERVICE_ACCOUNT_FILE with an FCM HTTP v1 service account JSON file",
+    );
   }
-  if (fcmServerKey) redactValues.push(fcmServerKey);
-  const fcmProjectId = env.FCM_PROJECT_ID?.trim() || undefined;
+  if (env.FCM_SERVER_KEY && env.FCM_SERVER_KEY.trim() !== "") {
+    throw new Error(
+      "FCM_SERVER_KEY is no longer supported; configure FCM_SERVICE_ACCOUNT_FILE with an FCM HTTP v1 service account JSON file",
+    );
+  }
+  let fcmServiceAccountFile: string | undefined;
+  let fcmProjectId = env.FCM_PROJECT_ID?.trim() || undefined;
+  if (env.FCM_SERVICE_ACCOUNT_FILE?.trim()) {
+    fcmServiceAccountFile = env.FCM_SERVICE_ACCOUNT_FILE.trim();
+    const raw = readSecretFile(fcmServiceAccountFile, "FCM_SERVICE_ACCOUNT_FILE", deps);
+    let account: ReturnType<typeof parseServiceAccount>;
+    try {
+      account = parseServiceAccount(raw);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "invalid JSON";
+      throw new Error(`FCM_SERVICE_ACCOUNT_FILE: ${detail}`);
+    }
+    if (!fcmProjectId) fcmProjectId = account.project_id;
+    redactValues.push(account.private_key);
+  }
   const fcmEndpoint = env.FCM_ENDPOINT?.trim() || undefined;
-  if (fcmProjectId && !fcmServerKey) {
-    // Project id alone is not enough credentials; leave unconfigured at runtime.
-  }
+  if (fcmEndpoint) parseHttpUrl(fcmEndpoint, "FCM_ENDPOINT");
+  const fcmTokenUrlRaw = env.FCM_TOKEN_URL?.trim() || "https://oauth2.googleapis.com/token";
+  const fcmTokenUrl = parseHttpUrl(fcmTokenUrlRaw, "FCM_TOKEN_URL") ?? "https://oauth2.googleapis.com/token";
   const shareLinkTtlSeconds =
     env.SHARE_LINK_TTL_SECONDS && env.SHARE_LINK_TTL_SECONDS.trim() !== ""
       ? positiveInt(env.SHARE_LINK_TTL_SECONDS, "SHARE_LINK_TTL_SECONDS")
@@ -264,6 +338,13 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     env.BROWSER_MAX_SESSIONS && env.BROWSER_MAX_SESSIONS.trim() !== ""
       ? positiveInt(env.BROWSER_MAX_SESSIONS, "BROWSER_MAX_SESSIONS")
       : 4;
+  const browserMaxStreams = env.BROWSER_MAX_STREAMS?.trim()
+    ? positiveInt(env.BROWSER_MAX_STREAMS, "BROWSER_MAX_STREAMS")
+    : 1;
+  const browserStreamFpsRaw = env.BROWSER_STREAM_FPS?.trim()
+    ? positiveInt(env.BROWSER_STREAM_FPS, "BROWSER_STREAM_FPS")
+    : 2;
+  const browserStreamFps = Math.max(1, Math.min(4, browserStreamFpsRaw));
   const browserSiteAllowlist = (env.BROWSER_SITE_ALLOWLIST ?? "")
     .split(",")
     .map((v) => v.trim().toLowerCase())
@@ -311,6 +392,12 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     if (transcribeKey.length < 8) throw new Error("TRANSCRIBE_KEY must be at least 8 characters");
   }
   if (transcribeKey) redactValues.push(transcribeKey);
+  const ocrLang = env.OCR_LANG?.trim() || "eng";
+  const ocrBin = env.OCR_BIN?.trim() || "tesseract";
+  const pdftotextBin = env.PDFTOTEXT_BIN?.trim() || "pdftotext";
+  const pdftoppmBin = env.PDFTOPPM_BIN?.trim() || "pdftoppm";
+  const ffmpegBin = env.FFMPEG_BIN?.trim() || "ffmpeg";
+  const whisperBin = env.WHISPER_BIN?.trim() || "whisper";
   const oauthClientId = env.OAUTH_CLIENT_ID?.trim() || undefined;
   let oauthClientSecret: string | undefined;
   if (env.OAUTH_CLIENT_SECRET_FILE?.trim()) {
@@ -399,11 +486,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     mailEgressDkimDomain: env.MAIL_EGRESS_DKIM_DOMAIN?.trim() || undefined,
     mailEgressDkimSelector: env.MAIL_EGRESS_DKIM_SELECTOR?.trim() || undefined,
     mailEgressDkimKey,
+    fcmServiceAccountFile,
     fcmProjectId,
-    fcmServerKey,
     fcmEndpoint,
+    fcmTokenUrl,
     shareLinkTtlSeconds,
     browserMaxSessions,
+    browserMaxStreams,
+    browserStreamFps,
     browserSiteAllowlist,
     browserProfileKey,
     embeddingEngine,
@@ -415,6 +505,12 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     transcribeBaseUrl,
     transcribeModel,
     transcribeKey,
+    ocrLang,
+    ocrBin,
+    pdftotextBin,
+    pdftoppmBin,
+    ffmpegBin,
+    whisperBin,
     oauthClientId,
     oauthClientSecret,
     oauthRedirectBase,

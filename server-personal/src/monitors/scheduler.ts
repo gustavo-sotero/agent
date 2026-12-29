@@ -175,7 +175,7 @@ export class MonitorScheduler {
       now,
     );
     this.opts.metrics?.inc("monitor_fires_total", { kind: monitor.kind });
-    this.opts.notifier?.notify(monitor.user_id);
+    // writeHandoffResult above already notifies once; do not send a duplicate wake.
     return { decision: "allow", handoffSeq: handoff.seq, notificationSeq };
   }
 

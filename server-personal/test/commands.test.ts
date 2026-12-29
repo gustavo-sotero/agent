@@ -6,7 +6,8 @@ import { openDb } from "../src/db/Db";
 import { migrationsDir, runMigrations } from "../src/db/migrate";
 import { loadConfig } from "../src/shared/config";
 import { baseEnv, api, allowPolicy, makeTestApp, registerUser, TEST_SECRET } from "./helpers/app";
-import { createCommand, createCommand as create } from "../src/commands/commands";
+import { ackCommand, createCommand, createCommand as create, expireCommands, CommandError } from "../src/commands/commands";
+import { FcmAwareNotifier } from "../src/fcm/notify";
 import { loadFixture } from "./helpers/fixtures";
 import { Audit } from "../src/observability/audit";
 
@@ -232,6 +233,117 @@ test("command expiry is checked on pull and ack; expired result is written once"
     expect(exp2.length).toBe(1);
     expect(exp2[0].payload.state).toBe("expired");
     expect((t.app.db.query("SELECT state FROM commands WHERE command_id = 'cmd-exp2'").get() as any).state).toBe("expired");
+  } finally {
+    await t.stop();
+  }
+});
+
+test("commands notify and wake exactly once per mutation through FcmAwareNotifier (create/ack/expiry)", async () => {
+  const t = makeTestApp();
+  try {
+    const owner = await registerUser(t.app, "cmd-notify@example.test");
+    const notifies: string[] = [];
+    const wakes: string[] = [];
+    const inner = {
+      notify(userId: string) {
+        notifies.push(userId);
+      },
+      async wait() {},
+    };
+    const notifier = new FcmAwareNotifier(inner, async (userId) => {
+      wakes.push(userId);
+    });
+    const base = new Date("2026-12-25T12:00:00.000Z");
+    const at = (offsetMs: number) => new Date(base.getTime() + offsetMs);
+    const gate = async () =>
+      ({ decision: "allow", status: "allowed", ruleId: "test", reason: "test-allow", approvalRequired: false }) as any;
+    const db = t.app.db;
+    const cfg = t.cfg;
+    const userId = owner.userId;
+    const expectCounts = (n: number) => {
+      expect(notifies).toEqual(Array(n).fill(userId));
+      expect(wakes).toEqual(Array(n).fill(userId));
+    };
+
+    const created = await createCommand(
+      db,
+      cfg,
+      userId,
+      { commandId: "cmd-n1", dueAt: at(60_000).toISOString(), expiresAt: at(3_600_000).toISOString() },
+      { gate, notifier, now: base },
+    );
+    expect(created.ok).toBe(true);
+    expectCounts(1);
+
+    const duplicate = await createCommand(
+      db,
+      cfg,
+      userId,
+      { commandId: "cmd-n1", dueAt: at(60_000).toISOString(), expiresAt: at(3_600_000).toISOString() },
+      { gate, notifier, now: base },
+    );
+    expect(duplicate.duplicate).toBe(true);
+    expectCounts(1);
+
+    const acked = ackCommand(db, userId, "cmd-n1", { state: "done", result: "finished" }, cfg, {
+      notifier,
+      now: at(1000),
+    });
+    expect(acked.duplicate).toBe(false);
+    expectCounts(2);
+
+    const ackRetry = ackCommand(db, userId, "cmd-n1", { state: "failed", result: "other" }, cfg, {
+      notifier,
+      now: at(2000),
+    });
+    expect(ackRetry.duplicate).toBe(true);
+    expectCounts(2);
+
+    const createdExp = await createCommand(
+      db,
+      cfg,
+      userId,
+      { commandId: "cmd-n2", dueAt: base.toISOString(), expiresAt: at(1000).toISOString() },
+      { gate, notifier, now: base },
+    );
+    expect(createdExp.ok).toBe(true);
+    expectCounts(3);
+
+    const expired = expireCommands(db, userId, at(5000), { notifier, now: at(5000) });
+    expect(expired.expired).toEqual(["cmd-n2"]);
+    expectCounts(4);
+    const expiredAgain = expireCommands(db, userId, at(5000), { notifier, now: at(5000) });
+    expect(expiredAgain.expired).toEqual([]);
+    expectCounts(4);
+
+    const createdLate = await createCommand(
+      db,
+      cfg,
+      userId,
+      { commandId: "cmd-n3", dueAt: base.toISOString(), expiresAt: at(1000).toISOString() },
+      { gate, notifier, now: base },
+    );
+    expect(createdLate.ok).toBe(true);
+    expectCounts(5);
+
+    let firstCode = "";
+    try {
+      ackCommand(db, userId, "cmd-n3", { state: "done", result: "late" }, cfg, { notifier, now: at(5000) });
+    } catch (err) {
+      expect(err).toBeInstanceOf(CommandError);
+      firstCode = (err as CommandError).code;
+    }
+    expect(firstCode).toBe("command_expired");
+    expectCounts(6);
+
+    let retryCode = "";
+    try {
+      ackCommand(db, userId, "cmd-n3", { state: "done", result: "late-again" }, cfg, { notifier, now: at(6000) });
+    } catch (err) {
+      retryCode = err instanceof CommandError ? err.code : "unexpected";
+    }
+    expect(retryCode).toBe("command_expired");
+    expectCounts(6);
   } finally {
     await t.stop();
   }

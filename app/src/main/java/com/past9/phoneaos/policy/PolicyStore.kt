@@ -45,6 +45,15 @@ class PolicyStore(private val settings: SettingsStore) {
         return (0 until arr.length()).any { arr.optString(it) == (id ?: "") }
     }
 
+    /** Every pause flag currently set: global plus the paused ids per scope, for read-only status and UI. */
+    fun pausedJson(): JSONObject {
+        val o = runCatching { JSONObject(settings.extra(PAUSE) ?: "{}") }.getOrDefault(JSONObject())
+        return JSONObject().put("global", o.optBoolean("global", false))
+            .put("agent", o.optJSONArray("agent") ?: JSONArray())
+            .put("routine", o.optJSONArray("routine") ?: JSONArray())
+            .put("tool", o.optJSONArray("tool") ?: JSONArray())
+    }
+
     fun pause(scope: String, id: String? = null) {
         val o = runCatching { JSONObject(settings.extra(PAUSE) ?: "{}") }.getOrDefault(JSONObject())
         if (scope == "global") o.put("global", true)

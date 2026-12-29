@@ -280,3 +280,39 @@ test("page monitor scheduler writes state and fires on matching text through gat
     await t.stop();
   }
 });
+
+test("page monitor scheduler notifies once per fire (no duplicate FCM wake)", async () => {
+  const t = makeTestApp();
+  try {
+    const user = await registerUser(t.app, "mon-wake-once@example.test");
+    await allowPolicy(t.app, user.token);
+    createMonitor(t.app.db, user.userId, {
+      name: "WakeOnce",
+      kind: "page",
+      actions: [{ type: "goto", url: "https://example.com/item" }, { type: "text" }],
+      fireOnText: "in stock",
+      message: "Back in stock",
+      intervalSeconds: 60,
+    }, new Date("2026-12-16T10:00:00Z"));
+    let notifyCount = 0;
+    const notifier = {
+      notify(userId: string) {
+        expect(userId).toBe(user.userId);
+        notifyCount += 1;
+      },
+      async wait() {},
+    };
+    const scheduler = new MonitorScheduler({
+      db: t.app.db,
+      config: t.cfg,
+      notifier,
+      lookup: async () => [{ address: "93.184.216.34", family: 4 }],
+      engineFactory: async () => fakeEngine("item: in stock now").engine,
+    });
+    const tick = await scheduler.tick(new Date("2026-12-16T10:01:00Z"));
+    expect(tick.results[0]).toMatchObject({ status: "ok", fire: true, decision: "allow" });
+    expect(notifyCount).toBe(1);
+  } finally {
+    await t.stop();
+  }
+});

@@ -198,10 +198,13 @@ class ScreenSession(
     }
 
     private fun forget() {
+        val wasOpen = _state.value.open
+        if (teaching) teachPermissionLost()
         displayId = 0; elements = emptyList(); borrowed.clear(); jobOwner = ""; ownerLabel = ""
         teaching = false
         endRun()
-        if (_state.value.open) { _state.value = _state.value.copy(open = false, pkg = "", app = "", step = "", takenOver = false, steps = 0, shown = 0); active(false) }
+        _state.value = _state.value.copy(open = false, pkg = "", app = "", step = "", takenOver = false, steps = 0, shown = 0, teaching = false)
+        if (wasOpen) active(false)
     }
 
     /** The run so far is written once, here. A failed write keeps the run and says why; it is never dropped in silence. */

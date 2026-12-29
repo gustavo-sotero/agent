@@ -15,7 +15,9 @@ import {
   updateBrowserSessionProfile,
 } from "../browser/sessions";
 import { getBrowserProfile } from "../browser/profiles";
-import { closeBrowserStreams, authorizeStreamRequest, defaultStreamHub, type StreamHub } from "../browser/stream";
+import { authorizeStreamRequest, defaultStreamHub, type StreamHub } from "../browser/stream";
+import { disconnectSession } from "../browser/proxy";
+import type { HostStreamBridge } from "../browser/streamBridge";
 import { releaseBrowserTakeover, startBrowserTakeover } from "../browser/takeover";
 import { validateSessionActions, validateSessionJobInput } from "../browser/worker";
 
@@ -26,12 +28,19 @@ export interface BrowserRouteDeps {
   lookup?: any;
   dispatcher?: () => Dispatcher | undefined;
   streamHub?: StreamHub;
+  streamBridge?: HostStreamBridge;
 }
 
 export function registerBrowserRoutes(router: Router, deps: BrowserRouteDeps = {}): void {
+  const closeInactive = (sessionId: string) => {
+    if (deps.streamBridge) {
+      void deps.streamBridge.close(sessionId, { exportProfile: false, wipeProfile: true }).catch(() => undefined);
+    }
+    disconnectSession(deps.streamHub ?? defaultStreamHub, sessionId);
+  };
   router.get("/v1/browser/sessions", (ctx) => {
     const auth = authenticate(ctx);
-    const sessions = listBrowserSessions(ctx.db, ctx.config, auth.userId, new Date(), ctx.metrics);
+    const sessions = listBrowserSessions(ctx.db, ctx.config, auth.userId, new Date(), ctx.metrics, closeInactive);
     return jsonResponse({
       sessions,
       maxSessions: ctx.config.browserMaxSessions,
@@ -48,21 +57,29 @@ export function registerBrowserRoutes(router: Router, deps: BrowserRouteDeps = {
       allowPorts: deps.allowPorts,
       lookup: deps.lookup,
     });
+    for (const evictedId of result.evicted) closeInactive(evictedId);
     return jsonResponse(result, 201);
   });
 
   router.get("/v1/browser/sessions/:id", (ctx) => {
     const auth = authenticate(ctx);
-    const session = getBrowserSession(ctx.db, ctx.config, auth.userId, ctx.params.id, { now: new Date(), metrics: ctx.metrics });
+    const session = getBrowserSession(ctx.db, ctx.config, auth.userId, ctx.params.id, {
+      now: new Date(),
+      metrics: ctx.metrics,
+      onInactive: closeInactive,
+    });
     if (!session) throw new HttpError(404, "browser_session_not_found", "Browser session not found");
     return jsonResponse({ session });
   });
 
-  router.delete("/v1/browser/sessions/:id", (ctx) => {
+  router.delete("/v1/browser/sessions/:id", async (ctx) => {
     const auth = authenticate(ctx);
     const res = revokeBrowserSession(ctx.db, ctx.config, auth.userId, ctx.params.id, { now: new Date(), metrics: ctx.metrics });
     if (!res) throw new HttpError(404, "browser_session_not_found", "Browser session not found");
-    closeBrowserStreams(ctx.params.id, deps.streamHub ?? defaultStreamHub);
+    if (deps.streamBridge) {
+      await deps.streamBridge.close(ctx.params.id, { exportProfile: false, wipeProfile: true }).catch(() => undefined);
+    }
+    disconnectSession(deps.streamHub ?? defaultStreamHub, ctx.params.id);
     resumeFlag(ctx.db, { userId: auth.userId, scope: "agent", id: ctx.params.id, now: new Date(), metrics: ctx.metrics });
     return jsonResponse(res);
   });

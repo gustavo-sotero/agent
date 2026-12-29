@@ -139,6 +139,7 @@ export function registerApprovalRoutes(router: Router, config: Config): void {
         now: new Date(),
         metrics: ctx.metrics,
       });
+      ctx.notifier.notify(auth.userId);
       return jsonResponse({ verdict: { decision, action_hash: approval.action_hash }, approval });
     } catch (err) {
       if (err instanceof ApprovalError) {
@@ -170,6 +171,7 @@ export function registerApprovalRoutes(router: Router, config: Config): void {
         now: new Date(),
         metrics: ctx.metrics,
       });
+      ctx.notifier.notify(approval.userId);
       const body = `<h1>Decision recorded</h1><p>This request was <strong>${escapeHtml(approval.state)}</strong>.</p><p class="muted">You can close this page.</p>`;
       return htmlResponse("Decision recorded", body, 200);
     } catch (err) {

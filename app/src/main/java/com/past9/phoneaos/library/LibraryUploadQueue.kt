@@ -1,149 +1,420 @@
 package com.past9.phoneaos.library
 
 import android.content.Context
-import androidx.work.BackoffPolicy
-import androidx.work.CoroutineWorker
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
 import com.past9.phoneaos.data.SettingsStore
-import com.past9.phoneaos.server.ServerLink
-import com.past9.phoneaos.tools.ServerRoute
-import org.json.JSONArray
+import com.past9.phoneaos.server.ServerException
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
-import kotlin.math.min
+import java.util.UUID
 
 /**
- * Persistent offline upload queue for the personal library (file/photo/audio uploads). Entries hold only the local
- * path, non-secret metadata and a stable idempotency key; retries reuse that key so the server never duplicates an
- * item. Bounded: 50 entries, 100 MiB per file, 1 GiB total, 5 attempts with exponential backoff.
+ * File-backed persisted outbox for library uploads. Writes are serialized by a process mutex and committed through a
+ * temp file + atomic rename. Entries carry only local paths/content and non-secret metadata; retries reuse the stable
+ * idempotency key. Bounded to 50 entries, 100 MiB/file, 1 GiB total, 5 attempts.
  */
-class LibraryUploadQueue(private val settings: SettingsStore, private val clock: () -> Long = { System.currentTimeMillis() }) {
-    data class Entry(
-        val id: String, val path: String, val name: String, val mime: String, val title: String,
-        val origin: String, val sensitive: Boolean, val idempotencyKey: String,
-        val attempts: Int, val nextAttemptAt: Long, val createdAt: Long, val lastError: String = "",
-    ) {
-        val failed: Boolean get() = attempts >= MAX_ATTEMPTS
-        fun json(): JSONObject = JSONObject().put("id", id).put("path", path).put("name", name).put("mime", mime)
-            .put("title", title).put("origin", origin).put("sensitive", sensitive).put("idempotencyKey", idempotencyKey)
-            .put("attempts", attempts).put("nextAttemptAt", nextAttemptAt).put("createdAt", createdAt).put("lastError", lastError)
+class LibraryUploadQueue(
+    private val file: File,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+) {
+    constructor(settings: SettingsStore, clock: () -> Long = { System.currentTimeMillis() }) :
+        this(File(settings.filesDir, OUTBOX_FILE), clock)
+    constructor(context: Context, clock: () -> Long = { System.currentTimeMillis() }) :
+        this(File(context.applicationContext.filesDir, OUTBOX_FILE), clock)
+
+    data class Summary(
+        val attempted: Int = 0,
+        val uploaded: Int = 0,
+        val failed: Int = 0,
+        val remaining: Int = 0,
+        val retryable: Int = 0,
+    )
+
+    data class FlushOutcome(
+        val uploaded: Boolean = false,
+        val retryable: Boolean = false,
+        val failed: Boolean = false,
+        val paused: Boolean = false,
+        val remaining: Int = 0,
+        val entry: LibraryOutboxEntry? = null,
+        val error: String? = null,
+    )
+
+    /** One process-wide lock so worker instances/foreground calls never interleave outbox writes. */
+    private val mutex: Mutex get() = sharedMutex
+
+    fun now(): Long = clock()
+
+    private fun <T> locked(block: () -> T): T = runBlocking { mutex.withLock(action = block) }
+
+    private fun read(): LibraryOutboxFile {
+        val parsed = LibraryOutboxFile.parse(runCatching { file.readText() }.getOrNull())
+        // A process crash mid-upload leaves "uploading" on disk; recover it on load so it is retried (or failed
+        // at the attempt cap) instead of being invisible to both flushOnce and retry.
+        if (parsed.entries.none { it.state == "uploading" }) return parsed
+        return parsed.copy(entries = parsed.entries.map { e ->
+            if (e.state != "uploading") e
+            else e.copy(state = if (e.attempts >= MAX_ATTEMPTS) "failed" else "pending")
+        })
     }
 
-    data class Summary(val attempted: Int = 0, val uploaded: Int = 0, val failed: Int = 0, val remaining: Int = 0, val retryable: Int = 0)
+    private fun write(model: LibraryOutboxFile) {
+        val parent = file.absoluteFile.parentFile
+        parent?.mkdirs()
+        val tmp = File(parent, file.name + ".tmp-" + UUID.randomUUID().toString().take(8))
+        tmp.writeText(model.json().toString())
+        try {
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (_: Exception) {
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
 
-    fun list(): List<Entry> = synchronized(LOCK) { entries(read()) }
+    /** Reloads from disk on every call so restarts and external deletes observe the persisted state. */
+    fun list(): List<LibraryOutboxEntry> = locked { read().entries }
 
-    fun enqueue(file: File, title: String = file.name, origin: String = "upload", mime: String = guessMime(file), sensitive: Boolean = false): Result<Entry> {
+    fun isPaused(): Boolean = locked { read().paused }
+
+    fun pause() = locked { write(read().copy(paused = true)) }
+
+    fun resume(): Boolean = locked {
+        val cur = read()
+        if (cur.paused) write(cur.copy(paused = false))
+        cur.paused
+    }
+
+    fun enqueue(
+        file: File,
+        title: String = file.name,
+        origin: String = "upload",
+        mime: String = guessMime(file),
+        sensitive: Boolean = false,
+        owned: Boolean = false,
+        idempotencyKey: String? = null,
+        sourceRef: String? = null,
+    ): Result<LibraryOutboxEntry> {
         if (!file.isFile) return Result.failure(IllegalArgumentException("invalid_input: file does not exist"))
         val size = file.length()
         if (size <= 0L) return Result.failure(IllegalArgumentException("invalid_input: file is empty"))
         if (size > MAX_FILE_BYTES) return Result.failure(IllegalArgumentException("too_large: file exceeds the 100 MiB upload queue limit"))
         val safeTitle = title.trim().take(120).ifBlank { file.name.take(120) }
         val safeOrigin = origin.trim().lowercase().takeIf { it in ORIGINS } ?: "upload"
-        val key = "lib-" + sha256(file).take(32)
-        return synchronized(LOCK) {
-            val raw = read()
-            val existing = entries(raw).firstOrNull { it.idempotencyKey == key }
-            if (existing != null && File(existing.path).isFile) return Result.success(existing)
-            if (raw.length() >= MAX_ENTRIES) return Result.failure(IllegalStateException("queue_full: remove pending uploads first"))
-            val total = entries(raw).sumOf { e -> File(e.path).length().coerceAtLeast(0L) }
-            if (total + size > MAX_TOTAL_BYTES) return Result.failure(IllegalStateException("queue_full: upload queue exceeds 1 GiB"))
-            val entry = Entry(
-                id = "up-" + java.util.UUID.randomUUID().toString().take(10), path = file.absolutePath, name = file.name,
-                mime = mime.ifBlank { guessMime(file) }, title = safeTitle, origin = safeOrigin, sensitive = sensitive,
-                idempotencyKey = key, attempts = 0, nextAttemptAt = clock(), createdAt = clock(),
+        val key = idempotencyKey?.trim()?.takeIf { it.isNotBlank() }?.take(120) ?: ("lib-" + sha256(file).take(32))
+        return locked {
+            val cur = read()
+            val existing = cur.entries.firstOrNull { it.idempotencyKey == key }
+            if (existing != null) return@locked Result.success(existing)
+            if (cur.entries.size >= MAX_ENTRIES) return@locked Result.failure(IllegalStateException("queue_full: remove pending uploads first"))
+            val total = cur.entries.sumOf { entrySize(it) }
+            if (total + size > MAX_TOTAL_BYTES) return@locked Result.failure(IllegalStateException("queue_full: upload queue exceeds 1 GiB"))
+            val entry = LibraryOutboxEntry(
+                id = "up-" + UUID.randomUUID().toString().take(10),
+                idempotencyKey = key,
+                title = safeTitle,
+                origin = safeOrigin,
+                sourceKind = "file",
+                localPath = file.absolutePath,
+                mime = if (mime.isBlank()) guessMime(file) else mime,
+                size = size,
+                createdAt = clock(),
+                state = "pending",
+                sensitive = sensitive,
+                owned = owned,
+                sourceRef = sourceRef?.take(200),
             )
-            raw.put(entry.json())
-            write(raw)
+            write(cur.copy(entries = cur.entries + entry))
             Result.success(entry)
         }
     }
 
-    fun remove(id: String): Boolean = synchronized(LOCK) {
-        val raw = read()
-        val keep = JSONArray(); var removed = false
-        for (i in 0 until raw.length()) {
-            val o = raw.optJSONObject(i) ?: continue
-            if (o.optString("id") == id) removed = true else keep.put(o)
+    /** Enqueues in-memory text/URL bytes as base64 so the outbox can flush after the share sheet is gone. */
+    fun enqueueContent(
+        bytes: ByteArray,
+        title: String,
+        origin: String = "upload",
+        mime: String = "text/plain",
+        idempotencyKey: String? = null,
+        sourceRef: String? = null,
+        sensitive: Boolean = false,
+    ): Result<LibraryOutboxEntry> {
+        if (bytes.isEmpty()) return Result.failure(IllegalArgumentException("invalid_input: content is empty"))
+        if (bytes.size.toLong() > MAX_FILE_BYTES) return Result.failure(IllegalArgumentException("too_large: file exceeds the 100 MiB upload queue limit"))
+        val safeTitle = title.trim().take(120).ifBlank { "content" }
+        val safeOrigin = origin.trim().lowercase().takeIf { it in ORIGINS } ?: "upload"
+        val key = idempotencyKey?.trim()?.takeIf { it.isNotBlank() }?.take(120) ?: ("lib-" + sha256(bytes).take(32))
+        return locked {
+            val cur = read()
+            val existing = cur.entries.firstOrNull { it.idempotencyKey == key }
+            if (existing != null) return@locked Result.success(existing)
+            if (cur.entries.size >= MAX_ENTRIES) return@locked Result.failure(IllegalStateException("queue_full: remove pending uploads first"))
+            val total = cur.entries.sumOf { entrySize(it) }
+            if (total + bytes.size > MAX_TOTAL_BYTES) return@locked Result.failure(IllegalStateException("queue_full: upload queue exceeds 1 GiB"))
+            val entry = LibraryOutboxEntry(
+                id = "up-" + UUID.randomUUID().toString().take(10),
+                idempotencyKey = key,
+                title = safeTitle,
+                origin = safeOrigin,
+                sourceKind = "content",
+                contentBase64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
+                mime = mime.ifBlank { "text/plain" },
+                size = bytes.size.toLong(),
+                createdAt = clock(),
+                state = "pending",
+                sensitive = sensitive,
+                owned = true,
+                sourceRef = sourceRef?.take(200),
+            )
+            write(cur.copy(entries = cur.entries + entry))
+            Result.success(entry)
         }
-        if (removed) write(keep)
-        removed
     }
 
-    /** Drops failed entries after max attempts, or all entries when [includeActive] is true (clear state). */
-    fun clearFailed(includeActive: Boolean = false): Int = synchronized(LOCK) {
-        val raw = read()
-        val keep = JSONArray(); var removed = 0
-        for (i in 0 until raw.length()) {
-            val e = parse(raw.optJSONObject(i) ?: continue)
-            if (includeActive || e.failed) removed++ else keep.put(e.json())
+    fun remove(id: String): Boolean = locked {
+        val cur = read()
+        val target = cur.entries.firstOrNull { it.id == id }
+        if (target == null) false else {
+            val keep = cur.entries.filter { it.id != id }
+            write(cur.copy(entries = keep))
+            deleteOwnedLocal(target)
+            true
         }
-        if (removed > 0) write(keep)
-        removed
+    }
+
+    fun delete(id: String): Boolean = remove(id)
+
+    /** Drops failed entries, or all entries when [includeActive] is true. */
+    fun clearFailed(includeActive: Boolean = false): Int = locked {
+        val cur = read()
+        val remove = cur.entries.filter { includeActive || it.state == "failed" }
+        if (remove.isEmpty()) 0 else {
+            write(cur.copy(entries = cur.entries.filter { !(includeActive || it.state == "failed") }))
+            remove.forEach { deleteOwnedLocal(it) }
+            remove.size
+        }
+    }
+
+    /** Resets attempts/backoff so entries can be retried with their stable idempotency key; also resumes paused flush. */
+    fun retry(id: String? = null): Int = locked {
+        val cur = read()
+        var changed = 0
+        val out = cur.entries.map { e ->
+            if ((id == null || e.id == id) && (e.attempts > 0 || e.lastError != null || e.state == "failed" || e.state == "uploading")) {
+                changed++
+                e.copy(attempts = 0, nextAttemptAt = clock(), lastError = "", state = "pending")
+            } else e
+        }
+        if (changed > 0 || cur.paused) write(cur.copy(paused = false, entries = out))
+        changed
+    }
+
+    private fun entrySize(e: LibraryOutboxEntry): Long {
+        val p = e.localPath
+        if (!p.isNullOrBlank()) {
+            val f = File(p)
+            if (f.isFile) return f.length()
+        }
+        return e.size.coerceAtLeast(0L)
+    }
+
+    private fun deleteOwnedLocal(entry: LibraryOutboxEntry) {
+        if (!entry.owned) return
+        entry.localPath?.takeIf { it.isNotBlank() }?.let { runCatching { File(it).delete() } }
+        if (entry.contentBase64 != null || entry.sourceKind == "content") {
+            file.absoluteFile.parentFile?.let { filesDir -> runCatching { entry.materializedFile(filesDir).delete() } }
+        }
+    }
+
+    private fun failureCode(t: Throwable): String = when (t) {
+        is ServerException -> t.code.take(80)
+        is LibraryUploadException -> t.code.take(80)
+        else -> (t.message ?: "upload_failed").substringBefore(':').take(80).ifBlank { "upload_failed" }
     }
 
     /**
-     * Uploads due entries in order. Each failure raises attempts and sets exponential backoff; a retry keeps the same
-     * idempotency key. Successful entries are removed only after the server accepted them.
+     * Flushes one due pending entry, oldest first. 401/unauthorized pauses subsequent flushes (without burning attempts);
+     * 4xx policy/validation errors fail non-retryable; 5xx/network/rate-limit errors retry with bounded backoff.
      */
-    suspend fun drain(force: Boolean = false, upload: suspend (Entry) -> Boolean): Summary {
+    suspend fun flushOnce(
+        force: Boolean = false,
+        upload: suspend (LibraryOutboxEntry) -> LibraryUploadOutcome,
+    ): FlushOutcome {
         val now = clock()
-        var attempted = 0; var uploaded = 0; var failedCount = 0
-        for (entry in list()) {
-            if (entry.failed) { failedCount++; continue }
-            if (!force && entry.nextAttemptAt > now) continue
-            if (!File(entry.path).isFile) {
-                markFailure(entry, "file_missing"); failedCount++; continue
+        val candidates = mutex.withLock {
+            val cur = read()
+            if (cur.paused) return FlushOutcome(paused = true, remaining = cur.entries.size)
+            cur.entries.filter { it.state == "pending" && (force || it.nextAttemptAt <= now) }
+        }
+        val chosen = candidates.firstOrNull() ?: return FlushOutcome(remaining = list().count { it.state != "failed" })
+        val marked = mutex.withLock {
+            val cur = read()
+            val live = cur.entries.firstOrNull { it.id == chosen.id } ?: return FlushOutcome(remaining = cur.entries.size)
+            write(cur.copy(entries = cur.entries.map { if (it.id == chosen.id) it.copy(state = "uploading") else it }))
+            live
+        }
+        val outcome: LibraryUploadOutcome
+        val errorCode: String?
+        try {
+            outcome = upload(marked)
+            errorCode = if (outcome == LibraryUploadOutcome.UPLOADED) null else "upload_${outcome.name.lowercase()}"
+            return finishFlush(marked, outcome, errorCode)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            mutex.withLock {
+                val cur = read()
+                write(cur.copy(entries = cur.entries.map { if (it.id == marked.id && it.state == "uploading") it.copy(state = "pending") else it }))
+            }
+            throw e
+        } catch (e: Throwable) {
+            val code = failureCode(e)
+            val mapped = when (code) {
+                "unauthorized", "401" -> LibraryUploadOutcome.UNAUTHORIZED
+                "rate_limited", "network_error", "timeout", "server_error", "internal_error" -> LibraryUploadOutcome.RETRY
+                else -> if (code.startsWith("http_5") || code.startsWith("5")) LibraryUploadOutcome.RETRY else LibraryUploadOutcome.FAILED
+            }
+            return finishFlush(marked, mapped, code)
+        }
+    }
+
+    private suspend fun finishFlush(entry: LibraryOutboxEntry, outcome: LibraryUploadOutcome, errorCode: String?): FlushOutcome = mutex.withLock {
+        val cur = read()
+        val current = cur.entries.firstOrNull { it.id == entry.id } ?: return FlushOutcome(remaining = cur.entries.size)
+        var next = cur
+        when (outcome) {
+            LibraryUploadOutcome.UPLOADED -> {
+                write(cur.copy(entries = cur.entries.filter { it.id != entry.id }))
+                deleteOwnedLocal(current)
+                return FlushOutcome(uploaded = true, remaining = read().entries.count { it.state != "failed" }, entry = current)
+            }
+            LibraryUploadOutcome.UNAUTHORIZED -> {
+                next = cur.copy(paused = true, entries = cur.entries.map { if (it.id == entry.id) it.copy(state = "pending", lastError = errorCode) else it })
+            }
+            LibraryUploadOutcome.FAILED -> {
+                next = cur.copy(entries = cur.entries.map {
+                    if (it.id == entry.id) it.copy(state = "failed", lastError = errorCode, nextAttemptAt = clock()) else it
+                })
+            }
+            LibraryUploadOutcome.RETRY -> {
+                val attempts = current.attempts + 1
+                val failed = attempts >= MAX_ATTEMPTS
+                val delay = RETRY_DELAYS_MS[(attempts - 1).coerceIn(0, RETRY_DELAYS_MS.size - 1)]
+                next = cur.copy(entries = cur.entries.map {
+                    if (it.id == entry.id) it.copy(
+                        attempts = attempts,
+                        state = if (failed) "failed" else "pending",
+                        lastError = errorCode,
+                        nextAttemptAt = clock() + delay,
+                    ) else it
+                })
+            }
+        }
+        write(next)
+        val updated = next.entries.firstOrNull { it.id == entry.id }
+        FlushOutcome(
+            retryable = outcome == LibraryUploadOutcome.RETRY && updated?.state != "failed",
+            failed = outcome == LibraryUploadOutcome.FAILED || updated?.state == "failed",
+            paused = next.paused,
+            remaining = next.entries.count { it.state != "failed" },
+            entry = updated,
+            error = errorCode,
+        )
+    }
+
+    /** Flushes all eligible pending entries in order, stopping on pause/failure to preserve oldest-first semantics. */
+    suspend fun flush(force: Boolean = false, upload: suspend (LibraryOutboxEntry) -> LibraryUploadOutcome): Summary {
+        var attempted = 0
+        var uploaded = 0
+        var failed = 0
+        var retryable = 0
+        val limit = list().size + 1
+        while (attempted < limit) {
+            val res = flushOnce(force, upload)
+            if (res.entry == null) {
+                if (res.paused || res.remaining == 0) break
+                break
             }
             attempted++
-            val ok = runCatching { upload(entry) }.getOrElse { false }
-            if (ok) {
-                remove(entry.id); uploaded++
-            } else {
-                markFailure(entry, "upload_failed")
-                if (entry.attempts + 1 >= MAX_ATTEMPTS) failedCount++
+            if (res.uploaded) uploaded++
+            if (res.failed) failed++
+            if (res.retryable) retryable++
+            if (res.paused || res.failed || res.retryable) break
+            if (!force) {
+                // Continue with other due entries only; flushOnce picks the oldest due pending one.
             }
         }
-        val entries = list()
-        return Summary(attempted, uploaded, failedCount, entries.size, entries.count { !it.failed })
+        val left = list()
+        return Summary(attempted, uploaded, failed, left.size, left.count { it.state == "pending" })
     }
 
-    private fun markFailure(entry: Entry, reason: String) = synchronized(LOCK) {
-        val raw = read()
-        val out = JSONArray()
-        for (i in 0 until raw.length()) {
-            val o = raw.optJSONObject(i) ?: continue
-            if (o.optString("id") == entry.id) {
-                val attempts = entry.attempts + 1
-                val delay = min(5_000L * (1L shl min(attempts - 1, 10)), 3_600_000L)
-                out.put(entry.copy(attempts = attempts, nextAttemptAt = clock() + delay, lastError = reason.take(80)).json())
-            } else out.put(o)
-        }
-        write(out)
-    }
-
-    private fun read(): JSONArray = runCatching { JSONArray(settings.extra(EXTRA) ?: "[]") }.getOrElse { JSONArray() }
-    private fun entries(raw: JSONArray): List<Entry> = (0 until raw.length()).mapNotNull { i -> raw.optJSONObject(i)?.let(::parse) }
-    private fun write(arr: JSONArray) { settings.setExtra(EXTRA, arr.toString()) }
-    private fun parse(o: JSONObject) = Entry(
-        o.optString("id"), o.optString("path"), o.optString("name"), o.optString("mime"), o.optString("title"),
-        o.optString("origin").ifBlank { "upload" }, o.optBoolean("sensitive"), o.optString("idempotencyKey"),
-        o.optInt("attempts"), o.optLong("nextAttemptAt"), o.optLong("createdAt"), o.optString("lastError"),
+    data class DrainResult(
+        val attempted: Int = 0,
+        val uploaded: Int = 0,
+        val failed: Int = 0,
+        val retryable: Int = 0,
+        val remaining: Int = 0,
+        val paused: Boolean = false,
+        val nextAttemptAt: Long? = null,
     )
 
+    /** Drains every currently due pending entry (oldest first), respecting nextAttemptAt/pause state. */
+    suspend fun drainDue(upload: suspend (LibraryOutboxEntry) -> LibraryUploadOutcome): DrainResult {
+        var attempted = 0
+        var uploaded = 0
+        var failed = 0
+        var retryable = 0
+        var paused = false
+        val limit = list().size + 1
+        while (attempted < limit) {
+            val res = flushOnce(force = false, upload = upload)
+            if (res.entry == null) {
+                paused = res.paused
+                break
+            }
+            attempted++
+            if (res.uploaded) uploaded++
+            if (res.failed) failed++
+            if (res.retryable) retryable++
+            if (res.paused) {
+                paused = true
+                break
+            }
+        }
+        val left = list()
+        val pausedNow = paused || isPaused()
+        val nextAt = if (pausedNow) null else left.filter { it.state == "pending" }.minOfOrNull { it.nextAttemptAt }
+        return DrainResult(
+            attempted = attempted,
+            uploaded = uploaded,
+            failed = failed,
+            retryable = retryable,
+            remaining = left.size,
+            paused = pausedNow,
+            nextAttemptAt = nextAt,
+        )
+    }
+
+    /** Compatibility API for callers/tests using a boolean upload callback; true means accepted. */
+    suspend fun drain(force: Boolean = false, upload: suspend (LibraryOutboxEntry) -> Boolean): Summary =
+        flush(force) { entry ->
+            try {
+                if (upload(entry)) LibraryUploadOutcome.UPLOADED else LibraryUploadOutcome.RETRY
+            } catch (e: Throwable) {
+                throw e
+            }
+        }
+
     companion object {
-        private const val EXTRA = "library_upload_queue"
-        private val LOCK = Any()
-        const val MAX_ENTRIES = 50
-        const val MAX_FILE_BYTES = 100L * 1024 * 1024
-        const val MAX_TOTAL_BYTES = 1024L * 1024 * 1024
-        const val MAX_ATTEMPTS = 5
-        val ORIGINS = setOf("email", "upload", "meeting", "camera", "page")
+        private val sharedMutex = Mutex()
+        const val OUTBOX_FILE = "server-library-outbox.json"
+        const val MAX_ENTRIES = LibraryOutboxLimits.MAX_ENTRIES
+        const val MAX_FILE_BYTES = LibraryOutboxLimits.MAX_FILE_BYTES
+        const val MAX_TOTAL_BYTES = LibraryOutboxLimits.MAX_TOTAL_BYTES
+        const val MAX_ATTEMPTS = LibraryOutboxLimits.MAX_ATTEMPTS
+        val RETRY_DELAYS_MS: LongArray get() = LibraryOutboxLimits.RETRY_DELAYS_MS
+        val ORIGINS = setOf("email", "upload", "meeting", "camera", "page", "share", "url", "text")
 
         fun guessMime(file: File): String = when (file.extension.lowercase()) {
             "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; "webp" -> "image/webp"; "gif" -> "image/gif"
@@ -160,78 +431,25 @@ class LibraryUploadQueue(private val settings: SettingsStore, private val clock:
             }
             return md.digest().joinToString("") { "%02x".format(it) }
         }
+
+        private fun sha256(bytes: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     }
 }
 
-/** Drains the persisted library upload queue through the configured server link (multipart + idempotency key). */
-class LibraryUploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): androidx.work.ListenableWorker.Result {
-        val settings = SettingsStore(applicationContext)
-        val link = ServerLink(settings)
-        if (!link.configured) return androidx.work.ListenableWorker.Result.success()
-        val route = ServerRoute(link)
-        val queue = LibraryUploadQueue(settings)
-        val upload: suspend (LibraryUploadQueue.Entry) -> Boolean = { entry ->
-            val file = File(entry.path)
-            if (!file.isFile) false else {
-                val raw = route.uploadMultipart(
-                    "/library/items?async=1", file, entry.mime,
-                    mapOf("title" to entry.title, "origin" to entry.origin, "sensitive" to entry.sensitive.toString(), "mime" to entry.mime),
-                    entry.idempotencyKey,
-                )
-                val parsed = runCatching { JSONObject(raw) }.getOrNull()
-                parsed != null && !parsed.has("error")
-            }
-        }
-        val summary = queue.drain(upload = upload)
-        return if (summary.retryable > 0) androidx.work.ListenableWorker.Result.retry() else androidx.work.ListenableWorker.Result.success()
-    }
+/** Deterministic outbox path for a content entry's materialized bytes (deleted with the entry when owned). */
+fun LibraryOutboxEntry.materializedFile(filesDir: File): File {
+    val name = title.replace(Regex("[^A-Za-z0-9._-]+"), "_").take(60).ifBlank { id }
+    return File(File(filesDir, "library-outbox"), id + "-" + name)
 }
 
-object LibraryUploads {
-    private const val WORK = "library-upload"
-
-    fun schedule(context: Context) {
-        val req = OneTimeWorkRequestBuilder<LibraryUploadWorker>()
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
-        runCatching { WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.KEEP, req) }
-    }
-
-    /** Copies a content:// pick (camera/gallery/file) into app-private storage, queues it and schedules upload. */
-    fun enqueueUri(context: Context, uri: android.net.Uri, origin: String = "upload", title: String? = null): Result<LibraryUploadQueue.Entry> {
-        val resolver = context.contentResolver
-        var name = uri.lastPathSegment?.substringAfterLast('/')?.take(80) ?: "upload.bin"
-        var sizeHint = -1L
-        runCatching {
-            resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
-                if (c.moveToFirst()) {
-                    val ni = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                    val si = c.getColumnIndex(android.provider.OpenableColumns.SIZE)
-                    if (ni >= 0) c.getString(ni)?.takeIf { it.isNotBlank() }?.let { name = it.take(80) }
-                    if (si >= 0) sizeHint = c.getLong(si)
-                }
-            }
-        }
-        if (sizeHint > LibraryUploadQueue.MAX_FILE_BYTES) return Result.failure(IllegalArgumentException("too_large: file exceeds the 100 MiB upload queue limit"))
-        val dir = File(context.cacheDir, "library-outbox").apply { mkdirs() }
-        val safe = name.replace(Regex("[^A-Za-z0-9._-]+"), "_").ifBlank { "upload.bin" }
-        val dest = File(dir, java.util.UUID.randomUUID().toString().take(8) + "-" + safe)
-        return runCatching {
-            val input = resolver.openInputStream(uri) ?: error("invalid_input: could not open the picked file")
-            input.use { inp -> dest.outputStream().use { out ->
-                val buf = ByteArray(64 * 1024); var total = 0L
-                while (true) {
-                    val n = inp.read(buf); if (n <= 0) break
-                    total += n
-                    if (total > LibraryUploadQueue.MAX_FILE_BYTES) error("too_large: file exceeds the 100 MiB upload queue limit")
-                    out.write(buf, 0, n)
-                }
-            } }
-            val queue = LibraryUploadQueue(SettingsStore(context))
-            queue.enqueue(dest, title?.takeIf { it.isNotBlank() } ?: name, origin, LibraryUploadQueue.guessMime(dest), false).getOrThrow()
-        }.onFailure { dest.delete() }.map { entry ->
-            schedule(context)
-            entry
-        }
-    }
+/** Materializes an entry's bytes into a readable File for multipart upload; content entries decode into the outbox. */
+fun LibraryOutboxEntry.materializeForUpload(filesDir: File): File? {
+    localPath?.takeIf { it.isNotBlank() }?.let { p -> File(p).takeIf { it.isFile }?.let { return it } }
+    val b64 = contentBase64 ?: return null
+    val bytes = runCatching { android.util.Base64.decode(b64, android.util.Base64.DEFAULT) }.getOrNull() ?: return null
+    materializedFile(filesDir).parentFile?.mkdirs()
+    val out = materializedFile(filesDir)
+    if (!out.isFile) out.writeBytes(bytes)
+    return out
 }

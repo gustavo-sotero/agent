@@ -73,6 +73,30 @@ function lexicalScore(queryTerms: string[], text: string): number {
   return score / queryTerms.length;
 }
 
+/** Okapi BM25 over the candidate corpus (all ready chunks of the user's items). */
+function bm25Score(
+  queryTerms: string[],
+  tokens: string[],
+  df: Map<string, number>,
+  docCount: number,
+  avgDocLen: number,
+): number {
+  if (queryTerms.length === 0 || tokens.length === 0 || docCount <= 0 || avgDocLen <= 0) return 0;
+  const k1 = 1.2;
+  const b = 0.75;
+  const counts = new Map<string, number>();
+  for (const t of tokens) counts.set(t, (counts.get(t) ?? 0) + 1);
+  let score = 0;
+  for (const term of queryTerms) {
+    const tf = counts.get(term) ?? 0;
+    if (tf <= 0) continue;
+    const n = df.get(term) ?? 0;
+    const idf = Math.log(1 + (docCount - n + 0.5) / (n + 0.5));
+    score += idf * ((tf * (k1 + 1)) / (tf + k1 * (1 - b + b * (tokens.length / avgDocLen))));
+  }
+  return score;
+}
+
 export async function searchLibrary(
   db: Database,
   config: Config,
@@ -101,43 +125,56 @@ export async function searchLibrary(
     .query("SELECT * FROM library_items WHERE user_id = ? AND deleted_at IS NULL AND status = 'ready'")
     .all(userId) as LibraryItemRow[];
 
-  const scored: LibrarySearchHit[] = [];
+  // Collect candidate chunks and corpus statistics once for BM25.
+  const candidates: { item: LibraryItemRow; chunk: LibraryChunkRow; text: string; tokens: string[] }[] = [];
+  const df = new Map<string, number>();
+  let totalLen = 0;
   for (const item of items) {
-    const chunks = listChunks(db, userId, item.id);
-    for (const chunk of chunks) {
+    for (const chunk of listChunks(db, userId, item.id)) {
       const text = chunkTextForRow(chunk, config);
       if (!text) continue;
-      const lexical = lexicalScore(queryTerms, text);
-      const vec = blobToVector(chunk.embedding);
-      const cosine = vec && queryVec.length ? Math.max(0, cosineSimilarity(queryVec, vec)) : 0;
-      let score: number;
-      if (mode === "cosine") score = cosine;
-      else if (mode === "bm25" || mode === "lexical") score = lexical;
-      else score = 0.55 * lexical + 0.45 * cosine;
-      if (!(score > 0)) continue;
-      const excerpt = makeExcerpt(text, queryTerms);
-      scored.push({
-        itemId: item.id,
-        chunkId: chunk.id,
-        excerpt,
-        source: {
-          itemId: item.id,
-          title: item.title,
-          origin: item.origin,
-          mime: item.mime ?? null,
-          fileId: item.file_id ?? null,
-          chunkIndex: Number(chunk.chunk_index ?? 0),
-        },
-        score: Number(score.toFixed(6)),
-        citation: {
-          itemId: item.id,
-          title: item.title,
-          source: item.origin,
-          chunkIndex: Number(chunk.chunk_index ?? 0),
-          sourceLocation: chunk.source_location ?? null,
-        },
-      });
+      const tokens = tokenize(text);
+      candidates.push({ item, chunk, text, tokens });
+      totalLen += tokens.length;
+      for (const t of new Set(tokens)) df.set(t, (df.get(t) ?? 0) + 1);
     }
+  }
+  const docCount = candidates.length;
+  const avgDocLen = docCount > 0 ? totalLen / docCount : 0;
+  const scored: LibrarySearchHit[] = [];
+  for (const { item, chunk, text, tokens } of candidates) {
+    const bm25 = bm25Score(queryTerms, tokens, df, docCount, avgDocLen);
+    const lexical = lexicalScore(queryTerms, text);
+    const vec = blobToVector(chunk.embedding);
+    const cosine = vec && queryVec.length ? Math.max(0, cosineSimilarity(queryVec, vec)) : 0;
+    let score: number;
+    if (mode === "cosine") score = cosine;
+    else if (mode === "bm25") score = bm25;
+    else if (mode === "lexical") score = lexical;
+    else score = 0.55 * (bm25 / (1 + bm25)) + 0.45 * cosine;
+    if (!(score > 0)) continue;
+    const excerpt = makeExcerpt(text, queryTerms);
+    scored.push({
+      itemId: item.id,
+      chunkId: chunk.id,
+      excerpt,
+      source: {
+        itemId: item.id,
+        title: item.title,
+        origin: item.origin,
+        mime: item.mime ?? null,
+        fileId: item.file_id ?? null,
+        chunkIndex: Number(chunk.chunk_index ?? 0),
+      },
+      score: Number(score.toFixed(6)),
+      citation: {
+        itemId: item.id,
+        title: item.title,
+        source: item.origin,
+        chunkIndex: Number(chunk.chunk_index ?? 0),
+        sourceLocation: chunk.source_location ?? null,
+      },
+    });
   }
   scored.sort((a, b) => b.score - a.score || a.itemId.localeCompare(b.itemId) || a.source.chunkIndex - b.source.chunkIndex);
   return { query: q, mode, results: scored.slice(0, topK) };

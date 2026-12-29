@@ -331,7 +331,7 @@ export async function fireSentinelEvidence(
   opts.metrics?.inc("sentinel_fires_total");
   opts.metrics?.inc("sentinel_cost_cents_total", {}, wakeCost);
   opts.metrics?.setGauge("sentinel_cost_cents", costCents, { topicId });
-  opts.notifier?.notify(userId);
+  // writeHandoffResult above already notifies once for the fired sentinel.
   evidence = evidenceView(getEvidenceRow(db, userId, evidenceId)!);
   return { fired: true, reason: "fired", decision: "allow", evidence, handoffSeq: handoff.seq, notificationSeq, citations, costCents, email: emailStatus, emailDecision };
 }

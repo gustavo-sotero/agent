@@ -21,7 +21,7 @@ class PolicyGetTool(private val store: PolicyStore) : Tool {
         schema(emptyList()))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String = JSONObject()
         .put("policy", JSONObject(store.rawJson()))
-        .put("paused", JSONObject().put("global", store.paused("global")))
+        .put("paused", store.pausedJson())
         .toString()
 }
 
@@ -69,7 +69,10 @@ class ApprovalRespondTool(private val approvals: ApprovalStore) : Tool {
     }
 }
 
-class AgentPauseTool(private val store: PolicyStore) : Tool {
+class AgentPauseTool(
+    private val store: PolicyStore,
+    private val sync: (suspend (String, String?, Boolean) -> String)? = null,
+) : Tool {
     override val spec = ToolSpec("agent_pause", "Immediately pause the agent globally, or one scope (agent, routine, tool) by id. Kill switch is checked outside the model; needs user confirmation.",
         schema(listOf("scope"), "scope" to enumOf("What to pause", "global", "agent", "routine", "tool"), "id" to str("Scope id when not global")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
@@ -79,11 +82,15 @@ class AgentPauseTool(private val store: PolicyStore) : Tool {
         val ok = ctx.ask("APPROVAL|Pause $scope${id?.let { " $it" } ?: ""}|The agent will stop starting work in this scope.", listOf("Approve", "Decline"))
         if (ok != "Approve") return if (ok == null) "approval_required: no interactive answer in a background run." else "The user declined."
         store.pause(scope, id)
-        return JSONObject().put("paused", scope).put("id", id ?: "").toString()
+        val server = sync?.invoke(scope, id, true)
+        return JSONObject().put("paused", scope).put("id", id ?: "").apply { if (server != null) put("server", server) }.toString()
     }
 }
 
-class AgentResumeTool(private val store: PolicyStore) : Tool {
+class AgentResumeTool(
+    private val store: PolicyStore,
+    private val sync: (suspend (String, String?, Boolean) -> String)? = null,
+) : Tool {
     override val spec = ToolSpec("agent_resume", "Resume a paused scope after the user's confirmation; resume is audited.",
         schema(listOf("scope"), "scope" to enumOf("What to resume", "global", "agent", "routine", "tool"), "id" to str("Scope id when not global")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
@@ -93,16 +100,25 @@ class AgentResumeTool(private val store: PolicyStore) : Tool {
         val ok = ctx.ask("APPROVAL|Resume $scope${id?.let { " $it" } ?: ""}|The agent may start work in this scope again.", listOf("Approve", "Decline"))
         if (ok != "Approve") return if (ok == null) "approval_required: no interactive answer in a background run." else "The user declined."
         store.resume(scope, id)
-        return JSONObject().put("resumed", scope).put("id", id ?: "").toString()
+        val server = sync?.invoke(scope, id, false)
+        return JSONObject().put("resumed", scope).put("id", id ?: "").apply { if (server != null) put("server", server) }.toString()
     }
 }
 
-class ActivityReportTool(private val store: PolicyStore, private val gate: PolicyGate) : Tool {
-    override val spec = ToolSpec("activity_report", "Report the local autonomy state: policy version, paused scopes and a weekly summary (no secrets).",
+class ActivityReportTool(
+    private val store: PolicyStore,
+    private val gate: PolicyGate,
+    private val localWeekly: (suspend () -> JSONObject)? = null,
+    private val serverActivity: (suspend () -> JSONObject?)? = null,
+) : Tool {
+    override val spec = ToolSpec("activity_report", "Report the local autonomy state: policy version, paused scopes and a weekly summary (local AgentLog counts and, when configured, server activity counts; no secrets).",
         schema(emptyList()))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val p = PolicyStore.toJson(store.document())
-        return JSONObject().put("policyVersion", p.optInt("version")).put("rules", p.optJSONArray("rules")?.length() ?: 0)
-            .put("paused", store.paused("global")).put("gate", gate.check(PolicyRequest("activity_report", "read", external = false)).decision).toString()
+        val out = JSONObject().put("policyVersion", p.optInt("version")).put("rules", p.optJSONArray("rules")?.length() ?: 0)
+            .put("paused", store.pausedJson()).put("gate", gate.check(PolicyRequest("activity_report", "read", external = false)).decision)
+        runCatching { localWeekly?.invoke() }.getOrNull()?.let { out.put("local", it) }
+        runCatching { serverActivity?.invoke() }.fold({ if (it != null) out.put("server", it) }, { out.put("serverUnavailable", it.javaClass.simpleName) })
+        return out.toString()
     }
 }

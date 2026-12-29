@@ -91,6 +91,7 @@ function expireIfNeeded(
   row: BrowserSessionRow,
   now: Date,
   metrics?: Metrics,
+  onInactive?: (sessionId: string, userId: string) => void,
 ): BrowserSessionRow {
   if (row.status === "active" && row.expires_at && now.getTime() >= Date.parse(row.expires_at)) {
     wipeBrowserProfile(db, config, row.user_id, row.id);
@@ -103,14 +104,22 @@ function expireIfNeeded(
     recordBrowserSessionSync(db, row.user_id, fresh, now, false);
     Audit.record(db, { userId: row.user_id, event: "browser.session_expired", target: row.id, meta: { ttlSeconds: row.ttl_seconds } }, now);
     metrics?.inc("browser_sessions_expired_total");
+    onInactive?.(row.id, row.user_id);
     return fresh;
   }
   return row;
 }
 
-export function listBrowserSessions(db: Database, config: Config, userId: string, now: Date = new Date(), metrics?: Metrics): BrowserSessionView[] {
+export function listBrowserSessions(
+  db: Database,
+  config: Config,
+  userId: string,
+  now: Date = new Date(),
+  metrics?: Metrics,
+  onInactive?: (sessionId: string, userId: string) => void,
+): BrowserSessionView[] {
   const rows = db.query("SELECT * FROM browser_sessions WHERE user_id = ? ORDER BY created_at DESC, id DESC").all(userId) as BrowserSessionRow[];
-  return rows.map((row) => mapSession(expireIfNeeded(db, config, row, now, metrics), hasProfileRow(db, row.id)));
+  return rows.map((row) => mapSession(expireIfNeeded(db, config, row, now, metrics, onInactive), hasProfileRow(db, row.id)));
 }
 
 export function getBrowserSession(
@@ -118,12 +127,12 @@ export function getBrowserSession(
   config: Config,
   userId: string,
   id: string,
-  opts: { now?: Date; metrics?: Metrics; touch?: boolean } = {},
+  opts: { now?: Date; metrics?: Metrics; touch?: boolean; onInactive?: (sessionId: string, userId: string) => void } = {},
 ): BrowserSessionView | null {
   const now = opts.now ?? new Date();
   let row = getBrowserSessionRow(db, userId, id);
   if (!row) return null;
-  row = expireIfNeeded(db, config, row, now, opts.metrics);
+  row = expireIfNeeded(db, config, row, now, opts.metrics, opts.onInactive);
   if (row.status !== "active") return mapSession(row, false);
   if (opts.touch) {
     const ts = now.toISOString();

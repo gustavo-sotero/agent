@@ -110,6 +110,23 @@ test("/v1/status is app-facing authenticated health/queue/last job shape", async
     expect(typeof empty.health.mail).toBe("string");
     expect(typeof empty.health.browser).toBe("string");
     expect(typeof empty.health.index).toBe("string");
+    expect(empty.capabilities).toMatchObject({
+      fcm: { configured: false },
+      ocr: { engine: "local", ready: false },
+      transcribe: { engine: "local", ready: false },
+      browserStream: { ready: false },
+      mail: false,
+      mailInbound: false,
+      browserSessions: true,
+      vaultFill: true,
+      vaultPayment: false,
+      oauth: false,
+      serverModel: false,
+      autoReview: false,
+      backup: false,
+    });
+    expect(empty.health.capabilities).toEqual(empty.capabilities);
+    for (const flag of Object.values(empty.capabilities)) expect(flag).toBeDefined();
 
     const { job } = enqueueJob(app.db, {
       userId: user.userId,
@@ -168,10 +185,19 @@ test("collectGauges and renderReport include queue/db gauges without throwing", 
     expect(text).toMatch(/db_size_bytes \d+/);
     expect(text).toContain("scheduler_enabled_schedules 0");
 
-    const status = collectStatus(app.db, cfg, new Date("2026-12-16T10:00:30Z"));
+    const status = collectStatus(app.db, cfg, new Date("2026-12-16T10:00:30Z"), {
+      hostReachable: true,
+      tools: { ffmpeg: true, tesseract: true, pdftotext: true, pdftoppm: true, whisper: true },
+      browserStream: true,
+    });
     expect(status.queue.queued).toBe(1);
     expect(status.queue.oldestAgeSeconds).toBe(30);
     expect(status.lastJob?.kind).toBe("script");
+    expect(status.capabilities.browserStream).toEqual({ ready: true });
+    expect(status.capabilities.ocr).toEqual({ engine: "local", ready: true });
+    expect(status.capabilities.transcribe).toEqual({ engine: "local", ready: true });
+    expect(status.capabilities.vaultFill).toBe(true);
+    expect(status.capabilities.fcm).toEqual({ configured: false });
   } finally {
     app.stop();
   }

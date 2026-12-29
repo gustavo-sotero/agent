@@ -248,6 +248,9 @@ fun ServerSettingsRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) 
                 val failure = withContext(Dispatchers.IO) {
                     try {
                         ServerLink(App.graph(ctx).settings).signIn(url, email, password, create)
+                        runCatching { com.past9.phoneaos.server.PushRegistration.refresh(ctx) }
+                        runCatching { com.past9.phoneaos.server.PushWakeHandler.ensureFallback(ctx) }
+                        com.past9.phoneaos.library.LibraryUploads.resume(ctx)
                         null
                     } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                 }
@@ -271,7 +274,7 @@ fun ServerSettingsRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) 
             scope.launch {
                 busy = true; error = null; notice = null
                 val failure = withContext(Dispatchers.IO) {
-                    try { ServerLink(App.graph(ctx).settings).revokeDevice(id); null }
+                    try { ServerLink(App.graph(ctx).settings).revokeDevice(id, ctx); null }
                     catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                 }
                 busy = false

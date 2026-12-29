@@ -310,7 +310,7 @@ function writeResult(db: Database, userId: string, command: CommandRow, state: s
       endedAt,
       ...(command.routine_id ? { routineId: command.routine_id } : {}),
     },
-    { notifier: opts.notifier, metrics: opts.metrics, now },
+    { metrics: opts.metrics, now },
   );
   return written.seq;
 }

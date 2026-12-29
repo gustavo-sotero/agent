@@ -254,6 +254,8 @@ fun group(items: List<ChatItem>, hideHelpers: Boolean = false): List<Row_> {
         when {
             it.kind == "activity" && m.has("helper") -> {} // shown inside its helper's card
             it.kind == "activity" && m.has("branch") -> {} // shown inside its branch's sheet
+            // Checkout approval card is a first-class card, never folded into a step line.
+            it.kind == "activity" && m.has("checkout_card") -> { flush(); out += Row_.Single(it) }
             hideHelpers && it.kind == "helper" -> {} // shown as a live card at the foot of the chat
             // A helper only shows while it works: once it's done or stopped it leaves the chat; its result lives in the agent's reply.
             it.kind == "helper" && run {
@@ -647,7 +649,15 @@ fun ChatScreen(
                         "media" -> com.past9.phoneaos.ui.MediaChatRow(r.item, rs)
                         "branch" -> BranchRow(r.item, items.filter { a -> JSONObject(a.meta).optLong("branch") == r.item.id && (a.kind == "activity" || a.kind == "agent") })
                         "helper" -> HelperRow(r.item, items.filter { a -> a.kind == "activity" && JSONObject(a.meta).optLong("helper") == r.item.id })
-                        "activity" -> if (JSONObject(r.item.meta).has("file")) FileCard(r.item, actions.onMarkSaved) else ImageActivity(r.item)
+                        "activity" -> {
+                            val meta = JSONObject(r.item.meta)
+                            val checkoutState = CheckoutApprovalState.fromCard(meta.optJSONObject("checkout_card"))
+                            when {
+                                checkoutState != null -> CheckoutApprovalCard(checkoutState, onApprove = null, onDeny = null, onConfirmManualPurchase = null)
+                                meta.has("file") -> FileCard(r.item, actions.onMarkSaved)
+                                else -> ImageActivity(r.item)
+                            }
+                        }
                         else -> { val sent = com.past9.phoneaos.remote.Mentions.noticeOf(r.item.meta)
                             val answer = if (sent == null) com.past9.phoneaos.remote.Mentions.replyOf(r.item.meta) else null
                             when {

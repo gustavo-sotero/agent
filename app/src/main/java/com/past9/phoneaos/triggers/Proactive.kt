@@ -191,6 +191,7 @@ interface WakeAlarm {
 data class EventInfo(
     val id: Long, val title: String, val begin: Long, val end: Long,
     val allDay: Boolean = false, val attendees: Int = 1, val online: Boolean = false, val declined: Boolean = false,
+    val location: String = "",
 ) {
     /** A real meeting (people or a call), not focus time or a birthday. */
     val isMeeting get() = !allDay && !declined && (attendees >= 2 || online)

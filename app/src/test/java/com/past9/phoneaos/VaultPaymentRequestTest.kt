@@ -42,8 +42,8 @@ class VaultPaymentRequestTest {
     }
 
     private class Gate(var outcome: BiometricOutcome = BiometricOutcome.APPROVED) : BiometricGate {
-        val requests = mutableListOf<VaultGateLogic.Request>()
-        override suspend fun confirm(request: VaultGateLogic.Request): BiometricOutcome {
+        val requests = mutableListOf<com.past9.phoneaos.vaultgate.BiometricConfirmRequest>()
+        override suspend fun confirm(request: com.past9.phoneaos.vaultgate.BiometricConfirmRequest): BiometricOutcome {
             requests += request
             return outcome
         }
@@ -82,10 +82,9 @@ class VaultPaymentRequestTest {
         val tool = tools.first { it.spec.name == "vault_payment_request" }
         val out = JSONObject(tool.run(JSONObject().put("merchant", "Shop").put("amount_cents", 1290).put("currency", "usd"), Ctx()))
         assertEquals(1, gate.requests.size)
-        assertEquals("payment", gate.requests.single().kind)
-        assertEquals("Shop", gate.requests.single().merchant)
-        assertEquals("12.90", gate.requests.single().amount)
-        assertEquals("USD", gate.requests.single().currency)
+        assertTrue(gate.requests.single().details.joinToString("\n").contains("Shop"))
+        assertTrue(gate.requests.single().details.joinToString("\n").contains("USD 12.90"))
+        assertFalse(gate.requests.single().details.joinToString("\n").contains("4111111111111111"))
         val req = server.takeRequest()
         assertEquals("POST", req.method)
         assertEquals("/v1/vault/payment-request", req.path)
@@ -93,6 +92,7 @@ class VaultPaymentRequestTest {
         assertEquals("Shop", body.getString("merchant"))
         assertEquals(1290, body.getInt("amountCents"))
         assertEquals("USD", body.getString("currency"))
+        assertTrue("payment body carries biometric=true after gate approval", body.getBoolean("biometric"))
         assertFalse(body.has("pan")); assertFalse(body.has("cvv")); assertFalse(body.has("secret"))
         assertEquals("manualPrivateForm", true, out.getBoolean("manualPrivateForm"))
         assertEquals("manual", out.getJSONObject("invoice").getString("mode"))
@@ -123,12 +123,55 @@ class VaultPaymentRequestTest {
         val gate = Gate(BiometricOutcome.UNAVAILABLE)
         val tool = VaultPaymentRequestTool(ServerRoute(link), gate)
         val body = JSONObject().put("merchant", "Shop").put("amount_cents", 1290).put("currency", "usd")
-        assertTrue(tool.run(body, Ctx()).startsWith("approval_required"))
+        assertEquals("biometric_denied", JSONObject(tool.run(body, Ctx())).getString("error"))
         gate.outcome = BiometricOutcome.DENIED
-        assertTrue(tool.run(body, Ctx()).startsWith("policy_denied"))
+        assertEquals("biometric_denied", JSONObject(tool.run(body, Ctx())).getString("error"))
         assertEquals(2, gate.requests.size)
         assertEquals(0, server.requestCount)
         assertNull(server.takeRequest(50, TimeUnit.MILLISECONDS))
+    }
+
+    @Test fun promptFormatsZeroAndThreeDecimalCurrenciesAndKeepsBodyIntegerMinorUnits() = runBlocking {
+        val link = signedIn()
+        val gate = Gate()
+        server.enqueue(MockResponse().setBody("""{"ok":true,"status":"manual_required","invoice":{"mode":"manual","issuerConfigured":false,"currency":"JPY","amountCents":500}}"""))
+        val tool = VaultPaymentRequestTool(ServerRoute(link), gate)
+        tool.run(JSONObject().put("merchant", "Shop").put("amount_cents", 500).put("currency", "jpy"), Ctx())
+        assertTrue(gate.requests.last().details.joinToString("\n").contains("JPY 500"))
+        assertFalse(gate.requests.last().details.joinToString("\n").contains("JPY 5.00"))
+        val jpyBody = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals(500, jpyBody.getInt("amountCents"))
+        assertEquals("JPY", jpyBody.getString("currency"))
+        assertTrue(jpyBody.getBoolean("biometric"))
+
+        server.enqueue(MockResponse().setBody("""{"ok":true,"status":"manual_required","invoice":{"mode":"manual","issuerConfigured":false,"currency":"KWD","amountCents":12345}}"""))
+        tool.run(JSONObject().put("merchant", "Shop").put("amount_cents", 12345).put("currency", "KWD"), Ctx())
+        assertTrue(gate.requests.last().details.joinToString("\n").contains("KWD 12.345"))
+        val kwdBody = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals(12345, kwdBody.getInt("amountCents"))
+
+        server.enqueue(MockResponse().setBody("""{"ok":true,"status":"manual_required","invoice":{"mode":"manual","issuerConfigured":false,"currency":"KRW","amountCents":9900}}"""))
+        tool.run(JSONObject().put("merchant", "Shop").put("amount_cents", 9900).put("currency", "KRW"), Ctx())
+        assertTrue(gate.requests.last().details.joinToString("\n").contains("KRW 9900"))
+        assertFalse(gate.requests.last().details.joinToString("\n").contains("KRW 99.00"))
+        server.takeRequest()
+        Unit
+    }
+
+    @Test fun merchantIsTruncatedConsistentlyInPromptAndBody() = runBlocking {
+        val link = signedIn()
+        val gate = Gate()
+        val longMerchant = "M".repeat(120) + "EXTRA"
+        server.enqueue(MockResponse().setBody("""{"ok":true,"status":"manual_required","invoice":{"mode":"manual","issuerConfigured":false,"currency":"USD","amountCents":100}}"""))
+        VaultPaymentRequestTool(ServerRoute(link), gate).run(
+            JSONObject().put("merchant", longMerchant).put("amount_cents", 100).put("currency", "USD"), Ctx(),
+        )
+        val shown = "M".repeat(120)
+        assertTrue(gate.requests.single().details.joinToString("\n").contains("Merchant: $shown\n"))
+        assertFalse(gate.requests.single().details.joinToString("\n").contains("EXTRA"))
+        val body = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals(shown, body.getString("merchant"))
+        assertFalse(body.getString("merchant").contains("EXTRA"))
     }
 
     @Test fun policyDeniedResponseIsReturnedAsErrorJsonWithoutSecrets() = runBlocking {

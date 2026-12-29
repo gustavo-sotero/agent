@@ -21,13 +21,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,6 +53,15 @@ import com.past9.phoneaos.ui.SectionHeader
 import com.past9.phoneaos.ui.SubScreen
 import com.past9.phoneaos.ui.sidePad
 
+/** Read-only summary shown at the top of Activity: kill switch, policy version and waiting external requests. */
+data class ActivityStatus(
+    val policyVersion: Int?,
+    val policyRules: Int,
+    val paused: Boolean,
+    val pendingApprovals: Int,
+    val externalRequests: Int,
+)
+
 /**
  * What the agent did while the phone was in a pocket: one line per background run, oldest history pruned so the feed
  * never grows without a bound. It reads the events it was handed; loading happens off the main thread in the route.
@@ -59,6 +72,12 @@ fun ActivityScreen(
     now: Long,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
+    policyVersion: Int? = null,
+    policyRules: Int = 0,
+    paused: Boolean = false,
+    pendingApprovals: Int = 0,
+    externalRequests: Int = 0,
+    onOpenRooms: (() -> Unit)? = null,
 ) {
     var filter by remember { mutableStateOf<String?>(null) }
     val shown = remember(events, filter) {
@@ -78,6 +97,53 @@ fun ActivityScreen(
                     ActChip(filter == "watcher", { filter = "watcher" }, stringResource(R.string.activity_watchers))
                     ActChip(filter == "triage", { filter = "triage" }, stringResource(R.string.inbox_title))
                     ActChip(filter == "night", { filter = "night" }, stringResource(R.string.activity_overnight))
+                    ActChip(filter == "policy", { filter = "policy" }, stringResource(R.string.autonomy_policy_title))
+                }
+            }
+            item(key = "policy-status") {
+                AppCard(modifier = Modifier.testTag("activity-policy")) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Rounded.Shield, null, Modifier.size(18.dp),
+                                tint = if (paused) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                stringResource(R.string.autonomy_kill_title),
+                                style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                stringResource(if (paused) R.string.sentinel_paused else R.string.sentinel_active),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (paused) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        if (policyVersion != null) {
+                            Text(
+                                stringResource(R.string.autonomy_policy_line, policyVersion, policyRules),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            stringResource(R.string.activity_pending_approvals, pendingApprovals),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            stringResource(R.string.activity_external_requests, externalRequests),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (onOpenRooms != null) {
+                            OutlinedButton(
+                                onClick = onOpenRooms,
+                                modifier = Modifier.heightIn(min = MinTarget).testTag("activity-rooms"),
+                            ) {
+                                Icon(Icons.Rounded.Groups, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.rooms_title))
+                            }
+                        }
+                    }
                 }
             }
             when {
@@ -130,6 +196,7 @@ private fun routeOf(kind: String): String = when (kind) {
     "routine", "watcher" -> "routines"
     "triage" -> "inbox"
     "night" -> "chat"
+    "policy" -> "autonomy"
     else -> "routines"
 }
 
@@ -137,6 +204,7 @@ private fun iconOf(kind: String): ImageVector = when (kind) {
     "watcher" -> Icons.Rounded.Visibility
     "triage" -> Icons.Rounded.Inbox
     "night" -> Icons.Rounded.DarkMode
+    "policy" -> Icons.Rounded.Shield
     "helper" -> Icons.Rounded.SmartToy
     else -> Icons.Rounded.Schedule
 }

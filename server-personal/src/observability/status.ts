@@ -3,6 +3,8 @@ import type { Config } from "../shared/config";
 import { redactString } from "../shared/log";
 import { listMigrations } from "../db/migrate";
 import { queueStats } from "../jobs/queue";
+import { isFcmConfigured } from "../fcm/send";
+import type { HostToolReadiness } from "../host/tools";
 
 export const SERVER_VERSION = "0.2.0";
 
@@ -20,11 +22,93 @@ function kv(db: Database, key: string): any {
   }
 }
 
+export interface CapabilityReadiness {
+  fcm: { configured: boolean };
+  ocr: { engine: "local"; ready: boolean };
+  transcribe: { engine: "local" | "api"; ready: boolean };
+  browserStream: { ready: boolean };
+}
+
+export interface CapabilityFlags extends CapabilityReadiness {
+  mail: boolean;
+  mailInbound: boolean;
+  browserSessions: boolean;
+  vaultFill: boolean;
+  vaultPayment: boolean;
+  cardIssuer: boolean;
+  oauth: boolean;
+  mcp: boolean;
+  sentinels: boolean;
+  meetings: boolean;
+  rooms: boolean;
+  serverModel: boolean;
+  autoReview: boolean;
+  backup: boolean;
+  embeddings: boolean;
+  apiTranscription: boolean;
+  approvalLinks: boolean;
+  registration: boolean;
+}
+
+export interface StatusReadiness {
+  hostReachable?: boolean;
+  tools?: Partial<HostToolReadiness>;
+  browserStream?: boolean;
+}
+
+export function collectCapabilities(config?: Config, readiness?: StatusReadiness): CapabilityFlags {
+  const oauthConfigured = Boolean(
+    config && (config.oauthClientId || Object.keys(config.oauthProviders ?? {}).length > 0),
+  );
+  const embeddings =
+    config?.embeddingEngine === "api" ? Boolean(config.embeddingKey && config.embeddingBaseUrl) : Boolean(config);
+  const hostReachable = readiness?.hostReachable === true;
+  const tools = readiness?.tools ?? {};
+  const transcribeEngine = config?.transcribeEngine === "api" ? "api" : "local";
+  const apiTranscription = Boolean(
+    config?.transcribeEngine === "api" && config.transcribeKey && config.transcribeBaseUrl,
+  );
+  return {
+    fcm: { configured: Boolean(config && isFcmConfigured(config)) },
+    ocr: {
+      engine: "local",
+      ready: Boolean(hostReachable && tools.tesseract && (tools.pdftotext || tools.pdftoppm)),
+    },
+    transcribe: {
+      engine: transcribeEngine,
+      ready:
+        transcribeEngine === "api"
+          ? Boolean(hostReachable && apiTranscription)
+          : Boolean(hostReachable && tools.ffmpeg && tools.whisper),
+    },
+    browserStream: { ready: Boolean(config && hostReachable && readiness?.browserStream === true) },
+    mail: Boolean(config?.mailEgressUrl),
+    mailInbound: Boolean(config?.mailInboundSecret),
+    browserSessions: Boolean(config),
+    vaultFill: Boolean(config),
+    vaultPayment: Boolean(config?.cardIssuerPartner),
+    cardIssuer: Boolean(config?.cardIssuerPartner),
+    oauth: oauthConfigured,
+    mcp: Boolean(config),
+    sentinels: Boolean(config),
+    meetings: Boolean(config),
+    rooms: Boolean(config),
+    serverModel: Boolean(config?.serverModelKey),
+    autoReview: Boolean(config?.autoReviewKey),
+    backup: Boolean(config?.backupEncryptionKey),
+    embeddings,
+    apiTranscription,
+    approvalLinks: Boolean(config?.approvalHmacKey),
+    registration: Boolean(config?.allowRegistration || config?.signupToken),
+  };
+}
+
 export interface ServerStatus {
   status: "ok" | "error";
   version: string;
   serverVersion: string;
   time: string;
+  capabilities: CapabilityFlags;
   queue: {
     queued: number;
     running: number;
@@ -54,11 +138,17 @@ export interface ServerStatus {
     browser: string;
     index: string;
     features?: Record<string, string>;
+    capabilities?: CapabilityFlags;
     counts?: Record<string, number>;
   };
 }
 
-export function collectStatus(db: Database, config?: Config, now: Date = new Date()): ServerStatus {
+export function collectStatus(
+  db: Database,
+  config?: Config,
+  now: Date = new Date(),
+  readiness?: StatusReadiness,
+): ServerStatus {
   const redact = (value: string | null | undefined): string | null => {
     if (value === null || value === undefined) return null;
     return config ? redactString(value, config.redactValues) : value;
@@ -115,11 +205,13 @@ export function collectStatus(db: Database, config?: Config, now: Date = new Dat
   const restore = dbOk ? kv(db, "backup.last_restore_test") : null;
   const retention = dbOk ? kv(db, "retention.last_purge") : null;
   const ok = dbOk && migrationsOk;
+  const capabilities = collectCapabilities(config, readiness);
   return {
     status: ok ? "ok" : "error",
     version: SERVER_VERSION,
     serverVersion: SERVER_VERSION,
     time: now.toISOString(),
+    capabilities,
     queue,
     lastJob,
     health: {
@@ -131,8 +223,9 @@ export function collectStatus(db: Database, config?: Config, now: Date = new Dat
       },
       retention: { lastPurgeAt: retention?.at ?? null },
       mail: config?.mailEgressUrl ? "configured" : "not_configured",
-      browser: process.env.CHROMIUM_BIN || "system_chromium",
+      browser: "chromium",
       index: config?.embeddingEngine === "api" ? "api" : "local",
+      capabilities,
       features: {
         mail: config?.mailEgressUrl ? "configured" : "not_configured",
         browserSessions: "configured",

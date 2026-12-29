@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.debounce
 
@@ -47,6 +48,11 @@ class Graph(context: Context) {
     }
     init {
         com.past9.phoneaos.triggers.Routines.appContext = app
+        // Firebase must be initialized (or marked failed) before the fallback decision; a failed init keeps fallback on.
+        runCatching { com.past9.phoneaos.server.FirebaseConfig.initialize(app) }
+        scope.launch { runCatching { com.past9.phoneaos.server.PushWakeHandler.ensureFallback(app) } }
+        // Initial/current FCM token is fetched off the main thread; stored token retries registration when signed in.
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { com.past9.phoneaos.server.PushRegistration.refresh(app) } }
         // A paired Wear OS watch (only once it has said hello): keep its picture current. docs/wear.md.
         runCatching { com.past9.phoneaos.wear.WatchRelay.attach(this) }
         scope.launch { runCatching { com.past9.phoneaos.triggers.Overnight.ensureRoutine(this@Graph) } }
@@ -54,6 +60,18 @@ class Graph(context: Context) {
         scope.launch { runCatching { runtime.recoverInterruptedWorkflows() } }
         // Important dates (People): one exact alarm per date, planned from the dates themselves on every start.
         scope.launch { runCatching { com.past9.phoneaos.people.PersonReminders.syncAll(app) } }
+        // P2.8 local channels: retry due local deliveries while the feature flag is on (no-op otherwise, offline).
+        scope.launch {
+            while (isActive) {
+                if (settings.channelsEnabled()) {
+                    runCatching {
+                        val svc = com.past9.phoneaos.channels.ChannelService(db, taskDone = { id -> db.tasks().task(id)?.status == "done" })
+                        com.past9.phoneaos.channels.ChannelMaintenance.tick(settings, svc)
+                    }.onFailure { android.util.Log.w("Channels", "reconcile failed: ${it.message}") }
+                }
+                kotlinx.coroutines.delay(if (settings.channelsEnabled()) 30_000 else 60_000)
+            }
+        }
         // Anything scheduled that was missed while the app was dead runs once now.
         scope.launch { runCatching { Routines.catchUp(app) } }
         // Reminders follow the to-do list: any open to-do with a due time rings then, by itself.
@@ -61,6 +79,8 @@ class Graph(context: Context) {
         // Wakes (reasoned, self-scheduled follow-ups and the calendar's meeting wakes): armed again on every start, so a
         // killed or updated app never loses its next one. Plain code, no AI.
         scope.launch { runCatching { com.past9.phoneaos.triggers.Wakes.rearm(app) } }
+        // Restore a linked personal-server upload queue paused by a prior 401 (no-op when not configured).
+        scope.launch { runCatching { com.past9.phoneaos.library.LibraryUploads.resume(app) } }
         // A consumer (ck_) Composio key: fetch Composio Connect's tools so the agent has them.
         com.past9.phoneaos.tools.ComposioConnect.onActiveApps = { settings.rememberComposioApps(it) }
         // Only the account's own apps need their tools spelled out; the catalogue ones are known by name.
@@ -219,6 +239,7 @@ class App : Application(), coil.ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        runCatching { com.past9.phoneaos.server.FirebaseConfig.initialize(this) }
         // Debug builds only: the first warning that a disk read, a write or a slow call landed on the main thread.
         // Logged, never crashed: a diagnostic for manual testing, and the seam tests are the gate (docs/screen-performance.md).
         if (com.past9.phoneaos.BuildConfig.DEBUG) {

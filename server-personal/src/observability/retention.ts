@@ -8,6 +8,8 @@ export interface RetentionRule {
   table: string;
   timeColumn: string;
   ttlDays: number;
+  /** Static SQL predicate (code constant only) to restrict purge to terminal/expired rows. */
+  where?: string;
 }
 
 /** Extensible retention map (VPS §13). Tables that do not exist yet are skipped. */
@@ -33,7 +35,22 @@ export const RETENTION_RULES: RetentionRule[] = [
   { table: "meeting_chunks", timeColumn: "created_at", ttlDays: 30 },
   { table: "meeting_suggestions", timeColumn: "created_at", ttlDays: 30 },
   { table: "oauth_states", timeColumn: "created_at", ttlDays: 1 },
-  { table: "vault_fill_grants", timeColumn: "created_at", ttlDays: 1 },
+  // Auxiliary expiring/sensitive tables: only terminal or already-expired rows are purged;
+  // live pending/locked rows stay untouched.
+  { table: "commands", timeColumn: "updated_at", ttlDays: 30, where: "state IN ('done','failed','expired')" },
+  { table: "commands", timeColumn: "expires_at", ttlDays: 30, where: "state = 'pending'" },
+  { table: "command_acks", timeColumn: "acked_at", ttlDays: 30 },
+  { table: "invites", timeColumn: "expires_at", ttlDays: 1 },
+  { table: "invites", timeColumn: "used_at", ttlDays: 1 },
+  { table: "share_links", timeColumn: "expires_at", ttlDays: 30 },
+  { table: "share_links", timeColumn: "revoked_at", ttlDays: 30 },
+  { table: "app_data_snapshots", timeColumn: "expires_at", ttlDays: 1 },
+  { table: "browser_sessions", timeColumn: "updated_at", ttlDays: 30, where: "status IN ('expired','revoked')" },
+  { table: "browser_sessions", timeColumn: "expires_at", ttlDays: 30, where: "status IN ('expired','revoked') AND expires_at IS NOT NULL" },
+  { table: "browser_sessions", timeColumn: "expires_at", ttlDays: 30, where: "status = 'active' AND expires_at IS NOT NULL" },
+  { table: "browser_input_grants", timeColumn: "expires_at", ttlDays: 1 },
+  { table: "vault_fill_grants", timeColumn: "expires_at", ttlDays: 1 },
+  { table: "oauth_states", timeColumn: "expires_at", ttlDays: 1 },
   { table: "library_shares", timeColumn: "updated_at", ttlDays: 365 },
 ];
 
@@ -62,9 +79,13 @@ export function purgeRule(
   if (!IDENT_RE.test(rule.table) || !IDENT_RE.test(rule.timeColumn)) {
     throw new Error("invalid retention rule identifiers");
   }
+  if (rule.where !== undefined && (!rule.where.trim() || /[;\0]|--|\/\*/.test(rule.where))) {
+    throw new Error("invalid retention rule filter");
+  }
   const columns = tableColumns(db, rule.table);
   if (!columns || !columns.includes(rule.timeColumn)) return 0;
   const cutoff = retentionCutoffIso(rule, now);
+  const whereSql = rule.where ? ` AND (${rule.where})` : "";
   const limit = Math.max(1, Math.min(Math.trunc(batchSize), 5000));
   let total = 0;
   while (true) {
@@ -72,7 +93,7 @@ export function purgeRule(
       const res = db
         .query(
           `DELETE FROM ${rule.table} WHERE rowid IN (
-             SELECT rowid FROM ${rule.table} WHERE ${rule.timeColumn} < ? ORDER BY rowid ASC LIMIT ?
+             SELECT rowid FROM ${rule.table} WHERE ${rule.timeColumn} < ?${whereSql} ORDER BY rowid ASC LIMIT ?
            )`,
         )
         .run(cutoff, limit);
@@ -219,6 +240,17 @@ function cleanupDerivativesForRule(
       }
     } else if (rule.table === "mail_drafts") {
       // draft rows carry ciphertext only; nothing external to remove
+    } else if (rule.table === "browser_sessions") {
+      const whereSql = rule.where ? ` AND (${rule.where})` : "";
+      const rows = db
+        .query(`SELECT id, user_id FROM browser_sessions WHERE ${rule.timeColumn} < ?${whereSql}`)
+        .all(cutoff) as { id: string; user_id: string }[];
+      for (const row of rows) {
+        const safeUser = /^[A-Za-z0-9_-]{1,128}$/.test(row.user_id)
+          ? row.user_id
+          : require("../shared/ids").sha256Hex(row.user_id).slice(0, 32);
+        if (safeRemoveDir(dataDir, `browser-profiles/${safeUser}/${row.id}`)) files += 1;
+      }
     }
   } catch {
     // derivative cleanup must not block primary row purge
@@ -286,7 +318,7 @@ export function runRetention(
       const extra = cleanupDerivativesForRule(db, rule, now, { dataDir, config: opts.config, metrics: opts.metrics });
       if (extra.files > 0) opts.metrics?.inc("retention_purged_files_total", { table: rule.table }, extra.files);
       const n = purgeRule(db, rule, now, opts.batchSize ?? 500);
-      counts[rule.table] = n;
+      counts[rule.table] = (counts[rule.table] ?? 0) + n;
       total += n;
       if (n > 0) opts.metrics?.inc("retention_purged_rows_total", { table: rule.table }, n);
     } catch (err) {

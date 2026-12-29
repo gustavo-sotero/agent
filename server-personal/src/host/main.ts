@@ -4,7 +4,13 @@ import type { Metrics } from "../observability/metrics";
 import { verifyInternalRequest } from "../security/hmac";
 import { JobRunner, type JobRunnerOptions } from "./runner";
 import { resolveConfined, validateSafeId } from "../security/paths";
+import { createChromiumEngine } from "./workers/browser";
 import { runVaultRelayWorker } from "./workers/vaultRelay";
+import { createTranscribeAdapter } from "./workers/transcribe";
+import { loadHostRuntimeConfig } from "../shared/config";
+import { detectHostTools, type HostToolReadiness } from "./tools";
+import { SystemOcrEngine } from "./workers/ocr";
+import { HostStreamManager, StreamError } from "./stream";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,6 +33,12 @@ export interface HostOptions {
   ocrEngine?: any;
   transcribeAdapter?: JobRunnerOptions["transcribeAdapter"];
   isPaused?: JobRunnerOptions["isPaused"];
+  which?: (bin: string) => string | null | undefined | boolean;
+  env?: Record<string, string | undefined>;
+  toolReadiness?: Partial<HostToolReadiness>;
+  streamManager?: HostStreamManager;
+  streamIdleTimeoutMs?: number;
+  streamMaxStreams?: number;
 }
 
 export interface HostApp {
@@ -35,6 +47,8 @@ export interface HostApp {
   url: string;
   runner: JobRunner;
   logger: Logger;
+  tools: HostToolReadiness;
+  streams: HostStreamManager;
   fetch: (req: Request) => Promise<Response>;
   stop: () => Promise<void>;
 }
@@ -56,8 +70,31 @@ export function createHost(opts: HostOptions = {}): HostApp {
     throw new Error("HOST_INTERNAL_SECRET is required and must be at least 32 characters");
   }
   const dataDir = opts.dataDir ?? process.env.DATA_DIR ?? "/data";
+  const env = opts.env ?? process.env;
+  const runtimeConfig = loadHostRuntimeConfig(env);
   const logger =
-    opts.logger ?? createLogger({ canaries: [secret], service: "agent-host", level: "warn" } as LoggerOptions);
+    opts.logger ??
+    createLogger({
+      canaries: [secret, ...(runtimeConfig.transcribeKey ? [runtimeConfig.transcribeKey] : [])],
+      service: "agent-host",
+      level: "warn",
+    } as LoggerOptions);
+  const transcribeAdapter =
+    opts.transcribeAdapter ??
+    createTranscribeAdapter(runtimeConfig, {
+      which: opts.which,
+      env: opts.env,
+    });
+  const ocrEngine =
+    opts.ocrEngine ??
+    new SystemOcrEngine({
+      ocrBin: runtimeConfig.ocrBin,
+      pdftotextBin: runtimeConfig.pdftotextBin,
+      pdftoppmBin: runtimeConfig.pdftoppmBin,
+      lang: runtimeConfig.ocrLang,
+      env,
+      which: opts.which,
+    });
   const runner = new JobRunner({
     dataDir,
     allowLoopback: opts.allowLoopback,
@@ -68,10 +105,28 @@ export function createHost(opts: HostOptions = {}): HostApp {
     lookup: opts.lookup,
     browserEngineFactory: opts.browserEngineFactory,
     chromiumBin: opts.chromiumBin,
-    ocrEngine: opts.ocrEngine,
-    transcribeAdapter: opts.transcribeAdapter,
+    ocrEngine,
+    transcribeAdapter,
     isPaused: opts.isPaused,
   });
+  const tools: HostToolReadiness = {
+    ...detectHostTools({ which: opts.which, env }),
+    ...(opts.toolReadiness ?? {}),
+  };
+  const streamMaxRaw = Number(env.BROWSER_MAX_STREAMS ?? 1);
+  const streamMaxStreams =
+    opts.streamMaxStreams ?? (Number.isFinite(streamMaxRaw) && streamMaxRaw >= 1 ? Math.trunc(streamMaxRaw) : 1);
+  const streams =
+    opts.streamManager ??
+    new HostStreamManager({
+      maxStreams: streamMaxStreams,
+      idleTimeoutMs: opts.streamIdleTimeoutMs ?? 30_000,
+      browserEngineFactory: opts.browserEngineFactory,
+      chromiumBin: opts.chromiumBin,
+      lookup: opts.lookup,
+      allowLoopback: opts.allowLoopback,
+      now: opts.nowMs,
+    });
 
   async function readBody(req: Request): Promise<string> {
     const declared = req.headers.get("content-length");
@@ -99,7 +154,11 @@ export function createHost(opts: HostOptions = {}): HostApp {
   async function handle(req: Request): Promise<Response> {
     const url = new URL(req.url);
     if (req.method === "GET" && url.pathname === "/health") {
-      return json({ status: "ok", service: "agent-host" });
+      const chromiumBin = opts.chromiumBin ?? env.CHROMIUM_BIN?.trim() ?? "chromium";
+      const hasChromium = opts.browserEngineFactory
+        ? true
+        : Boolean((opts.which ?? ((bin: string) => Bun.which(bin)))(chromiumBin));
+      return json({ status: "ok", service: "agent-host", ok: true, tools, browserStream: hasChromium });
     }
     if (req.method === "POST" && (url.pathname === "/internal/run" || url.pathname === "/internal/cancel" || url.pathname === "/internal/vault/fill")) {
       let body: string;
@@ -148,7 +207,16 @@ export function createHost(opts: HostOptions = {}): HostApp {
             timeoutMs: 30_000,
             engineFactory: opts.browserEngineFactory
               ? async (ctx) => opts.browserEngineFactory!({ ...ctx, workspace })
-              : undefined,
+              : (ctx) =>
+                  createChromiumEngine({
+                    workspace,
+                    outputDir: ctx.outputDir,
+                    timeoutMs: ctx.timeoutMs,
+                    memoryMb: ctx.limits?.memoryMb,
+                    lookup: opts.lookup,
+                    allowLoopback: opts.allowLoopback,
+                    chromiumBin: opts.chromiumBin,
+                  }),
           });
           return json({ ok: true, grantId: grantIdRaw, ...result });
         } finally {
@@ -163,6 +231,64 @@ export function createHost(opts: HostOptions = {}): HostApp {
       if (!jobId) return errorJson(422, "validation_error", "jobId is required");
       const cancelled = runner.cancel(jobId);
       return json({ ok: true, jobId, cancelled });
+    }
+    const streamPostRoutes: Record<string, (parsed: any) => Promise<unknown>> = {
+      "/internal/browser/stream/open": (parsed) =>
+        streams.open({
+          streamId: typeof parsed?.streamId === "string" ? parsed.streamId : "",
+          userId: typeof parsed?.userId === "string" ? parsed.userId : "",
+          sessionId: typeof parsed?.sessionId === "string" ? parsed.sessionId : "",
+          site: typeof parsed?.site === "string" ? parsed.site : "",
+          storageState: parsed?.storageState,
+        }),
+      "/internal/browser/stream/input": (parsed) => {
+        const streamId = typeof parsed?.streamId === "string" ? parsed.streamId : "";
+        if (!streamId) throw new StreamError("invalid_stream_id", "streamId is required", 422);
+        return streams.input(streamId, parsed?.action);
+      },
+      "/internal/browser/stream/close": (parsed) => {
+        const streamId = typeof parsed?.streamId === "string" ? parsed.streamId : "";
+        if (!streamId) throw new StreamError("invalid_stream_id", "streamId is required", 422);
+        return streams.close(streamId, { exportProfile: parsed?.exportProfile === true });
+      },
+    };
+    if (req.method === "GET" && url.pathname === "/internal/browser/stream/frame") {
+      const rejected = verify(req, url, "");
+      if (rejected) return rejected;
+      const streamId = url.searchParams.get("streamId") ?? "";
+      const waitRaw = Number(url.searchParams.get("waitMs") ?? "250");
+      const waitMs = Number.isFinite(waitRaw) ? Math.max(0, Math.min(5000, Math.trunc(waitRaw))) : 250;
+      try {
+        if (!streamId) throw new StreamError("invalid_stream_id", "streamId is required", 422);
+        const frame = await streams.frame(streamId, waitMs);
+        return json(frame ?? { frame: null });
+      } catch (err) {
+        if (err instanceof StreamError) return errorJson(err.status, err.code, err.message);
+        return errorJson(500, "internal_error", "Internal server error");
+      }
+    }
+    if (req.method === "POST" && streamPostRoutes[url.pathname]) {
+      let body: string;
+      try {
+        body = await readBody(req);
+      } catch (err) {
+        return errorJson(413, "payload_too_large", err instanceof Error ? err.message : "body too large");
+      }
+      const rejected = verify(req, url, body);
+      if (rejected) return rejected;
+      let parsed: any;
+      try {
+        parsed = body.trim() === "" ? {} : JSON.parse(body);
+      } catch {
+        return errorJson(400, "invalid_json", "Request body must be valid JSON");
+      }
+      try {
+        return json(await streamPostRoutes[url.pathname](parsed));
+      } catch (err) {
+        if (err instanceof StreamError) return errorJson(err.status, err.code, err.message);
+        logger.error("browser stream internal error", { code: err instanceof Error ? err.name : "unknown" });
+        return errorJson(500, "internal_error", "Internal server error");
+      }
     }
     return errorJson(404, "not_found", "Not found");
   }
@@ -179,8 +305,11 @@ export function createHost(opts: HostOptions = {}): HostApp {
     url: `http://127.0.0.1:${server.port}`,
     runner,
     logger,
+    tools,
+    streams,
     fetch: handle,
     stop: async () => {
+      await streams.closeAll();
       await server.stop(true);
     },
   };

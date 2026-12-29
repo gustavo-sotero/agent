@@ -208,7 +208,7 @@ export async function sendMail(
 
   const gateInput: GateInput = {
     userId,
-    tool: "mail",
+    tool: "mail_send",
     action: "send",
     actionData,
     scope: "mail",

@@ -46,6 +46,7 @@ class SurviveTest {
     @Before fun setUp() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         db = AppDb.inMemory(ctx); settings = SettingsStore(ctx)
+        com.past9.phoneaos.App.graph(ctx).settings.setExtraNow("quiet_hours", "off")
         settings.setMode(PowerMode.API_KEY); settings.setProvider(Provider.ANTHROPIC); settings.setApiKey(Provider.ANTHROPIC, "sk-test"); settings.setUserName("Sam")
     }
 

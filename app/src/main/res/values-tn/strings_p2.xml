@@ -3,4 +3,14 @@
     <string name="ask_secret_hidden">Secret provided (hidden)</string>
     <string name="ask_date_hint">YYYY-MM-DD</string>
     <string name="routine_flow_summary">Flow: %1$s</string>
+    <string name="p2_flags_title">Experimental features</string>
+    <string name="p2_flags_sub">Off by default; turn on only the features you want</string>
+    <string name="p2_flag_mcp">Outbound MCP client</string>
+    <string name="p2_flag_webhooks">Loopback webhooks</string>
+    <string name="p2_flag_ask_forms">Ask forms and key requests</string>
+    <string name="p2_flag_routine_flows">Routine flows</string>
+    <string name="p2_flag_crm">Local CRM</string>
+    <string name="p2_flag_local_vault">Local vault autofill</string>
+    <string name="p2_flag_workflows">Workflow DAG runner</string>
+    <string name="p2_flag_channels">Local mailbox channels</string>
 </resources>

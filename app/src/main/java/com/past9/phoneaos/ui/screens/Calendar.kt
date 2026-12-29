@@ -68,9 +68,11 @@ import com.past9.phoneaos.data.HabitRow
 import com.past9.phoneaos.data.TaskRow
 import com.past9.phoneaos.habits.HabitPlan
 import com.past9.phoneaos.system.DateText
+import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.AppFilterChip
 import com.past9.phoneaos.ui.EmptyState
 import com.past9.phoneaos.ui.MinTarget
+import com.past9.phoneaos.ui.SectionHeader
 import com.past9.phoneaos.ui.SubScreen
 import java.time.DayOfWeek
 import java.time.Instant
@@ -91,6 +93,16 @@ data class CalendarActions(
     val onPlanDay: (LocalDate) -> Unit,
 )
 
+/** Prep card for a calendar event's meeting: citations-only brief from the server or an offline marker. */
+data class CalendarMeetingPrep(
+    val title: String,
+    val items: List<MeetingBriefItemView> = emptyList(),
+    val citations: Int = 0,
+    val empty: Boolean = true,
+    val note: String = "",
+    val offline: Boolean = false,
+)
+
 /**
  * The calendar: a month (or week) where each day shows up to three coloured chips and a +N overflow, and below it the
  * full list of the selected day with its quick actions. The grid is the selector; the selected-day panel is the answer.
@@ -106,6 +118,8 @@ fun CalendarScreen(
     clock: () -> Long = System::currentTimeMillis,
     showHabits: Boolean = false,
     onShowHabitsChange: (Boolean) -> Unit = {},
+    meetingPrep: CalendarMeetingPrep? = null,
+    onDaySelected: (LocalDate) -> Unit = {},
 ) {
     val context = LocalContext.current
     val zone = remember { ZoneId.systemDefault() }
@@ -141,6 +155,7 @@ fun CalendarScreen(
     // Rule 9: the selection is always a day the grid draws. The month follows the selection (not the clock) when the
     // user has not moved it, so a screen left open past midnight keeps its picked day inside the grid it shows.
     val selected = selectedText?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: today
+    LaunchedEffect(selected) { onDaySelected(selected) }
     val month = monthText?.let { runCatching { YearMonth.parse(it) }.getOrNull() } ?: YearMonth.from(selected)
     // In week mode the grid always follows the selection: after midnight the auto-selected day moves, and a fixed
     // anchor would leave the grid drawing last week while the panel already shows the new day (rule 9).
@@ -331,6 +346,7 @@ fun CalendarScreen(
                                 Text(stringResource(R.string.calendar_plan_day), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
+                        meetingPrep?.let { MeetingPrepCard(it) }
                         if (day.entries.isEmpty()) {
                             EmptyState(
                                 title = stringResource(R.string.calendar_empty_day),
@@ -384,6 +400,40 @@ fun CalendarScreen(
             },
         ) {
             DatePicker(state = state, title = { Text(stringResource(R.string.calendar_jump), modifier = Modifier.padding(start = 16.dp, top = 16.dp)) })
+        }
+    }
+}
+
+@Composable
+private fun MeetingPrepCard(prep: CalendarMeetingPrep) {
+    SectionHeader(
+        stringResource(R.string.meetings_brief_title),
+        if (!prep.offline && prep.citations > 0) stringResource(R.string.meetings_citations_count, prep.citations) else null,
+        Modifier.padding(start = 4.dp, top = 6.dp),
+    )
+    AppCard(padding = PaddingValues(vertical = 4.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("calendar-meeting-prep")) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(prep.title, style = MaterialTheme.typography.titleSmall)
+            if (prep.offline) {
+                Text(stringResource(R.string.meetings_offline_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp).testTag("calendar-meeting-prep-offline"))
+            } else if (prep.items.isEmpty()) {
+                Text(if (prep.empty && prep.note.isNotBlank()) prep.note else stringResource(R.string.meetings_brief_empty),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            } else {
+                prep.items.forEach { item ->
+                    val c = item.citation
+                    Column(Modifier.fillMaxWidth().padding(top = 6.dp).testTag("meeting-brief-item-${item.title.take(24)}")) {
+                        Text(stringResource(R.string.meetings_section, item.section), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        if (item.title.isNotBlank()) Text(item.title, style = MaterialTheme.typography.titleSmall)
+                        if (item.text.isNotBlank()) Text(item.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (c != null) {
+                            Text(stringResource(R.string.meetings_citation, c.source, c.kind, c.title.ifBlank { c.url }), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (c.url.isNotBlank()) Text(c.url, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -245,21 +245,24 @@ object RoomsParse {
         val tasks = mutableListOf<RoomTaskRow>()
         root.optJSONArray("tasks")?.let { arr ->
             for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { o ->
-                tasks += RoomTaskRow(o.optString("id"), o.optString("title"), o.optString("ownerId").ifBlank { o.optString("owner") },
-                    o.optString("status"), o.optString("instructions").ifBlank { o.optString("notes") })
+                val owner = o.optString("ownerAgentId").ifBlank { o.optString("ownerId") }.ifBlank { o.optString("owner") }
+                tasks += RoomTaskRow(o.optString("id"), o.optString("title"), owner,
+                    o.optString("status"), o.optString("instructions").ifBlank { o.optString("description") }.ifBlank { o.optString("notes") })
             }
         }
         val messages = mutableListOf<RoomMessageRow>()
         root.optJSONArray("messages")?.let { arr ->
             for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { o ->
-                messages += RoomMessageRow(o.optString("id"), o.optString("senderId").ifBlank { o.optString("agentId") },
+                val sender = o.optString("senderAgentId").ifBlank { o.optString("senderId") }.ifBlank { o.optString("agentId") }
+                messages += RoomMessageRow(o.optString("id"), sender,
                     o.optString("text").ifBlank { o.optString("content") }, o.optString("createdAt"))
             }
         }
         val files = mutableListOf<RoomFileRow>()
         root.optJSONArray("sharedFiles")?.let { arr ->
             for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { o ->
-                files += RoomFileRow(o.optString("name"), o.optLong("sizeBytes"), o.optString("ownerId").ifBlank { o.optString("owner") })
+                val owner = o.optString("ownerId").ifBlank { o.optString("owner") }.ifBlank { o.optString("agentId") }
+                files += RoomFileRow(o.optString("name"), o.optLong("sizeBytes"), owner)
             }
         }
         val base = rooms(JSONObject().put("rooms", org.json.JSONArray().put(roomObj))).firstOrNull() ?: room(roomObj)

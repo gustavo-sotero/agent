@@ -2,6 +2,7 @@ package com.past9.phoneaos.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.io.File
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,6 +99,7 @@ class SettingsStore(
     prefsOverride: SharedPreferences? = null,
     secretsOverride: SharedPreferences? = null,
 ) {
+    val filesDir: File = context.applicationContext.filesDir
     private val prefs: SharedPreferences = prefsOverride ?: context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val secrets: SharedPreferences = secretsOverride ?: try {
         EncryptedSharedPreferences.create(

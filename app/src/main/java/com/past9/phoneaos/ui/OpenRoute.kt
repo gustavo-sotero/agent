@@ -9,7 +9,7 @@ import androidx.compose.material3.DrawerValue
  */
 val KnownOpenRoutes: Set<String> = setOf(
     "chat", "home", "tasks", "calendar", "lists", "habits", "memory", "routines", "activity", "settings", "approvals",
-    "places", "people", "notifications", "connections", "miniapps", "inbox", "focus", "browser", "call",
+    "places", "people", "notifications", "connections", "miniapps", "inbox", "focus", "browser", "call", "meetings",
 )
 
 /**

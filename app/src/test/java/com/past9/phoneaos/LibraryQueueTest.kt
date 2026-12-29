@@ -5,7 +5,10 @@ import androidx.test.core.app.ApplicationProvider
 import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.data.SettingsStore
 import com.past9.phoneaos.handoff.HandoffStore
+import com.past9.phoneaos.library.LibraryApi
 import com.past9.phoneaos.library.LibraryUploadQueue
+import com.past9.phoneaos.library.LibraryUploads
+import com.past9.phoneaos.server.ServerException
 import com.past9.phoneaos.server.ServerLink
 import com.past9.phoneaos.tools.LibrarySaveTool
 import com.past9.phoneaos.tools.ServerRoute
@@ -43,6 +46,8 @@ class LibraryQueueTest {
     @Before fun setUp() {
         ctx = ApplicationProvider.getApplicationContext()
         settings = SettingsStore(ctx); settings.resetAll()
+        File(ctx.filesDir, "server-library-outbox.json").delete()
+        File(ctx.filesDir, "library-outbox").deleteRecursively()
         server = MockWebServer(); server.start()
         now = 1_800_000_000_000L
     }
@@ -111,22 +116,14 @@ class LibraryQueueTest {
         var scheduled = 0
         val tool = LibrarySaveTool(route, q) { scheduled++ }
         val file = tempFile("scan.png", "canary-png-bytes")
-        val out = JSONObject(tool.run(JSONObject().put("file_path", file.absolutePath).put("origin", "camera").put("sensitive", true), Ctx()))
-        assertTrue(out.getBoolean("queued"))
-        assertEquals("camera", out.getString("origin"))
-        assertEquals(1, scheduled)
-        assertEquals("photo not uploaded synchronously", 0, server.requestCount)
-        assertEquals("canary-png-bytes", file.readText())
-
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"item":{"id":"li-1"},"existing":false}"""))
-        val uploaded = q.drain { entry ->
-            val raw = route.uploadMultipart("/library/items?async=1", File(entry.path), entry.mime,
-                mapOf("title" to entry.title, "origin" to entry.origin, "sensitive" to entry.sensitive.toString(), "mime" to entry.mime),
-                entry.idempotencyKey)
-            val parsed = JSONObject(raw)
-            !parsed.has("error")
-        }
-        assertEquals(1, uploaded.uploaded)
+        val out = JSONObject(tool.run(JSONObject().put("file_path", file.absolutePath).put("origin", "camera").put("sensitive", true), Ctx()))
+        assertTrue("online upload completes immediately", out.getBoolean("uploaded"))
+        assertFalse(out.getBoolean("queued"))
+        assertEquals("camera", out.getString("origin"))
+        assertEquals(1, server.requestCount)
+        assertEquals("original file remains", "canary-png-bytes", file.readText())
+        assertTrue(q.list().isEmpty())
         val req = server.takeRequest()
         assertEquals("POST", req.method)
         assertEquals("/v1/library/items?async=1", req.path)
@@ -139,7 +136,15 @@ class LibraryQueueTest {
         assertTrue(body, body.contains("camera"))
         assertTrue(body, body.contains("sensitive"))
         assertTrue(body, body.contains("true"))
-        assertTrue(q.list().isEmpty())
+
+        // Offline: the same tool enqueues for the worker without losing the file or burning the attempt budget.
+        HandoffStore(settings).signOut()
+        val offlineTool = LibrarySaveTool(ServerRoute(ServerLink(settings)), q) { scheduled++ }
+        val queued = JSONObject(offlineTool.run(JSONObject().put("file_path", file.absolutePath).put("origin", "upload"), Ctx()))
+        assertTrue(queued.getBoolean("queued"))
+        assertFalse(queued.getBoolean("uploaded"))
+        assertEquals(1, scheduled)
+        assertEquals(1, q.list().size)
     }
 
     @Test fun filePathRejectsMissingEmptyAndOversizeQueueInputs() = runBlocking {
@@ -155,5 +160,154 @@ class LibraryQueueTest {
         assertTrue(ServerRoute(ServerLink(settings)).call("GET", "/library/items").startsWith("server_not_configured"))
         assertFalse(tool.spec.description.orEmpty().contains("card"))
         assertTrue(f.length() > 0)
+    }
+
+    @Test fun enqueueUriCopiesToOwnedOutboxAndCameraEntryUsesCameraOrigin() {
+        val src = File(ctx.cacheDir, "camera-src.jpg").apply { writeText("jpeg-camera-bytes") }
+        val entry = LibraryUploads.enqueueUri(ctx, android.net.Uri.fromFile(src), "camera", "Camera photo").getOrThrow()
+        assertEquals("camera", entry.origin)
+        assertEquals("image/jpeg", entry.mime)
+        assertEquals("Camera photo", entry.title)
+        assertTrue(entry.owned)
+        val outbox = File(ctx.filesDir, "library-outbox").canonicalPath + File.separator
+        assertTrue(File(entry.path).canonicalPath.startsWith(outbox))
+        assertEquals("jpeg-camera-bytes", File(entry.path).readText())
+        assertTrue("source is only copied, not moved", src.exists())
+        assertTrue(LibraryUploadQueue(settings).list().any { it.id == entry.id })
+        assertTrue("discard removes the entry", LibraryUploads.discard(ctx, entry.id))
+        assertFalse("discard clears the owned outbox copy", File(entry.path).exists())
+        assertTrue("source file is never deleted", src.exists())
+        assertTrue(LibraryUploadQueue(settings).list().isEmpty())
+
+        val temp = LibraryUploads.newCameraTemp(ctx).apply { writeText("camera-temp-bytes") }
+        val cam = LibraryUploads.enqueueCamera(ctx, temp).getOrThrow()
+        assertEquals("camera", cam.origin)
+        assertFalse("camera temp is deleted after queueing", temp.exists())
+        assertTrue(File(cam.path).isFile)
+        assertTrue(LibraryUploads.discard(ctx, cam.id))
+    }
+
+    @Test fun drainRetryAndClearFailedDeleteOwnedOutboxCopies() = runBlocking {
+        val src = File(ctx.cacheDir, "owned-ok.jpg").apply { writeText("owned-ok-bytes") }
+        val ok = LibraryUploads.enqueueUri(ctx, android.net.Uri.fromFile(src), "camera", "Ok").getOrThrow()
+        val q = LibraryUploadQueue(settings) { now }
+        val uploaded = q.drain { true }
+        assertEquals(1, uploaded.uploaded)
+        assertFalse("successful upload clears the owned outbox copy", File(ok.path).exists())
+        assertTrue(q.list().isEmpty())
+
+        val src2 = File(ctx.cacheDir, "owned-fail.jpg").apply { writeText("owned-fail-bytes") }
+        val bad = LibraryUploads.enqueueUri(ctx, android.net.Uri.fromFile(src2), "upload").getOrThrow()
+        repeat(LibraryUploadQueue.MAX_ATTEMPTS) {
+            now += 10 * 60_000L
+            q.drain { false }
+        }
+        assertTrue(q.list().single().failed)
+        assertEquals(1, q.retry())
+        val reset = q.list().single()
+        assertEquals(0, reset.attempts)
+        assertTrue(reset.lastError.isNullOrEmpty())
+        assertEquals("retry keeps the stable idempotency key", bad.idempotencyKey, reset.idempotencyKey)
+        repeat(LibraryUploadQueue.MAX_ATTEMPTS) {
+            now += 10 * 60_000L
+            q.drain { false }
+        }
+        assertTrue(File(bad.path).isFile)
+        assertEquals(1, q.clearFailed())
+        assertFalse("clearFailed deletes the owned outbox copy", File(bad.path).exists())
+        assertTrue(q.list().isEmpty())
+    }
+
+    @Test fun pruneOrphansDeletesOnlyUnreferencedOutboxFiles() {
+        val src = File(ctx.cacheDir, "keep.png").apply { writeText("keep-bytes") }
+        val entry = LibraryUploads.enqueueUri(ctx, android.net.Uri.fromFile(src), "upload").getOrThrow()
+        val orphan = File(File(ctx.filesDir, "library-outbox"), "orphan.bin").apply { writeText("orphan-bytes") }
+        assertTrue(LibraryUploads.pruneOrphans(ctx) >= 1)
+        assertFalse(orphan.exists())
+        assertTrue("referenced queue copy is kept", File(entry.path).isFile)
+    }
+
+    @Test fun shareSheetLibraryBridgeEnqueuesAudioPdfTextAndUrlWithShareOrigin() {
+        val qFile = File(ctx.cacheDir, "share-bridge-${System.nanoTime()}.json")
+        val queue = LibraryUploadQueue(qFile) { now }
+        val audio = tempFile("voice.m4a", "audio-bytes")
+        val pdf = tempFile("doc.pdf", "pdf-bytes")
+        val n = com.past9.phoneaos.share.ShareLibrary.enqueue(
+            queue, listOf(audio, pdf), "Shared subject", "ignored when files exist", "share://1",
+        )
+        assertEquals(2, n)
+        val files = queue.list()
+        assertEquals(2, files.size)
+        assertTrue(files.all { it.origin == "share" && it.sourceRef == "share://1" })
+        assertEquals(listOf("audio/mp4", "application/pdf"), files.map { it.mime })
+        assertEquals(listOf("Shared subject", "Shared subject"), files.map { it.title })
+
+        val qFile2 = File(ctx.cacheDir, "share-bridge-text-${System.nanoTime()}.json")
+        val textQueue = LibraryUploadQueue(qFile2) { now }
+        assertEquals(1, com.past9.phoneaos.share.ShareLibrary.enqueue(textQueue, emptyList(), "Link", "https://example.test/page", "share://2"))
+        assertEquals("text/uri-list", textQueue.list().single().mime)
+        assertEquals("share", textQueue.list().single().origin)
+        assertEquals("https://example.test/page", java.util.Base64.getDecoder().decode(textQueue.list().single().contentBase64).toString(Charsets.UTF_8))
+
+        val qFile3 = File(ctx.cacheDir, "share-bridge-note-${System.nanoTime()}.json")
+        val noteQueue = LibraryUploadQueue(qFile3) { now }
+        assertEquals(1, com.past9.phoneaos.share.ShareLibrary.enqueue(noteQueue, emptyList(), null, "plain shared note\nline two", "share://3"))
+        assertEquals("text/plain", noteQueue.list().single().mime)
+        assertEquals("plain shared note\nline two", java.util.Base64.getDecoder().decode(noteQueue.list().single().contentBase64).toString(Charsets.UTF_8))
+        qFile.delete(); qFile2.delete(); qFile3.delete(); audio.delete(); pdf.delete()
+    }
+
+    @Test fun libraryApiCallsUsageRetentionPurgeSharesRevokeAndDeleteRoutes() = runBlocking {
+        HandoffStore(settings).save(server.url("/").toString(), "me@example.com", "tok")
+        val link = ServerLink(settings)
+        val api = LibraryApi()
+        val usageJson = """{"usage":{"items":2,"bytes":2048,"quotaBytes":5368709120,"byOrigin":{"camera":{"items":1,"bytes":1024},"upload":{"items":1,"bytes":1024}}}}"""
+        val retentionJson = """{"retention":{"shareLinkTtlSeconds":3600,"purgeByOrigin":true,"quotaBytes":5368709120},"usage":{"items":2,"bytes":2048,"quotaBytes":5368709120,"byOrigin":{}}}"""
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody(usageJson))
+        assertEquals(2, api.usage(link).getJSONObject("usage").getInt("items"))
+        server.takeRequest().let { r ->
+            assertEquals("GET", r.method); assertEquals("/v1/library/usage", r.path)
+            assertEquals("Bearer tok", r.getHeader("Authorization"))
+        }
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody(retentionJson))
+        assertTrue(api.retention(link).getJSONObject("retention").getBoolean("purgeByOrigin"))
+        server.takeRequest().let { r ->
+            assertEquals("GET", r.method); assertEquals("/v1/library/retention", r.path)
+        }
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ok":true,"origin":"camera","purged":1,"pending":0,"ids":["li-1"]}"""))
+        assertEquals(1, api.purgeByOrigin(link, "camera").getInt("purged"))
+        server.takeRequest().let { r ->
+            assertEquals("POST", r.method); assertEquals("/v1/library/purge-by-origin", r.path)
+            assertEquals("camera", JSONObject(r.body.readUtf8()).getString("origin"))
+        }
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"shares":[{"id":"lsh-1","itemId":"li-1","expiresAt":"2026-12-20T10:00:00Z","revokedAt":null,"views":2,"createdAt":"2026-12-19T10:00:00Z","updatedAt":"2026-12-19T10:00:00Z"}]}"""))
+        assertEquals("lsh-1", api.shares(link).getJSONArray("shares").getJSONObject(0).getString("id"))
+        server.takeRequest().let { r ->
+            assertEquals("GET", r.method); assertEquals("/v1/library/shares", r.path)
+        }
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ok":true,"revoked":true}"""))
+        assertTrue(api.revokeShare(link, "lsh-1").getBoolean("revoked"))
+        server.takeRequest().let { r ->
+            assertEquals("DELETE", r.method); assertEquals("/v1/library/shares/lsh-1", r.path)
+        }
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ok":true,"id":"li-1","deleted":true,"pendingDelete":false}"""))
+        assertTrue(api.delete(link, "li-1").getBoolean("deleted"))
+        server.takeRequest().let { r ->
+            assertEquals("DELETE", r.method); assertEquals("/v1/library/items/li-1", r.path)
+        }
+    }
+
+    @Test fun libraryApiRefusesWithoutServerWithoutNetwork() {
+        val link = ServerLink(settings)
+        val res = runCatching { LibraryApi().usage(link) }
+        assertTrue(res.isFailure)
+        assertEquals("server_not_configured", (res.exceptionOrNull() as ServerException).code)
+        assertEquals(0, server.requestCount)
     }
 }

@@ -4,6 +4,10 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
 }
 
+// Optional FCM wake: firebase-messaging is compiled in, but Firebase is only initialized at runtime when all four
+// -PfirebaseApplicationId/-PfirebaseProjectId/-PfirebaseGcmSenderId/-PfirebaseApiKey properties are nonblank.
+// No google-services.json or google-services plugin is needed; with Firebase disabled the 15-minute fallback stays on.
+
 // Release signing lives OUTSIDE the repo (never commit a key): ~/phone-aos/keys/signing.properties, or -PsigningProps=<file>.
 val releaseSigning: Map<String, String> = file((project.findProperty("signingProps") as String?) ?: "${System.getProperty("user.home")}/phone-aos/keys/signing.properties")
   .takeIf { it.exists() }?.readLines()?.filter { "=" in it && !it.startsWith("#") }?.associate { it.substringBefore("=").trim() to it.substringAfter("=").trim() } ?: emptyMap()
@@ -28,6 +32,14 @@ android {
     (project.findProperty("appIdSuffix") as String?)?.let { applicationIdSuffix = it }
     // Tests that need a real WebView (app/src/androidTest) run on a phone or an emulator: ./gradlew :app:connectedDebugAndroidTest
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    val firebaseApplicationId = providers.gradleProperty("firebaseApplicationId").orNull.orEmpty()
+    val firebaseProjectId = providers.gradleProperty("firebaseProjectId").orNull.orEmpty()
+    val firebaseGcmSenderId = providers.gradleProperty("firebaseGcmSenderId").orNull.orEmpty()
+    val firebaseApiKey = providers.gradleProperty("firebaseApiKey").orNull.orEmpty()
+    buildConfigField("String", "FIREBASE_APPLICATION_ID", "\"${firebaseApplicationId.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+    buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${firebaseProjectId.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+    buildConfigField("String", "FIREBASE_GCM_SENDER_ID", "\"${firebaseGcmSenderId.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+    buildConfigField("String", "FIREBASE_API_KEY", "\"${firebaseApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
   }
   // The runtimes (node, Claude Code, Codex, Antigravity) are not in the APK: they download on first use (runtime/RuntimePacks.kt).
   packaging {
@@ -172,6 +184,8 @@ dependencies {
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
   implementation(libs.googleid)
+  // Firebase messaging is compiled in; runtime use is gated by all four FIREBASE_* BuildConfig fields.
+  implementation(libs.firebase.messaging)
   "ksp"(libs.androidx.room.compiler)
 
   testImplementation(libs.junit)

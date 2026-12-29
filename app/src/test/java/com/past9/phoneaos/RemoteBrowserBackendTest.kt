@@ -4,11 +4,23 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.browser.BrowserWhere
+import com.past9.phoneaos.checkout.CheckoutCapture
+import com.past9.phoneaos.checkout.FakeCheckoutCapture
+import com.past9.phoneaos.checkout.RemoteCheckoutCapture
+import com.past9.phoneaos.checkout.RoutedCheckoutCapture
 import com.past9.phoneaos.data.SettingsStore
 import com.past9.phoneaos.handoff.HandoffStore
 import com.past9.phoneaos.server.RemoteBrowserBackend
+import com.past9.phoneaos.server.RemoteBrowserSessions
+import com.past9.phoneaos.server.RemoteBrowserStream
+import com.past9.phoneaos.server.RemoteBrowserStreamRegistry
+import com.past9.phoneaos.server.RemoteInputAck
+import com.past9.phoneaos.server.RemoteStreamState
+import com.past9.phoneaos.server.ServerException
 import com.past9.phoneaos.server.RemoteTakeoverGrants
 import com.past9.phoneaos.server.ServerLink
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import com.past9.phoneaos.tools.BrowserOpenTool
 import com.past9.phoneaos.tools.BrowserSessionForgetTool
 import com.past9.phoneaos.tools.BrowserSessionListTool
@@ -56,6 +68,8 @@ class RemoteBrowserBackendTest {
 
     @Before fun setUp() {
         RemoteTakeoverGrants.clearAll()
+        RemoteBrowserStreamRegistry.clearForTest()
+        RemoteBrowserSessions.clear()
         jobs.clear(); requests.clear()
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
@@ -92,6 +106,8 @@ class RemoteBrowserBackendTest {
 
     @After fun tearDown() {
         RemoteTakeoverGrants.clearAll()
+        RemoteBrowserStreamRegistry.clearForTest()
+        RemoteBrowserSessions.clear()
         server.shutdown()
     }
 
@@ -249,6 +265,163 @@ class RemoteBrowserBackendTest {
         assertFalse(out.getBoolean("ok")); assertEquals("input_grant_required", out.getString("error"))
     }
 
+    @Test fun forbiddenActionsAreRejectedLocallyBeforeAnySenderOrStream() = runBlocking {
+        val link = signedIn()
+        val forwarded = Collections.synchronizedList(mutableListOf<Triple<String, String, JSONObject>>())
+        val b = backend(link) { sid, grant, action -> forwarded += Triple(sid, grant, action); JSONObject().put("forwarded", true) }
+        RemoteTakeoverGrants.put("bs1", "big1", System.currentTimeMillis() + 60_000)
+        listOf("script", "evaluate", "download", "uploadFile", "fileChooser", "input", "focus").forEach { type ->
+            val action = JSONObject().put("type", type)
+            if (type == "script") action.put("script", "document.cookie")
+            val out = b.sendTakeoverInput("bs1", "big1", action)
+            assertFalse("$type must be rejected", out.getBoolean("ok"))
+            assertEquals("forbidden_action", out.getString("error"))
+        }
+        assertTrue("forbidden actions must never reach the sender", forwarded.isEmpty())
+        RemoteTakeoverGrants.put("bs1", "expired", 2_000L)
+        val expired = RemoteBrowserBackend(link, pollDelayMs = 0, clock = { 3_000L })
+        val old = expired.sendTakeoverInput("bs1", "expired", JSONObject().put("type", "click"))
+        assertFalse(old.getBoolean("ok")); assertEquals("input_grant_required", old.getString("error"))
+        assertTrue("expired grant must never reach the sender", forwarded.isEmpty())
+    }
+
+    @Test fun closedStreamClearsLocalGrantAndRejectsFurtherInput() = runBlocking {
+        val link = signedIn()
+        val fake = FakeStreamChannel()
+        val b = RemoteBrowserBackend(link, pollDelayMs = 0, maxPolls = 2, streamFactory = { fake })
+        b.openStream("bs1")
+        RemoteTakeoverGrants.put("bs1", "big1", System.currentTimeMillis() + 60_000)
+        assertTrue(b.hasActiveGrant("bs1"))
+        fake.flow.value = RemoteStreamState.Closed(4408, "idle_timeout")
+        assertFalse("closed stream must clear the local grant", b.hasActiveGrant("bs1"))
+        assertNull(RemoteTakeoverGrants.active("bs1", System.currentTimeMillis()))
+        val out = b.sendTakeoverInput("bs1", "big1", JSONObject().put("type", "click"))
+        assertFalse(out.getBoolean("ok")); assertEquals("input_grant_required", out.getString("error"))
+        assertTrue(fake.sent.isEmpty())
+    }
+
+    private class FakeStreamChannel(initial: RemoteStreamState = RemoteStreamState.Live(readOnly = false, frame = null)) : RemoteBrowserStream {
+        val flow = MutableStateFlow(initial)
+        override val state: StateFlow<RemoteStreamState> = flow
+        var connects = 0
+        var closes = 0
+        var throwCode: String? = null
+        val sent = Collections.synchronizedList(mutableListOf<Pair<String, JSONObject>>())
+        override fun connect(sessionId: String) { connects++ }
+        override suspend fun sendInput(grantId: String, action: JSONObject): RemoteInputAck {
+            throwCode?.let { throw ServerException(it, "The host rejected the input.") }
+            if (flow.value !is RemoteStreamState.Live)
+                throw ServerException("input_stream_unavailable", "The browser stream is not connected.")
+            sent += grantId to JSONObject(action.toString())
+            return RemoteInputAck(grantId, action.optString("type", "click"))
+        }
+        override fun disconnect() { closes++; flow.value = RemoteStreamState.Closed(1000, "client_closed") }
+    }
+
+    @Test fun productionStreamWiringForwardsInputWithGrantAndClosesOnRelease() = runBlocking {
+        val link = signedIn()
+        val fake = FakeStreamChannel()
+        val b = RemoteBrowserBackend(link, pollDelayMs = 0, maxPolls = 2, streamFactory = { fake })
+        val channel = b.openStream("bs1")
+        assertEquals(1, fake.connects)
+        assertEquals(fake, channel)
+        val noGrant = b.sendTakeoverInput("bs1", null, JSONObject().put("type", "click"))
+        assertFalse(noGrant.getBoolean("ok")); assertEquals("input_grant_required", noGrant.getString("error"))
+        assertTrue(fake.sent.isEmpty())
+
+        val takeover = b.startTakeover("bs1", 30)
+        assertTrue(takeover.getBoolean("ok"))
+        assertTrue(b.hasActiveGrant("bs1"))
+        val sent = b.sendTakeoverInput("bs1", null, JSONObject().put("type", "type").put("text", "hello"))
+        assertTrue(sent.getBoolean("ok"))
+        assertEquals(1, fake.sent.size)
+        assertEquals("big1", fake.sent.single().first)
+        assertEquals("hello", fake.sent.single().second.getString("text"))
+        assertFalse("grant id must not leak in the input result", sent.toString().contains("big1"))
+
+        val released = b.stopTakeover("bs1")
+        assertTrue(released.getBoolean("ok"))
+        assertFalse(b.hasActiveGrant("bs1"))
+        assertEquals(1, fake.closes)
+        val after = b.sendTakeoverInput("bs1", "big1", JSONObject().put("type", "click"))
+        assertFalse(after.getBoolean("ok")); assertEquals("input_grant_required", after.getString("error"))
+    }
+
+    @Test fun inputWithoutConnectedStreamReportsInputStreamUnavailableHonestly() = runBlocking {
+        val link = signedIn()
+        val fake = FakeStreamChannel(RemoteStreamState.Connecting)
+        val b = RemoteBrowserBackend(link, pollDelayMs = 0, maxPolls = 2, streamFactory = { fake })
+        b.openStream("bs1")
+        RemoteTakeoverGrants.put("bs1", "big1", System.currentTimeMillis() + 60_000)
+        val out = b.sendTakeoverInput("bs1", "big1", JSONObject().put("type", "key").put("key", "Enter"))
+        assertFalse(out.getBoolean("ok"))
+        assertEquals("input_stream_unavailable", out.getString("error"))
+        assertTrue(fake.sent.isEmpty())
+    }
+
+    @Test fun forgetClosesAttachedStreamAndClearsGrant() = runBlocking {
+        val link = signedIn()
+        val fake = FakeStreamChannel()
+        val b = RemoteBrowserBackend(link, pollDelayMs = 0, maxPolls = 2, streamFactory = { fake })
+        b.openStream("bs1")
+        RemoteTakeoverGrants.put("bs1", "big1", System.currentTimeMillis() + 60_000)
+        val res = b.forget("bs1")
+        assertTrue(res.getBoolean("forgotten"))
+        assertEquals(1, fake.closes)
+        assertNull(RemoteTakeoverGrants.active("bs1", System.currentTimeMillis()))
+    }
+
+    @Test fun serverStreamErrorCodesMapToSpecificBackendErrors() = runBlocking {
+        val link = signedIn()
+        val cases = listOf(
+            "input_grant_expired" to "input_grant_required",
+            "input_grant_released" to "input_grant_required",
+            "input_binding_mismatch" to "binding_mismatch",
+            "input_paused" to "paused",
+            "input_action_forbidden" to "input_rejected",
+            "input_text_too_large" to "input_rejected",
+            "input_stream_unavailable" to "input_stream_unavailable",
+        )
+        val b = RemoteBrowserBackend.wired(link)
+        for ((serverCode, expected) in cases) {
+            val fake = FakeStreamChannel()
+            fake.throwCode = serverCode
+            RemoteBrowserStreamRegistry.attach("bs1", fake)
+            try {
+                RemoteTakeoverGrants.put("bs1", "big1", System.currentTimeMillis() + 60_000)
+                val out = b.sendTakeoverInput("bs1", null, JSONObject().put("type", "click").put("x", 1).put("y", 1))
+                assertFalse("$serverCode must fail", out.getBoolean("ok"))
+                assertEquals("$serverCode mapping", expected, out.getString("error"))
+            } finally {
+                RemoteBrowserStreamRegistry.detach("bs1")
+            }
+        }
+    }
+
+    @Test fun closeStreamDisconnectsRegistryStreamOwnedByAnotherBackend() = runBlocking {
+        val link = signedIn()
+        val fake = FakeStreamChannel()
+        RemoteBrowserStreamRegistry.attach("bs1", fake)
+        RemoteTakeoverGrants.put("bs1", "big1", System.currentTimeMillis() + 60_000)
+        RemoteBrowserBackend.wired(link).closeStream("bs1")
+        assertEquals(1, fake.closes)
+        assertNull(RemoteBrowserStreamRegistry.attached("bs1"))
+        assertNull(RemoteTakeoverGrants.active("bs1", System.currentTimeMillis()))
+    }
+
+    @Test fun wiredBackendUsesRegistryStreamForGrantedInput() = runBlocking {
+        val link = signedIn()
+        val fake = FakeStreamChannel()
+        RemoteBrowserStreamRegistry.attach("bs1", fake)
+        val b = RemoteBrowserBackend.wired(link)
+        RemoteTakeoverGrants.put("bs1", "big1", System.currentTimeMillis() + 60_000)
+        val sent = b.sendTakeoverInput("bs1", null, JSONObject().put("type", "key").put("key", "Enter"))
+        assertTrue(sent.getBoolean("ok"))
+        assertEquals(1, fake.sent.size)
+        assertEquals("big1", fake.sent.single().first)
+        RemoteBrowserStreamRegistry.detach("bs1")
+    }
+
     @Test fun browserOpenWhereServerUsesRemoteBackendWhenConfigured() = runBlocking {
         val link = signedIn()
         val b = backend(link)
@@ -258,5 +431,76 @@ class RemoteBrowserBackendTest {
         assertEquals("bs1", out.getString("sessionId"))
         val local = BrowserWhere.decide("server", false)
         assertFalse(local.useServer); assertEquals("phone", local.where)
+    }
+
+    @Test fun remoteCheckoutCapturePostsFixedScriptJobAndSelectionSharesSessionAcrossWiredBackends() = runBlocking {
+        val link = signedIn()
+        val opener = RemoteBrowserBackend.wired(link, pollDelayMs = 0, maxPolls = 2)
+        val capturedPage = JSONObject().put("origin", "https://example.test").put("url", "https://example.test/cart")
+            .put("capturedAt", 1_700_000_000_000L).put("merchant", "Example Shop").put("currency", "BRL")
+            .put("dataTotals", JSONArray().put(JSONObject().put("text", "129,90").put("currency", "BRL")))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val method = request.method.orEmpty()
+                val path = request.path.orEmpty()
+                requests += method to path
+                val body = request.body.readUtf8()
+                return when {
+                    method == "GET" && path.endsWith("/v1/browser/sessions") -> MockResponse().setBody("""{"sessions":[{"id":"bs1","site":"https://example.test","origin":"https://example.test","profile":"default","status":"active"}],"maxSessions":4}""")
+                    method == "POST" && path.endsWith("/v1/browser/jobs") -> {
+                        val b = JSONObject(body); jobs += b
+                        val actions = b.getJSONArray("actions")
+                        val isCapture = actions.length() == 1 && actions.getJSONObject(0).optString("script") == CheckoutCapture.JS
+                        val result = if (isCapture) JSONObject().put("lastText", capturedPage.toString())
+                            else JSONObject().put("lastText", """{"url":"https://example.test/","title":"Example","text":"Example Domain"}""")
+                        MockResponse().setBody(JSONObject().put("job", JSONObject().put("id", "j${jobs.size}").put("state", "done").put("result", result)).toString())
+                    }
+                    method == "DELETE" && path.contains("/v1/browser/sessions/bs1") -> MockResponse().setBody("""{"ok":true,"id":"bs1","status":"revoked","profileWiped":true}""")
+                    else -> MockResponse().setResponseCode(404).setBody("""{"error":{"code":"not_found","message":"$method $path"}}""")
+                }
+            }
+        }
+        opener.open("https://example.test/")
+        assertEquals("bs1", opener.cachedSessionId)
+        // A separate wired backend (as used by browser_open/server tools/checkout) sees the same active session.
+        val checkoutBackend = RemoteBrowserBackend.wired(link, pollDelayMs = 0, maxPolls = 2)
+        assertEquals("bs1", checkoutBackend.cachedSessionId)
+        assertEquals("https://example.test", checkoutBackend.cachedOrigin)
+
+        val local = FakeCheckoutCapture(JSONObject().put("origin", "https://local.example").put("url", "https://local.example/cart")
+            .put("merchant", "Local Shop").put("currency", "BRL")
+            .put("dataTotals", JSONArray().put(JSONObject().put("text", "50,00").put("currency", "BRL"))))
+        val routed = RoutedCheckoutCapture(
+            local = local,
+            remote = RemoteCheckoutCapture(checkoutBackend),
+            remoteActive = { link.flag("remote_browser") && checkoutBackend.cachedSessionId != null },
+        )
+        val captured = routed.capture()
+        assertNotNull(captured)
+        assertEquals(0, local.captures)
+        val captureJob = jobs.last()
+        assertEquals("bs1", captureJob.getString("sessionId"))
+        val action = captureJob.getJSONArray("actions").getJSONObject(0)
+        assertEquals("script", action.getString("type"))
+        assertEquals(CheckoutCapture.JS, action.getString("script"))
+        val parsed = CheckoutCapture.captured(captured!!, nowMs = 1_700_000_001_000L)
+        assertTrue(parsed.error ?: "", parsed.ok)
+        assertEquals("Example Shop", parsed.quote!!.merchant)
+        assertEquals(12990, parsed.quote!!.totalCents)
+
+        // Without an active remote session/flag the same routing falls back to the local phone WebView.
+        val inactive = RoutedCheckoutCapture(
+            local = local,
+            remote = RemoteCheckoutCapture(checkoutBackend),
+            remoteActive = { link.flag("remote_browser") && false },
+        )
+        assertNotNull(inactive.capture())
+        assertEquals(1, local.captures)
+
+        val jobsBefore = jobs.size
+        checkoutBackend.forget("bs1")
+        assertNull("forget clears the shared session for every wired backend", opener.cachedSessionId)
+        assertNull(checkoutBackend.cachedSessionId)
+        assertEquals(jobsBefore, jobs.size)
     }
 }

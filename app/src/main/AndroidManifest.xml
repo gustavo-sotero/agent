@@ -113,6 +113,16 @@
             android:launchMode="standard"
             android:theme="@style/Theme.Share" />
 
+        <!-- Phone-local biometric confirmation gate for server vault/payment/checkout actions. Only this app starts
+             it, with the id of an in-memory request; request text never travels in the Intent. -->
+        <activity
+            android:name=".vaultgate.BiometricConfirmActivity"
+            android:exported="false"
+            android:taskAffinity="com.past9.phoneaos.biometric"
+            android:excludeFromRecents="true"
+            android:launchMode="standard"
+            android:theme="@style/Theme.Share" />
+
         <!-- Share sheet: links, text, photos, videos, voice notes and files from any app. A see-through sheet over the app you shared from; never opens the main app. -->
         <activity
             android:name=".share.ShareActivity"
@@ -813,6 +823,9 @@
                 <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/agent/call/mic" />
             </intent-filter>
+        </service>
+        <service android:name=".server.PushWakeService" android:exported="false">
+            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
         </service>
     </application>
 </manifest>

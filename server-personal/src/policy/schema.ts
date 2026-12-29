@@ -29,7 +29,7 @@ export interface PolicyRule {
   limits?: PolicyLimits;
   quiet_hours?: QuietHours;
   approval_ttl_s?: number;
-  on_timeout?: "deny" | "ask";
+  on_timeout?: "deny" | "cancel";
 }
 
 export interface PolicyDocument {
@@ -66,7 +66,7 @@ export interface PolicyEvaluation {
   reason: string;
   limits?: PolicyLimits;
   ttl: number;
-  onTimeout: "deny" | "ask";
+  onTimeout: "deny" | "cancel";
 }
 
 export class PolicyValidationError extends Error {
@@ -104,7 +104,7 @@ const LIMIT_MAX: Record<keyof PolicyLimits, number> = {
   messages: 10_000,
   jobs_per_day: 10_000,
 };
-const SCOPES = new Set(["global", "agent", "routine", "job"]);
+const SCOPES = new Set(["global", "agent", "routine", "tool", "job"]);
 const DECISIONS = new Set(["allow", "ask", "deny"]);
 const NAME_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -225,8 +225,8 @@ function validateRule(raw: unknown, index: number, seen: Set<string>): PolicyRul
     rule.approval_ttl_s = ttl;
   }
   if (raw.on_timeout !== undefined) {
-    if (raw.on_timeout !== "deny" && raw.on_timeout !== "ask") {
-      throw new PolicyValidationError(`rules[${index}].on_timeout must be deny or ask`);
+    if (raw.on_timeout !== "deny" && raw.on_timeout !== "cancel") {
+      throw new PolicyValidationError(`rules[${index}].on_timeout must be deny or cancel`);
     }
     rule.on_timeout = raw.on_timeout;
   }

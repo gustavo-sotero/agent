@@ -487,6 +487,28 @@ test("job HTTP routes enqueue idempotently, list, inspect and cancel", async () 
       body: JSON.stringify({ kind: "bogus", idempotencyKey: "bogus" }),
     });
     expect(badKind.status).toBe(422);
+    expect(((await badKind.json()) as any).error.code).toBe("unsupported_job_kind");
+
+    // Non-runnable limits rows (transcode/files) are rejected at the route instead of reaching the host.
+    for (const kind of ["transcode", "files"]) {
+      const res = await fetch(`${app.url}/v1/jobs`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ kind, idempotencyKey: `unsupported-${kind}`, payload: {} }),
+      });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as any).error.code).toBe("unsupported_job_kind");
+    }
+    expect((await fetch(`${app.url}/v1/jobs`, { headers: auth }).then((r) => r.json()) as any).jobs.length).toBe(1);
+
+    // Implemented dispatcher kind agent remains accepted (dispatch disabled so no model call is attempted here).
+    const agentJob = await fetch(`${app.url}/v1/jobs`, {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ kind: "agent", idempotencyKey: "route-agent-key", payload: { prompt: "hello" }, dispatch: false }),
+    });
+    expect(agentJob.status).toBe(202);
+    expect(((await agentJob.json()) as any).job.kind).toBe("agent");
 
     const cancelled = await fetch(`${app.url}/v1/jobs/${createdBody.job.id}/cancel`, {
       method: "POST",

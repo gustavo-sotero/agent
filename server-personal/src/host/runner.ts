@@ -159,8 +159,14 @@ export class JobRunner {
     }
 
     const controller = new AbortController();
-    this.active.set(jobId, { controller, cancelled: false });
-    const timer = setTimeout(() => controller.abort(new Error("timeout")), Math.max(1, timeoutMs));
+    const active = { controller, cancelled: false };
+    this.active.set(jobId, active);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      if (active.cancelled) return;
+      timedOut = true;
+      controller.abort(new Error("timeout"));
+    }, Math.max(1, timeoutMs));
 
     let outcome: WorkerResult;
     try {
@@ -234,6 +240,12 @@ export class JobRunner {
     } finally {
       clearTimeout(timer);
       this.active.delete(jobId);
+    }
+    if (timedOut) {
+      outcome = {
+        state: "failed",
+        error: outcome.state === "failed" && outcome.error?.startsWith("timeout") ? outcome.error : "timeout",
+      };
     }
     const durationMs = this.nowMs() - started;
     const finalState = outcome.state === "failed" && outcome.error?.startsWith("timeout") ? "failed" : outcome.state;

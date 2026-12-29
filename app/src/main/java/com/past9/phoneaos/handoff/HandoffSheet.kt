@@ -52,8 +52,13 @@ fun HandoffSheet(onDone: () -> Unit) {
         busy = true; error = null
         scope.launch {
             try {
-                val token = withContext(Dispatchers.IO) { HandoffClient().signIn(url, email, password, create) }
-                HandoffStore(App.graph(ctx).settings).save(url.trim().trimEnd('/'), email.trim(), token)
+                withContext(Dispatchers.IO) {
+                    val token = HandoffClient().signIn(url, email, password, create)
+                    HandoffStore(App.graph(ctx).settings).save(url.trim().trimEnd('/'), email.trim(), token)
+                    runCatching { com.past9.phoneaos.library.LibraryUploads.resume(ctx) }
+                    runCatching { com.past9.phoneaos.server.PushRegistration.refresh(ctx) }
+                    runCatching { com.past9.phoneaos.server.PushWakeHandler.ensureFallback(ctx) }
+                }
                 signedOut = false; signedInEdit = email.trim(); password = ""; Handoffs.onScreen(ctx)
             } catch (e: HandoffException) { error = e.message } catch (e: Exception) { error = e.message ?: ctx.getString(R.string.handoff_failed) }
             busy = false
@@ -69,7 +74,21 @@ fun HandoffSheet(onDone: () -> Unit) {
             if (signedIn != null) {
                 Text(stringResource(R.string.handoff_signed_in_as, signedIn ?: ""), style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(16.dp))
-                OutlinedButton(onClick = { Handoffs.offScreen(); HandoffStore(App.graph(ctx).settings).signOut(); signedOut = true; signedInEdit = null }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text(stringResource(R.string.handoff_sign_out)) }
+                OutlinedButton(
+                    onClick = {
+                        if (!busy) {
+                            busy = true; error = null
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    Handoffs.offScreen()
+                                    runCatching { com.past9.phoneaos.server.ServerLink(App.graph(ctx).settings).signOut(ctx) }
+                                }
+                                busy = false; signedOut = true; signedInEdit = null
+                            }
+                        }
+                    },
+                    enabled = !busy, modifier = Modifier.fillMaxWidth().height(56.dp),
+                ) { Text(stringResource(R.string.handoff_sign_out)) }
             } else {
                 com.past9.phoneaos.ui.AppTextField(url, { url = it }, label = { Text(stringResource(R.string.handoff_url_label)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium)
                 Spacer(Modifier.height(8.dp))

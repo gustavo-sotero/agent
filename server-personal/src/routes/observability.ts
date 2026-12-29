@@ -4,9 +4,11 @@ import { authenticate } from "../auth/tokens";
 import { extractBearer } from "../auth/tokens";
 import { constantTimeEqual } from "../shared/ids";
 import { renderReport } from "../observability/report";
-import { collectStatus } from "../observability/status";
+import { collectStatus, type StatusReadiness } from "../observability/status";
 
-export function registerObservabilityRoutes(router: Router): void {
+export type ReadinessProvider = () => Promise<StatusReadiness | undefined>;
+
+export function registerObservabilityRoutes(router: Router, readinessProvider?: ReadinessProvider): void {
   router.get("/metrics", (ctx) => {
     // Restricted: either the configured static METRICS_TOKEN or a valid device bearer token.
     const bearer = extractBearer(ctx.req);
@@ -34,9 +36,17 @@ export function registerObservabilityRoutes(router: Router): void {
     });
   });
 
-  router.get("/v1/status", (ctx) => {
+  router.get("/v1/status", async (ctx) => {
     authenticate(ctx);
-    const status = collectStatus(ctx.db, ctx.config, new Date());
+    let readiness: StatusReadiness | undefined;
+    if (readinessProvider) {
+      try {
+        readiness = await readinessProvider();
+      } catch {
+        readiness = undefined;
+      }
+    }
+    const status = collectStatus(ctx.db, ctx.config, new Date(), readiness);
     return jsonResponse(status, status.status === "ok" ? 200 : 503);
   });
 }

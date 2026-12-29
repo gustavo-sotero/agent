@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -19,9 +20,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.past9.phoneaos.data.AgentSettings
+import com.past9.phoneaos.meetings.MeetingSharedDraft
 import com.past9.phoneaos.ui.LocalSheetPreview
+import com.past9.phoneaos.ui.screens.CalendarActions
+import com.past9.phoneaos.ui.screens.CalendarMeetingPrep
+import com.past9.phoneaos.ui.screens.CalendarScreen
 import com.past9.phoneaos.ui.screens.CheckoutApprovalCard
 import com.past9.phoneaos.ui.screens.CheckoutApprovalState
 import com.past9.phoneaos.ui.screens.MeetingActions
@@ -33,7 +39,10 @@ import com.past9.phoneaos.ui.screens.MeetingRowView
 import com.past9.phoneaos.ui.screens.MeetingScreen
 import com.past9.phoneaos.ui.screens.MeetingState
 import com.past9.phoneaos.ui.screens.MeetingSuggestionView
+import com.past9.phoneaos.server.RemoteStreamFrame
+import com.past9.phoneaos.server.RemoteStreamState
 import com.past9.phoneaos.ui.screens.RemoteBrowserActions
+import com.past9.phoneaos.ui.screens.RemoteBrowserControlState
 import com.past9.phoneaos.ui.screens.RemoteBrowserParse
 import com.past9.phoneaos.ui.screens.RemoteBrowserScreen
 import com.past9.phoneaos.ui.screens.RemoteBrowserSessionView
@@ -139,7 +148,7 @@ class A7ScreensTest {
         show {
             MeetingScreen(MeetingState(configured = true, loading = false, selected = detail), MeetingActions(
                 onConfirmTask = { task = it }, onConfirmMemory = { memory = it },
-                onDeleteTranscript = { deleted = it }, onUploadNotes = { id, text -> uploaded = id to text },
+                onDeleteTranscript = { deleted = it }, onUploadNotes = { id, text, _ -> uploaded = id to text },
             ))
         }
         rule.onNodeWithText("Planning").assertExists()
@@ -161,6 +170,69 @@ class A7ScreensTest {
         rule.onNodeWithTag("meeting-delete-transcript").performClick()
         rule.onAllNodesWithText(s(R.string.meetings_delete_transcript)).onLast().performClick()
         assertEquals("m1", deleted)
+    }
+
+    @Test fun meetingScreenHasSearchableMinutesAudioPickerAndConsentGatedLocalFallback() {
+        val detail = MeetingDetailView(
+            id = "m1", title = "Planning", startsAt = "2026-12-18T10:00:00Z", status = "scheduled",
+            briefItems = emptyList(), briefCitations = 0, briefEmpty = true, briefNote = "", briefPreparedAt = "",
+            retentionDays = 30, suggestions = emptyList(),
+            transcript = "Alice: budget approved\nBob: send deck", transcriptStatus = "done",
+            summaryText = "Budget was approved.", decisions = listOf("Budget approved"), commitments = emptyList(), questions = emptyList(),
+        )
+        show {
+            MeetingScreen(MeetingState(configured = true, loading = false, selected = detail,
+                sharedDraft = MeetingSharedDraft(text = "shared note", audioPath = "/tmp/rec.m4a", audioName = "rec.m4a", audioMime = "audio/mp4")),
+                MeetingActions())
+        }
+        rule.onNodeWithTag("meeting-minutes-search").performTextInput("send deck")
+        rule.onNodeWithText("Bob: send deck").assertExists()
+        rule.onNodeWithText("Budget was approved.").assertDoesNotExist()
+        rule.onNodeWithTag("meeting-notes-pick-audio").assertExists()
+        rule.onNodeWithTag("meeting-audio-upload").assertIsNotEnabled()
+        rule.onNodeWithTag("meeting-local-transcribe").assertIsNotEnabled()
+        rule.onNodeWithText(s(R.string.meetings_audio_selected, "rec.m4a")).assertExists()
+        rule.onNodeWithTag("meeting-notes-consent").performClick()
+        rule.onNodeWithTag("meeting-audio-upload").assertIsEnabled()
+        rule.onNodeWithTag("meeting-local-transcribe").assertIsEnabled()
+    }
+
+    @Test fun meetingScreenShowsLocalTranscriptionUnavailableExplicitly() {
+        val detail = MeetingDetailView(
+            id = "m1", title = "Planning", startsAt = "", status = "scheduled",
+            briefItems = emptyList(), briefCitations = 0, briefEmpty = true, briefNote = "", briefPreparedAt = "",
+            retentionDays = 30, suggestions = emptyList(), transcript = "", transcriptStatus = "none",
+            summaryText = "", decisions = emptyList(), commitments = emptyList(), questions = emptyList(),
+        )
+        show { MeetingScreen(MeetingState(configured = true, loading = false, selected = detail, error = "local_transcription_unavailable"), MeetingActions()) }
+        rule.onNodeWithText("local_transcription_unavailable").assertExists()
+    }
+
+    @Test fun calendarDetailShowsCitedMeetingPrepCardAndOfflineNote() {
+        val prep = CalendarMeetingPrep(
+            title = "Planning",
+            items = listOf(MeetingBriefItemView("people", "Invoice history", "Last email thread", "open",
+                MeetingCitationView("gmail", "thread", "Invoice", "https://mail.example/t1"))),
+            citations = 1, empty = false,
+        )
+        show {
+            CalendarScreen(emptyList(), emptyList(), emptyMap(), java.time.DayOfWeek.MONDAY,
+                CalendarActions(onBack = {}, onOpenTask = {}, onOpenHabit = {}, onNewTask = {}, onPlanDay = {}),
+                meetingPrep = prep)
+        }
+        rule.onNodeWithTag("calendar-meeting-prep").assertExists()
+        rule.onNodeWithText("Invoice history").assertExists()
+        rule.onNodeWithText("https://mail.example/t1").assertExists()
+    }
+
+    @Test fun calendarDetailShowsOfflineMeetingPrepNoteWithoutServer() {
+        show {
+            CalendarScreen(emptyList(), emptyList(), emptyMap(), java.time.DayOfWeek.MONDAY,
+                CalendarActions(onBack = {}, onOpenTask = {}, onOpenHabit = {}, onNewTask = {}, onPlanDay = {}),
+                meetingPrep = CalendarMeetingPrep("Planning", offline = true))
+        }
+        rule.onNodeWithTag("calendar-meeting-prep-offline", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText(s(R.string.meetings_offline_note)).assertExists()
     }
 
     @Test fun meetingParseKeepsOnlyCitedBriefItemsAndReadsSuggestions() {
@@ -238,10 +310,13 @@ class A7ScreensTest {
 
     @Test fun remoteBrowserScreenListsAndForgetsSessions() {
         var forgotten: String? = null
+        var opened: String? = null
         val session = RemoteBrowserSessionView("bs1", "https://example.test", "https://example.test", "default", "active", "2026-12-17T10:00:00Z", "2099-01-01T00:00:00Z", true)
-        show { RemoteBrowserScreen(RemoteBrowserState(configured = true, loading = false, sessions = listOf(session)), RemoteBrowserActions(onForget = { forgotten = it })) }
+        show { RemoteBrowserScreen(RemoteBrowserState(configured = true, loading = false, sessions = listOf(session)), RemoteBrowserActions(onForget = { forgotten = it }, onSelect = { opened = it })) }
         rule.onNodeWithText("https://example.test").assertExists()
         rule.onNodeWithText(s(R.string.remote_browser_status, "active", "default")).assertExists()
+        rule.onNodeWithTag("remote-session-open-bs1").performClick()
+        assertEquals("bs1", opened)
         rule.onNodeWithTag("remote-session-forget-bs1").performClick()
         rule.onAllNodesWithText(s(R.string.remote_browser_forget)).onLast().performClick()
         assertEquals("bs1", forgotten)
@@ -249,13 +324,150 @@ class A7ScreensTest {
         assertEquals("bs1", parsed.single().id)
     }
 
+    @Test fun remoteBrowserScreenShowsReadOnlyBadgeAndLocksInputWithoutGrant() {
+        val session = RemoteBrowserSessionView("bs1", "https://example.test", "https://example.test", "default", "active", "2026-12-17T10:00:00Z", "2099-01-01T00:00:00Z", true)
+        var takeover: String? = null; var pauseAgent: String? = null
+        val control = RemoteBrowserControlState(selectedId = "bs1", stream = RemoteStreamState.Live(readOnly = true, frame = null))
+        show {
+            RemoteBrowserScreen(
+                RemoteBrowserState(configured = true, loading = false, sessions = listOf(session), control = control),
+                RemoteBrowserActions(onTakeover = { takeover = it }, onPauseAgent = { pauseAgent = it }),
+            )
+        }
+        rule.onNodeWithTag("remote-browser-panel", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText(s(R.string.remote_browser_badge_read_only)).assertExists()
+        rule.onNodeWithText(s(R.string.remote_browser_connection, s(R.string.remote_browser_conn_live))).assertExists()
+        rule.onNodeWithTag("remote-browser-no-frame", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("remote-browser-input-locked", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("remote-browser-input-text", useUnmergedTree = true).assertIsNotEnabled()
+        rule.onNodeWithTag("remote-browser-input-send").assertIsNotEnabled()
+        rule.onNodeWithTag("remote-browser-input-x").assertIsNotEnabled()
+        rule.onNodeWithTag("remote-browser-input-y").assertIsNotEnabled()
+        rule.onNodeWithTag("remote-browser-input-click", useUnmergedTree = true).assertIsNotEnabled()
+        rule.onNodeWithTag("remote-browser-input-key", useUnmergedTree = true).assertIsNotEnabled()
+        rule.onNodeWithTag("remote-browser-input-key-send").assertIsNotEnabled()
+        rule.onNodeWithTag("remote-browser-input-scroll-delta").assertIsNotEnabled()
+        rule.onNodeWithTag("remote-browser-input-scroll", useUnmergedTree = true).assertIsNotEnabled()
+        rule.onNodeWithTag("remote-browser-takeover", useUnmergedTree = true).assertIsEnabled().performClick()
+        assertEquals("bs1", takeover)
+        rule.onNodeWithTag("remote-browser-pause", useUnmergedTree = true).performClick()
+        assertEquals("bs1", pauseAgent)
+        rule.onNodeWithTag("remote-browser-badge", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test fun remoteBrowserScreenShowsHumanControlFrameAndSendsGrantedInput() {
+        val session = RemoteBrowserSessionView("bs1", "https://example.test", "https://example.test", "default", "active", "2026-12-17T10:00:00Z", "2030-01-01T00:00:00Z", true)
+        val bmp = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(android.graphics.Color.RED)
+        val out = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+        val jpeg = out.toByteArray()
+        assertTrue("test frame must be a JPEG", jpeg.size > 4 && jpeg[0] == 0xFF.toByte() && jpeg[1] == 0xD8.toByte())
+        val frame = RemoteStreamFrame(1234L, 4, 4, jpeg)
+        val inputs = mutableListOf<JSONObject>()
+        var released: String? = null; var resumed: String? = null
+        val control = RemoteBrowserControlState(
+            selectedId = "bs1", stream = RemoteStreamState.Live(readOnly = false, frame = frame),
+            takeoverActive = true, paused = true,
+        )
+        show {
+            RemoteBrowserScreen(
+                RemoteBrowserState(configured = true, loading = false, sessions = listOf(session), control = control),
+                RemoteBrowserActions(
+                    onRelease = { released = it }, onResumeAgent = { resumed = it },
+                    onInput = { inputs += JSONObject(it.toString()) },
+                ),
+            )
+        }
+        rule.onNodeWithText(s(R.string.remote_browser_badge_human)).assertExists()
+        // Frame decoding runs off the main thread; wait for the bitmap before tapping it.
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("remote-browser-frame"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("remote-browser-frame", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("remote-browser-input-locked", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("remote-browser-input-text", useUnmergedTree = true).assertIsEnabled().performTextInput("hi there")
+        rule.onNodeWithTag("remote-browser-input-send").assertIsEnabled().performClick()
+        assertEquals("type", inputs.last().getString("type")); assertEquals("hi there", inputs.last().getString("text"))
+
+        rule.onNodeWithTag("remote-browser-input-x").performTextInput("10")
+        rule.onNodeWithTag("remote-browser-input-y").performTextInput("20")
+        rule.onNodeWithTag("remote-browser-input-click", useUnmergedTree = true).assertIsEnabled().performClick()
+        assertEquals("click", inputs.last().getString("type"))
+        assertEquals(3.0, inputs.last().getDouble("x"), 0.001); assertEquals(3.0, inputs.last().getDouble("y"), 0.001)
+
+        rule.onNodeWithTag("remote-browser-input-key", useUnmergedTree = true).performTextInput("Enter")
+        rule.onNodeWithTag("remote-browser-input-key-send").assertIsEnabled().performClick()
+        assertEquals("key", inputs.last().getString("type")); assertEquals("Enter", inputs.last().getString("key"))
+
+        rule.onNodeWithTag("remote-browser-input-scroll-delta").performTextInput("120")
+        rule.onNodeWithTag("remote-browser-input-scroll", useUnmergedTree = true).assertIsEnabled().performClick()
+        assertEquals("scroll", inputs.last().getString("type")); assertEquals(120.0, inputs.last().getDouble("deltaY"), 0.001)
+
+        // Tapping the frame maps to a clamped pointer/click action with coordinates in frame space.
+        rule.onNodeWithTag("remote-browser-frame", useUnmergedTree = true).performTouchInput { click(center) }
+        rule.waitForIdle()
+        val pointer = inputs.last()
+        assertEquals("pointer", pointer.getString("type"))
+        assertTrue(pointer.getBoolean("click"))
+        assertTrue(pointer.getDouble("x") in 0.0..3.0)
+        assertTrue(pointer.getDouble("y") in 0.0..3.0)
+
+        rule.onNodeWithTag("remote-browser-release", useUnmergedTree = true).assertIsEnabled().performClick()
+        assertEquals("bs1", released)
+        rule.onNodeWithTag("remote-browser-resume", useUnmergedTree = true).performClick()
+        assertEquals("bs1", resumed)
+        rule.onNodeWithTag("remote-browser-takeover", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun remoteBrowserInputIsLockedWhenStreamIsClosedEvenIfGrantSeemsActive() {
+        val session = RemoteBrowserSessionView("bs1", "https://example.test", "https://example.test", "default", "active", "2026-12-17T10:00:00Z", "2030-01-01T00:00:00Z", true)
+        val stale = RemoteBrowserControlState(
+            selectedId = "bs1", stream = RemoteStreamState.Closed(4408, "idle_timeout"), takeoverActive = true,
+        )
+        assertTrue(!stale.canInput)
+        assertTrue(stale.readOnly)
+        // The route resets takeover on close; the screen with that state shows retry and locks every input.
+        val control = RemoteBrowserControlState(
+            selectedId = "bs1", stream = RemoteStreamState.Closed(4408, "idle_timeout"), takeoverActive = false,
+        )
+        show {
+            RemoteBrowserScreen(
+                RemoteBrowserState(configured = true, loading = false, sessions = listOf(session), control = control),
+                RemoteBrowserActions(),
+            )
+        }
+        rule.onNodeWithText(s(R.string.remote_browser_badge_read_only)).assertExists()
+        rule.onNodeWithTag("remote-browser-retry", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("remote-browser-input-locked", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("remote-browser-input-text", useUnmergedTree = true).assertIsNotEnabled()
+        rule.onNodeWithTag("remote-browser-input-send").assertIsNotEnabled()
+        rule.onNodeWithTag("remote-browser-input-click", useUnmergedTree = true).assertIsNotEnabled()
+    }
+
+    @Test fun remoteBrowserScreenShowsApprovalRequiredAndResponds() {
+        val session = RemoteBrowserSessionView("bs1", "https://example.test", "https://example.test", "default", "active", null, null, false)
+        val decisions = mutableListOf<Pair<String, Boolean>>()
+        val control = RemoteBrowserControlState(selectedId = "bs1", approvalRequired = true, approvalId = "ap1", stream = RemoteStreamState.Live(readOnly = true, frame = null))
+        show {
+            RemoteBrowserScreen(
+                RemoteBrowserState(configured = true, loading = false, sessions = listOf(session), control = control),
+                RemoteBrowserActions(onRespondApproval = { id, ok -> decisions += id to ok }),
+            )
+        }
+        rule.onNodeWithTag("remote-browser-approval-pending", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("remote-browser-approve", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("remote-browser-decline", useUnmergedTree = true).performClick()
+        assertEquals(listOf("ap1" to true, "ap1" to false), decisions)
+    }
+
     @Test fun checkoutApprovalCardShowsQuoteOutsideModelAndRequiresExplicitConfirm() {
         var approved = 0; var denied = 0
-        val state = CheckoutApprovalState("co-1", "Loja X", 12990, "BRL", listOf("Café", "Bolo"))
+        val state = CheckoutApprovalState("co-1", "Loja X", 12990, "BRL", listOf("CafÃ©", "Bolo"))
         show { CheckoutApprovalCard(state, onApprove = { approved++ }, onDeny = { denied++ }) }
         rule.onNodeWithText("Loja X").assertExists()
         rule.onNodeWithText(s(R.string.checkout_total, "129.90 BRL")).assertExists()
-        rule.onNodeWithText(s(R.string.checkout_items, "Café, Bolo")).assertExists()
+        rule.onNodeWithText(s(R.string.checkout_items, "CafÃ©, Bolo")).assertExists()
         rule.onNodeWithTag("checkout-approve").performClick()
         rule.onNodeWithTag("checkout-deny").performClick()
         assertEquals(1, approved); assertEquals(1, denied)
@@ -264,7 +476,7 @@ class A7ScreensTest {
 
     @Test fun checkoutApprovalCardBlockedAndManualPurchaseStates() {
         var confirmed = 0
-        val state = CheckoutApprovalState("co-1", "Loja X", 12990, "BRL", listOf("Café"), stage = "MANUAL_PURCHASE")
+        val state = CheckoutApprovalState("co-1", "Loja X", 12990, "BRL", listOf("CafÃ©"), stage = "MANUAL_PURCHASE")
         show { CheckoutApprovalCard(state, onConfirmManualPurchase = { confirmed++ }) }
         rule.onNodeWithText(s(R.string.checkout_manual_instruction)).assertExists()
         rule.onNodeWithTag("checkout-confirm-manual").performClick()
@@ -272,9 +484,46 @@ class A7ScreensTest {
     }
 
     @Test fun checkoutApprovalCardBlockedDisablesApprove() {
-        val state = CheckoutApprovalState("co-1", "Loja X", 12990, "BRL", listOf("Café"), stage = "BLOCKED", blocked = "paused")
+        val state = CheckoutApprovalState("co-1", "Loja X", 12990, "BRL", listOf("CafÃ©"), stage = "BLOCKED", blocked = "paused")
         show { CheckoutApprovalCard(state, onApprove = {}, onDeny = {}) }
         rule.onNodeWithTag("checkout-approve").assertIsNotEnabled()
         rule.onNodeWithText(s(R.string.checkout_blocked, "paused")).assertExists()
     }
+
+    @Test fun checkoutCardMetaParsesOutsideModelAndReadOnlyChatCardHidesActions() {
+        val meta = JSONObject().put("checkout_card", JSONObject()
+            .put("id", "co-1").put("merchant", "Loja X").put("totalCents", 12990).put("currency", "BRL")
+            .put("items", org.json.JSONArray().put("CafÃ©").put("Bolo")).put("stage", "AWAIT_APPROVAL"))
+        val state = CheckoutApprovalState.fromCard(meta.getJSONObject("checkout_card"))
+        assertNotNull(state)
+        assertEquals("Loja X", state!!.merchant)
+        assertEquals("129.90 BRL", state.totalLine)
+        assertEquals(listOf("CafÃ©", "Bolo"), state.items)
+        assertTrue(state.canApprove)
+        assertTrue(!state.canAutoSubmitPayment)
+        show { CheckoutApprovalCard(state, onApprove = null, onDeny = null) }
+        rule.onNodeWithTag("checkout-approval").assertExists()
+        rule.onNodeWithText("Loja X").assertExists()
+        rule.onNodeWithText(s(R.string.checkout_total, "129.90 BRL")).assertExists()
+        rule.onNodeWithText(s(R.string.checkout_items, "CafÃ©, Bolo")).assertExists()
+        rule.onNodeWithText(s(R.string.checkout_no_card_storage)).assertExists()
+        rule.onNodeWithTag("checkout-approve").assertDoesNotExist()
+        rule.onNodeWithTag("checkout-deny").assertDoesNotExist()
+
+        val blocked = JSONObject().put("id", "co-2").put("merchant", "Loja X").put("totalCents", 12990)
+            .put("currency", "BRL").put("stage", "BLOCKED").put("blocked", "paused")
+        val blockedState = CheckoutApprovalState.fromCard(blocked)!!
+        assertTrue(!blockedState.canApprove)
+        assertEquals("paused", blockedState.blocked)
+    }
+
+    @Test fun checkoutManualCardReadOnlyShowsInstructionWithoutConfirmButton() {
+        val card = JSONObject().put("id", "co-1").put("merchant", "Loja X").put("totalCents", 12990)
+            .put("currency", "BRL").put("items", org.json.JSONArray().put("CafÃ©")).put("stage", "MANUAL_PURCHASE")
+        val state = CheckoutApprovalState.fromCard(card)!!
+        show { CheckoutApprovalCard(state, onApprove = null, onDeny = null, onConfirmManualPurchase = null) }
+        rule.onNodeWithText(s(R.string.checkout_manual_instruction)).assertExists()
+        rule.onNodeWithTag("checkout-confirm-manual").assertDoesNotExist()
+    }
 }
+

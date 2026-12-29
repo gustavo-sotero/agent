@@ -46,7 +46,7 @@ object ServerRev2Tools {
         }
         // Vault is covered by its own server surface, not by the optional family flags.
         out += listOf(VaultItemListTool(route, local), VaultFillTool(route, local, gate), VaultTotpTool(route, local, gate), VaultPaymentRequestTool(route, gate))
-        if (link.flag("remote_browser")) out += RemoteBrowserToolSet.all(com.past9.phoneaos.server.RemoteBrowserBackend(link))
+        if (link.flag("remote_browser")) out += RemoteBrowserToolSet.all(com.past9.phoneaos.server.RemoteBrowserBackend.wired(link))
         return out
     }
 

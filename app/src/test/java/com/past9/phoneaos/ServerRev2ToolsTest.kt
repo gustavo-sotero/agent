@@ -7,6 +7,7 @@ import com.past9.phoneaos.handoff.HandoffStore
 import com.past9.phoneaos.server.ServerLink
 import com.past9.phoneaos.tools.LibrarySearchTool
 import com.past9.phoneaos.tools.MailSendTool
+import com.past9.phoneaos.tools.MeetingNotesUploadTool
 import com.past9.phoneaos.tools.ServerRev2Tools
 import com.past9.phoneaos.tools.ServerRoute
 import com.past9.phoneaos.tools.VaultFillTool
@@ -69,6 +70,31 @@ class ServerRev2ToolsTest {
         assertTrue(tool.run(JSONObject().put("id", "i1"), Ctx("Decline")).startsWith("policy_denied"))
     }
 
+    @Test fun meetingNotesUploadRejectsFilePathAndLocalTranscribe() = runBlocking {
+        HandoffStore(settings).save("http://127.0.0.1:9", "a@b.c", "tok")
+        val tool = MeetingNotesUploadTool(ServerRoute(ServerLink(settings)))
+        val withPath = tool.run(
+            JSONObject().put("meeting_id", "mt1").put("consent", true).put("file_path", "/tmp/meeting.m4a"),
+            Ctx("Approve"),
+        )
+        assertTrue(withPath.startsWith("unsupported_argument"))
+        val local = tool.run(
+            JSONObject().put("meeting_id", "mt1").put("consent", true).put("text", "notes").put("local_transcribe", true),
+            Ctx("Approve"),
+        )
+        assertTrue(local.startsWith("unsupported_argument"))
+        val empty = tool.run(
+            JSONObject().put("meeting_id", "mt1").put("consent", true),
+            Ctx("Approve"),
+        )
+        assertTrue(empty.startsWith("invalid_input"))
+        val noConsent = tool.run(
+            JSONObject().put("meeting_id", "mt1").put("consent", false).put("file_path", "/tmp/meeting.m4a"),
+            Ctx("Approve"),
+        )
+        assertTrue(noConsent.startsWith("consent_required"))
+    }
+
     @Test fun lookalikeLocalhostAddressIsRejected() {
         val failure = runCatching { ServerLink(settings).signIn("http://localhost.evil.example", "a@b.c", "pw") }.exceptionOrNull()
         assertTrue(failure != null && failure.message.orEmpty().contains("https://"))
@@ -85,7 +111,7 @@ class ServerRev2ToolsTest {
         val bad = VaultFillTool(route, local).run(JSONObject().put("item_id", secret.id).put("secret", "x"), Ctx("Approve"))
         assertTrue(bad.startsWith("forbidden"))
         val ok = VaultFillTool(route, local).run(JSONObject().put("item_id", secret.id).put("browser_session_id", "b1").put("origin", "https://example.com").put("selector", "#p"), Ctx(null))
-        assertTrue(ok.startsWith("approval_required"))
+        assertEquals("biometric_denied", JSONObject(ok).getString("error"))
         assertTrue(!ok.contains("canary-not-leaked"))
     }
 }

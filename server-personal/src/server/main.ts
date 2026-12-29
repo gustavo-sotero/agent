@@ -47,7 +47,17 @@ import { InternalClient } from "../jobs/internalClient";
 import { Scheduler } from "../scheduler/scheduler";
 import { runRetention, startRetentionLoop } from "../observability/retention";
 import { createBackup } from "../observability/backup";
-import { createStreamHub, authorizeStreamRequest, handleStreamMessage, type StreamConnection, type StreamHub } from "../browser/stream";
+import { createStreamHub, authorizeStreamRequest, disconnectDeviceStreams, handleStreamMessage, type StreamConnection, type StreamHub } from "../browser/stream";
+import { HostStreamBridge, hasStreamHostClient } from "../browser/streamBridge";
+import {
+  forwardInputToHostProxy,
+  handleHostProxyMessage,
+  registerProxyConnection,
+} from "../browser/proxy";
+import { verifyInternalRequest } from "../security/hmac";
+import { sendSyncWake } from "../fcm/send";
+import { FcmAwareNotifier } from "../fcm/notify";
+import type { FcmTokenProvider } from "../fcm/auth";
 
 export interface CapabilityDeps {
   fetchImpl?: typeof fetch;
@@ -72,6 +82,8 @@ export interface CapabilityDeps {
   sentinelWakeCostCents?: number;
   browserEngineFactory?: any;
   notify?: any;
+  roomModelProvider?: any;
+  fcmTokenProvider?: FcmTokenProvider;
 }
 
 /** Keeps capability tokens in public URLs (/a/<token>, /p/<token>, /v1/library/content/<token>) out of logs and metrics. */
@@ -124,9 +136,13 @@ export interface ServerOptions {
   metrics?: Metrics;
   notifier?: ChangeNotifier;
   dispatcher?: Dispatcher;
-  hostClient?: Pick<InternalClient, "runJob" | "cancelJob"> & Partial<Pick<InternalClient, "vaultFill">>;
+  hostClient?: Pick<InternalClient, "runJob" | "cancelJob"> &
+    Partial<Pick<InternalClient, "vaultFill" | "health" | "streamOpen" | "streamFrame" | "streamInput" | "streamClose">>;
   hostUrl?: string;
   deps?: CapabilityDeps;
+  /** Optional test/tuning seam for the public browser stream idle watchdog. */
+  streamIdleTimeoutMs?: number;
+  streamIdleCheckIntervalMs?: number;
 }
 
 export interface AppServer {
@@ -153,10 +169,21 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
   }
   const logger = opts.logger ?? createLogger({ canaries: config.redactValues, service: "agent-server" });
   const metrics = opts.metrics ?? defaultMetrics;
-  const notifier: ChangeNotifier = opts.notifier ?? new WaiterRegistry();
+  const capabilityDeps: CapabilityDeps = opts.deps ?? {};
+  const notifier: ChangeNotifier =
+    opts.notifier ??
+    new FcmAwareNotifier(
+      new WaiterRegistry(),
+      (userId) =>
+        sendSyncWake(db, config, userId, {
+          metrics,
+          fetchImpl: capabilityDeps.fetchImpl,
+          tokenProvider: capabilityDeps.fcmTokenProvider,
+        }),
+      logger,
+    );
   const router = new Router();
   const hostUrl = opts.hostUrl ?? process.env.AGENT_HOST_URL ?? "http://agent-host:8081";
-  const capabilityDeps: CapabilityDeps = opts.deps ?? {};
   const dispatcher =
     opts.dispatcher ??
     new Dispatcher({
@@ -182,16 +209,49 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     return limiter;
   };
   const vaultHostClient =
-    opts.hostClient ?? new InternalClient({ baseUrl: hostUrl, secret: config.hostInternalSecret });
+    opts.hostClient ?? new InternalClient({ baseUrl: hostUrl, secret: config.hostInternalSecret, fetchImpl: capabilityDeps.fetchImpl });
+  const readinessHost = (opts.hostClient as any)?.health ? opts.hostClient : vaultHostClient;
+  const streamHostClient = opts.hostClient ? (hasStreamHostClient(opts.hostClient) ? opts.hostClient : null) : vaultHostClient;
+  const streamBridge = streamHostClient
+    ? new HostStreamBridge({ db, config, client: streamHostClient, hub: streamHub, logger, metrics })
+    : null;
+  const streamIdleTimeoutMs = Math.max(1, Math.trunc(opts.streamIdleTimeoutMs ?? 30_000));
+  const streamIdleCheckIntervalMs = Math.max(1, Math.trunc(opts.streamIdleCheckIntervalMs ?? 1_000));
 
   registerHealthRoutes(router);
   registerAuthRoutes(router, config, db);
-  registerDeviceRoutes(router);
+  registerDeviceRoutes(router, {
+    onDeviceRevoked: (userId, deviceId) => {
+      disconnectDeviceStreams(streamHub, userId, deviceId);
+    },
+  });
   registerSyncRoutes(router);
   registerNotifyRoutes(router);
   registerRoutineRoutes(router);
   registerJobRoutes(router, () => dispatcher);
-  registerObservabilityRoutes(router);
+  registerObservabilityRoutes(router, async () => {
+    const healthFn = (readinessHost as any)?.health;
+    if (typeof healthFn !== "function") return { hostReachable: false };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const health = await Promise.race([
+        healthFn.call(readinessHost),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("host_health_timeout")), 500);
+        }),
+      ]);
+      if (!health || health.status !== "ok") return { hostReachable: false };
+      return {
+        hostReachable: true,
+        tools: health.tools,
+        browserStream: health.browserStream === true,
+      };
+    } catch {
+      return { hostReachable: false };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  });
   registerInternalRoutes(router, () => dispatcher);
   registerPolicyRoutes(router);
   registerApprovalRoutes(router, config);
@@ -226,6 +286,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     lookup: capabilityDeps.lookup,
     dispatcher: () => dispatcher,
     streamHub,
+    streamBridge: streamBridge ?? undefined,
   });
   registerOAuthRoutes(router, { fetchImpl: capabilityDeps.oauthFetchImpl ?? capabilityDeps.fetchImpl });
   registerMcpRoutes(router, {
@@ -252,7 +313,8 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
           {
             now: new Date(),
             metrics,
-            notifier,
+            // The sentinel fire already emitted its single wake via writeHandoffResult;
+            // sending the email must not emit a second push wake for the same event.
             relay: capabilityDeps.relay,
             relayOverrides: capabilityDeps.relayOverrides,
             gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
@@ -280,6 +342,8 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
   registerRoomRoutes(router, {
     dispatcher: () => dispatcher,
     gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
+    fetchImpl: capabilityDeps.fetchImpl,
+    modelProvider: capabilityDeps.roomModelProvider,
   });
   registerVaultRoutes(router, {
     gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
@@ -365,11 +429,69 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     return res;
   }
 
-  type WsData = { sessionId: string; userId: string; deviceId: string; tokenHash: string; conn?: StreamConnection };
+  type ClientWsData = {
+    kind: "client";
+    sessionId: string;
+    userId: string;
+    deviceId: string;
+    tokenHash: string;
+    conn?: StreamConnection;
+    idleWatchdog?: ReturnType<typeof setInterval>;
+  };
+  type HostProxyWsData = {
+    kind: "host-proxy";
+    sessionId: string;
+    conn?: StreamConnection;
+    cleanup?: () => void;
+    idleWatchdog?: ReturnType<typeof setInterval>;
+  };
+  type WsData = ClientWsData | HostProxyWsData;
   const wsUpgrade = async (req: Request): Promise<Response | undefined> => {
     const url = new URL(req.url);
+    const upgradeHeader = (req.headers.get("upgrade") ?? "").toLowerCase();
+    const proxyMatch = /^\/internal\/browser\/proxy\/([^/]+)$/.exec(url.pathname);
+    if (req.method === "GET" && proxyMatch && upgradeHeader === "websocket") {
+      let sessionId: string;
+      try {
+        sessionId = decodeURIComponent(proxyMatch[1]);
+      } catch {
+        sessionId = proxyMatch[1];
+      }
+      const timestamp = req.headers.get("x-agent-timestamp") ?? url.searchParams.get("timestamp");
+      const signature = req.headers.get("x-agent-signature") ?? url.searchParams.get("signature");
+      const verification = verifyInternalRequest({
+        secret: config.hostInternalSecret,
+        method: req.method,
+        path: url.pathname,
+        timestamp,
+        signature,
+        nowMs: Date.now(),
+      });
+      if (!verification.ok) {
+        logger.warn("internal browser proxy rejected", {
+          reason: verification.reason ?? "invalid_signature",
+          path: "/internal/browser/proxy/[redacted]",
+        });
+        metrics.inc("browser_proxy_rejected_total", { reason: verification.reason ?? "invalid_signature" });
+        return errorResponse(401, "invalid_signature", "Internal request signature is missing or invalid");
+      }
+      const row = db.query("SELECT id, status FROM browser_sessions WHERE id = ?").get(sessionId) as
+        | { id: string; status: string }
+        | null;
+      if (!row) return errorResponse(404, "browser_session_not_found", "Browser session not found");
+      if (row.status !== "active") return errorResponse(410, "browser_session_inactive", `Browser session is ${row.status}`);
+      try {
+        const upgraded = (serverRef as any)?.upgrade(req, {
+          data: { kind: "host-proxy", sessionId } satisfies HostProxyWsData,
+        });
+        if (upgraded) return undefined;
+        return errorResponse(400, "upgrade_failed", "WebSocket upgrade failed");
+      } catch {
+        return errorResponse(500, "internal_error", "Internal server error");
+      }
+    }
     const m = /^\/v1\/browser\/sessions\/([^/]+)\/stream$/.exec(url.pathname);
-    if (req.method === "GET" && m && (req.headers.get("upgrade") ?? "").toLowerCase() === "websocket") {
+    if (req.method === "GET" && m && upgradeHeader === "websocket") {
       let sessionId: string;
       try {
         sessionId = decodeURIComponent(m[1]);
@@ -378,7 +500,9 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
       }
       try {
         const auth = authorizeStreamRequest(db, url, req.headers, sessionId, config, new Date());
-        const upgraded = (serverRef as any)?.upgrade(req, { data: { sessionId, userId: auth.userId, deviceId: auth.deviceId, tokenHash: auth.tokenHash } });
+        const upgraded = (serverRef as any)?.upgrade(req, {
+          data: { kind: "client", sessionId, userId: auth.userId, deviceId: auth.deviceId, tokenHash: auth.tokenHash } satisfies ClientWsData,
+        });
         if (upgraded) return undefined;
         return errorResponse(400, "upgrade_failed", "WebSocket upgrade failed");
       } catch (err) {
@@ -398,6 +522,37 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
       perMessageDeflate: true,
       open(ws: any) {
         const data = ws.data as WsData;
+        if (data.kind === "host-proxy") {
+          const state = {
+            userId: "internal-host",
+            deviceId: "agent-host",
+            sessionId: data.sessionId,
+            createdAt: Date.now(),
+            lastActivityAt: Date.now(),
+            messageTimes: [] as number[],
+            closed: false,
+          };
+          const conn: StreamConnection = {
+            state,
+            send(text: string) {
+              ws.send(text);
+            },
+            close(code?: number, reason?: string) {
+              ws.close(code, reason);
+            },
+          };
+          data.conn = conn;
+          data.cleanup = registerProxyConnection(streamHub, conn);
+          metrics.inc("browser_proxy_connections_total", { outcome: "open" });
+          conn.send(
+            JSON.stringify({
+              type: "ready",
+              role: "host_proxy",
+              sessionId: data.sessionId,
+            }),
+          );
+          return;
+        }
         const state = {
           userId: data.userId,
           deviceId: data.deviceId,
@@ -419,31 +574,118 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
         data.conn = conn;
         streamHub.register(conn);
         metrics.inc("browser_stream_connections_total", { outcome: "open" });
-        conn.send(
-          JSON.stringify({
-            type: "ready",
-            sessionId: data.sessionId,
-            readOnly: true,
-            maxFrameBytes: 256 * 1024,
-            maxWidth: 1920,
-            maxHeight: 1080,
-            idleTimeoutMs: 30_000,
-            message: "Read-only stream by default; takeover grant required for input.",
-          }),
-        );
+        const readyMessage = JSON.stringify({
+          type: "ready",
+          sessionId: data.sessionId,
+          readOnly: true,
+          maxFrameBytes: 256 * 1024,
+          maxWidth: 1920,
+          maxHeight: 1080,
+          idleTimeoutMs: streamIdleTimeoutMs,
+          message: "Read-only stream by default; takeover grant required for input.",
+        });
+        const idleWatchdog = setInterval(() => {
+          if (state.closed) return;
+          if (Date.now() - state.lastActivityAt > streamIdleTimeoutMs) {
+            state.closed = true;
+            try {
+              conn.send(JSON.stringify({ type: "error", code: "idle_timeout", message: "Stream closed after inactivity." }));
+            } catch {
+              // client gone
+            }
+            streamHub.unregister(conn);
+            metrics.inc("browser_stream_rejected_total", { reason: "idle_timeout" });
+            const remaining = streamHub.connections.get(data.sessionId)?.size ?? 0;
+            if (remaining === 0 && streamBridge) {
+              void streamBridge.close(data.sessionId, { exportProfile: true }).catch(() => undefined);
+            }
+            try {
+              conn.close(4408, "idle_timeout");
+            } catch {
+              // already closed
+            }
+          }
+        }, streamIdleCheckIntervalMs);
+        idleWatchdog.unref?.();
+        data.idleWatchdog = idleWatchdog;
+        if (streamBridge) {
+          const sessionRow = db
+            .query("SELECT id, user_id, site, status FROM browser_sessions WHERE id = ? AND user_id = ?")
+            .get(data.sessionId, data.userId) as { id: string; user_id: string; site: string; status: string } | null;
+          if (sessionRow && sessionRow.status === "active") {
+            void streamBridge
+              .open({ id: sessionRow.id, userId: sessionRow.user_id, site: sessionRow.site })
+              .then(() => {
+                conn.send(readyMessage);
+                streamBridge.pump(data.sessionId);
+              })
+              .catch((err: any) => {
+                const code = typeof err?.code === "string" && /^[a-z0-9_]{1,64}$/.test(err.code) ? err.code : "stream_open_failed";
+                logger.warn("browser stream open failed", { code });
+                try {
+                  conn.send(JSON.stringify({ type: "error", code: "stream_unavailable", message: "Browser stream is unavailable." }));
+                } catch {
+                  // client gone
+                }
+                state.closed = true;
+                try {
+                  conn.close(1011, "stream_unavailable");
+                } catch {
+                  // client gone
+                }
+              });
+          } else {
+            conn.send(JSON.stringify({ type: "error", code: "stream_unavailable", message: "Browser stream is unavailable." }));
+            state.closed = true;
+            try {
+              conn.close(1011, "stream_unavailable");
+            } catch {
+              // client gone
+            }
+          }
+        } else {
+          conn.send(readyMessage);
+        }
       },
       message(ws: any, raw: any) {
         const data = ws.data as WsData;
         const conn = data.conn;
         if (!conn) return;
-        handleStreamMessage(db, config, conn, raw, { hub: streamHub, metrics, now: new Date() });
+        if (data.kind === "host-proxy") {
+          handleHostProxyMessage(conn, raw, { hub: streamHub, metrics, nowMs: Date.now() });
+          return;
+        }
+        handleStreamMessage(db, config, conn, raw, {
+          hub: streamHub,
+          metrics,
+          idleTimeoutMs: streamIdleTimeoutMs,
+          now: new Date(),
+          onInput: (input) =>
+            streamBridge && streamBridge.isReady(input.sessionId)
+              ? streamBridge.input(input.sessionId, input.action)
+              : forwardInputToHostProxy(streamHub, input.sessionId, input),
+        });
       },
       close(ws: any) {
         const data = ws.data as WsData;
         if (data?.conn) {
           data.conn.state.closed = true;
-          streamHub.unregister(data.conn);
-          metrics.inc("browser_stream_connections_total", { outcome: "closed" });
+          if (data.idleWatchdog) {
+            clearInterval(data.idleWatchdog);
+            data.idleWatchdog = undefined;
+          }
+          if (data.kind === "host-proxy") {
+            data.cleanup?.();
+            delete data.cleanup;
+            metrics.inc("browser_proxy_connections_total", { outcome: "closed" });
+          } else {
+            streamHub.unregister(data.conn);
+            metrics.inc("browser_stream_connections_total", { outcome: "closed" });
+            const remaining = streamHub.connections.get(data.sessionId)?.size ?? 0;
+            if (remaining === 0 && streamBridge) {
+              void streamBridge.close(data.sessionId, { exportProfile: true }).catch(() => undefined);
+            }
+          }
         }
       },
     },
@@ -463,6 +705,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     dispatcher,
     fetch: handle,
     stop: async () => {
+      if (streamBridge) await streamBridge.closeAll().catch(() => undefined);
       await server.stop(true);
       try {
         db.close();

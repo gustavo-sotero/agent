@@ -176,6 +176,7 @@ object Wakes {
             else event.id to ((prep ?: s.prepMinutes()).coerceAtLeast(0) to (travel ?: s.travelMinutes()).coerceAtLeast(0))
         }.toMap()
         e.syncCalendar(events, now, afterMeeting(context), perEvent = perEvent)
+        // Server meeting mirroring runs on its own 7-day horizon from CalendarChangedWorker and App foreground.
     }
 
     /** The alarm went off. */
@@ -297,14 +298,14 @@ object Calendar {
         return if (end > begin) begin < to && end > from else begin in from until to
     }
 
-    fun events(context: Context, now: Long = System.currentTimeMillis()): List<EventInfo> =
-        eventsOrNull(context, now) ?: emptyList()
+    fun events(context: Context, now: Long = System.currentTimeMillis(), horizonMs: Long = WakePlan.HORIZON): List<EventInfo> =
+        eventsOrNull(context, now, horizonMs) ?: emptyList()
 
     /** Like [events], but null when the phone's calendar provider refused the query: a failure must not read as an empty day. */
-    fun eventsOrNull(context: Context, now: Long = System.currentTimeMillis()): List<EventInfo>? {
+    fun eventsOrNull(context: Context, now: Long = System.currentTimeMillis(), horizonMs: Long = WakePlan.HORIZON): List<EventInfo>? {
         if (!allowed(context)) return emptyList()
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
-            android.content.ContentUris.appendId(it, now - 5 * 3_600_000L); android.content.ContentUris.appendId(it, now + WakePlan.HORIZON)
+            android.content.ContentUris.appendId(it, now - 5 * 3_600_000L); android.content.ContentUris.appendId(it, now + horizonMs)
         }.build()
         val cols = arrayOf(CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END,
             CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_LOCATION, CalendarContract.Instances.DESCRIPTION,
@@ -318,7 +319,7 @@ object Calendar {
                     val id = c.getLong(0)
                     val text = (c.getString(5).orEmpty() + " " + c.getString(6).orEmpty()).lowercase()
                     out += EventInfo(id, c.getString(1).orEmpty(), c.getLong(2), c.getLong(3), c.getInt(4) == 1, attendees(context, id),
-                        online.any { it in text }, c.getInt(7) == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED)
+                        online.any { it in text }, c.getInt(7) == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED, c.getString(5).orEmpty())
                 }
             }
             out
@@ -350,6 +351,7 @@ class CalendarChangedWorker(context: Context, params: WorkerParameters) : Corout
         Wakes.rearm(applicationContext)
         // This job is still running, so rearm's own watch() (KEEP) skipped: queue the next look behind it.
         Calendar.watch(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
+        runCatching { com.past9.phoneaos.server.MeetingCalendarHook.sync(applicationContext) }
         return Result.success()
     }
 }

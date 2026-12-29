@@ -47,7 +47,7 @@ class BrowserOpenTool(c: Context, private val remoteBackend: (() -> com.past9.ph
         val decision = if (input.has("where")) com.past9.phoneaos.browser.BrowserWhere.decide(input.optString("where"), serverConfigured)
             else com.past9.phoneaos.browser.BrowserWhere.Decision(false, "phone", null)
         if (decision.useServer) {
-            val backend = remoteBackend?.invoke() ?: com.past9.phoneaos.server.RemoteBrowserBackend(com.past9.phoneaos.server.ServerLink(App.graph(context).settings))
+            val backend = remoteBackend?.invoke() ?: com.past9.phoneaos.server.RemoteBrowserBackend.wired(com.past9.phoneaos.server.ServerLink(App.graph(context).settings))
             val id = ctx.activity("Browsing $url on the server", JSONObject().put("tool", "browser").put("where", "server"))
             val result = try { backend.open(url, wantProfile) } catch (e: com.past9.phoneaos.server.ServerException) {
                 return JSONObject().put("error", JSONObject().put("code", e.code).put("message", e.message.orEmpty())).toString()

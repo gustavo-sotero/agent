@@ -42,8 +42,8 @@ class VaultFillToolTest {
     }
 
     private class Gate(var outcome: BiometricOutcome = BiometricOutcome.APPROVED) : BiometricGate {
-        val requests = mutableListOf<VaultGateLogic.Request>()
-        override suspend fun confirm(request: VaultGateLogic.Request): BiometricOutcome {
+        val requests = mutableListOf<com.past9.phoneaos.vaultgate.BiometricConfirmRequest>()
+        override suspend fun confirm(request: com.past9.phoneaos.vaultgate.BiometricConfirmRequest): BiometricOutcome {
             requests += request
             return outcome
         }
@@ -68,8 +68,9 @@ class VaultFillToolTest {
             Ctx(),
         )
         assertEquals(1, gate.requests.size)
-        assertEquals("https://shop.example", gate.requests.single().host)
-        assertTrue(gate.requests.single().action.contains("First use"))
+        assertTrue(gate.requests.single().details.joinToString("\n").contains("https://shop.example"))
+        assertTrue(gate.requests.single().details.joinToString("\n").contains("First use"))
+        assertFalse(gate.requests.single().details.joinToString("\n").contains("canary-secret-value"))
         assertEquals("""{"filled":true}""", out)
         assertFalse(out.contains("canary-secret-value"))
         assertFalse(out.contains("g1"))
@@ -109,7 +110,8 @@ class VaultFillToolTest {
                 .put("origin", "https://shop.example").put("selector", "#password"),
             Ctx(),
         )
-        assertEquals("""{"filled":false}""", denied)
+        assertEquals("biometric_denied", JSONObject(denied).getString("error"))
+        assertFalse(denied.contains("canary-secret-value"))
         assertEquals(0, server.requestCount)
         gate.outcome = BiometricOutcome.APPROVED
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"error":{"code":"host_unavailable","message":"host"}}"""))
@@ -134,7 +136,7 @@ class VaultFillToolTest {
             Ctx(),
         )
         assertEquals(1, gate.requests.size)
-        assertEquals("https://bank.example", gate.requests.single().host)
+        assertTrue(gate.requests.single().details.joinToString("\n").contains("https://bank.example"))
         assertEquals("""{"filled":true}""", out)
         assertFalse(out.contains("g2"))
         assertFalse(Regex("\\d{6}").containsMatchIn(out))
@@ -183,8 +185,9 @@ class VaultFillToolTest {
                 .put("origin", "https://bank.example").put("selector", "#otp"),
             Ctx(),
         )
-        assertTrue(denied.startsWith("approval_required"))
+        assertEquals("biometric_denied", JSONObject(denied).getString("error"))
         assertEquals(1, gate.requests.size)
+        assertFalse(gate.requests.single().details.joinToString("\n").contains("JBSWY3DPEHPK3PXP"))
         assertFalse("denied biometric records no consent", local.hasConsent("https://bank.example"))
         assertEquals(0, server.requestCount)
     }
