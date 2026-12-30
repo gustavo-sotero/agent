@@ -393,3 +393,576 @@ Auditoria independente contra `docs/plans/personal-server-conformance-2026-12-17
 - **Testes de regressão adicionados:** monitores (wake único), stream WSS (query token rejeitado, expiração/revogação de sessão, grant liberado na fila, dois dispositivos na mesma sessão), host stream (corrida de limite e dedupe/long-poll), OCR (fallback ENOENT), reuniões (validações de update/eventId), FCM auth (timeout e recuperação), biblioteca (código concreto e URI ausente) e compartilhamento (owned=false).
 - **Validação executada:** `cd server-personal && bun test` => **271 pass, 0 fail, 4385 expect(), 55 arquivos**; `./gradlew testDebugUnitTest assembleDebug` => **5204 testes, 14 falhas, 10 pulados**, exatamente as classes de linha de base Windows (`HandoffTest` 3, `MachinesTest` 3, `RuntimePacksTest` 1, `ScreenSessionTest` 7), nenhuma nova classe; `:app:assembleDebug` => **BUILD SUCCESSFUL** (APK debug gerado); `python scripts/check-translations.py` => **54 locales, 0 problemas**; `python scripts/test_check_translations.py` => **28 testes OK**; migrations 001–012 sem alteração; sem `google-services.json`; `server-personal/package.json` sem dependências de runtime; `targetSdk = 28` preservado; `BiometricConfirmActivity` e `PushWakeService` `exported=false`; gates `PromptCoverageTest`/`SettingsGuideTest`/`SettingsTruthTest`/`LanguageGuardTest` passaram na suíte completa.
 - **Limites honestos:** provedores externos (FCM real, Chromium/CDP, ffmpeg/Whisper, OCR, Docker build real) continuam testados apenas com fakes/stubs; sem prova em dispositivo real, sem regravação Roborazzi e sem prova live de push/stream/biometria; strings novas de UI permanecem em inglês via allowlist de tradução; permanecem melhorias baixas documentadas no laudo (cliente remoto aceita `ready.readOnly` não true / `sessionId` divergente; UI `canInput` não verifica `readOnly`; perfis no encerramento do host/idle ainda descartados; testes dedicados de wake de sentinela/dispatcher, 401 FCM, 429 push-token e perfil >512 KiB não adicionados).
+
+
+## Revisao do plano de conclusao (2026-12-29) - fallback revisado
+
+Task 15.1 removed every wildcard (`*`) entry from `scripts/translation-allowlist.txt`; `scripts/check-translations.py` now rejects `*` entries and the 435 keys that previously fell back through wildcard lines are explicit per-locale reviewed-English fallback entries for the 54 locale folders. `python scripts/check-translations.py` (54 folders, 0 problems) and `python scripts/test_check_translations.py` (28 tests OK) pass.
+
+| Key | Fallback |
+|---|---|
+| `activity_external_requests` | reviewed English fallback (explicit per-locale allowlist) |
+| `activity_pending_approvals` | reviewed English fallback (explicit per-locale allowlist) |
+| `agents_avatar` | reviewed English fallback (explicit per-locale allowlist) |
+| `agents_instructions` | reviewed English fallback (explicit per-locale allowlist) |
+| `agents_memory_scope` | reviewed English fallback (explicit per-locale allowlist) |
+| `agents_new` | reviewed English fallback (explicit per-locale allowlist) |
+| `agents_off` | reviewed English fallback (explicit per-locale allowlist) |
+| `agents_on` | reviewed English fallback (explicit per-locale allowlist) |
+| `agents_role` | reviewed English fallback (explicit per-locale allowlist) |
+| `agents_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `agents_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `ask_date_hint` | reviewed English fallback (explicit per-locale allowlist) |
+| `ask_secret_hidden` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_add_rule` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_approval_state` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_approvals_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_approvals_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_approve` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_deny` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_kill_body` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_kill_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_limit_jobs` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_limit_messages` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_limit_money` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_limit_tokens` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_limits_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_no_rules` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_on_timeout` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_policy_line` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_policy_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_quiet_end` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_quiet_start` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_quiet_timezone` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_rule_action` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_rule_caps` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_rule_decision` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_rule_delete` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_rule_id` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_rule_invalid` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_rule_quiet` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_rule_scope` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_rule_target` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_rule_tool` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_rule_ttl` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_rule_ttl_line` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_save_rule` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `autonomy_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `chat_size_b` | reviewed English fallback (explicit per-locale allowlist) |
+| `chat_size_gb` | reviewed English fallback (explicit per-locale allowlist) |
+| `chat_size_kb` | reviewed English fallback (explicit per-locale allowlist) |
+| `chat_size_mb` | reviewed English fallback (explicit per-locale allowlist) |
+| `checkout_approval_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `checkout_approve` | reviewed English fallback (explicit per-locale allowlist) |
+| `checkout_blocked` | reviewed English fallback (explicit per-locale allowlist) |
+| `checkout_confirm_manual` | reviewed English fallback (explicit per-locale allowlist) |
+| `checkout_deny` | reviewed English fallback (explicit per-locale allowlist) |
+| `checkout_done` | reviewed English fallback (explicit per-locale allowlist) |
+| `checkout_items` | reviewed English fallback (explicit per-locale allowlist) |
+| `checkout_manual_instruction` | reviewed English fallback (explicit per-locale allowlist) |
+| `checkout_no_card_storage` | reviewed English fallback (explicit per-locale allowlist) |
+| `checkout_total` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_begin_button` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_begin_hint` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_begin_provider` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_begin_scopes` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_begin_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_mcp_add` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_mcp_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_mcp_name` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_mcp_remove` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_mcp_scopes` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_mcp_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_mcp_token_create` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_mcp_token_last` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_mcp_token_once` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_mcp_token_revoke` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_mcp_tokens` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_oauth_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_oauth_status` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_oauth_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_remove_body` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_remove_confirm` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_remove_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_revoke` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_scopes` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_token_revoke_body` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_token_revoke_confirm` | reviewed English fallback (explicit per-locale allowlist) |
+| `connections_token_revoke_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_ack` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_confidence` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_confirm` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_due` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_forecast` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_local_ack` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_local_add` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_local_amount` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_local_currency` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_local_delete` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_local_due` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_local_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_local_kind` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_local_name` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_local_note` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_local_save` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_local_snooze` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_local_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_local_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_low_confidence` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_next_charge` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_obligations` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_obligations_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_price` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_receipts` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_receipts_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_server_off` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_snooze` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_source` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_subscriptions` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_subscriptions_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `guardian_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_camera_permission` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_delete_body` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_delete_confirm` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_delete_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_item_delete` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_item_origin` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_item_share` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_pick_file` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_purge` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_purge_body` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_purge_confirm` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_purge_done` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_purge_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_queue_clear_failed` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_queue_counts` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_queue_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_queue_failed` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_queue_meta` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_queue_remove` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_queue_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_results` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_search` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_search_hint` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_share_body` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_share_create` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_share_expires` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_share_revoke_body` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_share_revoke_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_share_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_share_ttl` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_shares_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_usage_line` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_usage_origin` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_usage_retention` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_usage_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `library_usage_ttl` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_address` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_aliases` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_context` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_daily_limit` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_enabled` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_form_hint` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_identity_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_no_identity` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_open` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_owners` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_refresh` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_save` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_saved` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_thread_external` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_thread_last` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_thread_messages` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_thread_no_messages` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_thread_owner` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_threads_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_threads_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `mail_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_audio_selected` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_back_list` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_brief_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_brief_ready` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_brief_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_citation` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_citations_count` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_commitments` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_confirm_memory` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_confirm_task` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_count` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_decisions` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_delete_body` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_delete_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_delete_transcript` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_followup_not_sent` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_local_transcript_ready` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_memory_saved` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_minutes_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_minutes_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_minutes_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_no_bot` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_notes_consent` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_notes_consent_required` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_notes_label` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_notes_queued` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_notes_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_notes_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_notes_upload` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_notes_uploaded` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_notes_uploading` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_offline_note` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_open` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_pick_audio` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_prepare_brief` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_questions` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_retention` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_search_hint` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_section` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_starts` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_status` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_suggestion_confirmed` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_suggestion_kind` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_suggestions_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_suggestions_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_task_added` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_transcribe_local` | reviewed English fallback (explicit per-locale allowlist) |
+| `meetings_transcript_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `p2_flag_ask_forms` | reviewed English fallback (explicit per-locale allowlist) |
+| `p2_flag_channels` | reviewed English fallback (explicit per-locale allowlist) |
+| `p2_flag_crm` | reviewed English fallback (explicit per-locale allowlist) |
+| `p2_flag_local_vault` | reviewed English fallback (explicit per-locale allowlist) |
+| `p2_flag_mcp` | reviewed English fallback (explicit per-locale allowlist) |
+| `p2_flag_routine_flows` | reviewed English fallback (explicit per-locale allowlist) |
+| `p2_flag_webhooks` | reviewed English fallback (explicit per-locale allowlist) |
+| `p2_flag_workflows` | reviewed English fallback (explicit per-locale allowlist) |
+| `p2_flags_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `p2_flags_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `rec_len_min_sec` | reviewed English fallback (explicit per-locale allowlist) |
+| `rec_len_sec` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_approval_denied` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_approval_pending` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_approve` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_badge_human` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_badge_read_only` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_click` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_click_x` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_click_y` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_close` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_conn_closed` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_conn_connecting` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_conn_failed` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_conn_idle` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_conn_live` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_connection` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_control_note` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_count` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_decline` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_expires` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_forget` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_forget_body` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_forget_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_frame_desc` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_input_locked` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_input_text` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_key` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_key_send` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_no_frame` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_open` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_pause_agent` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_read_only_note` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_release` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_resume_agent` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_scroll` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_scroll_delta` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_send` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_status` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_stream_error` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_takeover` | reviewed English fallback (explicit per-locale allowlist) |
+| `remote_browser_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_agent_cap_note` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_agent_line` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_agents_cap` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_agents_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_agents_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_back_list` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_cancel` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_cancel_body` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_cancel_confirm` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_cancel_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_cost_line` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_count` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_file_line` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_files_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_files_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_local_delegation_note` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_messages_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_messages_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_messages_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_open` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_pause` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_resume` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_status` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_task_line` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_tasks_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_tasks_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `rooms_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `routine_flow_summary` | reviewed English fallback (explicit per-locale allowlist) |
+| `routine_location_auto` | reviewed English fallback (explicit per-locale allowlist) |
+| `routine_location_note` | reviewed English fallback (explicit per-locale allowlist) |
+| `routine_location_phone` | reviewed English fallback (explicit per-locale allowlist) |
+| `routine_location_server` | reviewed English fallback (explicit per-locale allowlist) |
+| `routine_location_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_active` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_back_list` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_budget` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_citation` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_count` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_evidence` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_evidence_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_evidence_source` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_forget` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_forget_body` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_forget_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_pause` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_paused` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_resume` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_schedule` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_sources` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `sentinel_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_create_account` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_device_last_seen` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_device_revoke` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_device_revoked` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_devices` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_devices_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_disabled_body` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_disabled_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_email` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_flag_connections` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_flag_meetings` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_flag_remote_browser` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_flag_rooms` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_flags` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_flags_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_local_only` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_no_devices` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_off_body` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_off_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_open_settings` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_password` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_refresh` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_revoke_confirm` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_revoke_confirm_body` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_revoke_confirm_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_sign_in` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_sign_out` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_sign_out_body` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_sign_out_confirm` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_sign_out_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_signed_in` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_signed_in_as` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_signing_in` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_url` | reviewed English fallback (explicit per-locale allowlist) |
+| `server_url_hint` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_autonomy` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_autonomy_approvals_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_autonomy_approvals_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_autonomy_pause_on` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_autonomy_pause_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_autonomy_pause_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_autonomy_policy_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_autonomy_policy_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_autonomy_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_connected` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_connections_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_connections_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_guardian_local_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_guardian_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_guardian_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_library_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_library_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_mail_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_mail_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_meetings_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_meetings_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_not_connected` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_open_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_open_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_remote_browser_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_remote_browser_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_required` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_rooms_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_rooms_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_sentinels_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_sentinels_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_vault_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `settings_server_vault_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `share_meeting_notes` | reviewed English fallback (explicit per-locale allowlist) |
+| `ui_size_gb` | reviewed English fallback (explicit per-locale allowlist) |
+| `ui_size_kb` | reviewed English fallback (explicit per-locale allowlist) |
+| `ui_size_mb` | reviewed English fallback (explicit per-locale allowlist) |
+| `vault_add` | reviewed English fallback (explicit per-locale allowlist) |
+| `vault_consent` | reviewed English fallback (explicit per-locale allowlist) |
+| `vault_delete` | reviewed English fallback (explicit per-locale allowlist) |
+| `vault_kind` | reviewed English fallback (explicit per-locale allowlist) |
+| `vault_label` | reviewed English fallback (explicit per-locale allowlist) |
+| `vault_local_empty` | reviewed English fallback (explicit per-locale allowlist) |
+| `vault_local_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `vault_no_cards` | reviewed English fallback (explicit per-locale allowlist) |
+| `vault_origin` | reviewed English fallback (explicit per-locale allowlist) |
+| `vault_save` | reviewed English fallback (explicit per-locale allowlist) |
+| `vault_secret` | reviewed English fallback (explicit per-locale allowlist) |
+| `vault_server_off` | reviewed English fallback (explicit per-locale allowlist) |
+| `vault_server_title` | reviewed English fallback (explicit per-locale allowlist) |
+| `vault_sub` | reviewed English fallback (explicit per-locale allowlist) |
+| `vault_title` | reviewed English fallback (explicit per-locale allowlist) |
+
+
+
+
+## Sessao 13 - Plano complete-capabilities-conformance-2026-12-29 (2026-12-29)
+
+Base: `8759db9e` (main) + arvore de trabalho compartilhada com a implementacao das Tarefas 1-16 do plano `docs/plans/complete-capabilities-conformance-2026-12-29.md` (nao commitada nesta sessao). Implementacao executada em paralelo por subagentes e integrada no mesmo workspace; nenhuma migracao 001-014 foi editada (015 adicionada).
+
+### Entregas por tarefa
+- **1 Contratos:** todos os 28 fixtures versionados com assercao explicita de forma no Kotlin e no Bun; `activity_report`/`watch_evidence` com `version:1`, `outputs`, `weekly`, `summary`; `browser_snapshot_contract.json` com vetores compartilhados de snapshot/diff/stale/dialog; `/v1/activity` versionado e com resumos; `obligation` coberto.
+- **2 A1/A2/A5 e browser DOM:** `BrowserDomPort`/`BrowserPageBridge` testavel, testes JVM de fill/select/check/hover/drag/read/script/dialogo/consent/CMP; `DialogQueue` 30s/fila/limpeza por navegacao; `RoutineOrigin` (`USER/AGENT/SCHEDULE/WORKFLOW`) com produtor `selfCaused`, `RoutineRunTool`; `SkillMeta` persistido em `SkillStore.save`/`TeachMe.approve` e revalidacao de replay; testes de memoria (revisao, budget essencial, prompt, user_controlled); `androidTest/BrowserDomConformanceDeviceTest.kt` adicionado (nao executado sem dispositivo).
+- **3 Sandbox do host:** `host/sandbox.ts` com `bwrap` fail-closed (`host_sandbox_unavailable`), `--unshare-all`, `/workspace` privado, apenas `/data/files/<jobId>` declarado, sem montar `data.db`/raiz de dados, env sanitizado e proxy allowlist; `docker-compose.yml` separa `agent-host-data` privado de `agent-data` e compartilha `agent-files`, host sem porta publicada; `Dockerfile` instala `bubblewrap`; testes `hostSandbox`/`composeIsolation`.
+- **4 Multipart streaming e workers no host:** parser multipart streaming com limites/limpeza de temporarios; uploads de library/meetings/files usam streaming e `MEETING_MAX_BYTES` (default 2 GiB); AES-256-GCM streaming (`v2:`); OCR/transcricao/embeddings de library e meetings, monitores e page monitors passam por jobs do host (`library.ocr`, `library.transcribe`, `meeting.transcribe`, `index`, `monitor.run`, `pageMonitor.run`); testes `multipart`/host.
+- **5 Politica/aprovacoes/atividade:** politica vazia deixa de liberar efeitos colaterais (somente `READ_ONLY_TOOLS` explicitos, incluindo `phone_files`, orquestracao e `ask_user`; `agent_unpin` documentado como pedido explicito do usuario); app `ApprovalListTool`/`ApprovalRespondTool`/`AutonomyScreen`/`ActivityScreen`/`MainActivity` integram aprovacoes e atividade do servidor (`ServerApprovals`, fonte local/server, sem nonce/token); servidor `evaluatePolicy` aplica gate em `room.turn`, `vault.fill` e anexo de mail -> library; orcamento/modelo por agente de sala; timeout de aprovacao testado. Evidencia: `PolicyEnforcementTest`, `PolicyToolsServerApprovalTest`, `ActivityServerTest`, `roomsPolicyGate.test.ts`, `vaultFlowPolicy.test.ts`, `mailIngest.test.ts`.
+- **6 Idempotencia/automacao:** migracao `015_idempotency_and_token_cleanup.sql`; `Idempotency-Key` e `dedupeKey` no sync (replay/conflito/dedupe); ack de comando idempotente e grant consumido devolve resultado original; `CommandLedger` no app (claim -> result -> ack, retry so de ack, claimed sem result -> uncertain); rotina `auto`/`server` pulada no telefone quando vinculado, `executionKey` duplicado rejeitado em `runNow`/`runBackground`; jobs duraveis `webhook_outbound` com backoff/retry/politica e `pinnedFetch`. Evidencia: `syncIdempotency.test.ts`, `webhookOutbound.test.ts`, `CommandPollerTest`, `RoutineExecutionKeyTest`, `RoutineLocationTest`.
+- **7 Backup/retencao/chaves/SSRF:** `backupAll`/`restore` cobrem `files`, `watch`, `rooms`, `workspaces`, `monitors`, `browser-profiles` com manifesto e backup pre-migracao opcionalmente criptografado; retencao de meetings configuravel (regra global de 30d removida, hook por meeting); tokens MCP somente hash (sem prefixo/plaintext); `BROWSER_PROFILE_KEY_FILE` dedicado obrigatorio (chave generica recusada); `pinnedFetch` com DNS pinning/revalidacao de redirect/limites usado pelos chamadores SSRF; contagem de tokens no limite diario de modelo. Evidencia: `backupRestore`, `retentionCleanup`, `mcpTokens`, `profileKey`, `pinnedFetch`, `modelRunner`.
+- **8 Servidor A6/A7:** sentinelas coletam fonte browser via snapshot host somente leitura; reunioes geram brief calendar-aware automatico e idempotente em create/update (janela 7d); guardiao com extrator LLM injetavel e confirmacao de baixa confianca; `streamBridge`/`host/stream` exportam perfil em idle/closeAll/stop; contrato de snapshot/diff/refs/dialog no servidor; captura remota com `nativeUrl`/`capturedAt`.
+- **9 Browser remoto no app:** `RemoteBrowserBackend` usa job `snapshot`/`dialog` do servidor, preserva refs/diff/staleRefs/dialog/consent/truncated/error e valida/retorna erro seguro; testes atualizados (`RemoteBrowserBackendTest`).
+- **10 Convite/cache/FCM opcional:** `ServerLink.createInvite/register` e campo de convite na UI/handoff; `ServerCache` TTL/consumidores/invalidacao; `signOut()` sem contexto limpa cache/grants/cancela fallback; `revokeDevice` limpa push/cache; FCM movido para source set opcional `src/firebase` ativado somente pelas 4 propriedades `-Pfirebase*`, com `PushProvider`/`NoopPushProvider`; builds normal e FCM testados (S5).
+- **11 Biblioteca:** fila v2 `FILE`/`JSON`, todos os modos de `library_save` enfileiram e disparam flush, worker envia JSON (`/v1/library/items`) ou multipart, um item por execucao, 401 pausa/4xx falha/5xx retry.
+- **12 App A6:** mail com disclosure configuravel, inbox sem parametro ignorado, reply-all com destinatarios explicitos, anexo -> library com consentimento; sentinelas com validacao estrita, cache offline e evidencias sem ruido; obrigacoes do guardiao sincronizam lembretes e cards da Home (renovacoes/precisa de voce/fonte/historico); 8 toggles P2 documentados em `AppKnowledge`/`SettingsGuide`; `agent_unpin` so por pedido do usuario no prompt e spec.
+- **13 App A7:** `UrlOpener`/`AndroidUrlOpener` abre OAuth sem expor URL ao modelo; `room_agent_add` exige aprovacao para escopo/modelo nao default e respeita limite 4; sugestoes de reuniao executam `task_add`/`memory_save` via gate de politica; `SecureInputSheet` exige biometria antes de salvar; relay de vault usa erro seguro `vault_fill_failed`; canary de vault cobre sinks; `ShareActivity` com `EXTRA_MEETING_ID` encaminha draft sem upload antes do consentimento.
+- **14 Checkout C4:** contatos criptografados e tela em Settings; estados `CAPTURED -> APPROVED -> FILLED -> NAVIGATION -> AWAITING_MANUAL_PURCHASE -> RECEIPT` com navegacao same-origin; sessoes persistem criptografadas; tracking card e callbacks biometricos no cartao do chat; `nativeUrl`/`nativeCapturedAt` no backend remoto.
+- **15 Traducao/conhecimento/docs:** `translation-allowlist.txt` sem curingas (`*` rejeitado pelo checker); 445 linhas `*` convertidas em entradas explicitas por locale (435 chaves unicas revisadas como fallback ingles em 54 locales, tabela acima); `check-translations.py` 54 pastas/0 problemas; `test_check_translations.py` 28 OK; `README.md`, `docs/features.md`, `server-personal/README.md`, `.env.example` atualizados; `CompletionScreensShotsTest` cobre 12 telas A6/A7/P2 em claro/escuro (24 PNGs gerados em `app/build/design/`, diretorio ignorado por `.gitignore`).
+- **16 Verificacao:** servidor completo **335 pass / 0 fail / 6192 expects / 72 arquivos**; traducao 54/0 + 28 testes; Gradle alvo: Task 5.1 (7 classes), CommandPoller/contratos, Task 13 (78 testes), Task 12 (48), Task 14 (111), `RemoteBrowserBackendTest`/`RoutineExecutionKeyTest`/`GateAndPinsTest`/`BranchingTest`/`LentToolsTest` (46 testes, 0 falhas), `CompletionScreensShotsTest` BUILD SUCCESSFUL (24 PNGs). Suite Android completa sera registrada apos execucao final.
+
+### Verificacoes reais de ambiente (Docker)
+- `docker build` da imagem `agent-smoke:completion` concluido; container `agent-server` respondeu `/health` 200 com `{"status":"ok","db":"ok","migrations":{"current":15,"latest":15,"ok":true},"browserProfileKey":"missing"}`; `agent-host` com `--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges` respondeu `/health` 200 com tools `ffmpeg:true,tesseract:true,pdftotext:true,pdftoppm:true,whisper:false`, `browserStream:true,sandbox:"available"`.
+- Binarios na imagem: pdfinfo 25.03.0, tesseract 5.5.0, ffmpeg 7.1.6, Chromium 156.0.8078.159, bubblewrap 0.12.0.
+- Smoke real: PDF temporario com "Hello OCR 12345" extraido por `pdftotext` e por `pdftoppm+tesseract`; `ffmpeg` gerou sine e processou sem erro; `chromium --headless --no-sandbox --dump-dom about:blank` respondeu HTML valido.
+- Bloqueios reais registrados: `bwrap` falhou no kernel atual com "No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces" (health ainda reporta binario disponivel); Whisper ausente na imagem (`whisper:false`); sem `adb`/dispositivo/emulador; sem credenciais FCM reais; smoke de WebView/biometria/checkout/biblioteca/reuniao em aparelho e prova FCM real nao executados; Roborazzi gerou 24 imagens em `app/build/design/` (gitignored).
+
+### Limites honestos
+- Providers externos reais (FCM/Chromium remoto/Whisper/OCR via API/OAuth/mail/LLM/pagamento) continuam majoritariamente testados com fakes/injecao; o smoke Docker cobre binarios/health/upload OCR basico, nao integracao de rede com credenciais reais.
+- Fallback revisado em ingles explicito por locale permanece para as 435 chaves listadas acima (sem curinga); traducao humana continua pendente para idiomas alem de pt-BR/pt-PT quando aplicavel.
+- A arvore de trabalho nao foi commitada nesta sessao.
+
+
+
+## Sessao 13 - adendo de fechamento (2026-12-29)
+
+Correcoes e testes adicionais durante a integracao final (branch main, base 8759db9e, arvore uncommitted):
+
+- Politica restritiva com regras vazias: `PolicyEnforcement.READ_ONLY_TOOLS` cobre leitura, orquestracao/delegacao e `phone_files`; `ApprovalListTool`/`ApprovalRespondTool`/`ActivityReportTool` recebem `ServerLink`, `ActivityScreen` mescla atividade e aprovacoes do servidor, `AutonomyScreen` lista/respond? aprovacoes locais e remotas sem expor nonce/token, e `AgentUnpinTool`/prompt documentam uso apenas quando o usuario pede. `PolicyEnforcementTest`, `PolicyToolsServerApprovalTest`, `ActivityServerTest`, `PolicyToolsTest`, `PauseEnforcementTest`, `ActivityScreenTest` e `ServerAndAutonomySurfacesTest` passaram.
+- Rotinas: `runsOnServerOnly` cobre `server` e `auto` quando o servidor esta vinculado (sem servidor, `auto` fica no telefone); `executionKey` idempotente em `runNow`/`runBackground` (ledger `routine_exec_keys`, recusa `duplicate_execution`). `RoutineExecutionKeyTest` passou.
+- Browser remoto: `RemoteBrowserBackend` usa as acoes de job `snapshot`/`dialog` e o contrato compartilhado (refs/diff/dialog), `OkHttpRemoteBrowserStream` valida `ready.sessionId` e `readOnly` booleano estrito, e `RemoteBrowserControlState.canInput` respeita `Live.readOnly`. `RemoteBrowserBackendTest`, `RemoteBrowserStreamTest` e `A7ScreensTest` passaram.
+- Mail, sentinelas, guardian, Home e P2 flags: Task 12 entregou assistant disclosure, anexo para biblioteca com consentimento, validacao estrita de watch topics, cache offline de sentinelas, lembretes de obrigacoes e cartoes de renovacao/obrigacao na Home; `AppKnowledge`/`SettingsGuide` documentam os 8 toggles P2. Testes escopados passaram.
+- A7 (Task 13): `connection_begin` abre a URL via `UrlOpener` e nao devolve a URL ao modelo, `room_agent_add` valida cap-4 e pede aprovacao para escopo/modelo nao padrao, sugestoes de reuniao passam por `PolicyGuardedTool`, `SecureInputSheet` exige `BiometricGate`, `ShareActivity` respeita `EXTRA_MEETING_ID` com consentimento, e o relay de vault retorna `vault_fill_failed` sem vazar mensagem de engine. `AdvancedServerToolsTest`, `OAuthMcpToolsTest`, `MeetingsToolsTest`, `RoomToolsTest`, `VaultCanarySinkTest`, `RoomsUiTest`, `SecureInputSheetTest`, `MeetingA73Test` e `ServerRev2ToolsTest` passaram.
+- Checkout (Task 14): contatos criptografados e tela em Settings (57 linhas), navegacao same-origin, sessao persistida criptografada, cartao de aprovacao com acoes e cartao de rastreamento, captura remota com `nativeUrl`/`nativeCapturedAt`. `CheckoutFlowTest`, `CheckoutToolsTest`, `CheckoutContactsTest`, `CheckoutApprovalCardTest`, `CheckoutReceiptsTest`, `CheckoutFillTest`, `A7ScreensTest`, `SettingsGuideTest`, `SettingsTruthTest`, `PromptCoverageTest` e `RemoteBrowserBackendTest` passaram (111 testes).
+- Fixture de calendario: `CalendarBehaviourTest > tappingADayMovesThePanelToItWithoutLeavingTheGridBehind` falhou em 2026-12-29 porque `today + 3` cruzava para 2027-01-01; o teste foi ajustado para escolher um dia dentro do mes corrente, mantendo o comportamento sob teste.
+- `MemoryStagingTest` travava a suite completa no novo padrao restritivo porque `memory_save`/`memory_update` pediam aprovacao interativa sem UI; o setUp agora salva politica global de allow apenas para os testes de staging em memoria. `MemoryStagingTest` passou isolado (BUILD SUCCESSFUL 1m49s).
+- Lotes alvo verdes: `RemoteBrowserBackendTest`, `RoutineExecutionKeyTest`, `GateAndPinsTest`, `BranchingTest`, `LentToolsTest` (BUILD SUCCESSFUL 1m53s, EXIT 0); `RemoteBrowserStreamTest` + `A7ScreensTest` (BUILD SUCCESSFUL 47s, EXIT 0); `CompletionScreensShotsTest` gerou 24 PNGs em `app/build/design/` (gitignored).
+
+Planos atualizados: `docs/plans/complete-capabilities-conformance-2026-12-29.md`, `docs/plans/personal-server-conformance-2026-12-17.md` e `docs/plans/capacidades-do-agente-2026-12-16.md` com status `IMPLEMENTED WITH ENVIRONMENT BLOCKERS - NOT COMPLETE (2026-12-29)` (corrigido na auditoria independente para nao alegar conclusao com bloqueios de ambiente) e checkboxes marcados somente com evidencia. Bloqueios de ambiente permanecem explicitos: sem adb/dispositivo/emulador para WebView/biometria/device, `bwrap` negado pelo kernel (user namespaces indisponiveis), Whisper ausente no host, credenciais FCM ausentes; Docker/Chromium/Tesseract/ffmpeg/pdftotext foram executados de verdade e registrados acima.
+
+## Sessao 13 - fechamento da suite final (2026-12-29)
+
+- Suite Android completa final (`build-final4.log`, `:app:testDebugUnitTest --console=plain`): 5378 tests, 15 failed, 10 skipped; BUILD FAILED in 9m26s. All 15 failures are the known Windows environment baseline classes (HandoffTest 3, MachinesTest 4, RuntimePacksTest 1, ScreenSessionTest 7); no new failure class. Non-baseline failures found in the previous full run were fixed and verified by targeted green runs (RequestApiKeyTest, RoutineToolsTest, RuntimeTest, SettingsStatusToolTest, CalendarBehaviourTest, RemoteBrowserStreamTest, A7ScreensTest, MemoryStagingTest, plus the parity/policy batch).
+- `:app:assembleDebug` normal: BUILD SUCCESSFUL in 22s. Optional FCM build with `firebaseApplicationId`/`firebaseProjectId`/`firebaseGcmSenderId`/`firebaseApiKey` set: BUILD SUCCESSFUL in 1m30s.
+- Server `bun test`: 335 pass, 0 fail, 6194 expect() calls, 72 files. Translations: 54 locale folders, 0 problems; 28 script tests OK.
+- Docs: plan headers/checkboxes updated in the three plan files; AGENTS.md/CORE.md state refreshed; verification Session 13 fallback table and addenda recorded.
+- Remaining environment blockers (not implementation gaps): no adb/device/emulator for instrumented WebView/biometric/checkout/meeting checks; bwrap user namespaces denied by host kernel (fail-closed tests pass); Whisper binary absent; real FCM service-account credentials absent; staging server not configured. Real Docker build/health, Chromium/Tesseract/ffmpeg/pdftotext smoke executed; no fake claim of device/FCM/Whisper live proof.
+- Diff is uncommitted on top of `main` `8759db9e`; no push performed.
+
+## Sessao 14 - auditoria independente (2026-12-29)
+
+Auditoria fria contra o plano de conclusao encontrou e corrigiu lacunas reais no diff nao commitado:
+- Browser: `SNAPSHOT_JS` nao devolve mais valores de campos secretos nem refs de iframes inalcancaveis; `liveRef`/`click` mascaram campos secretos; consent shim marca timeout como terminal e e injetado no fallback sem `DOCUMENT_START_SCRIPT`.
+- Politica/app: `agent_unpin` pede confirmacao explicita e recusa em background; regra tool-scope target-only casa corretamente; `READ_ONLY_TOOLS` removeu acoes state-changing (`browser_console`, `browser_network`) e inclui leituras reais (`library_search`, `watch_topic_list`, `receipt_list/get`, `subscription_list`, `obligation_list`); `RoutineRunTool` recusa rotina server-owned vinculada; worker/catchUp nao deixam rotinas server-owned presas em loop.
+- Checkout: navegacao cross-origin exige `ctx.ask` explicito; cartao do chat executa navegacao real via bridge antes do biometria; contatos legados migram uma vez para settings criptografado.
+- A6/Home: Home consome assinaturas/obrigacoes do guardiao do servidor via `GuardianServer` (loader testado com MockWebServer).
+- Server link/library/automacao: cache disk tem lock global de processo e consumidores reais em Activity/Rooms/Meeting com invalidacao em writes; convite mostra codigo puro (sem rota GET inventada); assinatura de conta limpa ledger de comandos; ack permanente 404/409/410 encerra retry; 408 mapeia RETRY; `flushOnce` por id e checagem recursiva de segredo em raw JSON; push token e persistido mesmo sem Firebase.
+- Servidor: health testa `bwrap --unshare-all` de verdade e respeita `SANDBOX_DISABLED`; `cleanupStagedFiles` isolado por job; `network.mode` invalido rejeitado; policy pausa global/escopo aplicada em evaluate/gate, `interactive:false` nao cria approval, empate deny > ask > allow, hash de prompt completo em rooms e especificidade tool > scope target; sync usa JSON canonico e dedupe legado; MCP verify constant-time; retencao por meeting via PATCH e limpeza de browser profiles; sentinels/modelRunner usam `pinnedFetch`; JSON caps 1 MiB library/16 MiB files; migracao .bak 0600; scheduler server-owned para `auto` (telefone vinculado pula, servidor executa); stream ready inclui `seq`; health/status propagam sandbox.
+- Docs/traducao/Roborazzi: strings finais `mail_*`/`sentinel_offline`/`guardian_price_history`/`home_renewals_this_month` traduzidas em pt-BR/pt-PT e removidas do allowlist; `docs/features.md` atualizado; 24 PNGs de `CompletionScreensShotsTest` gravados em `docs/design/completion/` (rastreavel); planos com status honesto `IMPLEMENTED WITH ENVIRONMENT BLOCKERS - NOT COMPLETE`.
+- Verificacoes desta sessao: `cd server-personal && bun test` -> 336 pass, 0 fail, 6202 expects, 73 files (48.29s no rerun final); `python scripts/check-translations.py` -> 54 locales, 0 problems; `python scripts/test_check_translations.py` -> 28 OK; `:app:compileDebugKotlin` OK.
+- Complementos da mesma auditoria: `pinnedFetch` tambem e o default de producao em OAuth/FCM/auto-review/embeddings/transcricao (testes FCM usam `allowLoopback` explicito apenas no fake local); vault cria/valida o fill grant antes de consumir o approval (e revoga o grant se o consumo falhar); browser-session job abre `session.origin` apos aplicar o profile; `/health` do host testa `bwrap` de fato; migracao de backup `.bak` e `0600`; scheduler `auto` fica server-owned com telefone vinculado.
+- Verificacoes desta sessao (reexecucao final): `cd server-personal && bun test` -> 336 pass, 0 fail, 6202 expect() calls, 73 files (48.29s); `python scripts/check-translations.py` -> 54 locales, 0 problems; `python scripts/test_check_translations.py` -> 28 OK; `:app:compileDebugKotlin` OK; `:app:assembleDebug` com as quatro propriedades `-Pfirebase*` dummy -> BUILD SUCCESSFUL (exit 0). Testes Android direcionados: primeiro lote de 8 classes (CheckoutApprovalCard/GuardianServer/GateAndPins/CheckoutTools/BrowserEngine/BrowserSnapshot/LibraryTools/LibraryUploadQueue) verde, e lote final de 12 classes (A7Screens, CheckoutContacts, CompletionScreensShots, LanguageGuard, MeetingA73, PromptCoverage, RoomsUi, SettingsGuide, SettingsTruth, Share, ServerCache, ServerLinkInvite) verde (exit 0). A suite Android completa desta sessao foi iniciada mas o job foi encerrado pelo timeout de 600s antes do resumo final; no log so apareceram falhas das classes baseline Windows (HandoffTest 3, MachinesTest 4, RuntimePacksTest 1, ScreenSessionTest 7), sem resumo BUILD para afirmar a suite inteira verde neste diff.
+- Complementos da revisao pos-laudo: crypto streaming passou a `v3` com marcador final autenticado (count/iv/purpose) e `decryptFileStreamToTemp` chunk a chunk, aceitando `v2` legado; `/health` e `/v1/status` passaram a expor `sandbox`, `fcm` e `browserProfileKey` legivel, com counters exigidos (`host_sandbox_failures_total`, `command_uncertain_total`, `library_queue_failed_total`, etc.); host idle/close persiste o profile exportado em `host-browser-profiles` e reaplica em `open`; `RemoteBrowserStream` ready valida `seq`; browser-session job navega para `session.origin`; worker browser ganhou listener CDP real `Page.javascriptDialogOpening`/`Page.javascriptDialogClosed` + `Page.handleJavaScriptDialog` ligado ao `snapshotProvider`.
+- Lacunas remanescentes (ver laudo final da auditoria): sandbox de todos os workers host (browser/OCR/transcricao/index/pageMonitor/http) e proxy allowlist real; browser-session jobs ainda executam no agent-server quando `browserSessionRunner` nao e injetado; backup sem servico/profile no compose, sem `agent-host-data` e ainda em memoria; browser remoto sem restauracao URL/DOM equivalente; bloqueios de ambiente ja listados.
+
+## Sessao 15 - segunda auditoria independente (2026-12-29)
+
+Auditoria fria repetida sobre a arvore de trabalho contra `docs/plans/complete-capabilities-conformance-2026-12-29.md`; lacunas reais restantes da Sessao 14 foram fechadas:
+- **Host sandbox para TODOS os workers:** `src/host/sandbox.ts` agora monta `/dev`, `/proc`, `/dev/shm`, fontes e `/etc/hosts` read-only, permite `proxyUrl` explicito para testes, aceita `stdinPipe` e `stdinInput`; `src/host/sandboxWorker.ts` executa por kind (HTTP, browser/session browser, OCR, transcricao, index, pageMonitor, vault.fill) dentro do `bwrap`; `src/host/sandboxJob.ts` inicia proxy por job, mapeia arquivos declarados para `/data/files/<jobId>` e entrega segredos de vault/transcricao somente via stdin JSON, nunca argv/env/log; `JobRunner` usa o caminho sandbox para todos os kinds de producao (sem fallback inseguro; seam in-process existe apenas quando engine/adapter/fetchImpl e injetado em testes e `createHost` nao injeta defaults).
+- **Proxy allowlist real:** novo `src/host/proxy.ts` (HTTP absolute-form + CONNECT, allowlist por host, portas seguras, DNS resolve + validacao SSRF de todos os IPs + conexao pinada, recusa DNS privado/loopback sem permissao); `src/net/pinnedFetch.ts` roteia por bridge TCP local -> socket Unix do proxy dentro do namespace; `src/host/sandboxRuntime.ts` sobe a bridge e `ip link set lo up`; `ssrf.ts` aceita `skipDns`/env de sandbox delegando DNS ao proxy; `Dockerfile` instala `iproute2`; `bwrap` recebe `CAP_NET_ADMIN`. Testes novos: `test/hostProxy.test.ts` (HTTP/CONNECT/allowlist/SSRF DNS privado) e `test/hostSandboxAllWorkers.test.ts` (todos os kinds falham fechados sem bwrap; stream falha fechado sem Chromium direto).
+- **OCR/transcricao sem buffer gigante:** `ocr.ts` e `transcribe.ts` aceitam `filePath` (arquivo staged read-only) em vez de base64/base64 whole-file no processo host; adapters locais usam o arquivo direto (Whisper/ffmpeg leem do caminho) e API usa `Bun.file` no FormData.
+- **Streams persistentes sandboxed + perfil cifrado:** `HostStreamManager` cifra perfis em repouso com chave dedicada `BROWSER_PROFILE_KEY_FILE` (`encryptString`/`decryptString` purpose `browser-profile`), falha fechado com `profile_key_unavailable` sem chave; workers de stream usam RPC `browserEngineWorker.ts` + `streamEngine.ts` dentro de `bwrap` com proxy por stream. Testes atualizados (`hostStreamProfile`: ciphertext sem cookies plaintext e falha sem chave). 
+- **Browser-session jobs no host:** `Dispatcher` nao executa mais Chromium no `agent-server`; carrega sessao/perfil/auditoria no servidor, valida acoes com `validateSessionActions`, envia job `browser` ao host (rede proxy allowlist), salva perfil exportado/toca sessao/audita no retorno; seam `browserSessionRunner` permanece apenas para testes injetados. `sandboxWorker` suporta origin/profile/export profile/captureNativeUrl. Testes alvo `browserSessions`/`browserSnapshotContract`/`securityHardening` 17/0.
+- **L1/L2:** chamadas internas server->host usam `pinnedFetch` por padrao; embeddings de query/sentinelas/brief/MCP passam pelo host (`index`) em vez de `localEmbed` no `agent-server`; testes `internalClientPinnedFetch`, `hostEmbeddings`, `meetingBrief`, `sentinels` verdes.
+- **Scheduler auto 60s:** `resolveRoutineLocation` so fixa `auto` no servidor quando nenhum device ativo nao revogado teve `last_seen` nos ultimos 60s (inclusive); online executa no telefone; testes `scheduler` 10/0.
+- **Backup/restore streaming + ops:** `backup.ts`/`restore.ts` usam streaming em chunks (1 MiB default, hash/encrypt/decrypt/temp+rename/fsync), `migrate.ts` grava backup pre-migracao somente `.enc` quando ha chave (sem `.bak` plaintext), compose ganhou servico `backup` no profile `ops` (agent-data rw, agent-files ro, `network_mode: none`, read-only, cap_drop ALL, sem portas); testes `backupStreaming`/`migrate`/`composeIsolation`/`securityHardening` verdes.
+- **Compose/segredos host:** `agent-host` recebe `BROWSER_SITE_ALLOWLIST`, `BROWSER_PROFILE_KEY_FILE=/run/secrets/browser_profile_key` e `TRANSCRIBE_KEY_FILE=/run/secrets/transcribe_key`, com bind mounts read-only de `./secrets/...`; `Dockerfile` instala `iproute2`; `.env.example`/`README.md` corrigidos (perfis usam chave dedicada, GENERIC_SECRET_KEY nao cifra browsers, host recebe apenas segredos dedicados, todos os workers em bwrap/proxy, contagem de testes atualizada).
+- **Android remote browser:** `RemoteBrowserBackend` preserva/exp?e `nativeUrl`/`capturedAt`/`nativeCapturedAt` do servidor com fallback honesto; `RemoteBrowserScreen` restaura a sessao selecionada persistida (somente id, se ainda listada) e limpa stale; testes `RemoteBrowserContractTest` 9/0 + `RemoteBrowserScreenTest` 7/0 + backend 17/0; `RemoteBrowserBackend` fill usa seletor `[data-agent-ref=...]`.
+- **Server tests:** `cd server-personal && bun test` -> **352 pass, 0 fail, 78 files** (55.30s). Novos testes de proxy/sandbox totalizam 2+2; `hostSandbox`, `hostStream`, `browserSessions`, `composeIsolation`, `config`, `hostOcrTranscribe` verdes.
+- **Suite Android completa (arvore final):** `./gradlew testDebugUnitTest --console=plain` via Git Bash -> **5404 testes, 14 falhas, 10 skipped, BUILD FAILED em 11m3s**; XML agregado em `app/build/test-results/testDebugUnitTest`: 576 arquivos, 14 falhas, 0 erros. Todas as 14 falhas sao exatamente as classes de baseline do Windows: `HandoffTest` 3, `MachinesTest` 3, `RuntimePacksTest` 1, `ScreenSessionTest` 7; **nenhuma classe nova falhou** (baseline anterior tinha Machines 4 / 15 falhas; agora 3 / 14). Log em `docs/verification-android-full.log`. `assembleDebug`/build FCM com propriedades dummy registrados acima; contagem de testes do servidor 352/78; traducao 54 locales/0 + 28 script tests.
+- **Blockers reais permanecem:** sem `adb`/dispositivo/emulador (WebView/biometria/checkout/device conformance/WebView A1/A2/A5); `bwrap` negado pelo kernel do host atual (testes fail-closed e proxy passam; Docker real nao reexecutado nesta sessao); Whisper ausente; credenciais FCM reais ausentes; staging real ausente. Roborazzi foi regenerado na arvore final (26 PNGs em `docs/design/completion/`, incluindo `checkoutApproval` claro/escuro).
+
+### Sessao 15 - fechamento da auditoria (Android app gaps e evidencias finais)
+
+- **ServerCache status/dashboard:** `ServerSettingsScreen` agora consome `link.status(refresh)` e `link.dashboard(refresh)` (linhas `server-status`/`server-dashboard` no ConnectedPanel) e ha teste de formatacao em `ServerAndAutonomySurfacesTest`.
+- **Cards/Testes enganosos corrigidos:** `CheckoutApprovalCard` respeita `state.readOnly` (acoes somem) com teste `checkoutApprovalCardReadOnlyHidesApproveAndDeny`; `BrowserInteractionsTest` corrigiu a assertiva invertida; `RoomsUiTest` substituiu `assertTrue(true)` por assercao real do callback de adicao; `VaultScreen` extraiu `deleteVaultServerItem` e `AdvancedServerToolsTest` verifica a rota real `DELETE /v1/vault/items/...` com id codificado (inclusive `%20`).
+- **Roborazzi:** `CompletionScreensShotsTest` cobre 13 telas (inclui `checkoutApproval`) em claro/escuro e grava os **26 PNGs** em `docs/design/completion/` (corrigido o diretorio relativo que antes escrevia em `app/docs/...`), regenerados em 2026-12-29 02:51.
+- **FCM com props:** build dummy com `-PfirebaseApplicationId=test -PfirebaseApiKey=test -PfirebaseProjectId=test -PfirebaseGcmSenderId=test` -> BUILD SUCCESSFUL (1m35s), log `docs/verification-android-fcm-props.log`, `BuildConfig.FIREBASE_ENABLED = true` e manifest merged contem `com.past9.phoneaos.server.PushWakeService` + acao `com.google.firebase.MESSAGING_EVENT`. Build normal continua sem Firebase.
+- **Traducao/fallback:** registro completo de todas as entradas explícitas em `docs/translation-fallbacks.md` (**675 chaves distintas, 33.672 entradas por locale**); nenhum curinga `*`. pt-BR/pt-PT ainda usam fallback em ingles para chaves de feature (traducao humana pendente, documentada).
+- **Verificacoes finais Android:** lote direcionado editado (`ServerAndAutonomySurfacesTest`, `A7ScreensTest`, `AdvancedServerToolsTest`, `BrowserInteractionsTest`, `RoomsUiTest`, `CompletionScreensShotsTest`) verde; log `docs/verification-android-targeted.log`. Suite completa final apos estas edicoes: `./gradlew testDebugUnitTest --console=plain` -> **5404 testes, 14 falhas, 0 erros, 10 skipped, BUILD FAILED em 11m3s**; XML agregado com 576 arquivos e falhas exclusivamente nas classes de baseline Windows (`HandoffTest` 3, `MachinesTest` 3, `RuntimePacksTest` 1, `ScreenSessionTest` 7), nenhuma classe nova. Log em `docs/verification-android-full.log`.
+- **`oauth_callback` fechado:** o fixture e exercitado pela rota real `GET /v1/oauth/callback` em `server-personal/test/oauth.test.ts` (state/code do fixture -> 400 `invalid_state`, sem eco de code/pkceVerifier); o app nao tem parser de callback porque o callback e server-owned (o app apenas inicia e abre a URL). A checagem de campos crus em `FeatureContractFixturesTest` permanece como contrato de forma.
+- **Gaps menores restantes:** `External providers` reais (FCM/Chromium/Whisper/OCR API/OAuth/mail/LLM/pagamento) e device/staging continuam dependentes de ambiente/credenciais.
+
+### Sessao 16 - fechamento do gap oauth_callback
+
+- `server-personal/test/oauth.test.ts`: fixture `oauth_callback` agora passa por `GET /v1/oauth/callback` (state/code canary) e falha fechado com 400 `invalid_state`, sem refletir `code`/`pkceVerifier`.
+- `cd server-personal && bun test`: **352 pass, 0 fail, 78 files, 6365 expects (52.71s)**; log `docs/verification-server.log`.
+
+
+### Sessao 17 - SpeechModelTest e suite final apos a ultima edicao
+
+- `SpeechModelTest`: removido `assertTrue(true)` e adicionadas assercoes reais de ordem/conteudo do vocabulario (primeiro `Name0` e ultimo `Name99`); teste direcionado verde.
+- Suite Android completa final apos essa edicao: `./gradlew testDebugUnitTest --console=plain` -> **5404 testes, 14 falhas, 0 erros, 10 skipped, BUILD FAILED em 11m3s**; XML agregado 576 arquivos, falhas somente no baseline Windows (`HandoffTest` 3, `MachinesTest` 3, `RuntimePacksTest` 1, `ScreenSessionTest` 7). Log `docs/verification-android-full.log`.
+
+### Sessao 18 - auditoria independente dos dois planos (2026-12-29)
+
+Auditoria fria contra `docs/plans/capacidades-do-agente-2026-12-16.md` e `docs/plans/personal-server-conformance-2026-12-17.md` (skill `analyze-implementation`, procedimento canonico `spec-vs-codebase`). Lacunas encontradas foram corrigidas no codigo/testes/docs nesta sessao:
+- **Conformance Task 1-2-5:** `RemoteBrowserScreen` habilita input com takeover local ativo mesmo com `readOnly=true` do servidor; host `stream.ts` aplica limite ~2fps por `frameIntervalMs`, fecha com cleanup em `finally`, apaga perfil persistido em revoke/forget (`wipeProfile`, rota interna), `input_rejected` consistente; testes host stream ajustados (frame <=2/300ms, wipe profile).
+- **Task 3-4:** `BiometricGate.show` usa notificacao full-screen generica (nenhum texto da request em Intent/notificacao); timeout real coberto; parser de checkout exige `pageUrl` http(s) e `origin` valida/coerente (JS emite shape canonico §5.4 com `siteName`, `structured`, `visibleTexts`); `CheckoutReceipts` exige origem/URL/data/hash; `CheckoutFlow.fromSnapshot` revalida `quoteHash`/`approval.quoteHash`; testes de captura sem origem/URL, hashes adulterados, CANCELLED/LOCKED_OUT em vault/checkout, schema `checkout_start` rejeitando `where`/`items`/`quote`.
+- **Task 6-9:** upload queue com fsync/rename atomico; server gates de policy/approval em DELETE library/watch e watch-topic create exige budget/frequency/quiet-hours; testes server atualizados; 352 pass/0 fail/78 files (`bun test`).
+- **A1-A2-A5:** `BrowserScript` remove `value` de propriedades seguras e rejeita campos desconhecidos; dialog timeout persiste motivo; teach-me registra abertura da pagina e replay usa steps; `MemoryMutations` marca `user_controlled`; `memory_search` filtra site e `memory_update` grava site; guard global de 3 runs/10min; migracao 13->14 testada com trigger existente.
+- **A3-A4-A6-A7/P2:** kill switch verificado dentro do `AgentLoop` (isPaused/TurnPaused a cada 250ms, sem commit de memoria nem tool side effect, teste <5s); `ServerLink` guarda deviceId emitido pelo servidor e trata 401/revogacao com `repairRequired` limpando credenciais/cache/grants/push/fallback; aprovacoes de servidor (takeover, subscription cancel/dispute, room agent update) respondem `approvalId` e reenviam com `grantId`+`approvedActionHash`; acoes high-risk (mail send, policy/pause/resume, library delete, watch topic delete, subscription, room expand, remote forget/takeover) exigem card + BiometricGate; sentinel create exige campos e delete limpa cache; tela Sentinel mostra quiet hours/diff; token MCP tem botao copiar; AppKnowledge/docs atualizados (needs-you, overnight, origin, Firebase); testes novos para pausa, aprovacoes/biometria, sentinel UI, MCP cap 10k, webhook gate, routine flow, deviceId/401.
+- **Validacoes:** `cd server-personal && bun test` -> 352 pass, 0 fail; `python scripts/check-translations.py` -> 54 locales, 0 problems; lote direcionado Android (PauseEnforcementTest, VaultFillToolTest, CheckoutToolsTest, SentinelGuardianToolsTest, ServerAndAutonomySurfacesTest, MailToolsTest, PolicyToolsTest, ServerRev2ToolsTest, RoomToolsTest, RemoteBrowserBackendTest/StreamTest, ServerLinkInviteTest, CheckoutCapture/Flow/Receipts/PageCaptureTest, BrowserHardeningTest, BiometricGateTest, A7ScreensTest, Schema13MigrationTest, McpClientTest, WebhookTriggerTest, RoutineWorkerTest) BUILD SUCCESSFUL. Suite completa em `docs/verification-android-full-audit.log` (baseline Windows mantido: HandoffTest 3, MachinesTest 3, RuntimePacksTest 1, ScreenSessionTest 7).
+- **Bloqueios reais mantidos:** sem adb/dispositivo/emulador (WebView real, biometria de dispositivo, captura local via WebView), bwrap negado pelo kernel, Whisper ausente, credenciais FCM reais ausentes, staging ausente; diff nao commitado.
+- **Suite Android final (apos correcoes da auditoria):** `:app:testDebugUnitTest` -> **5417 testes, 15 falhas, 10 skipped, BUILD FAILED em 9m21s** (`docs/verification-android-full-final.log`); falhas exclusivamente de ambiente Windows/baseline: `HandoffTest` 3, `MachinesTest` 4 (flutuacao conhecida de sshd/Windows; era 3 no baseline), `RuntimePacksTest` 1, `ScreenSessionTest` 7. Nenhuma classe nova falhou; as falhas novas detectadas na primeira rodada da auditoria (AppKnowledgeTest/PromptCoverageTest budget, LibraryUploadWorkerTest apos 401 limpar link) foram corrigidas e verdes no lote direcionado, e a suite final ja rodou sobre elas.

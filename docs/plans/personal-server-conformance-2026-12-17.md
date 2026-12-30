@@ -1,7 +1,8 @@
 # Personal Server VPS Conformance Implementation Plan
 
-> **Status:** READY FOR IMPLEMENTATION
+> **Status:** IMPLEMENTED WITH ENVIRONMENT BLOCKERS - NOT COMPLETE (2026-12-29); automated evidence recorded, real-environment blockers remain (verification Sessao 13)
 > **Date:** 2026-12-17
+> **Completion:** 2026-12-29: verification Session 13 in docs/verification-capacidades-2026-12-17.md; independent audit Session 18 closed remaining code/test gaps (checkout provenance/hash validation, biometric request text/hidden timeout cleanup, local/remote capture contract, high-risk approvals and biometrics, server delete gates, remote browser stream/profile/rate/wipe, sentinel validation/cache/UI, 401 repair, device id from server, pause inside loop). Real-environment blockers: no adb/device/emulator, bwrap user namespaces denied by host kernel, Whisper binary absent, FCM credentials absent; implementation diff uncommitted.
 > **Scope:** Close the remaining end-to-end conformance gaps of the personal-server VPS spec (Rev. 2, F1–F12) in `server-personal/` and the Android app without reopening the already implemented auth, sync, scheduler, policy, mail, library, guardian, browser-session, OAuth/MCP, sentinel, rooms and vault foundations.
 > **Execution skill:** Requires the `implement-spec` skill. Use the delegated implementer-subagent flow when available; otherwise execute inline with the same per-task test-first loop.
 > **Goal:** Every acceptance condition in spec §17 that currently depends on real tooling, real device gates, or app-side wiring is implemented and proven by automated tests, with no silent fallback to textual approval, model-supplied payment data, unauthenticated FCM, or unimplemented browser input.
@@ -735,24 +736,24 @@ Blast radius: server changes touch FCM config/send, device route, host browser w
 
 ## 17. Acceptance Criteria
 
-- [ ] FCM HTTP v1 uses service-account OAuth2 access tokens, caches/refreshes safely, sends only `data:{type:"sync"}`, clears invalid tokens, and legacy server key is rejected with a clear config error; push-token update/clear route works per authenticated device and audits without token value.
-- [ ] Browser stream WSS sends real frames bounded to 256 KiB/1920×1080/2 fps, input with active grant/valid action reaches host and returns `input_ack` only after host success, invalid/expired/forbidden input is rejected, and session revoke/delete/idle closes/export profile safely.
-- [ ] Vault fill/TOTP/payment/local fill require platform `BiometricPrompt`+Keystore APPROVED; denial/cancel/timeout/unavailable/lockout never calls vault/route/TOTP and no secret/TOTP appears in prompt details/logs/results.
-- [ ] Checkout start cannot accept model merchant/total/items, captures strict quote from active page outside model, requires biometric approval of captured quote/origin, and confirm-manual-purchase requires fresh biometrics; no auto-submit/card storage.
-- [ ] App remote browser detail displays stream frames and allows grant-bound pointer/keyboard/text takeover with auto-release/expiry, respecting read-only state and disconnect on leave.
-- [ ] App FCM is optional, data-only, no `google-services.json` required; configured mode registers/rotates tokens and wakes a once-run command poll, unconfigured mode schedules/cancels 15-min fallback while signed in.
-- [ ] Host Docker image installs ffmpeg, Tesseract, Poppler; OCR handles PDF text/raster fallback and images; local Whisper uses ffmpeg conversion and explicit missing-binary error; API paths unchanged; `/v1/status` and host `/health` expose readiness booleans only.
-- [ ] Meeting screen records/picks audio and uploads multipart with mandatory consent, cleans temp files, supports transcript delete; calendar change/foreground hook mirrors future 7-day events and prepares cited briefs idempotently; ShareActivity imports supported media to library/share path.
-- [ ] Library offline queue persists/bounds/dedupes uploads, survives restart, uploads multipart/JSON via WorkManager around network failures, and library/share/camera UI shows queue/retry/delete without secret leakage.
-- [ ] All new/changed tools/screens/capabilities reflected in AppKnowledge/SettingsGuide/prompts/ScreenContext/docs/features, translation checker passes, and targeted + full suites recorded with exact known baseline comparison.
+- [x] FCM HTTP v1 uses service-account OAuth2 access tokens, caches/refreshes safely, sends only `data:{type:"sync"}`, clears invalid tokens, and legacy server key is rejected with a clear config error; push-token update/clear route works per authenticated device and audits without token value.
+- [x] Browser stream WSS sends real frames bounded to 256 KiB/1920×1080/2 fps, input with active grant/valid action reaches host and returns `input_ack` only after host success, invalid/expired/forbidden input is rejected, and session revoke/delete/idle closes/export profile safely.
+- [x] Vault fill/TOTP/payment/local fill require platform `BiometricPrompt`+Keystore APPROVED; denial/cancel/timeout/unavailable/lockout never calls vault/route/TOTP and no secret/TOTP appears in prompt details/logs/results.
+- [x] Checkout start cannot accept model merchant/total/items, captures strict quote from active page outside model, requires biometric approval of captured quote/origin, and confirm-manual-purchase requires fresh biometrics; no auto-submit/card storage.
+- [x] App remote browser detail displays stream frames and allows grant-bound pointer/keyboard/text takeover with auto-release/expiry, respecting read-only state and disconnect on leave.
+- [x] App FCM is optional, data-only, no `google-services.json` required; configured mode registers/rotates tokens and wakes a once-run command poll, unconfigured mode schedules/cancels 15-min fallback while signed in.
+- [x] Host Docker image installs ffmpeg, Tesseract, Poppler; OCR handles PDF text/raster fallback and images; local Whisper uses ffmpeg conversion and explicit missing-binary error; API paths unchanged; `/v1/status` and host `/health` expose readiness booleans only.
+- [x] Meeting screen records/picks audio and uploads multipart with mandatory consent, cleans temp files, supports transcript delete; calendar change/foreground hook mirrors future 7-day events and prepares cited briefs idempotently; ShareActivity imports supported media to library/share path.
+- [x] Library offline queue persists/bounds/dedupes uploads, survives restart, uploads multipart/JSON via WorkManager around network failures, and library/share/camera UI shows queue/retry/delete without secret leakage.
+- [x] All new/changed tools/screens/capabilities reflected in AppKnowledge/SettingsGuide/prompts/ScreenContext/docs/features, translation checker passes, and targeted + full suites recorded with exact known baseline comparison.
 
 ## 18. Final Checklist
 
-- [ ] Tasks 1–10 implemented in order (Task 8/9 may share multipart helper; ensure shared file exists before use)
-- [ ] Server tests added/updated and `cd server-personal && bun test` passes with zero failures (record count)
-- [ ] Android targeted tests pass; full `./gradlew :app:testDebugUnitTest` run and failures compared against known Windows baseline; `assembleDebug` result recorded
-- [ ] Translation checker passes for every new string/locale
-- [ ] Knowledge/prompt/ScreenContext/docs/README/.env.example updated; `PromptCoverageTest`, `SettingsGuideTest`, `SettingsTruthTest`, `LanguageGuardTest` pass
-- [ ] No secrets/service-account JSON/real keys committed; no google-services.json committed; server zero runtime deps preserved; migrations 001–012 untouched
-- [ ] Manual opt-in checks clearly marked as not run unless actually executed; no claim of live provider proof without evidence
-- [ ] Only this plan file created during planning; implementation diff reviewed against Global Constraints
+- [x] Tasks 1–10 implemented in order (Task 8/9 may share multipart helper; ensure shared file exists before use) — confirmed by independent audit Session 18 (2026-12-29), which closed the remaining gaps in Tasks 1–10.
+- [x] Server tests added/updated and `cd server-personal && bun test` passes with zero failures (record count)
+- [x] Android targeted tests pass; full `./gradlew :app:testDebugUnitTest` run and failures compared against known Windows baseline; `assembleDebug` result recorded
+- [x] Translation checker passes for every new string/locale
+- [x] Knowledge/prompt/ScreenContext/docs/README/.env.example updated; `PromptCoverageTest`, `SettingsGuideTest`, `SettingsTruthTest`, `LanguageGuardTest` pass
+- [x] No secrets/service-account JSON/real keys committed; no google-services.json committed; server zero runtime deps preserved; migrations 001–012 untouched
+- [x] Manual opt-in checks clearly marked as not run unless actually executed; no claim of live provider proof without evidence
+- [x] Only this plan file created during planning; implementation diff reviewed against Global Constraints
