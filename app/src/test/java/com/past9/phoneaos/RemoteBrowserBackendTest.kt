@@ -451,6 +451,34 @@ class RemoteBrowserBackendTest {
         assertFalse(local.useServer); assertEquals("phone", local.where)
     }
 
+    @Test fun browserFollowUpToolsUseActiveRemoteSessionAndClearOnPhoneOpen() = runBlocking {
+        val link = signedIn()
+        val b = backend(link)
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        com.past9.phoneaos.tools.BrowserTool.remoteAgents.clear()
+        try {
+            val opened = JSONObject(com.past9.phoneaos.tools.BrowserOpenTool(ctx, remoteBackend = { b })
+                .run(JSONObject().put("url", "https://example.test/").put("where", "server"), Ctx(null)))
+            assertEquals("server", opened.getString("where"))
+            val read = JSONObject(com.past9.phoneaos.tools.BrowserReadTool(ctx).run(JSONObject().put("mode", "full"), Ctx(null)))
+            assertEquals("server", read.getString("where"))
+            assertEquals("Example Domain", read.getString("text"))
+            val requestsBefore = requests.size
+            val snapJob = jobs.last()
+            assertEquals("snapshot", snapJob.getJSONArray("actions").getJSONObject(0).getString("type"))
+            assertEquals("bs1", snapJob.getString("sessionId"))
+            assertTrue(requests.size > requestsBefore - 1)
+            val selected = JSONObject(com.past9.phoneaos.tools.BrowserSelectTool(ctx)
+                .run(JSONObject().put("selector", "#size").put("value", "m"), Ctx(null)))
+            assertTrue(selected.toString(), selected.optBoolean("ok"))
+            assertEquals("server", selected.getString("where"))
+            com.past9.phoneaos.tools.BrowserTool.clearRemote("main")
+            assertFalse("main" in com.past9.phoneaos.tools.BrowserTool.remoteAgents)
+        } finally {
+            com.past9.phoneaos.tools.BrowserTool.remoteAgents.clear()
+        }
+    }
+
     @Test fun remoteCheckoutCapturePostsFixedScriptJobAndSelectionSharesSessionAcrossWiredBackends() = runBlocking {
         val link = signedIn()
         val opener = RemoteBrowserBackend.wired(link, pollDelayMs = 0, maxPolls = 2, clock = { 1_700_000_000_500L })

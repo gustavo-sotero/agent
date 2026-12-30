@@ -396,6 +396,8 @@ fun ChatScreen(
     suspend fun runCheckoutCard(item: ChatItem, state: CheckoutApprovalState, action: CheckoutCardAction) {
         val graph = runCatching { com.past9.phoneaos.App.graph(ctx) }.getOrNull() ?: return
         val store = com.past9.phoneaos.checkout.CheckoutSessionStore.shared.also { runCatching { it.attach(graph.settings) } }
+        val policy = com.past9.phoneaos.policy.PolicyStore(graph.settings)
+        store.bindPaused { policy.paused("global") }
         val bridge = com.past9.phoneaos.checkout.BrowserCheckoutPageBridge(ctx)
         val outcome = runCatching {
             runCheckoutCardAction(

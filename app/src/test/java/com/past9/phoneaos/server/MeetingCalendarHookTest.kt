@@ -51,7 +51,10 @@ class MeetingCalendarHookTest {
         val result = MeetingCalendarHook.sync(ctx, now = now, events = events, client = fake)
         assertTrue(result.configured)
         assertEquals(2, result.prepared)
-        assertEquals(listOf("event-2", "event-5"), fake.bodies.map { it.getString("eventId") })
+        assertEquals(
+            listOf(MeetingCalendarHook.keyFor(event(2, now + 60_000, "Tomorrow")), MeetingCalendarHook.keyFor(event(5, now + 6L * 24 * 3_600_000, "Later this week"))),
+            fake.bodies.map { it.getString("eventId") },
+        )
         assertEquals(2, fake.prepareCalls)
         val body = fake.bodies.first()
         assertEquals("Tomorrow", body.getString("title"))
@@ -88,27 +91,48 @@ class MeetingCalendarHookTest {
     fun failuresAreCodeOnlyAndDoNotDuplicateExisting() = runBlocking {
         connect()
         val now = 1_000_000L
+        val existing = event(10, now + 60_000, "Existing")
+        val failing = event(11, now + 60_000, "Fails")
         val fake = MeetingCalendarHook.FakeHookClient(
-            existingEventIds = setOf("event-10"),
-            failCreateFor = setOf("event-11")
+            existingEventIds = setOf(MeetingCalendarHook.keyFor(existing)),
+            failCreateFor = setOf(MeetingCalendarHook.keyFor(failing))
         )
         val result = MeetingCalendarHook.sync(
             ctx, now = now,
-            events = listOf(event(10, now + 60_000, "Existing"), event(11, now + 60_000, "Fails")),
+            events = listOf(existing, failing),
             client = fake
         )
         assertEquals(1, result.failed)
-        assertTrue(result.errors.getValue("event-11").isNotBlank())
-        assertEquals(listOf("event-10", "event-11"), fake.bodies.map { it.getString("eventId") })
+        assertTrue(result.errors.getValue(MeetingCalendarHook.keyFor(failing)).isNotBlank())
+        assertEquals(listOf(MeetingCalendarHook.keyFor(existing), MeetingCalendarHook.keyFor(failing)), fake.bodies.map { it.getString("eventId") })
         assertEquals(1, fake.prepareCalls)
     }
 
     @Test
     fun bodyContainsContractFieldsNotEmpty() {
-        val body = MeetingCalendarHook.bodyFor(event(7, 5_000_000, "Sync"))
+        val ev = event(7, 5_000_000, "Sync")
+        val body = MeetingCalendarHook.bodyFor(ev)
         assertEquals(setOf("eventId", "title", "startsAt", "endsAt", "attendees", "location"), body.keys().asSequence().toSet())
-        assertEquals("event-7", body.getString("eventId"))
+        assertEquals(MeetingCalendarHook.keyFor(ev), body.getString("eventId"))
         assertTrue(body.get("attendees") is JSONArray)
+    }
+
+    @Test
+    fun recurringInstancesWithSameProviderIdStayDistinct() = runBlocking {
+        connect()
+        val now = 1_000_000L
+        val first = event(42, now + 60_000, "Standup")
+        val second = event(42, now + 24L * 3_600_000, "Standup")
+        val fake = MeetingCalendarHook.FakeHookClient()
+        val result = MeetingCalendarHook.sync(ctx, now = now, events = listOf(first, second), client = fake)
+        assertEquals(2, result.synced)
+        assertEquals(2, result.prepared)
+        assertEquals(listOf(MeetingCalendarHook.keyFor(first), MeetingCalendarHook.keyFor(second)), fake.bodies.map { it.getString("eventId") })
+        assertEquals(2, fake.createdEventIds.distinct().size)
+        val cached = MeetingCalendarHook.sync(ctx, now = now, events = listOf(first, second), client = fake)
+        assertEquals(2, cached.cached)
+        assertEquals(0, cached.prepared)
+        assertEquals(2, fake.bodies.size)
     }
 
     @Test
@@ -131,14 +155,15 @@ class MeetingCalendarHookTest {
         val now = 1_000_000L
         connect()
         val ev = event(9, now + 60_000, "Planning")
+        val key = MeetingCalendarHook.keyFor(ev)
         val fp = MeetingCalendarHook.fingerprint(MeetingCalendarHook.bodyFor(ev))
         settings.setExtra(
             MeetingCalendarHook.SYNCED_KEY,
-            JSONArray().put("event-9").toString(),
+            JSONArray().put(key).toString(),
         )
         settings.setExtra(
             MeetingCalendarHook.MAP_KEY,
-            JSONObject().put("event-9", JSONObject().put("meetingId", "mt-9").put("fingerprint", fp).put("prepared", true)).toString(),
+            JSONObject().put(key, JSONObject().put("meetingId", "mt-9").put("fingerprint", fp).put("prepared", true)).toString(),
         )
         val fake = MeetingCalendarHook.FakeHookClient()
         val result = MeetingCalendarHook.sync(ctx, now = now, events = listOf(ev), client = fake)

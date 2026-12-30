@@ -49,6 +49,7 @@ class BrowserSessionForgetTool(private val backend: RemoteBrowserBackend, privat
         )?.let { return JSONObject().put("error", JSONObject().put("code", "approval_denied").put("message", it)).toString() }
         return try {
             val res = backend.forget(id)
+            BrowserTool.remoteAgents.clear()
             ctx.activity("Forgot a server browser session", JSONObject().put("tool", "browser").put("session", id))
             res.toString()
         } catch (e: ServerException) { serverError(e) }

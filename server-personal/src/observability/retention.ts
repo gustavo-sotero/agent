@@ -34,6 +34,7 @@ export const RETENTION_RULES: RetentionRule[] = [
   // meetings.retention_days (default 30, configurable) and purged by purgeExpiredMeetingData.
   { table: "mail_drafts", timeColumn: "created_at", ttlDays: 180 },
   { table: "sync_push_idempotency", timeColumn: "created_at", ttlDays: 30 },
+  { table: "library_upload_idempotency", timeColumn: "created_at", ttlDays: 30 },
   { table: "oauth_states", timeColumn: "created_at", ttlDays: 1 },
   // Auxiliary expiring/sensitive tables: only terminal or already-expired rows are purged;
   // live pending/locked rows stay untouched.

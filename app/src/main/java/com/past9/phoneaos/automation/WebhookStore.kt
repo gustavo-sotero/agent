@@ -284,6 +284,12 @@ class WebhookStore(
         false
     }
 
+    /** Releases a reserved receipt when dispatch fails transiently, so a retry can be delivered. */
+    fun releaseReceipt(webhookId: String, deliveryId: String) = synchronized(receiptLock) {
+        val key = "$webhookId|$deliveryId"
+        if (receipts.remove(key) != null) saveReceipts()
+    }
+
     private fun pruneReceipts(nowMs: Long) {
         val cutoff = nowMs - RECEIPT_WINDOW_MS
         receipts.entries.removeAll { it.value < cutoff }

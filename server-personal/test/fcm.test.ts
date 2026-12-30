@@ -178,6 +178,16 @@ test("FCM invalid token cleanup, retries, auth failure metric and swallowed erro
     expect(invalid).toMatchObject({ configured: true, sent: 0, failed: 0, removed: 1 });
     expect((db.query("SELECT push_token FROM devices WHERE id = 'dev1'").get() as any).push_token).toBeNull();
 
+    // INVALID_ARGUMENT with an invalid registration token message also clears the token.
+    db.query("UPDATE devices SET push_token = 'bad-token-2' WHERE id = 'dev1'").run();
+    const invalidArg = await sendSyncWake(db, cfg, "u1", {
+      tokenProvider,
+      fetchImpl: (async () =>
+        new Response(JSON.stringify({ error: { code: 400, status: "INVALID_ARGUMENT", message: "The registration token is not a valid FCM registration token" } }), { status: 400 })) as any,
+    });
+    expect(invalidArg).toMatchObject({ configured: true, sent: 0, failed: 0, removed: 1 });
+    expect((db.query("SELECT push_token FROM devices WHERE id = 'dev1'").get() as any).push_token).toBeNull();
+
     // Failure (500) retries then returns failed without throwing.
     db.query("UPDATE devices SET push_token = 'good-token' WHERE id = 'dev1'").run();
     let attempts = 0;

@@ -4,6 +4,7 @@ import type { Logger } from "../shared/log";
 import type { Metrics } from "../observability/metrics";
 import { newId } from "../shared/ids";
 import { getBrowserProfile, saveBrowserProfile, wipeBrowserProfile, type BrowserProfileData } from "./profiles";
+import { getBrowserSession } from "./sessions";
 import { MAX_STREAM_FRAME_BYTES, MAX_STREAM_HEIGHT, MAX_STREAM_WIDTH, type StreamHub } from "./stream";
 import type { HostStreamFrame } from "../jobs/internalClient";
 import { validateStreamInputAction } from "./stream";
@@ -165,7 +166,21 @@ export class HostStreamBridge {
     try {
       if (entry.openPromise) await entry.openPromise.catch(() => undefined);
       let consecutiveErrors = 0;
+      let firstTick = true;
       while (!entry.stopped && this.entries.get(sessionId) === entry) {
+        if (!firstTick) {
+          const sessionView = getBrowserSession(this.db, this.config, entry.userId, sessionId, {
+            now: this.now(),
+            metrics: this.metrics,
+          });
+          if (!sessionView || sessionView.status !== "active") {
+            entry.stopped = true;
+            this.hub.closeSession(sessionId, 4401, "session_revoked");
+            await this.close(sessionId, { exportProfile: false, wipeProfile: true }).catch(() => undefined);
+            break;
+          }
+        }
+        firstTick = false;
         let frame: HostStreamFrame | null = null;
         try {
           const res = await this.client.streamFrame(entry.hostStreamId, 250);

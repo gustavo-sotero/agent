@@ -7,13 +7,19 @@ export interface ActivityQuery {
   to: Date;
 }
 
+function parseActivityTime(raw: string): Date {
+  // The Android client sends epoch milliseconds; API callers may send ISO-8601.
+  const millis = /^\d{10,13}$/.test(raw) ? Number(raw) : null;
+  const parsed = millis !== null ? new Date(millis) : new Date(raw);
+  if (Number.isNaN(parsed.getTime())) throw new Error("from/to must be valid ISO timestamps or epoch milliseconds");
+  return parsed;
+}
+
 export function parseActivityQuery(url: URL, now: Date = new Date()): ActivityQuery {
   const rawTo = url.searchParams.get("to")?.trim();
   const rawFrom = url.searchParams.get("from")?.trim();
-  const to = rawTo ? new Date(rawTo) : now;
-  if (Number.isNaN(to.getTime())) throw new Error("from/to must be valid ISO timestamps");
-  const from = rawFrom ? new Date(rawFrom) : new Date(to.getTime() - 7 * 24 * 60 * 60 * 1000);
-  if (Number.isNaN(from.getTime())) throw new Error("from/to must be valid ISO timestamps");
+  const to = rawTo ? parseActivityTime(rawTo) : now;
+  const from = rawFrom ? parseActivityTime(rawFrom) : new Date(to.getTime() - 7 * 24 * 60 * 60 * 1000);
   if (from.getTime() > to.getTime()) throw new Error("from must be before to");
   return { from, to };
 }

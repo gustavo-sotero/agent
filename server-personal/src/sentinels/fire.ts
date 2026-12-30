@@ -119,6 +119,15 @@ export async function fireSentinelEvidence(
     return { fired: false, deferred: true, reason: "quiet_hours", evidence };
   }
 
+  const alertDay = now.toISOString().slice(0, 10);
+  const alertsToday = topic.state?.alertDay === alertDay ? Number(topic.state?.alertsToday ?? 0) : 0;
+  if (alertsToday >= topic.maxPerDay) {
+    updateTopicState(db, userId, topicId, { lastFrequencyStopAt: now.toISOString(), lastFrequencyEvidenceId: evidenceId }, now);
+    Audit.record(db, { userId, event: "sentinel.frequency_capped", target: topicId, meta: { evidenceId, alertsToday, maxPerDay: topic.maxPerDay } }, now);
+    opts.metrics?.inc("sentinel_frequency_stops_total");
+    return { fired: false, reason: "frequency_cap", evidence, citations };
+  }
+
   const wakeCost = Math.max(0, Math.trunc(opts.wakeCostCents ?? 1));
   if (topic.budgetCents > 0 && topic.costCents + wakeCost > topic.budgetCents) {
     updateTopicState(db, userId, topicId, { lastBudgetStopAt: now.toISOString(), lastBudgetEvidenceId: evidenceId }, now);
@@ -300,9 +309,25 @@ export async function fireSentinelEvidence(
     evidenceId,
     userId,
   );
+  const freshStateRow = db.query("SELECT state_json FROM watch_topics WHERE id = ? AND user_id = ?").get(topicId, userId) as
+    | { state_json?: string | null }
+    | null;
+  let freshState: Record<string, any> = {};
+  try {
+    freshState = JSON.parse(freshStateRow?.state_json ?? "{}");
+  } catch {
+    freshState = {};
+  }
+  const freshAlertsToday = freshState.alertDay === alertDay ? Number(freshState.alertsToday ?? 0) : 0;
   db.query("UPDATE watch_topics SET cost_cents = ?, state_json = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(
     costCents,
-    JSON.stringify({ ...(topic.state ?? {}), lastFiredAt: now.toISOString(), lastFiredEvidenceId: evidenceId }),
+    JSON.stringify({
+      ...freshState,
+      alertDay,
+      alertsToday: freshAlertsToday + 1,
+      lastFiredAt: now.toISOString(),
+      lastFiredEvidenceId: evidenceId,
+    }),
     now.toISOString(),
     topicId,
     userId,

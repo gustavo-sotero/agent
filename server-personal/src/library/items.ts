@@ -12,7 +12,7 @@ import { cryptoSecretFor, decryptString, decryptFileStreamToBuffer, encryptFileS
 import { unlinkSync } from "node:fs";
 import type { HostJobClient } from "../jobs/internalClient";
 
-export const LIBRARY_ORIGINS = ["email", "upload", "meeting", "camera", "page"] as const;
+export const LIBRARY_ORIGINS = ["email", "upload", "meeting", "camera", "page", "share", "url", "text"] as const;
 export type LibraryOrigin = (typeof LIBRARY_ORIGINS)[number];
 
 export interface LibraryItemView {
@@ -199,7 +199,7 @@ export async function createLibraryItem(
   const now = opts.now ?? new Date();
   const originRaw = typeof input.origin === "string" && input.origin.trim() !== "" ? input.origin.trim().toLowerCase() : "upload";
   if (!LIBRARY_ORIGINS.includes(originRaw as LibraryOrigin)) {
-    throw new HttpError(422, "validation_error", "origin must be email, upload, meeting, camera or page");
+    throw new HttpError(422, "validation_error", "origin must be email, upload, meeting, camera, page, share, url or text");
   }
   const origin = originRaw;
   const sensitive = input.sensitive === true || input.sensitive === "true" || input.sensitive === 1;

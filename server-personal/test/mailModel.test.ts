@@ -92,6 +92,24 @@ test("mail identity default/roundtrip/validation and owner vs third-party inboun
     expect(thirdMsg.untrusted).toBe(true);
     expect(thirdMsg.ownerFlag).toBe(false);
     expect(thread2.json.thread.ownerOnly).toBe(false);
+    expect(thread2.json.thread.label).toBe("external");
+
+    // A later owner message must not relabel a thread that already contains third-party mail.
+    const rawOwnerAgain = JSON.stringify({
+      message_id: "<m-owner-3@example.test>",
+      from: "owner@example.test",
+      to: "agent@example.test",
+      subject: "Re: Hello",
+      body: "Owner follow up",
+      in_reply_to: "<m-third-2@example.test>",
+      references: ["<m-owner-1@example.test>", "<m-third-2@example.test>"],
+      userId: owner.userId,
+    });
+    expect((await api(t.app, "POST", "/v1/mail/inbound", undefined, rawOwnerAgain, signedHeaders(rawOwnerAgain))).status).toBe(202);
+    const thread3 = await api(t.app, "GET", `/v1/mail/threads/${threadId}`, owner.token);
+    expect(thread3.json.thread.messages.length).toBe(3);
+    expect(thread3.json.thread.ownerOnly).toBe(false);
+    expect(thread3.json.thread.label).toBe("external");
 
     // cross-user isolation
     expect((await api(t.app, "GET", `/v1/mail/threads/${threadId}`, other.token)).status).toBe(404);

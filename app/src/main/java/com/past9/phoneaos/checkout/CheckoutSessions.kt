@@ -24,8 +24,14 @@ class CheckoutSessionStore(
     private val cardItems = ConcurrentHashMap<String, Long>()
     private val order = ArrayDeque<String>()
     @Volatile private var bound: SettingsStore? = settings
+    @Volatile private var pauseCheck: () -> Boolean = paused
 
     init { restore() }
+
+    /** Rebinds the kill-switch check used by this store's new and restored flow sessions. */
+    fun bindPaused(provider: () -> Boolean) {
+        pauseCheck = provider
+    }
 
     /**
      * Attaches the encrypted settings store used for persistence (the process-wide shared store is bound by the
@@ -102,7 +108,7 @@ class CheckoutSessionStore(
             val rec = arr.optJSONObject(i) ?: continue
             val id = rec.optString("id").takeIf { it.isNotBlank() } ?: continue
             if (sessions.containsKey(id)) continue
-            val flow = CheckoutFlow.fromSnapshot(rec.optJSONObject("flow"), paused = paused, clock = clock) ?: continue
+            val flow = CheckoutFlow.fromSnapshot(rec.optJSONObject("flow"), paused = { pauseCheck() }, clock = clock) ?: continue
             flow.bindOnChange { persist() }
             sessions[id] = flow
             order.addLast(id)

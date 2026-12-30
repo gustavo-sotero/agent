@@ -100,7 +100,9 @@ export async function ingestInboundMail(
   const inReplyTo = (typeof rawObj.in_reply_to === "string" ? rawObj.in_reply_to : typeof rawObj.inReplyTo === "string" ? rawObj.inReplyTo : findHeader("in-reply-to")) ?? null;
 
   // Thread by in-reply-to/references matching an existing message; else new thread.
+  // Trust label is sticky-conservative: a thread is owner-only only while every message is from a verified owner.
   let threadId: string | null = null;
+  let mergedOwner: boolean | null = null;
   const candidates = [inReplyTo ? stripBrackets(inReplyTo) : null, ...references.map(stripBrackets)].filter(Boolean) as string[];
   for (const candidate of candidates) {
     const parent = getMessageRowByMessageId(db, userId, candidate);
@@ -114,7 +116,7 @@ export async function ingestInboundMail(
     threadId = created.id;
   } else {
     const current = db.query("SELECT owner_only FROM mail_threads WHERE id = ? AND user_id = ?").get(threadId, userId) as { owner_only: number } | null;
-    const mergedOwner = Boolean(current?.owner_only) && ownerOnly;
+    mergedOwner = Boolean(current?.owner_only) && ownerOnly;
     touchThread(db, userId, threadId, { ownerOnly: mergedOwner, subject: normalized.subject || undefined, lastMessageAt: now.toISOString() }, now);
   }
 
@@ -208,7 +210,7 @@ export async function ingestInboundMail(
     now,
     config,
   });
-  const updatedThread = touchThread(db, userId, threadId, { ownerOnly, lastMessageAt: now.toISOString() }, now);
+  const updatedThread = touchThread(db, userId, threadId, { ownerOnly: mergedOwner ?? ownerOnly, lastMessageAt: now.toISOString() }, now);
   recordThreadSync(db, userId, updatedThread, now, false);
   Audit.record(
     db,

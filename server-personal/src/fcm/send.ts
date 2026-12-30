@@ -133,10 +133,13 @@ async function sendOne(
       return { ok: false, authRejected: true, status: res.status };
     }
     const errorCode = String(body?.error?.status ?? body?.error?.code ?? body?.error ?? "");
+    const errorMessage = String(body?.error?.message ?? body?.error?.details?.[0]?.errorInfo?.message ?? "");
     const serialized = JSON.stringify(body ?? {});
     const invalidToken =
       /UNREGISTERED|InvalidRegistration|NotRegistered|invalid.*token/i.test(errorCode) ||
-      /UNREGISTERED|InvalidRegistration|NotRegistered/i.test(serialized);
+      /UNREGISTERED|InvalidRegistration|NotRegistered|registration token is not a valid|invalid.*registration.*token/i.test(
+        `${errorMessage} ${serialized}`,
+      );
     if (invalidToken) return { ok: false, invalidToken: true, status: res.status };
     if (res.status >= 500 || res.status === 429) {
       last = { ok: false, status: res.status };

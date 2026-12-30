@@ -55,6 +55,20 @@ class CommandPollerTest {
         server.takeRequest()
     }
 
+    @Test fun acceptsIso8601DueAndExpiryFromServer(): Unit = runBlocking {
+        var ran = 0
+        val poller = CommandPoller(settings, clock = { 1_700_000_000_000L }, execute = { ran++; "ok" })
+        val row = JSONObject().put("seq", 1).put("id", "c-iso").put("entity", "command").put("payload", JSONObject()
+            .put("commandId", "c-iso").put("prompt", "iso").put("dueAt", "2023-11-14T22:00:00.000Z")
+            .put("payload", JSONObject()).put("expiresAt", "2023-11-15T00:00:00.000Z"))
+        server.enqueue(pull(row, cursor = 1))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        val r = poller.pollOnce()
+        assertEquals(1, r.executed)
+        assertEquals(0, r.expired)
+        assertEquals(1, ran)
+    }
+
     @Test fun noServerIsNoOpAndFailedCommandAcksFailed(): Unit = runBlocking {
         settings.resetAll()
         var calls = 0

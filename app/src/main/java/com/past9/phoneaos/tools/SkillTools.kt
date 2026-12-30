@@ -55,6 +55,9 @@ class SkillSaveTool(private val dao: MemoryDao) : Tool {
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val name = input.optString("name").trim().ifBlank { return "A skill needs a name." }
         val topics = (0 until (input.optJSONArray("topics")?.length() ?: 0)).joinToString(", ") { input.getJSONArray("topics").getString(it) }
+        val probe = MemoryRow(title = name, body = input.optString("when") + " " + input.optString("steps"), kind = SKILL, topics = topics)
+        if (!com.past9.phoneaos.agent.AgentTeam.inScope(probe, ctx.memoryScope))
+            return JSONObject().put("error", JSONObject().put("code", "forbidden").put("message", "Outside this agent's memory scope.")).toString()
         val (id, updated) = SkillStore.save(dao, name, input.optString("when"), input.optString("steps"), topics.split(',').map { it.trim() }.filter { it.isNotEmpty() }, ctx.memoryStaging)
         ctx.activity("${if (updated) "Updated" else "Saved"} a skill: $name", JSONObject().put("tool", "memory"))
         return "Skill #$id saved. The next helper doing this will see it."
@@ -63,16 +66,39 @@ class SkillSaveTool(private val dao: MemoryDao) : Tool {
 
 /** Load one saved skill's full body by name. The prompt carries only the short index, so this is how the steps are read. */
 class SkillReadTool(private val dao: MemoryDao) : Tool {
-    override val spec = ToolSpec("skill_read", "Read a saved skill in full by its name from your SKILLS index. Returns the procedure, traps and checks (capped at $SKILL_READ_CAP characters).",
-        schema(listOf("name"), "name" to str("Skill name, as shown in the skills index")))
+    override val spec = ToolSpec("skill_read", "Read a saved skill in full by its name from your SKILLS index. Returns the procedure, traps and checks (capped at $SKILL_READ_CAP characters), plus a replay check when the skill was taught: pass current_url and visible_texts to revalidate its expectations and report fragile selectors/steps; without them it reports fragile steps only.",
+        schema(listOf("name"), "name" to str("Skill name, as shown in the skills index"),
+            "current_url" to str("Optional current page URL (or blank on the hidden screen) to revalidate a taught skill"), "visible_texts" to str("Optional visible texts, one per line, to revalidate a taught skill")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val name = input.optString("name").trim()
         if (name.isBlank()) return "not_found: pass the skill's name."
-        val row = (ctx.memoryStaging?.byTitle(dao, name) ?: dao.byTitle(name))?.takeIf { it.kind == SKILL }
+        val row = (ctx.memoryStaging?.byTitle(dao, name) ?: dao.byTitle(name))?.takeIf { it.kind == SKILL && com.past9.phoneaos.agent.AgentTeam.inScope(it, ctx.memoryScope) }
             ?: return "not_found: no saved skill called \"$name\". Use skill_find to search."
         val body = row.body
         val text = if (body.length > SKILL_READ_CAP) body.take(SKILL_READ_CAP) + "\n[... trimmed at $SKILL_READ_CAP characters]" else body
-        return "# ${row.title}\n$text"
+        val meta = com.past9.phoneaos.screen.SkillMeta.parse(body)
+        val url = input.optString("current_url").trim()
+        val visible = input.optJSONArray("visible_texts")?.let { arr -> (0 until arr.length()).map { arr.optString(it).trim() } }
+            ?: input.optString("visible_texts").split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        val replay = when {
+            meta == null -> "Replay: no taught metadata saved; expectations and step selectors cannot be revalidated."
+            url.isNotBlank() || visible.isNotEmpty() -> {
+                val r = com.past9.phoneaos.screen.TeachMe.replayCheck(body, url, visible)
+                val details = buildList {
+                    add(if (r.ok) "ok" else "failed${r.error?.let { ": $it" }.orEmpty()}")
+                    if (r.missingExpectations.isNotEmpty()) add("missing expectations ${r.missingExpectations.joinToString()}")
+                    if (r.missingSteps.isNotEmpty()) add("missing steps ${r.missingSteps.joinToString { (it + 1).toString() }}")
+                    if (r.fragile.isNotEmpty()) add("fragile steps ${r.fragile.joinToString { (it + 1).toString() }}")
+                }.joinToString("; ")
+                "Replay: $details"
+            }
+            else -> {
+                val fragile = com.past9.phoneaos.screen.TeachMe.fragileSteps(meta)
+                val fragText = if (fragile.isEmpty()) "no fragile steps" else "fragile steps ${fragile.joinToString { (it + 1).toString() }}"
+                "Replay: metadata present; $fragText; pass current_url and visible_texts to check expectations and steps."
+            }
+        }
+        return "# ${row.title}\n$text\n\n$replay"
     }
 }
 
@@ -81,7 +107,7 @@ class SkillFindTool(private val dao: MemoryDao) : Tool {
         schema(listOf("query"), "query" to str("What you're trying to do, in plain words")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val rows = ctx.memoryStaging?.list(dao) ?: dao.list()
-        val hits = Recall.rank(input.optString("query"), rows.filter { it.kind == SKILL }, 4)
+        val hits = Recall.rank(input.optString("query"), rows.filter { it.kind == SKILL && com.past9.phoneaos.agent.AgentTeam.inScope(it, ctx.memoryScope) }, 4)
         return if (hits.isEmpty()) "No skills for that yet. If it turns out to be hard and you get it done, skill_save what worked."
             else hits.joinToString("\n\n---\n\n") { "## ${it.title}\n${it.body}" }
     }

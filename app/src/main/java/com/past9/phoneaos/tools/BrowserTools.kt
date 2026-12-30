@@ -31,10 +31,28 @@ abstract class BrowserTool(protected val context: Context) : Tool {
     /** The DOM seam tools use. Production is the real engine bridge; JVM tests inject a fake through [bridgeOverride]. */
     protected suspend fun page(ctx: ToolContext): BrowserPageBridge = bridgeOverride ?: engine(ctx).bridge
 
+    /**
+     * Remote backend when this agent opened its current page with browser_open where=server, the personal
+     * server is configured and the remote_browser flag is enabled. Follow-up tools use the same active
+     * server session instead of silently switching to the phone WebView.
+     */
+    protected suspend fun remote(ctx: ToolContext): com.past9.phoneaos.server.RemoteBrowserBackend? {
+        if (ctx.agentLabel !in remoteAgents) return null
+        val link = com.past9.phoneaos.server.ServerLink(App.graph(context).settings)
+        if (!link.configured || !link.flag("remote_browser")) return null
+        val backend = com.past9.phoneaos.server.RemoteBrowserBackend.wired(link)
+        if (backend.cachedSessionId == null) return null
+        return backend
+    }
+
     companion object {
         /** Which browser profile each agent last chose with browser_open. */
         val lastProfile = java.util.concurrent.ConcurrentHashMap<String, String>()
         var profiles: () -> List<String> = { listOf("Personal") }
+        /** Agents whose active page lives in the remote server browser. */
+        val remoteAgents: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        fun markRemote(label: String) { remoteAgents += label }
+        fun clearRemote(label: String) { remoteAgents -= label }
         /** Test-only deterministic DOM fake; must be cleared after the test. Production always leaves this null. */
         @Volatile var bridgeOverride: BrowserPageBridge? = null
         fun useBridgeForTest(bridge: BrowserPageBridge?) { bridgeOverride = bridge }
@@ -50,7 +68,10 @@ class BrowserOpenTool(c: Context, private val remoteBackend: (() -> com.past9.ph
         val url = input.optString("url")
         val wantProfile = input.optString("profile").takeIf { it.isNotBlank() }
         val serverConfigured = remoteBackend?.let { runCatching { it()?.configured == true }.getOrDefault(false) }
-            ?: runCatching { com.past9.phoneaos.server.ServerLink(App.graph(context).settings).configured }.getOrDefault(false)
+            ?: runCatching {
+                val link = com.past9.phoneaos.server.ServerLink(App.graph(context).settings)
+                link.configured && link.flag("remote_browser")
+            }.getOrDefault(false)
         val decision = if (input.has("where")) com.past9.phoneaos.browser.BrowserWhere.decide(input.optString("where"), serverConfigured)
             else com.past9.phoneaos.browser.BrowserWhere.Decision(false, "phone", null)
         if (decision.useServer) {
@@ -59,9 +80,12 @@ class BrowserOpenTool(c: Context, private val remoteBackend: (() -> com.past9.ph
             val result = try { backend.open(url, wantProfile) } catch (e: com.past9.phoneaos.server.ServerException) {
                 return JSONObject().put("error", JSONObject().put("code", e.code).put("message", e.message.orEmpty())).toString()
             }
+            val out = runCatching { JSONObject(result) }.getOrNull()
+            if (out?.optString("where") == "server" && !out.has("error")) markRemote(ctx.agentLabel) else clearRemote(ctx.agentLabel)
             ctx.updateActivity(id, "Opened $url on the server browser", JSONObject().put("tool", "browser").put("where", "server").put("url", url))
             return result
         }
+        clearRemote(ctx.agentLabel)
         wantProfile?.let { want -> profiles().firstOrNull { it.equals(want, true) }?.let { lastProfile[ctx.agentLabel] = it } }
         val id = ctx.activity("Browsing $url", JSONObject().put("tool", "browser"))
         val e = engine(ctx)
@@ -121,10 +145,12 @@ class BrowserReadTool(c: Context) : BrowserTool(c) {
     override val spec = ToolSpec("browser_read", "Re-read the current page: URL, stable element refs, visible text and (on the same page) a compact diff against the previous read. Refs are not renumbered between reads; a disappeared ref is stale and needs a fresh read. Includes up to 5 memory facts saved for this exact site origin.", schema(
         emptyList(), "mode" to enumOf("auto (diff on the same page, full otherwise), diff or full", "auto", "diff", "full"), "maxChars" to com.past9.phoneaos.agent.int("Maximum characters to return")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-        val p = page(ctx)
         val maxChars = input.optInt("maxChars", 14_000).coerceIn(500, 30_000)
-        val raw = p.snapshotResult(input.optString("mode", "auto").ifBlank { "auto" }, maxChars)
-        val facts = siteFactsNote(context, p.currentUrl()).trim()
+        val mode = input.optString("mode", "auto").ifBlank { "auto" }
+        val rem = remote(ctx)
+        val raw = if (rem != null) rem.snapshot(mode, maxChars) else page(ctx).snapshotResult(mode, maxChars)
+        val currentUrl = if (rem != null) rem.cachedUrl.orEmpty() else page(ctx).currentUrl()
+        val facts = siteFactsNote(context, currentUrl).trim()
         if (facts.isEmpty()) return raw
         val o = runCatching { JSONObject(raw) }.getOrNull() ?: return raw + "\n\n" + facts
         return o.put("site_facts", facts).toString()
@@ -135,7 +161,13 @@ class BrowserDialogTool(c: Context) : BrowserTool(c) {
     override val spec = ToolSpec("browser_dialog", "Answer a JavaScript alert, confirm or prompt that is waiting on the page (it never blocks the page and is auto-dismissed after 30 s). action accept or dismiss; promptText only for a prompt dialog and only when accepting.", schema(
         listOf("action"), "action" to enumOf("accept or dismiss", "accept", "dismiss"), "promptText" to str("Text to return for a prompt dialog when accepting")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-        val r = engine(ctx).dialog(input.optString("action"), input.optString("promptText").takeIf { input.has("promptText") })
+        val action = input.optString("action")
+        val promptText = input.optString("promptText").takeIf { input.has("promptText") }
+        val rem = remote(ctx)
+        val r = if (rem != null) {
+            if (promptText != null && action != "accept") com.past9.phoneaos.browser.BrowserDialog.err("invalid_input", "promptText only applies when accepting a prompt dialog.")
+            else rem.dialog(action, promptText)
+        } else engine(ctx).dialog(action, promptText)
         if (r.optBoolean("ok")) ctx.activity("Answered a page dialog (${input.optString("action")})", JSONObject().put("tool", "browser"))
         return r.toString()
     }
@@ -177,6 +209,16 @@ class BrowserFillTool(c: Context) : BrowserTool(c) {
         if (check is com.past9.phoneaos.browser.BrowserFill.Check.Invalid) {
             return JSONObject().put("error", JSONObject().put("code", check.error.code).put("message", check.error.message)).toString()
         }
+        val rem = remote(ctx)
+        if (rem != null) {
+            val out = runCatching { JSONObject(rem.fill(input)) }.getOrNull()
+                ?: return JSONObject().put("ok", false).put("error", "invalid_response").toString()
+            if (out.optBoolean("ok")) {
+                out.put("snapshot", rem.snapshot("auto", 8_000))
+                ctx.activity("Filled ${out.optJSONArray("filled")?.length() ?: 0} fields", JSONObject().put("tool", "browser"))
+            }
+            return out.toString()
+        }
         val fields = (check as com.past9.phoneaos.browser.BrowserFill.Check.Ok).fields
         val p = page(ctx)
         val result = p.fill(fields)
@@ -194,8 +236,8 @@ class BrowserScriptTool(c: Context) : BrowserTool(c) {
         val check = com.past9.phoneaos.browser.BrowserScript.validate(input)
         if (check is com.past9.phoneaos.browser.BrowserScript.Check.Invalid) return JSONObject().put("ok", false).put("error", JSONObject().put("code", check.code).put("message", check.message)).toString()
         val steps = (check as com.past9.phoneaos.browser.BrowserScript.Check.Ok).steps
-        val p = page(ctx)
-        val out = p.executeScript(steps)
+        val rem = remote(ctx)
+        val out = if (rem != null) rem.script(input) else page(ctx).executeScript(steps)
         val result = runCatching { JSONObject(out) }.getOrNull()
         if (result?.optBoolean("ok") == true) ctx.activity("Ran a ${result.optInt("completedSteps")}-step browser sequence", JSONObject().put("tool", "browser"))
         return out
@@ -211,6 +253,15 @@ class BrowserSelectTool(c: Context) : BrowserTool(c) {
         com.past9.phoneaos.browser.BrowserInteract.targetError(ref, selector)?.let { return errJson(it) }
         val value = input.optString("value").ifBlank { null }; val label = input.optString("label").ifBlank { null }
         com.past9.phoneaos.browser.BrowserInteract.selectError(value, label)?.let { return errJson(it) }
+        val rem = remote(ctx)
+        if (rem != null) {
+            val r = rem.select(ref, selector, value, label)
+            if (r.optBoolean("ok")) {
+                ctx.activity("Selected an option", JSONObject().put("tool", "browser"))
+                r.put("snapshot", rem.snapshot("auto", 6_000))
+            }
+            return r.toString()
+        }
         val p = page(ctx)
         val r = p.selectOption(ref, selector, value, label)
         if (r.optBoolean("ok")) ctx.activity("Selected an option", JSONObject().put("tool", "browser"))
@@ -230,6 +281,15 @@ class BrowserCheckTool(c: Context) : BrowserTool(c) {
         val ref = input.optString("ref").ifBlank { null }; val selector = input.optString("selector").ifBlank { null }
         com.past9.phoneaos.browser.BrowserInteract.targetError(ref, selector)?.let { return JSONObject().put("ok", false).put("error", "invalid_input").put("message", it).toString() }
         if (!input.has("checked")) return JSONObject().put("ok", false).put("error", "invalid_input").put("message", "checked is required (true or false).").toString()
+        val rem = remote(ctx)
+        if (rem != null) {
+            val r = rem.check(ref, selector, input.optBoolean("checked"))
+            if (r.optBoolean("ok")) {
+                ctx.activity(if (input.optBoolean("checked")) "Checked a control" else "Unchecked a control", JSONObject().put("tool", "browser"))
+                r.put("snapshot", rem.snapshot("auto", 6_000))
+            }
+            return r.toString()
+        }
         val p = page(ctx)
         val r = p.setChecked(ref, selector, input.optBoolean("checked"))
         if (r.optBoolean("ok")) ctx.activity(if (input.optBoolean("checked")) "Checked a control" else "Unchecked a control", JSONObject().put("tool", "browser"))

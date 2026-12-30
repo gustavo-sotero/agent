@@ -18,8 +18,82 @@ import {
   retryPendingLibraryDeletes,
 } from "../library/retention";
 import { gateEffect, requireGrant, type GateInput } from "../policy/gate";
+import { hashFileStreaming } from "../files/store";
+import { sha256Hex } from "../shared/ids";
+import { normalizeIdempotencyKey } from "../jobs/queue";
 
 export const LIBRARY_MAX_BYTES = 500 * 1024 * 1024;
+
+interface UploadIdempotencyRow {
+  payload_hash: string;
+  status_code: number;
+  response_json: string;
+}
+
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  const obj = value as Record<string, unknown>;
+  return `{${Object.keys(obj)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`)
+    .join(",")}}`;
+}
+
+function uploadIdempotencyKey(ctx: any): string | null {
+  const raw = ctx.req.headers.get("idempotency-key");
+  if (raw === null) return null;
+  try {
+    return normalizeIdempotencyKey(raw);
+  } catch (err) {
+    throw new HttpError(400, "invalid_idempotency_key", err instanceof Error ? err.message : "Invalid Idempotency-Key");
+  }
+}
+
+function findUploadIdempotency(db: any, userId: string, key: string): UploadIdempotencyRow | null {
+  return (
+    (db.query("SELECT payload_hash, status_code, response_json FROM library_upload_idempotency WHERE user_id = ? AND idempotency_key = ?").get(userId, key) as UploadIdempotencyRow | null) ??
+    null
+  );
+}
+
+function checkUploadIdempotency(row: UploadIdempotencyRow | null, payloadHash: string): { status: number; body: any } | null {
+  if (!row) return null;
+  if (row.payload_hash !== payloadHash) {
+    throw new HttpError(409, "idempotency_conflict", "Idempotency-Key was already used with a different payload");
+  }
+  return { status: Number(row.status_code), body: JSON.parse(row.response_json) };
+}
+
+function recordUploadIdempotency(
+  db: any,
+  userId: string,
+  key: string,
+  payloadHash: string,
+  status: number,
+  body: unknown,
+  now: Date,
+): { status: number; body: any } {
+  const existing = findUploadIdempotency(db, userId, key);
+  if (existing) {
+    const replay = checkUploadIdempotency(existing, payloadHash);
+    if (replay) return replay;
+  }
+  try {
+    db.query(
+      `INSERT INTO library_upload_idempotency (user_id, idempotency_key, payload_hash, status_code, response_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(userId, key, payloadHash, status, JSON.stringify(body), now.toISOString());
+  } catch (err: any) {
+    if (String(err?.message ?? err).toLowerCase().includes("unique")) {
+      const raced = findUploadIdempotency(db, userId, key);
+      const replay = checkUploadIdempotency(raced, payloadHash);
+      if (replay) return replay;
+    }
+    throw err;
+  }
+  return { status, body };
+}
 
 export interface LibraryRouteDeps {
   ocrEngine?: any;
@@ -40,6 +114,14 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
       throw new HttpError(413, "file_too_large", "File exceeds the 500 MB limit");
     }
     const wantsAsync = ctx.url.searchParams.get("async") === "1" || ctx.url.searchParams.get("async") === "true";
+    const idemKey = uploadIdempotencyKey(ctx);
+    let idemHash: string | null = null;
+    let idemReplay: { status: number; body: any } | null = null;
+    const finalize = (body: any, status: number) => {
+      if (!idemKey || !idemHash) return jsonResponse(body, status);
+      const saved = recordUploadIdempotency(ctx.db, auth.userId, idemKey, idemHash, status, body, new Date());
+      return jsonResponse(saved.body, saved.status);
+    };
     let heavy = false;
     let input: any = {};
     let created: { item: any; existing: boolean } | null = null;
@@ -53,12 +135,32 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
         },
         async (part, parsed) => {
           if (part.type === "field") return;
-          if (created) return;
+          if (created || idemReplay) return;
           const fields = parsed.fields;
           const title = String(fields.title ?? fields.name ?? part.filename ?? "Upload");
           const origin = fields.origin ?? "upload";
           const mime = fields.mime ?? part.contentType ?? null;
           const sensitive = fields.sensitive === "true" || fields.sensitive === "1";
+          if (idemKey && !idemHash) {
+            const fileHash = hashFileStreaming(part.tempPath).sha256;
+            idemHash = sha256Hex(
+              stableStringify({
+                kind: "multipart",
+                name: part.name,
+                filename: part.filename ?? "upload.bin",
+                contentType: part.contentType ?? null,
+                size: part.size,
+                sha256: fileHash,
+                fields,
+              }),
+            );
+            const existingIdem = findUploadIdempotency(ctx.db, auth.userId, idemKey);
+            const replay = checkUploadIdempotency(existingIdem, idemHash);
+            if (replay) {
+              idemReplay = replay;
+              return;
+            }
+          }
           heavy = part.size > 1024 * 1024;
           created = await createLibraryItem(
             ctx.db,
@@ -84,6 +186,7 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
           );
         },
       );
+      if (idemReplay) return jsonResponse(idemReplay.body, idemReplay.status);
       if (!created) throw new HttpError(422, "validation_error", "A file part is required");
       // Multipart uploads that arrive here are persisted with process=false above; decide
       // sync vs async from the actual size now that the part was consumed.
@@ -111,13 +214,13 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
           metrics: ctx.metrics,
         });
         const dispatcher = deps.dispatcher?.();
-        void dispatcher;
-        return jsonResponse(
+        if (dispatcher) void dispatcher.dispatchJob(enqueued.job.id).catch(() => undefined);
+        return finalize(
           { item: created.item, existing: created.existing, deduped: created.existing, queued: true, jobId: enqueued.job.id, job: enqueued.job },
           202,
         );
       }
-      return jsonResponse(
+      return finalize(
         { item: created.item, existing: created.existing, deduped: created.existing },
         created.existing ? 200 : 201,
       );
@@ -125,6 +228,12 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
       const body = await readJsonStream<any>(ctx.req, 2 * 1024 * 1024);
       if (!body || typeof body !== "object" || Array.isArray(body)) {
         throw new HttpError(422, "validation_error", "Request body must be a JSON object");
+      }
+      if (idemKey) {
+        idemHash = sha256Hex(stableStringify(body));
+        const existingIdem = findUploadIdempotency(ctx.db, auth.userId, idemKey);
+        const replay = checkUploadIdempotency(existingIdem, idemHash);
+        if (replay) return jsonResponse(replay.body, replay.status);
       }
       input = { ...body };
       if (body.async === true || body.async === "1") heavy = true;
@@ -167,10 +276,10 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
         metrics: ctx.metrics,
       });
       const dispatcher = deps.dispatcher?.();
-      void dispatcher;
-      return jsonResponse({ item, existing, deduped: existing, queued: true, jobId: enqueued.job.id, job: enqueued.job }, 202);
+      if (dispatcher) void dispatcher.dispatchJob(enqueued.job.id).catch(() => undefined);
+      return finalize({ item, existing, deduped: existing, queued: true, jobId: enqueued.job.id, job: enqueued.job }, 202);
     }
-    return jsonResponse({ item, existing, deduped: existing }, existing ? 200 : 201);
+    return finalize({ item, existing, deduped: existing }, existing ? 200 : 201);
   });
 
   router.get("/v1/library/items", (ctx) => {

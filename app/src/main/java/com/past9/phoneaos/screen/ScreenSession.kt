@@ -128,6 +128,7 @@ class ScreenSession(
 
     /** Teach-me on the hidden screen: explicit user action + consent; shows an indicator; stop returns a draft only. */
     @Volatile private var teaching = false
+    @Volatile private var teachFrom = 0
     val teachActive: Boolean get() = teaching
 
     fun startTeach(userInitiated: Boolean, consent: Boolean, appLabel: String = ""): String? {
@@ -136,6 +137,7 @@ class ScreenSession(
         val pkg = runPackage.ifBlank { _state.value.pkg }
         val label = appLabel.ifBlank { if (pkg.isNotBlank()) apps.label(pkg) else _state.value.app }
         if (pkg.isNotBlank() && config().blocklist.blocked(pkg, label) != null) return "blocked_app"
+        teachFrom = runSteps.size
         teaching = true
         _state.value = _state.value.copy(teaching = true)
         return null
@@ -146,7 +148,8 @@ class ScreenSession(
         teaching = false
         _state.value = _state.value.copy(teaching = false)
         val pkg = runPackage.ifBlank { _state.value.pkg }
-        return TeachMe.screenDraft(runSteps, pkg, if (pkg.isBlank()) "" else apps.label(pkg), config().blocklist)
+        val shown = runSteps.drop(teachFrom).filter { it.by == "you" }
+        return TeachMe.screenDraft(shown, pkg, if (pkg.isBlank()) "" else apps.label(pkg), config().blocklist)
     }
 
     fun cancelTeach() {

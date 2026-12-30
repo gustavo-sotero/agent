@@ -78,7 +78,8 @@ class MemorySearchTool(private val dao: MemoryDao) : Tool {
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val q = input.optString("query")
         val siteFilter = input.optString("site").takeIf { it.isNotBlank() }?.let { com.past9.phoneaos.agent.MemoryRules.normalizeSite(it) }
-        val rows = ctx.memList(dao).let { list -> if (siteFilter == null) list else list.filter { it.site == siteFilter } }
+        val rows = ctx.memList(dao).filter { com.past9.phoneaos.agent.AgentTeam.inScope(it, ctx.memoryScope) }
+            .let { list -> if (siteFilter == null) list else list.filter { it.site == siteFilter } }
         val hits = Recall.rank(q, rows, input.optInt("limit", 8))
         ctx.activity("Searched memory for \"$q\" · ${hits.size} found", JSONObject().put("tool", "memory"))
         return if (hits.isEmpty()) "No memories match." else hits.joinToString("\n") { Recall.format(it) }
@@ -118,6 +119,10 @@ class MemorySaveTool(private val dao: MemoryDao) : Tool {
             createdAt = existing?.createdAt ?: System.currentTimeMillis(), updatedAt = maxOf(System.currentTimeMillis(), (existing?.updatedAt ?: 0L) + 1),
             essential = wantEssential, site = site ?: existing?.site, revision = (existing?.revision ?: 0) + 1, userControlled = existing?.userControlled ?: false)
         val rows = ctx.memList(dao)
+        if (!com.past9.phoneaos.agent.AgentTeam.inScope(candidate, ctx.memoryScope))
+            return JSONObject().put("error", JSONObject().put("code", "forbidden").put("message", "Outside this agent's memory scope.")).toString()
+        if (!com.past9.phoneaos.agent.MemoryRules.fitsSiteFacts(rows, candidate))
+            return JSONObject().put("error", JSONObject().put("code", "site_limit").put("message", "A site can have at most ${com.past9.phoneaos.agent.MemoryRules.MAX_SITE_FACTS} facts; update or remove one first.")).toString()
         if (wantEssential && !com.past9.phoneaos.agent.MemoryRules.fitsEssential(rows, candidate))
             return JSONObject().put("error", JSONObject().put("code", "budget").put("message", "The essential memory block is capped at 8 KB; not saved. Remove or shorten an essential memory first.")).toString()
         if (existing == null && com.past9.phoneaos.agent.MemoryRules.isDuplicate(rows, title + " " + candidate.body)) return "Already remembered (duplicate text); nothing changed."
@@ -137,6 +142,7 @@ class MemoryGetTool(private val dao: MemoryDao) : Tool {
     override val spec = ToolSpec("memory_get", "Read one memory page in full by its title, plus which pages link to it.", schema(listOf("title"), "title" to str("Page title")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val t = input.optString("title"); val m = ctx.memByTitle(dao, t) ?: return "No page called '$t'."
+        if (!com.past9.phoneaos.agent.AgentTeam.inScope(m, ctx.memoryScope)) return "No page called '$t'."
         val back = ctx.memList(dao).filter { o -> o.id != m.id && linksIn(o.body).any { it.equals(m.title, true) } }.map { it.title }
         return "# ${m.title} (#${m.id}, ${m.kind}; tags: ${m.topics}; revision: ${m.revision}${if (m.essential) "; essential" else ""}${if (m.site != null) "; site: ${m.site}" else ""}${if (m.userControlled) "; user-controlled" else ""})\n${m.body}" + if (back.isNotEmpty()) "\n\nLinked from: ${back.joinToString()}" else ""
     }
@@ -150,6 +156,7 @@ class MemoryUpdateTool(private val dao: MemoryDao) : Tool {
             "site" to str("For a site fact: host or URL; normalized to host+parent domain")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val id = input.getLong("id"); val m = ctx.memGet(dao, id) ?: return "No memory #$id"
+        if (!com.past9.phoneaos.agent.AgentTeam.inScope(m, ctx.memoryScope)) return "No memory #$id"
         if (m.userControlled) return JSONObject().put("error", JSONObject().put("code", "forbidden").put("message", "Memory #$id is user-controlled; the agent may not change or delete it.")).toString()
         if (input.has("revision") && input.optInt("revision") != m.revision) return JSONObject().put("error", JSONObject().put("code", "conflict").put("message", "Revision mismatch (current ${m.revision}).")).toString()
         if (input.optBoolean("delete")) { ctx.memDelete(dao, id); ctx.activity("Forgot: ${m.title}"); return "Deleted #$id" }
@@ -160,7 +167,10 @@ class MemoryUpdateTool(private val dao: MemoryDao) : Tool {
             updatedAt = maxOf(System.currentTimeMillis(), m.updatedAt + 1), revision = m.revision + 1,
             essential = if (input.has("essential")) input.optBoolean("essential") else m.essential,
             site = nextSite)
-        if (next.essential && !com.past9.phoneaos.agent.MemoryRules.fitsEssential(ctx.memList(dao), next)) return JSONObject().put("error", JSONObject().put("code", "budget").put("message", "The essential memory block is capped at 8 KB; not changed.")).toString()
+        if (!com.past9.phoneaos.agent.AgentTeam.inScope(next, ctx.memoryScope)) return JSONObject().put("error", JSONObject().put("code", "forbidden").put("message", "Outside this agent's memory scope.")).toString()
+        val allRows = ctx.memList(dao)
+        if (!com.past9.phoneaos.agent.MemoryRules.fitsSiteFacts(allRows, next)) return JSONObject().put("error", JSONObject().put("code", "site_limit").put("message", "A site can have at most ${com.past9.phoneaos.agent.MemoryRules.MAX_SITE_FACTS} facts; update or remove one first.")).toString()
+        if (next.essential && !com.past9.phoneaos.agent.MemoryRules.fitsEssential(allRows, next)) return JSONObject().put("error", JSONObject().put("code", "budget").put("message", "The essential memory block is capped at 8 KB; not changed.")).toString()
         ctx.memUpdate(dao, next)
         ctx.activity("Updated memory: ${m.title}")
         return "Updated #$id"

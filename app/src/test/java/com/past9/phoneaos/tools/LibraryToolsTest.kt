@@ -138,6 +138,13 @@ class LibraryToolsTest {
         assertFalse(secret.contains("canary-secret"))
         assertTrue(secret.contains("forbidden"))
         assertEquals(0, queue.list().size)
+        listOf("private_key", "access_key", "ssh_key", "client_secret").forEach { key ->
+            val out = tool.run(JSONObject().put("raw", JSONObject().put(key, "canary-key-material")).put("title", "Key"), Ctx())
+            assertFalse("$key must be rejected without echoing the value: $out", out.contains("canary-key-material"))
+            assertTrue("$key must be rejected: $out", out.contains("forbidden"))
+        }
+        assertEquals(0, queue.list().size)
+        assertFalse(File(context.filesDir, "server-library-outbox.json").let { it.exists() && it.readText().contains("canary-key-material") })
     }
 
     @Test fun offlineJsonModesAllPersistAsJsonEntriesWithContentHashSourceRef() = runBlocking {

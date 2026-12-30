@@ -182,6 +182,41 @@ class WebhookTriggerTest {
         assertEquals("a duplicate delivery never fires twice", 1, fired.get())
     }
 
+    @Test fun failedDelivery503IsNotConsumedAndRetryDeliversOnce() {
+        val attempts = AtomicInteger(0)
+        val s = AutomationServer(0, AutomationIdempotency(), store, webhooksOn = { flag })
+        s.start(scope, { token }, {
+            AutomationServer.Handlers(
+                allowed = { true },
+                routines = { routines },
+                fire = { r, _ ->
+                    if (attempts.incrementAndGet() == 1) null
+                    else AutomationRuns.start("run").also { AutomationRuns.finish(it, "Fired ${r.name}.") }
+                },
+                instruct = { AutomationRuns.start("instruction").also { AutomationRuns.finish(it, "Answered.") } },
+                run = { id -> AutomationRuns.get(id) },
+                webhookGate = { _, _ -> null },
+            )
+        })
+        server = s
+        val base = s.url
+        val created = createWebhook(base)
+        val body = """{"type":"task.done"}"""
+        val h = headers(created.secret, "retry-1", body)
+        val (firstCode, firstOut) = postWebhook(base, created.record.id, body, h)
+        assertEquals(503, firstCode)
+        assertTrue(firstOut, firstOut.contains("could not start") || firstOut.contains("failed"))
+        assertEquals("first attempt ran once", 1, attempts.get())
+        val (retryCode, retryOut) = postWebhook(base, created.record.id, body, h)
+        assertEquals(202, retryCode)
+        assertTrue(retryOut, retryOut.contains("runId"))
+        assertEquals(2, attempts.get())
+        val (dupCode, dupOut) = postWebhook(base, created.record.id, body, h)
+        assertEquals(200, dupCode)
+        assertTrue(dupOut, dupOut.contains("duplicate"))
+        assertEquals(2, attempts.get())
+    }
+
     @Test fun badSignatureOldTimestampAndMissingHeadersAreRejected() {
         val base = start()
         val created = createWebhook(base)

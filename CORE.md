@@ -6,10 +6,10 @@
 ## What this is
 An Android agent that browses the web, keeps a wiki memory, runs routines, answers in cards and runs the day (tasks/reminders, habits, focus, day plan, lists, calendar, approvals, capture, inbox, geofenced places, Activity), can hand work to a paired computer, plus opt-in P2/A7 uncommitted. Sideloaded APK, MIT, no service of its own by default; optional personal server in `server-personal/` (Bun/TS, F1–F12), fixtures in `contracts/`; family `server/` still spec (`docs/specs/`). Entry: `App.kt` → `MainActivity.kt` → `agent/AgentRuntime.kt`/`AgentLoop.kt`.
 
-**Estado (2026-12-29):** working tree sobre `main` em `8759db9e` implementa o plano `docs/plans/complete-capabilities-conformance-2026-12-29.md` (Tasks 1-15 + verificacoes 16.1; 16.2 com blockers de ambiente); servidor 352 testes/78 arquivos, traducoes 54 locales/0 + 28 testes, migracoes 001-015, Room v20; blockers reais: sem adb/device/emulador, bwrap negado pelo kernel, Whisper ausente, credenciais FCM ausentes; detalhes em `docs/verification-capacidades-2026-12-17.md` Sessao 13. Diff nao commitado.
+**Estado (2026-12-30):** working tree sobre `main` em `8759db9e` implementa o plano de conclusao e a auditoria independente Sessao 19 (`spec-vs-codebase`); servidor 355 testes/78 arquivos, traducoes 54 locales/0 + 28 testes, migracoes 001-016, Room v20; blockers reais: sem adb/device/emulador, bwrap negado pelo kernel, Whisper ausente, credenciais FCM ausentes; detalhes em `docs/verification-capacidades-2026-12-17.md` Sessao 19. Diff nao commitado.
 
 ## Stack in one line
-Kotlin 2.2.10 + Compose (BOM 2026.09.00, Material 3 1.5.0-alpha29), AGP 9.1.1 / Gradle 9.3.1 / JDK 17, compileSdk 37, minSdk 28; Room 2.7.0 + KSP (1–12 + `13.json`–`20.json`; árvore v20); modules `app`/`wear`/`wearproto` + 3 watch faces; personal server Bun/TS zero deps, SQLite WAL migrations 001–012 (`server-personal/`).
+Kotlin 2.2.10 + Compose (BOM 2026.09.00, Material 3 1.5.0-alpha29), AGP 9.1.1 / Gradle 9.3.1 / JDK 17, compileSdk 37, minSdk 28; Room 2.7.0 + KSP (1–12 + `13.json`–`20.json`; árvore v20); modules `app`/`wear`/`wearproto` + 3 watch faces; personal server Bun/TS zero deps, SQLite WAL migrations 001-016 (`server-personal/`).
 
 ## Commands that matter
 ```bash
@@ -19,7 +19,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:connectedDebugAndroidTest     # real WebView; needs phone/emulator
 ./tools/build-runtime-pack.sh                # only for subscription runtimes
 python3 scripts/check-translations.py
-cd server-personal && bun test              # 55 files / 265 tests, temp dirs only
+cd server-personal && bun test              # 78 files / 355 tests, temp dirs only
 bun test test/fixtures.test.ts               # from server-personal; also test/contracts.test.ts
 ./gradlew :app:testDebugUnitTest --tests "com.past9.phoneaos.contracts.ContractFixturesTest"
 ```

@@ -37,6 +37,7 @@ export function hostClientForConfig(
     secret: config.hostInternalSecret,
     fetchImpl: opts.fetchImpl,
     timeoutMs: opts.timeoutMs,
+    allowPrivateNetwork: true,
   });
 }
 
@@ -62,6 +63,8 @@ export interface InternalClientOptions {
   resolver?: PinnedFetchOptions["resolver"];
   /** Explicitly opt into loopback for a non-loopback base host (base 127.0.0.1/localhost/::1 is automatic). */
   allowLoopback?: boolean;
+  /** Allow the trusted internal host to resolve into RFC1918/ULA private ranges (Docker compose DNS). */
+  allowPrivateNetwork?: boolean;
   allowPorts?: number[];
   allowHosts?: string[];
 }
@@ -146,6 +149,8 @@ export class InternalClient {
         ],
         allowLoopback:
           opts.pinnedFetchOptions?.allowLoopback ?? opts.allowLoopback ?? isLoopbackInternalHost(baseHost),
+        allowPrivateNetwork:
+          opts.pinnedFetchOptions?.allowPrivateNetwork ?? opts.allowPrivateNetwork ?? false,
         lookup: opts.pinnedFetchOptions?.lookup ?? opts.lookup,
         resolver: opts.pinnedFetchOptions?.resolver ?? opts.resolver,
         timeoutMs: opts.pinnedFetchOptions?.timeoutMs ?? this.timeoutMs,

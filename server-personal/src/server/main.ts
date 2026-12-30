@@ -212,7 +212,13 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     return limiter;
   };
   const vaultHostClient =
-    opts.hostClient ?? new InternalClient({ baseUrl: hostUrl, secret: config.hostInternalSecret, fetchImpl: capabilityDeps.fetchImpl });
+    opts.hostClient ??
+    new InternalClient({
+      baseUrl: hostUrl,
+      secret: config.hostInternalSecret,
+      fetchImpl: capabilityDeps.fetchImpl,
+      allowPrivateNetwork: true,
+    });
   const readinessHost = (opts.hostClient as any)?.health ? opts.hostClient : vaultHostClient;
   const streamHostClient = opts.hostClient ? (hasStreamHostClient(opts.hostClient) ? opts.hostClient : null) : vaultHostClient;
   const streamBridge = streamHostClient

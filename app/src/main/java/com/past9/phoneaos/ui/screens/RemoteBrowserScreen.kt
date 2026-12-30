@@ -493,8 +493,8 @@ fun RemoteBrowserRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
             delay(1_000)
             if (!backend.hasActiveGrant(id)) {
                 channel = null
-                runCatching { backend.stopTakeover(id) }
-                streamState = RemoteStreamState.Idle
+                withContext(Dispatchers.IO) { runCatching { backend.stopTakeover(id) } }
+            streamState = RemoteStreamState.Idle
                 streamError = null
                 takeoverActive = false; paused = false; sending = false; notice = "input_grant_expired"
                 break

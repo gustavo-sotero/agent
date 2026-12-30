@@ -621,4 +621,65 @@ test("bridge fatal pump error stops the pump, signals 1011 and saves profile onl
   }
 });
 
+test("bridge detects a session expired mid-stream, closes the stream with 4401 and wipes its profile", async () => {
+  const t = makeTestAppWithProfile();
+  try {
+    const owner = await registerUser(t.app, "bridge-expire@example.test");
+    const created = await api(t.app, "POST", "/v1/browser/sessions", owner.token, { site: "https://example.test" });
+    const sessionId = created.json.session.id as string;
+    const hub = createStreamHub();
+    let closeInfo: { code?: number; reason?: string } = {};
+    const conn: StreamConnection = {
+      state: {
+        userId: owner.userId,
+        deviceId: owner.deviceId,
+        sessionId,
+        createdAt: Date.now(),
+        lastActivityAt: Date.now(),
+        messageTimes: [],
+        closed: false,
+      },
+      send() {},
+      close(code?: number, reason?: string) {
+        closeInfo = { code, reason };
+      },
+    };
+    hub.register(conn);
+    let frameCalls = 0;
+    const closeCalls: { streamId: string; exportProfile: boolean; wipeProfile: boolean }[] = [];
+    const client = {
+      async streamOpen() {
+        return { ok: true as const, width: 1280, height: 800 };
+      },
+      async streamFrame() {
+        frameCalls += 1;
+        // Expire the session on the server between pump iterations.
+        t.app.db.query("UPDATE browser_sessions SET expires_at = ? WHERE id = ?").run("2000-01-01T00:00:00.000Z", sessionId);
+        return { seq: 1, width: 1280, height: 800, data: Buffer.from("frame").toString("base64"), imageType: "jpeg" as const };
+      },
+      async streamInput() {
+        return { ok: true as const };
+      },
+      async streamClose(streamId: string, exportProfile = true, wipeProfile = false) {
+        closeCalls.push({ streamId, exportProfile, wipeProfile });
+        return { ok: true as const };
+      },
+    };
+    const bridge = new HostStreamBridge({ db: t.app.db, config: t.cfg, client, hub, pumpIntervalMs: 5, now: () => new Date("2026-12-30T12:00:00Z") });
+    await bridge.open({ id: sessionId, userId: owner.userId, site: "https://example.test" });
+    await bridge.pump(sessionId);
+    await bridge.pump(sessionId);
+    expect(frameCalls).toBeLessThanOrEqual(1);
+    expect(hub.connections.size).toBe(0);
+    expect(closeInfo).toEqual({ code: 4401, reason: "session_revoked" });
+    expect(closeCalls).toHaveLength(1);
+    expect(closeCalls[0]).toMatchObject({ exportProfile: false, wipeProfile: true });
+    expect(getBrowserProfile(t.app.db, t.cfg, owner.userId, sessionId)).toBeNull();
+    const row = t.app.db.query("SELECT status FROM browser_sessions WHERE id = ?").get(sessionId) as any;
+    expect(row.status).toBe("expired");
+  } finally {
+    await t.stop();
+  }
+});
+
 function makeTestAppWithProfile(env: Record<string, string | undefined> = {}, opts: any = {}) { return makeTestApp({ BROWSER_PROFILE_KEY_FILE: testProfileKeyFile(), ...env }, opts); }

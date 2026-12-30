@@ -732,7 +732,7 @@ class AgentRuntime(
         val allMem = if (scoped) rawAll.filter { AgentTeam.inScope(it, scope) } else rawAll
         val pinned = if (scoped) allMem.filter { it.pinned } else db.memory().pinned()
         val recalled = Recall.rank(latestUserText, allMem.filter { it.kind != SKILL }, if (role == PromptRole.MAIN) 8 else 6).filter { m -> pinned.none { it.id == m.id } }
-        val allSkills = rawAll.filter { it.kind == SKILL }
+        val allSkills = rawAll.filter { it.kind == SKILL && (!scoped || AgentTeam.inScope(it, scope)) }
         val goals = db.tasks().openGoals(); val tasks = db.tasks().openTasks()
         val main = role == PromptRole.MAIN
         return buildString {
@@ -2037,21 +2037,22 @@ class AgentRuntime(
         if (profile.browser.isNotBlank()) com.past9.phoneaos.tools.BrowserTool.lastProfile["helper-$itemId"] = profile.browser
         batch?.let { helperBatch[itemId] = it }
         val started = com.past9.phoneaos.tools.DelegateStarted(itemId, agent = agentName, role = role, model = model, cost = cost)
-        if (pin == null) { launchHelper(itemId, label, mutableListOf(Msg.user(task)), task, null, provider, sub, model); return started }
+        val effectiveScope = memoryScope.takeIf { AgentTeam.scoped(it) }
+        if (pin == null) { launchHelper(itemId, label, mutableListOf(Msg.user(task)), task, null, provider, sub, model, memoryScope = effectiveScope); return started }
         val job = "[A new job from the main agent. You are ${pin.name}; your earlier work is above, so use what you learned.]\n$task"
         val history = pins.loadHistory(pin.id).also { com.past9.phoneaos.data.PinnedAgentStore.appendUser(it, job) }
         pins.put(pin.copy(lastHelper = itemId, lastUsedAt = System.currentTimeMillis()))
         pin.session?.let { helperSession[itemId] = it }
-        launchHelper(itemId, label, history, job, pin.session, provider, sub, model, brief = task)
+        launchHelper(itemId, label, history, job, pin.session, provider, sub, model, brief = task, memoryScope = effectiveScope)
         return started
     }
 
     /** @param brief this job's brief (a pinned agent's history starts with an older one). */
     private fun launchHelper(itemId: Long, label: String, history: MutableList<Msg>, prompt: String, resume: String?, provider: LlmProvider?, sub: SubscriptionEngine?, model: String,
-                             brief: String = history.first().text) {
+                             brief: String = history.first().text, memoryScope: String? = null) {
         val stage = TurnMemoryStage()
         helperStages[itemId] = stage
-        val ctx = ChatContext("helper-$itemId", interactive = true, helperItem = itemId, display = label, memoryStage = stage)
+        val ctx = ChatContext("helper-$itemId", interactive = true, helperItem = itemId, display = label, memoryStage = stage, scopedMemory = memoryScope)
         helperCtx[itemId] = ctx
         val j = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { runHelper(itemId, label, history, prompt, resume, ctx, provider, sub, model, brief) }
         helpers[itemId] = HelperRun(itemId, label, brief, System.currentTimeMillis(), j)
@@ -2335,7 +2336,7 @@ class AgentRuntime(
                 "error" -> error = e.optString("message").takeIf { it.isNotBlank() && !it.matches(Regex("exit \\d+")) }
             }
         }
-        if (!ok && last.isBlank()) throw IllegalStateException(error?.take(300) ?: "The helper stopped without an answer")
+        if (!ok) throw IllegalStateException(error?.take(300) ?: "The helper failed")
         return last
     }
 
@@ -2402,9 +2403,8 @@ class AgentRuntime(
         val picked = if (sub == null) { try { routed(route) } catch (e: RouteFailure) {
             // Saved but unusable: the run fails and says so, it does not quietly use the default.
             val msg = context.getString(com.past9.phoneaos.R.string.rt_routine_failed, name, e.message.orEmpty())
-            val silentFailure = silentIf != null
-            if (post == Post.CHAT_AND_NOTIFY && !silentFailure) db.chat().insert(ChatItem(kind = "notice", text = msg))
-            if (notifyFailure && !silentFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), e.message.orEmpty().take(180), startedAt, notifyKind, notifyKey)
+            if (post == Post.CHAT_AND_NOTIFY) db.chat().insert(ChatItem(kind = "notice", text = msg))
+            if (notifyFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), e.message.orEmpty().take(180), startedAt, notifyKind, notifyKey)
             val failure = e.message.orEmpty()
             onError?.invoke(failure)
             return failure
@@ -2414,9 +2414,8 @@ class AgentRuntime(
             val msg = if (settings.state.value.mode == PowerMode.SUBSCRIPTION)
                 context.getString(com.past9.phoneaos.R.string.rt_routine_no_sub, settings.state.value.subKind.label, name)
             else context.getString(com.past9.phoneaos.R.string.rt_routine_no_ai, name)
-            val silentFailure = silentIf != null
-            if (post == Post.CHAT_AND_NOTIFY && !silentFailure) db.chat().insert(ChatItem(kind = "notice", text = msg))
-            if (notifyFailure && !silentFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), msg, startedAt, notifyKind, notifyKey)
+            if (post == Post.CHAT_AND_NOTIFY) db.chat().insert(ChatItem(kind = "notice", text = msg))
+            if (notifyFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), msg, startedAt, notifyKind, notifyKey)
             onError?.invoke(msg)
             return msg
         }
@@ -2449,9 +2448,8 @@ class AgentRuntime(
             noteStall(context, e)
             val msg = friendlyError(e, context)
             Crashes.record(context, "background \"$name\": ${e::class.java.simpleName} ${e.message}", e)
-            val silentFailure = silentIf != null
-            if (post == Post.CHAT_AND_NOTIFY && !silentFailure) db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_routine_failed, name, msg)))
-            if (notifyFailure && !silentFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), msg, startedAt, notifyKind, notifyKey)
+            if (post == Post.CHAT_AND_NOTIFY) db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_routine_failed, name, msg)))
+            if (notifyFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), msg, startedAt, notifyKind, notifyKey)
             onError?.invoke(msg)
             msg
         } finally { phone.workFinished() }
@@ -2505,7 +2503,7 @@ class AgentRuntime(
                 }
             } ?: throw TurnStalled(Stall.TOO_LONG, "ran longer than 45 min", 45 * 60_000)
         } finally { helperCtx.remove(id) }
-        if (!ok && last.isBlank()) throw IllegalStateException(error?.take(300) ?: "The routine stopped without an answer")
+        if (!ok) throw IllegalStateException(error?.take(300) ?: "The routine failed")
         return last
     }
 
@@ -2639,8 +2637,10 @@ class AgentRuntime(
                                     private val routineId: Long? = null,
                                     private val routineName: String? = null,
                                     /** Per-run staging for subscription/MCP calls; null on the AgentLoop path (staged there). */
-                                    private val memoryStage: MemoryStaging? = null) : ToolContext {
+                                    private val memoryStage: MemoryStaging? = null,
+                                    private val scopedMemory: String? = null) : ToolContext {
         override val memoryStaging: MemoryStaging? get() = memoryStage
+        override val memoryScope: String? get() = scopedMemory
         override val policyTarget: String
             get() = when {
                 routineId != null || agentLabel == "routine" -> "routine"

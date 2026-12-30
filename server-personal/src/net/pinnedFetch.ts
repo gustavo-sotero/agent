@@ -29,6 +29,7 @@ export interface PinnedFetchOptions {
   maxRedirects?: number;
   timeoutMs?: number;
   allowLoopback?: boolean;
+  allowPrivateNetwork?: boolean;
   allowPorts?: number[];
   /** Optional explicit host allowlist (e.g. sandboxed script network guard). */
   allowHosts?: string[];
@@ -509,6 +510,7 @@ export async function pinnedFetch(
   const skipDns = options.skipDns ?? sandboxSkipDns();
   const ssrfOpts: SsrfOptions = {
     allowLoopback: options.allowLoopback,
+    allowPrivateNetwork: options.allowPrivateNetwork,
     allowPorts: options.allowPorts,
     skipDns,
   };

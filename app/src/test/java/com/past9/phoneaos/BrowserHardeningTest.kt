@@ -165,6 +165,11 @@ class BrowserHardeningTest {
         assertEquals("confirm", BrowserDialog.json(pending)!!.getString("kind"))
         assertNull(BrowserDialog.summaryBlock(null))
         assertEquals("no_dialog", BrowserDialog.check("dismiss", null, null).getString("error"))
+        val prompt = PendingJsDialog("prompt", "Name?", "Sam")
+        val dismissed = BrowserDialog.check("dismiss", "ignored", prompt)
+        assertFalse(dismissed.optBoolean("ok"))
+        assertEquals("invalid_input", dismissed.getString("error"))
+        assertTrue(BrowserDialog.check("accept", "Sam", prompt).optBoolean("ok"))
     }
 
     @Test fun dialogQueueTimesOutAfter30sReplacesOldAndClearsOnNavigation() {

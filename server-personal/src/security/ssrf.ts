@@ -13,6 +13,10 @@ export interface SsrfOptions {
   /** Test-only escape hatch: allow loopback targets (fake local HTTP servers). Private
    * ranges, link-local/metadata and other non-loopback local networks stay blocked. */
   allowLoopback?: boolean;
+  /** Narrow opt-in for trusted internal service URLs (e.g. the compose agent-host hostname):
+   * allows RFC1918/ULA private ranges but never loopback (use allowLoopback), link-local,
+   * metadata or public-to-private rebinding unless the host is also explicitly allowlisted. */
+  allowPrivateNetwork?: boolean;
   /** Additional allowed ports beyond 80/443 (must be explicit). */
   allowPorts?: number[];
   /** Inject a DNS lookup for tests; defaults to node:dns promises lookup. */
@@ -69,6 +73,18 @@ function isPrivateIpv4(host: string): boolean {
   if (parts[0] === 127) return true;
   const ip = ipv4ToInt(parts);
   return BLOCKED_V4_RANGES.some(([base, bits]) => v4InRange(ip, base, bits));
+}
+
+function isPrivateNetworkIpv4(host: string): boolean {
+  const parts = parseIpv4(host);
+  if (!parts) return false;
+  const ip = ipv4ToInt(parts);
+  return v4InRange(ip, "10.0.0.0", 8) || v4InRange(ip, "172.16.0.0", 12) || v4InRange(ip, "192.168.0.0", 16);
+}
+
+function isUniqueLocalIpv6(host: string): boolean {
+  const b = parseIpv6(host);
+  return Boolean(b && (b[0] & 0xfe) === 0xfc);
 }
 
 function stripBrackets(host: string): string {
@@ -214,12 +230,14 @@ export function assertSafeHttpUrlSync(raw: string | URL, opts: SsrfOptions = {})
   const v4 = parseIpv4(host);
   if (v4) {
     if (opts.allowLoopback && isLoopbackIpv4(host)) return url;
+    if (opts.allowPrivateNetwork && isPrivateNetworkIpv4(host)) return url;
     if (isPrivateIpv4(host)) throw new SsrfError("ssrf_blocked", `Blocked private IP ${host}`);
     return url;
   }
 
   if (isIpv6(host)) {
     if (opts.allowLoopback && isLoopbackIpv6(host)) return url;
+    if (opts.allowPrivateNetwork && isUniqueLocalIpv6(host)) return url;
     if (isPrivateIpv6(host)) throw new SsrfError("ssrf_blocked", `Blocked private IPv6 ${host}`);
     return url;
   }
@@ -258,9 +276,11 @@ export async function assertSafeHttpUrl(raw: string | URL, opts: SsrfOptions = {
     const ip = normalizeHost(addr.address);
     if (parseIpv4(ip)) {
       if (opts.allowLoopback && isLoopbackIpv4(ip)) continue;
+      if (opts.allowPrivateNetwork && isPrivateNetworkIpv4(ip)) continue;
       if (isPrivateIpv4(ip)) throw new SsrfError("ssrf_blocked", `Host ${host} resolves to private IP ${ip}`);
     } else if (isIpv6(ip)) {
       if (opts.allowLoopback && isLoopbackIpv6(ip)) continue;
+      if (opts.allowPrivateNetwork && isUniqueLocalIpv6(ip)) continue;
       if (isPrivateIpv6(ip)) throw new SsrfError("ssrf_blocked", `Host ${host} resolves to private IPv6 ${ip}`);
     } else {
       throw new SsrfError("ssrf_blocked", `Host ${host} resolved to invalid address`);
@@ -292,11 +312,13 @@ export function assertSafeResolvedAddress(address: string, opts: SsrfOptions = {
   const ip = normalizeHost(address);
   if (parseIpv4(ip)) {
     if (opts.allowLoopback && isLoopbackIpv4(ip)) return;
+    if (opts.allowPrivateNetwork && isPrivateNetworkIpv4(ip)) return;
     if (isPrivateIpv4(ip)) throw new SsrfError("ssrf_blocked", `Blocked private IP ${ip}`);
     return;
   }
   if (isIpv6(ip)) {
     if (opts.allowLoopback && isLoopbackIpv6(ip)) return;
+    if (opts.allowPrivateNetwork && isUniqueLocalIpv6(ip)) return;
     if (isPrivateIpv6(ip)) throw new SsrfError("ssrf_blocked", `Blocked private IPv6 ${ip}`);
     return;
   }

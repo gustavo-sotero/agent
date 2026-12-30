@@ -173,8 +173,8 @@ class CommandPoller(
                 if (!existing.acked) allAcked = false
                 continue
             }
-            val cmd = Command(id, p.optString("routineId").takeIf { it.isNotBlank() }, p.optString("prompt"), p.optLong("dueAt"),
-                p.optJSONObject("payload") ?: JSONObject(), p.optLong("expiresAt"))
+            val cmd = Command(id, p.optString("routineId").takeIf { it.isNotBlank() }, p.optString("prompt"), timestamp(p.opt("dueAt")),
+                p.optJSONObject("payload") ?: JSONObject(), timestamp(p.opt("expiresAt")))
             if (cmd.expiresAt <= 0L || cmd.expiresAt <= clock()) {
                 val ackResult = runCatching { client.ackCommand(url, token, id, "expired", "", clock()) }
                 val acked = ackResult.isSuccess || permanentAckFailure(ackResult.exceptionOrNull())
@@ -206,6 +206,19 @@ class CommandPoller(
     }
 
     private fun seen(): MutableList<String> = (settings.extra("command_seen")?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()).toMutableList()
+
+    /** Server command timestamps are ISO-8601 strings; accept legacy epoch millis too. */
+    private fun timestamp(raw: Any?): Long = when (raw) {
+        is Number -> raw.toLong()
+        is String -> {
+            val s = raw.trim()
+            s.toLongOrNull()
+                ?: runCatching { java.time.Instant.parse(s).toEpochMilli() }.getOrNull()
+                ?: runCatching { java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli() }.getOrNull()
+                ?: 0L
+        }
+        else -> 0L
+    }
 
     /** A terminal server verdict must not block the cursor forever; transient network/5xx/401 failures still retry. */
     private fun permanentAckFailure(t: Throwable?): Boolean {

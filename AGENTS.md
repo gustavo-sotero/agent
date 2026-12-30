@@ -8,7 +8,7 @@
 
 Agent is an Android app (`com.past9.phoneaos`) running an autonomous phone agent: WebView browser, wiki memory, routines, cards/answers, voice, a day surface (tasks, reminders, habits, focus, day plan, lists, calendar, approvals, capture, inbox, geofenced places), Activity, and tools for apps/machines/files. Sideloaded (not Play), MIT, no account/project server by default — user brings an API key or ChatGPT/Claude subscription, optionally self-hosts `server-personal/`; can also pair with a computer running the brain, phone as window. Entry points: `App.kt` (`Graph`), `MainActivity.kt` (NavHost), `agent/AgentRuntime.kt`, `agent/AgentLoop.kt`.
 
-- **State on 2026-12-29 (completion plan):** working tree on `main` `8759db9e` implements `docs/plans/complete-capabilities-conformance-2026-12-29.md` Tasks 1-15 + 16.1 verification; server 352 tests/78 files, translations 54 locales/0 + 28 script tests, migrations 001-015, Room v20; explicit real-environment blockers: no adb/device, bwrap user namespaces denied, Whisper absent, FCM credentials absent; see `docs/verification-capacidades-2026-12-17.md` Sessao 13. Diff uncommitted.
+- **State on 2026-12-30 (independent audit):** working tree on `main` `8759db9e` implements the completion plan plus Session 19 spec-vs-codebase audit fixes (server 355 tests/78 files, migrations 001-016; translations 54 locales/0 + 28 script tests; Room v20); explicit real-environment blockers: no adb/device/emulator, bwrap user namespaces denied, Whisper absent, FCM credentials absent; see `docs/verification-capacidades-2026-12-17.md` Sessao 19. Diff uncommitted.
 
 ## 2. Stack & languages
 
@@ -19,7 +19,7 @@ Agent is an Android app (`com.past9.phoneaos`) running an autonomous phone agent
 - Platform: WorkManager 2.10.0, OkHttp 4.10.0, androidx.webkit 1.18.0, ML Kit text-recognition 16.0.1, CameraX 1.4.2 + zxing core 3.5.3, Shizuku 13.1.5, sshj 0.39.0 + BouncyCastle 1.80, sherpa-onnx AAR 2.0.1 from GitHub, Wearable 19.0.0 + `:wearproto`, Play Services location 21.3.0 + `kotlinx-coroutines-play-services`, androidX credentials 1.5.0 + googleid 1.1.1.
 - Tests: JUnit 4.13.2, Robolectric 4.16.1, Roborazzi 1.75.0, Compose UI test JUnit4, OkHttp MockWebServer, Apache sshd-core/sftp 2.14.0, kotlinx-coroutines-test 1.10.2.
 - Host service: plain Node.js 18+ with zero dependencies (`host/agent-host.mjs`); root has no `package.json`.
-- Personal server: Bun 1.x + TypeScript, zero runtime deps (`server-personal/package.json`: `Bun.serve`, `bun:sqlite` WAL, `Bun.password`, `Bun.spawn`), SQLite migrations 001–012, Dockerfile + Compose for Dokploy/Traefik (only `agent-server` public; `agent-host` no published port).
+- Personal server: Bun 1.x + TypeScript, zero runtime deps (`server-personal/package.json`: `Bun.serve`, `bun:sqlite` WAL, `Bun.password`, `Bun.spawn`), SQLite migrations 001-016, Dockerfile + Compose for Dokploy/Traefik (only `agent-server` public; `agent-host` no published port).
 
 ## 3. Repository structure
 
@@ -77,7 +77,7 @@ Personal server and contracts (`server-personal/README.md`, `contracts/README.md
 
 ```bash
 cd server-personal
-bun test                                   # 55 files / 265 tests, temp dirs only
+bun test                                   # 78 files / 355 tests, temp dirs only
 bun test test/fixtures.test.ts             # shared fixtures; test/contracts.test.ts also
 bun run backup                             # restore-test: bun run restore-test -- --backup <file>
 cd ..
@@ -113,7 +113,7 @@ No install/lint/format/typecheck/deploy command: root has no `package.json` (onl
 - Robolectric: `isIncludeAndroidResources = true`, `robolectric.graphicsMode=NATIVE`, `pixelCopyRenderMode=hardware`, 3 GB heap (`app/build.gradle.kts`).
 - Translation gate: `python3 scripts/check-translations.py` + `scripts/test_check_translations.py`; unit tests run the same check; 2026-12-24 sweep: 54 locale folders, 0 problems, 28 script tests OK.
 - Host tests: `host/test/host.test.mjs` (`node:test`, fake Claude binary); no documented run command or npm script.
-- Personal server tests: `cd server-personal && bun test` (265 pass/55 files on 2026-12-24; temp dirs only); fixtures asserted by `test/fixtures.test.ts`, `test/contracts.test.ts` and Kotlin `ContractFixturesTest`. Chromium/CDP, ffmpeg/Whisper, OCR, OAuth, mail relay, LLM and payment issuer are fake-tested only.
+- Personal server tests: `cd server-personal && bun test` (355 pass/78 files on 2026-12-30; temp dirs only); fixtures asserted by `test/fixtures.test.ts`, `test/contracts.test.ts` and Kotlin `ContractFixturesTest`. Chromium/CDP, ffmpeg/Whisper, OCR, OAuth, mail relay, LLM and payment issuer are fake-tested only.
 - CI is only upstream's `.github/workflows/secret-scan.yml` (gitleaks): no build/test/release workflow, coverage gate or linter — "done" means `testDebugUnitTest` green and diff reviewed.
 - Windows baseline: known environment-dependent failures (handoff, machines, swipe, runtime packs; count moves, see `TODO.md`); a new failing class is a regression.
 

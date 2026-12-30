@@ -22,6 +22,8 @@ interface Tool {
 interface ToolContext {
     /** "main" for the user-facing agent; a helper's label otherwise. */
     val agentLabel: String
+    /** Optional memory allowlist scope; null/"all" means every memory is visible. */
+    val memoryScope: String? get() = null
     /** Show a short line of activity in the chat ("Searched memory"). Returns an id to update. */
     suspend fun activity(text: String, meta: JSONObject = JSONObject()): Long
     suspend fun updateActivity(id: Long, text: String, meta: JSONObject = JSONObject())

@@ -201,14 +201,20 @@ class AutomationServer(
                     return 404 to AutomationApi.error(404, if (label.isNotEmpty()) "no routine called \"$label\"" else "the webhook's routine is missing")
                 }
                 // Only the fixed target/note are used; the webhook body is never turned into an instruction.
-                val runId = h.fire(found, "webhook") ?: return 503 to AutomationApi.error(503, "could not start \"${found.name}\"")
+                val runId = h.fire(found, "webhook") ?: run {
+                    store.releaseReceipt(record.id, deliveryId)
+                    return 503 to AutomationApi.error(503, "could not start \"${found.name}\"")
+                }
                 202 to JSONObject(AutomationApi.runAck(runId)).put("accepted", true).toString()
             }
             "instruction" -> {
                 val text = record.instruction.orEmpty().trim()
                 if (text.isEmpty()) return 400 to AutomationApi.error(400, "this webhook has no declared instruction")
                 // Deliberately the declared prompt only: body text is untrusted data, never an instruction.
-                val runId = h.instruct(text) ?: return 503 to AutomationApi.error(503, "the instruction could not be started")
+                val runId = h.instruct(text) ?: run {
+                    store.releaseReceipt(record.id, deliveryId)
+                    return 503 to AutomationApi.error(503, "the instruction could not be started")
+                }
                 202 to JSONObject(AutomationApi.runAck(runId)).put("accepted", true).toString()
             }
             else -> 400 to AutomationApi.error(400, "unsupported webhook target")

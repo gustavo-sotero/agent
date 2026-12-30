@@ -53,6 +53,16 @@ object MemoryRules {
             .sortedByDescending { it.updatedAt }.take(MAX_SITE_FACTS)
     }
 
+    /** Enforces the 5-facts-per-site cap at write time; updating an existing fact on the same site is always allowed. */
+    fun fitsSiteFacts(rows: List<MemoryRow>, candidate: MemoryRow): Boolean {
+        val site = candidate.site?.let { normalizeSite(it) }?.takeIf { it.isNotEmpty() } ?: return true
+        fun sameRow(m: MemoryRow): Boolean = (candidate.id != 0L && m.id == candidate.id) || (candidate.title.isNotBlank() && m.title.equals(candidate.title, true))
+        val existingOnSite = rows.any { sameRow(it) && it.site != null && normalizeSite(it.site!!) == site }
+        if (existingOnSite) return true
+        val others = rows.count { !it.essential && !sameRow(it) && it.site != null && normalizeSite(it.site!!) == site }
+        return others < MAX_SITE_FACTS
+    }
+
     /** Model-facing block for facts remembered about exactly this site's origin, or null when none match. */
     fun siteFactsBlock(rows: List<MemoryRow>, url: String): String? {
         val site = siteKeyFromUrl(url)

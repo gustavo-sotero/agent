@@ -16,7 +16,12 @@ class LibrarySaveTool(private val route: ServerRoute, private val queue: com.pas
             "raw" to str("Raw JSON payload or raw text content to save"),
             "file_path" to str("Local file, photo or audio path to queue as a multipart upload"), "title" to str("Optional title"),
             "origin" to str("Where it came from: upload, email, meeting, camera, page, share, url, text"), "sensitive" to com.past9.phoneaos.agent.bool("Mark sensitive content for encryption and short retention")))
-    private val sensitiveKeys = listOf("secret", "password", "passcode", "token", "api_key", "apikey", "cookie", "authorization", "credential", "card", "cvv", "cvc", "pin")
+    private val sensitiveKeys = listOf(
+        "secret", "password", "passcode", "passphrase", "token", "bearer", "jwt", "session_key",
+        "api_key", "apikey", "access_key", "accesskey", "private_key", "privatekey", "ssh_key",
+        "signing_key", "encryption_key", "key_material", "cookie", "authorization", "credential",
+        "card", "cvv", "cvc", "pin",
+    )
     private val maxJsonBytes = com.past9.phoneaos.library.LibraryOutboxLimits.MAX_JSON_BYTES
 
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {

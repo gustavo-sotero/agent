@@ -63,9 +63,8 @@ export class WatchScheduler {
     const day = now.toISOString().slice(0, 10);
     let runsToday = topic.runsToday;
     if (row.runs_day !== day) runsToday = 0;
-    if (runsToday >= topic.maxPerDay) {
-      return { topicId, name: topic.name, status: "skipped", reason: "frequency_cap" };
-    }
+    // maxPerDay caps fired alerts (enforced in fireSentinelEvidence), not collection runs:
+    // the topic keeps watching on schedule so a later change can still fire within the cap.
     if (topic.budgetCents > 0 && topic.costCents >= topic.budgetCents) {
       return { topicId, name: topic.name, status: "skipped", reason: "budget_exhausted" };
     }

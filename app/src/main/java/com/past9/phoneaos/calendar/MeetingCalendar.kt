@@ -22,7 +22,8 @@ object MeetingCalendar {
     const val EXTRA = MeetingCalendarHook.MAP_KEY
     private val lock = Any()
 
-    fun keyFor(eventId: Long): String = "event-$eventId"
+    /** Recurring calendar instances share a provider event id, so the start time is part of the key. */
+    fun keyFor(event: EventInfo): String = MeetingCalendarHook.keyFor(event)
 
     data class Mapped(val meetingId: String, val fingerprint: String, val prepared: Boolean = false)
     data class EventPrep(val meetingId: String?, val brief: JSONObject?, val offline: Boolean)
@@ -61,7 +62,7 @@ object MeetingCalendar {
         settings.setExtra(EXTRA, root.toString())
     }
 
-    fun mappedMeetingId(settings: SettingsStore, eventId: Long): String? = synchronized(lock) { load(settings)[keyFor(eventId)]?.meetingId }
+    fun mappedMeetingId(settings: SettingsStore, event: EventInfo): String? = synchronized(lock) { load(settings)[keyFor(event)]?.meetingId }
 
     private fun enc(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
 
@@ -85,7 +86,7 @@ object MeetingCalendar {
         if (!link.flag("meetings")) return HookResult.Disabled
         if (!event.isMeeting) return HookResult.Ignored
         val (base, token) = baseAndToken(link) ?: return HookResult.NotConfigured
-        val key = keyFor(event.id)
+        val key = keyFor(event)
         val fp = fingerprint(event)
         val existing = synchronized(lock) { load(settings)[key] }
         if (existing != null && existing.fingerprint == fp && existing.prepared) return HookResult.Cached(existing.meetingId)
@@ -148,7 +149,7 @@ object MeetingCalendar {
         if (!event.isMeeting || !enabled(link)) return EventPrep(null, null, offline = true)
         val (base, token) = baseAndToken(link) ?: return EventPrep(null, null, offline = true)
         return try {
-            val key = keyFor(event.id)
+            val key = keyFor(event)
             val fp = fingerprint(event)
             val mapped = synchronized(lock) { load(settings)[key] }
             val existing = mapped?.meetingId

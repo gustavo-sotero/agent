@@ -140,6 +140,20 @@ class TeamDelegationTest {
         assertFalse(sys, sys.contains("Private diary"))
         assertTrue(AgentTeam.inScope(MemoryRow(title = "Work policy", body = "", topics = "work"), "work"))
         assertFalse(AgentTeam.inScope(MemoryRow(title = "Private diary", body = "", topics = "private"), "work"))
+        val scoped = object : com.past9.phoneaos.agent.ToolContext {
+            override val agentLabel = "helper"
+            override val memoryScope = "work"
+            override suspend fun activity(text: String, meta: JSONObject): Long = 0L
+            override suspend fun updateActivity(id: Long, text: String, meta: JSONObject) {}
+            override suspend fun ask(question: String, options: List<String>): String? = null
+            override suspend fun notify(title: String, body: String) {}
+        }
+        val search = com.past9.phoneaos.tools.MemorySearchTool(db.memory()).run(JSONObject().put("query", "Secret hobby"), scoped)
+        assertFalse("helper search stays in scope: $search", search.contains("Private diary") || search.contains("Secret hobby"))
+        val get = com.past9.phoneaos.tools.MemoryGetTool(db.memory()).run(JSONObject().put("title", "Private diary"), scoped)
+        assertTrue(get, get.startsWith("No page"))
+        val save = com.past9.phoneaos.tools.MemorySaveTool(db.memory()).run(JSONObject().put("title", "Private diary").put("body", "leak").put("tags", "private"), scoped)
+        assertTrue(save, save.contains("forbidden"))
     }
 
     @Test fun pinnedAgentDisabledCannotBeDelegatedAndPinnedFieldsLoadDefaults() = runBlocking {

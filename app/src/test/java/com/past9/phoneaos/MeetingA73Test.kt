@@ -177,7 +177,7 @@ class MeetingA73Test {
         val ev = event()
         assertEquals(MeetingCalendar.HookResult.Disabled, MeetingCalendar.onEvent(settings, off, ev))
         assertEquals(0, server.requestCount)
-        assertNull(MeetingCalendar.mappedMeetingId(settings, ev.id))
+        assertNull(MeetingCalendar.mappedMeetingId(settings, ev))
 
         val on = connect(flag = true)
         val briefJson = """{"citationsCount":1,"empty":false,"sections":{"people":[{"title":"Ada","text":"Met last week","citation":{"source":"app","kind":"people","title":"Ada"}}]}}"""
@@ -188,12 +188,12 @@ class MeetingA73Test {
         val p = prepared as MeetingCalendar.HookResult.Prepared
         assertEquals("mt9", p.meetingId)
         assertEquals(1, p.brief?.optInt("citationsCount"))
-        assertEquals("mt9", MeetingCalendar.mappedMeetingId(settings, ev.id))
+        assertEquals("mt9", MeetingCalendar.mappedMeetingId(settings, ev))
         val create = server.takeRequest()
         assertEquals("POST", create.method); assertEquals("/v1/meetings", create.path)
         val createBody = JSONObject(create.body.readUtf8())
         assertEquals("Planning", createBody.getString("title"))
-        assertEquals("event-7", createBody.getString("eventId"))
+        assertEquals(com.past9.phoneaos.server.MeetingCalendarHook.keyFor(ev), createBody.getString("eventId"))
         assertTrue(createBody.get("attendees") is org.json.JSONArray)
         assertTrue(createBody.getString("startsAt").contains("T"))
         val prep = server.takeRequest()
@@ -212,14 +212,14 @@ class MeetingA73Test {
         assertEquals("Planning v2", JSONObject(patch.body.readUtf8()).getString("title"))
         assertEquals("/v1/meetings/mt9/brief/prepare", server.takeRequest().path)
 
-        // The legacy MeetingCalendar entry and MeetingCalendarHook share the same key format and map: after the
-        // legacy path prepared event-7, the hook treats it as cached instead of creating a duplicate meeting.
+        // The legacy MeetingCalendar entry and MeetingCalendarHook share the same startsAt-qualified key and map:
+        // after the legacy path prepared the event, the hook treats it as cached instead of creating a duplicate.
         val fake = com.past9.phoneaos.server.MeetingCalendarHook.FakeHookClient()
         val synced = com.past9.phoneaos.server.MeetingCalendarHook.sync(ctx, now = ev.begin - 60_000L, events = listOf(changed), client = fake)
         assertEquals(1, synced.cached)
         assertEquals(0, synced.synced)
         assertTrue(fake.bodies.isEmpty())
-        assertEquals("mt9", MeetingCalendar.mappedMeetingId(settings, ev.id))
+        assertEquals("mt9", MeetingCalendar.mappedMeetingId(settings, ev))
 
         // No server configured: no network and a local offline marker.
         settings.resetAll()

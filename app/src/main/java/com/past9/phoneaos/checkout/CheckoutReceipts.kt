@@ -64,7 +64,9 @@ class CheckoutReceipts(
         if (server != null && server.configured) {
             val body = libraryBody(clean, items)
             val raw = runCatching {
-                ServerRoute(server).call("POST", "/library/items", body, key = libraryKey(clean))
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    ServerRoute(server).call("POST", "/library/items", body, key = libraryKey(clean))
+                }
             }.getOrNull()
             val parsed = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
             indexed = parsed != null && !parsed.has("error") && parsed.optBoolean("ok", true)

@@ -27,6 +27,7 @@ object BrowserDialog {
     fun check(action: String, promptText: String?, pending: PendingJsDialog?): JSONObject {
         if (action !in ACTIONS) return err("invalid_input", "action must be accept or dismiss")
         if (pending == null) return err("no_dialog", "No dialog is waiting on this page.")
+        if (promptText != null && action != "accept") return err("invalid_input", "promptText only applies when accepting a prompt dialog.")
         if (promptText != null && pending.kind != "prompt") return err("invalid_input", "promptText only applies to a prompt dialog.")
         if (action == "accept" && promptText != null && promptText.length > 4_000) return err("invalid_input", "promptText is too long.")
         return JSONObject().put("ok", true).put("kind", pending.kind).put("action", action)

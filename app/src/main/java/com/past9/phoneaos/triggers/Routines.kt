@@ -572,8 +572,8 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                         routine = t, origin = origin,
                         silentIf = if (isLast) silentIf else null,
                         post = if (isLast) com.past9.phoneaos.agent.Post.CHAT_AND_NOTIFY else com.past9.phoneaos.agent.Post.NONE,
-                        notifyFailure = silentIf == null,
-                        onError = { err -> stepError = err; if (silentIf == null) failureNotified = true },
+                        notifyFailure = true,
+                        onError = { err -> stepError = err; failureNotified = true },
                     )
                     val err = stepError
                     if (err != null) RoutineFlow.StepResult(failure = err)
@@ -597,7 +597,7 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     meta = JSONObject().put("routine", t.name).put("quiet", true).toString()))
             }
             if (!run.ok) {
-                if (!failureNotified && !com.past9.phoneaos.agent.SilentMarker.isSilent(run.output)) {
+                if (!failureNotified) {
                     val title = applicationContext.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, t.name)
                     val cardKey = "routine:${t.id}:${System.currentTimeMillis()}"
                     val cardText = com.past9.phoneaos.notify.CardText.template(applicationContext, "routine", cardKey, run.output.take(180))
@@ -627,17 +627,19 @@ class RoutineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             return Result.success()
         }
 
-        val out = runCatching { Routines.runBackground(applicationContext, t.name, prompt, routine = t, origin = origin, silentIf = silentIf) }.getOrElse { e ->
+        var failure: String? = null
+        val out = runCatching { Routines.runBackground(applicationContext, t.name, prompt, routine = t, origin = origin, silentIf = silentIf, onError = { failure = it }) }.getOrElse { e ->
             // The run itself threw: leave a failed line in the feed, then let WorkManager see the failure as before.
             com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, e.message ?: e::class.java.simpleName, "failed", g.app)
             throw e
         }
         payload = out
+        val error = failure
         // Re-read: the row may have been edited while this ran.
         val now = g.db.triggers().get(id) ?: return Result.success()
-        g.db.triggers().upsert(now.copy(lastRunAt = System.currentTimeMillis(), lastResult = out, cursor = cursor,
+        g.db.triggers().upsert(now.copy(lastRunAt = System.currentTimeMillis(), lastResult = error ?: out, cursor = cursor,
             enabled = if (t.kind == "at" && !manual) false else now.enabled))
-        com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, out, if (lateNote.isBlank()) "ok" else "info", g.app)
+        com.past9.phoneaos.system.AgentLog.record(g.db, "routine", t.id, t.name, error ?: out, if (error != null) "failed" else if (lateNote.isBlank()) "ok" else "info", g.app)
         if (timedRun) RunLedger.done(store, id, slot)
         if ((t.kind == "daily" || t.kind == "weekly") && !manual) g.db.triggers().get(id)?.let { Routines.schedule(applicationContext, it) }
         return Result.success()

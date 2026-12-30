@@ -42,6 +42,24 @@ class SkillReadTest {
         assertTrue("says it was trimmed", out.contains("trimmed"))
     }
 
+    @Test fun reportsReplayResultAndFragileStepsFromEmbeddedMetadata() = runBlocking {
+        val meta = com.past9.phoneaos.screen.SkillMeta.fromDraft(com.past9.phoneaos.screen.TeachDraft(
+            name = "Reorder",
+            description = "Repeat the order",
+            body = "1. Search\n2. Click",
+            steps = listOf(
+                com.past9.phoneaos.screen.TeachStep(kind = "tap", name = "Search", text = "Search", selector = JSONObject().put("res", "com.shop:id/search").put("text", "Search")),
+            ),
+            expectations = listOf("text:shoes"),
+        ))
+        db.memory().insert(MemoryRow(title = "Reorder", body = "1. Search\n\n" + meta.toComment(), kind = SKILL))
+        val frag = read("Reorder")
+        assertTrue(frag, frag.contains("Fragile steps") || frag.contains("Replay:"))
+        val replay = runBlocking { tool.run(JSONObject().put("name", "Reorder").put("current_url", "https://shop.test/").put("visible_texts", "Welcome"), quiet) }
+        assertTrue(replay, replay.contains("Replay:") && replay.contains("failed"))
+        assertTrue(replay, replay.contains("expectation_missing"))
+    }
+
     @Test fun missingOrNonSkillIsClearNotFound() = runBlocking {
         db.memory().insert(MemoryRow(title = "A person", body = "Not a skill", kind = "person"))
         assertTrue(read("nope").startsWith("not_found"))

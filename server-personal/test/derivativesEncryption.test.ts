@@ -222,10 +222,12 @@ test("G9 library heavy/async upload returns 202 with real index job worker and s
     expect(created.json.jobId).toBeTruthy();
     const itemId = created.json.item.id;
     expect(created.json.item.status).toBe("pending");
-    // No false queued job left behind; real index worker completes through dispatcher.
-    const job = await t.app.dispatcher.dispatchJob(created.json.jobId);
-    expect(job?.state).toBe("done");
-    const item = await api(t.app, "GET", `/v1/library/items/${itemId}`, owner.token);
+    // The upload dispatches the real index job immediately; wait for the worker to finish.
+    let item = await api(t.app, "GET", `/v1/library/items/${itemId}`, owner.token);
+    for (let i = 0; i < 200 && item.json?.item?.status !== "ready"; i += 1) {
+      await Bun.sleep(10);
+      item = await api(t.app, "GET", `/v1/library/items/${itemId}`, owner.token);
+    }
     expect(item.status).toBe(200);
     expect(item.json.item.status).toBe("ready");
     expect(item.json.item.chunks).toBeGreaterThanOrEqual(1);

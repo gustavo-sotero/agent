@@ -19,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -95,12 +96,14 @@ class RoutinesSilentTest {
         assertTrue(phone.notes.isEmpty())
     }
 
-    @Test fun silentRoutineResultSuppressesFailureNoticeToo() = runBlocking {
+    @Test fun silentRoutineFailuresStillPostFailureNotice() = runBlocking {
         val out = runtime(FailingProvider()).runBackground("Mail check", "check mail", silentIf = { true })
         assertTrue(out.contains("provider offline"))
         val items = db.chat().all().first()
-        assertTrue("silent markers suppress routine flow-failure notices (B-G3)", items.none { it.kind == "notice" })
-        assertTrue("no notification/escalation for a silent routine result", phone.notes.isEmpty())
+        val notice = items.singleOrNull { it.kind == "notice" }
+        assertNotNull("silent markers only apply to successful output, never failures", notice)
+        assertTrue(notice!!.text.contains("provider offline"))
+        assertTrue("no rollup notification/escalation", phone.notes.isEmpty())
     }
 
     @Test fun manualRunWithMarkerIsNeverQuietAndKeepsFullHistory() = runBlocking {

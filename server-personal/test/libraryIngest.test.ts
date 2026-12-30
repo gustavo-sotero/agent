@@ -130,6 +130,54 @@ test("library ingest text/image/audio with fake workers, chunks ~800 tokens, emb
   }
 });
 
+test("library accepts app share/url/text origins and dedupes uploads by Idempotency-Key with conflict on changed body", async () => {
+  const { t, stop } = await hostedApp();
+  try {
+    const owner = await registerUser(t.app, "lib-idem@example.test");
+    for (const origin of ["share", "url", "text"]) {
+      const res = await api(t.app, "POST", "/v1/library/items", owner.token, {
+        title: `from-${origin}.txt`,
+        origin,
+        content: `content from ${origin} origin`,
+      });
+      expect(res.status).toBe(201);
+      expect(res.json.item.origin).toBe(origin);
+    }
+    const body = { title: "Idem doc.txt", origin: "share", content: "idempotent library upload content alpha" };
+    const first = await api(t.app, "POST", "/v1/library/items", owner.token, body, { "Idempotency-Key": "lib-multipart-1" });
+    expect(first.status).toBe(201);
+    const replay = await api(t.app, "POST", "/v1/library/items", owner.token, body, { "Idempotency-Key": "lib-multipart-1" });
+    expect(replay.status).toBe(first.status);
+    expect(replay.json.item.id).toBe(first.json.item.id);
+    const conflict = await api(t.app, "POST", "/v1/library/items", owner.token, { ...body, title: "Changed title" }, { "Idempotency-Key": "lib-multipart-1" });
+    expect(conflict.status).toBe(409);
+    const countBefore = t.app.db.query("SELECT COUNT(*) AS n FROM library_items WHERE user_id = ?").get(owner.userId) as any;
+    expect(countBefore.n).toBe(4);
+
+    const form1 = new FormData();
+    form1.set("file", new Blob(["multipart idempotent bytes"], { type: "text/plain" }), "idem.txt");
+    form1.set("title", "Multipart idem");
+    form1.set("origin", "upload");
+    const mp1 = await api(t.app, "POST", "/v1/library/items", owner.token, form1, { "Idempotency-Key": "lib-form-1" });
+    expect(mp1.status).toBe(201);
+    const form2 = new FormData();
+    form2.set("file", new Blob(["multipart idempotent bytes"], { type: "text/plain" }), "idem.txt");
+    form2.set("title", "Multipart idem");
+    form2.set("origin", "upload");
+    const mp2 = await api(t.app, "POST", "/v1/library/items", owner.token, form2, { "Idempotency-Key": "lib-form-1" });
+    expect(mp2.status).toBe(201);
+    expect(mp2.json.item.id).toBe(mp1.json.item.id);
+    const form3 = new FormData();
+    form3.set("file", new Blob(["changed multipart bytes"], { type: "text/plain" }), "idem.txt");
+    form3.set("title", "Multipart idem");
+    form3.set("origin", "upload");
+    const mp3 = await api(t.app, "POST", "/v1/library/items", owner.token, form3, { "Idempotency-Key": "lib-form-1" });
+    expect(mp3.status).toBe(409);
+  } finally {
+    await stop();
+  }
+});
+
 test("sensitive flag encrypts at rest (DB/files no plaintext canary) and sensitive search still works", async () => {
   const { t, stop } = await hostedApp();
   try {

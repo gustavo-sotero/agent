@@ -83,13 +83,16 @@ object MeetingCalendarHook {
     }
 
     /** Copies a compact fingerprint for one event; excludes transient display fields not sent to the server. */
+    /** Recurring events share the provider event id across instances, so the start instant is part of the key. */
+    fun keyFor(event: EventInfo): String = "calendar:${event.id}:${Instant.ofEpochMilli(event.begin)}"
+
     fun bodyFor(event: EventInfo): JSONObject {
         val start = Instant.ofEpochMilli(event.begin).toString()
         val end = Instant.ofEpochMilli(if (event.end > event.begin) event.end else event.end.coerceAtLeast(event.begin)).toString()
         // The phone provider only exposes an attendee count, while the server schema requires an array of
         // names/objects; never fabricate identities, send an empty array when no named list is available.
         return JSONObject()
-            .put("eventId", "event-${event.id}")
+            .put("eventId", keyFor(event))
             .put("title", event.title.ifBlank { "Meeting" })
             .put("startsAt", start)
             .put("endsAt", end)
@@ -133,7 +136,7 @@ object MeetingCalendarHook {
         var failed = 0
         var preparedCount = 0
         for (ev in eligible) {
-            val key = "event-${ev.id}"
+            val key = keyFor(ev)
             val body = bodyFor(ev)
             val fp = fingerprint(body)
             val prior = state.mapped[key]
@@ -169,7 +172,7 @@ object MeetingCalendarHook {
         // A full calendar listing is authoritative for the seven-day window; bound stored keys to 200 while
         // never evicting keys still present in the current window just to keep stale historical entries.
         if (rawEvents == null) {
-            val activeIds = eligible.map { "event-${it.id}" }.toSet()
+            val activeIds = eligible.map { keyFor(it) }.toSet()
             val keep = retainedKeys(state.synced, activeIds)
             state.synced.clear(); state.synced.addAll(keep)
             state.mapped.keys.retainAll(state.synced.toSet())

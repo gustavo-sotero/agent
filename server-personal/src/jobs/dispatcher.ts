@@ -126,6 +126,7 @@ export class Dispatcher {
         baseUrl: opts.hostUrl,
         secret: opts.config.hostInternalSecret,
         timeoutMs: opts.hostTimeoutMs,
+        allowPrivateNetwork: true,
       });
     }
   }

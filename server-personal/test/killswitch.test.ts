@@ -214,6 +214,13 @@ test("GET /v1/activity aggregates actions/costs/denials and redacts secrets", as
     expect(res.json.weekly.actions).toBeGreaterThanOrEqual(1);
     expect(res.text).not.toContain(canary);
     expect(res.text).not.toContain("other");
+    // App sends epoch milliseconds; the same window must produce the same aggregate as ISO.
+    const fromMs = Date.parse("2026-12-15T00:00:00Z");
+    const toMs = Date.parse("2026-12-17T00:00:00Z");
+    const millis = await api(t.app, "GET", `/v1/activity?from=${fromMs}&to=${toMs}`, owner.token);
+    expect(millis.status).toBe(200);
+    expect(millis.json.costs).toEqual({ tokens: 100, cents: 42 });
+    expect(millis.json.denials.length).toBe(1);
     expect((await api(t.app, "GET", "/v1/activity?from=bad", owner.token)).status).toBe(422);
     expect((await api(t.app, "GET", "/v1/activity?from=2026-12-17T00:00:00Z&to=2026-12-15T00:00:00Z", owner.token)).status).toBe(422);
   } finally {

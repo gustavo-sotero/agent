@@ -36,11 +36,13 @@ object CheckoutTools {
             captureSource: CheckoutCaptureSource = NoCheckoutCapture,
             clock: () -> Long = { System.currentTimeMillis() },
             contacts: (() -> CheckoutContact)? = null,
-            onReceipt: suspend (JSONObject) -> Unit = {}): List<Tool> =
-        listOf(
+            onReceipt: suspend (JSONObject) -> Unit = {}): List<Tool> {
+        store.bindPaused { policy.paused("global") }
+        return listOf(
             CheckoutStartTool(policy, store, captureSource, gate, pageBridge, clock, contacts),
             CheckoutStatusTool(policy, store, onReceipt, gate, pageBridge),
         )
+    }
 }
 
 private fun blockedJson(message: String): String = JSONObject().put("ok", false).put("stage", CheckoutFlow.Stage.BLOCKED.name)
@@ -201,6 +203,8 @@ class CheckoutStatusTool(private val policy: PolicyStore, private val store: Che
                          private val onReceipt: suspend (JSONObject) -> Unit = {},
                          private val gate: BiometricGate = BiometricGate.Unavailable,
                          private val pageBridge: CheckoutPageBridge = NoCheckoutPageBridge) : Tool {
+    init { store.bindPaused { policy.paused("global") } }
+
     override val spec = ToolSpec("checkout_status",
         "Read an assisted checkout's stage (CAPTURED, APPROVED, FILLED, NAVIGATION, AWAITING_MANUAL_PURCHASE, RECEIPT, BLOCKED), captured quote merchant/total/currency/items/origin/hash and kill-switch state; never submits payment, accepts receipt fields or accepts card data. action navigate accepts only a same-origin path or the captured URL (another origin requires explicit user confirmation outside the model). action confirm_manual_purchase requires a fresh strong platform-biometric confirmation that the user completed the payment themselves after explicit approval and only then records a manual-purchase receipt.",
         schema(listOf("id"), "id" to str("Checkout id returned by checkout_start"),

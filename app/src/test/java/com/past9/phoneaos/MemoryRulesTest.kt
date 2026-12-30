@@ -44,6 +44,9 @@ class MemoryRulesTest {
         assertEquals("fact 7", hits.filter { it.site == "shop.example.com" }.first().body)
         assertTrue(MemoryRules.isDuplicate(rows, "T3   FACT 3"))
         assertFalse(MemoryRules.isDuplicate(rows, "fresh"))
+        assertFalse("sixth site fact is refused at write", MemoryRules.fitsSiteFacts(rows, MemoryRow(title = "New fact", body = "x", site = "shop.example.com")))
+        assertTrue("updating an existing site fact is allowed", MemoryRules.fitsSiteFacts(rows, MemoryRow(id = 3, title = "T3", body = "updated", site = "shop.example.com")))
+        assertTrue("another site still has room", MemoryRules.fitsSiteFacts(rows, MemoryRow(title = "Other", body = "x", site = "another.test")))
     }
 
     @Test fun predicateDecisionsFailOpen() {
