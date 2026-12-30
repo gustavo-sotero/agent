@@ -67,4 +67,22 @@ class CardActionTest {
         ))
         assertTrue(CardActions.perform(ctx, questionId, "open"))
     }
+
+    @Test fun unknownActionIdAndKindNeverMutateTheCard() = runBlocking {
+        val card = CardStore.upsert(ctx, CardSpec(
+            key = "task:unknown-action", type = "task", title = "Task", text = "Body",
+            category = CardCategory.REMINDERS, channelId = "messages",
+            actions = listOf(CardAction("mystery", "Mystery", "mystery_kind", primary = true)),
+            ref = JSONObject().put("taskId", 999999L),
+        ))
+        val before = CardStore.card(ctx, card.id)!!.meta
+        assertEquals(CardActions.PerformResult.UNKNOWN_ACTION, CardActions.performResult(ctx, card.id, "missing-id"))
+        assertEquals(CardActions.PerformResult.UNKNOWN_ACTION, CardActions.performResult(ctx, card.id, "mystery"))
+        assertEquals(CardActions.PerformResult.MISSING_CARD, CardActions.performResult(ctx, -42L, "open"))
+        val after = CardStore.card(ctx, card.id)!!.meta
+        assertEquals(before, after)
+        val meta = JSONObject(after)
+        assertEquals("open", meta.getString("state"))
+        assertEquals(1, meta.getJSONArray("events").length())
+    }
 }

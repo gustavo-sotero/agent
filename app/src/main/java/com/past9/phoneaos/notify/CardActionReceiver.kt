@@ -13,8 +13,13 @@ import kotlinx.coroutines.launch
 class CardActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != NotificationGate.ACTION_CARD) return
-        val cardId = intent.getLongExtra(NotificationGate.EXTRA_CARD_ID, -1L)
+        val cardId = when (val raw = intent.extras?.get(NotificationGate.EXTRA_CARD_ID)) {
+            is Long -> raw
+            is Int -> raw.toLong()
+            else -> -1L
+        }
         val actionId = intent.getStringExtra(NotificationGate.EXTRA_ACTION_ID) ?: return
+        if (actionId.isBlank()) return
         val nid = intent.getIntExtra(NotificationGate.EXTRA_NOTIFICATION_ID, 0)
         if (cardId <= 0L) {
             runCatching { NotificationManagerCompat.from(context).cancel(nid) }
@@ -24,8 +29,12 @@ class CardActionReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val handled = CardActions.perform(app, cardId, actionId)
-                if (!handled) runCatching { NotificationManagerCompat.from(app).cancel(nid) }
+                when (CardActions.performResult(app, cardId, actionId)) {
+                    CardActions.PerformResult.MISSING_CARD -> runCatching { NotificationManagerCompat.from(app).cancel(nid) }
+                    CardActions.PerformResult.HANDLED,
+                    CardActions.PerformResult.UNKNOWN_ACTION,
+                    CardActions.PerformResult.FAILED -> Unit
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (t: Throwable) {

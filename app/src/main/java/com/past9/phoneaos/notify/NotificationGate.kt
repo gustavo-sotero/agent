@@ -16,6 +16,7 @@ import com.past9.phoneaos.data.ChatItem
 import com.past9.phoneaos.system.Channels
 import com.past9.phoneaos.system.Identity
 import com.past9.phoneaos.triggers.QuietMode
+import com.past9.phoneaos.triggers.ReminderEscalation
 import com.past9.phoneaos.triggers.QuietState
 import com.past9.phoneaos.triggers.Wakes
 import org.json.JSONObject
@@ -51,14 +52,13 @@ object NotificationGate {
             com.past9.phoneaos.agent.Crashes.record(context, "gate upsert: ${e::class.java.simpleName} ${e.message}", e)
             return null
         }
-        if (!quietAllows(context, spec.urgency)) {
-            val state = runCatching { JSONObject(card.meta).optString("state", "open") }.getOrDefault("open")
-            if (CardMeta.closed(state)) {
-                cancelNotification(context, spec.key)
-                syncGroup(context, spec.category)
-            }
+        val state = runCatching { JSONObject(card.meta).optString("state", "open") }.getOrDefault("open")
+        if (CardMeta.closed(state)) {
+            cancelNotification(context, spec.key)
+            syncGroup(context, spec.category)
             return CardItemResult(card, pushed = false)
         }
+        if (!quietAllows(context, spec.urgency)) return CardItemResult(card, pushed = false)
         val posted = runCatching { notifyCard(context, card, spec) }.onFailure {
             com.past9.phoneaos.agent.Crashes.record(context, "gate notify: ${it::class.java.simpleName} ${it.message}", it)
         }.isSuccess
@@ -77,7 +77,6 @@ object NotificationGate {
         title: String = item.text.take(80),
         text: String = item.text,
     ): Boolean {
-        if (!quietAllows(context, urgency)) return false
         val key = "item:${item.id}"
         val spec = CardSpec(key, "other", title, text, category, channelId, urgency, actions, inPlace = true)
         val row = runCatching {
@@ -90,6 +89,7 @@ object NotificationGate {
             if (dao.get(item.id) != null) dao.update(updated)
             updated
         }.getOrDefault(item)
+        if (!quietAllows(context, urgency)) return false
         val result = runCatching { notifyCard(context, row, spec, key = key) }.onFailure {
             com.past9.phoneaos.agent.Crashes.record(context, "gate existing: ${it::class.java.simpleName} ${it.message}", it)
         }.isSuccess
@@ -230,26 +230,52 @@ object NotificationGate {
         runCatching { NotificationManagerCompat.from(context).cancel(CardIds.notificationId(key)) }
     }
 
-    /** Cancels posted notifications whose card no longer exists or is closed, plus legacy status notices. */
+    /**
+     * Cancels posted notifications whose card no longer exists or is closed, plus legacy status notices and
+     * old reminder notifications whose reminder is no longer active. Unrelated notifications are untouched.
+     */
     suspend fun cancelOrphanNotifications(context: Context): Int {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return 0
         val active = runCatching { if (Build.VERSION.SDK_INT >= 23) nm.activeNotifications.toList() else emptyList() }
             .getOrDefault(emptyList())
         var canceled = 0
         val dao = CardStore.visibleDao(context)
+        val g = runCatching { App.graph(context) }.getOrNull()
         for (a in active) {
             val extras = a.notification.extras
-            val cardId = if (extras.containsKey(EXTRA_CARD_ID)) extras.getLong(EXTRA_CARD_ID) else 0L
-            val channel = a.notification.channelId
-            if (cardId > 0L) {
-                val card = runCatching { dao.get(cardId) }.getOrNull()
-                val meta = card?.let { runCatching { JSONObject(it.meta) }.getOrNull() }
-                val state = meta?.optString("state") ?: ""
-                if (card == null || card.kind != CardMeta.KIND || CardMeta.closed(state)) {
-                    runCatching { NotificationManagerCompat.from(context).cancel(a.id) }
-                    canceled++
+            val cardId = cardIdOf(extras)
+            val cardKey = extras?.getString("card_key")?.takeIf { it.isNotBlank() }
+            val channel = a.notification.channelId.orEmpty()
+            val shouldCancel = when {
+                cardId > 0L -> {
+                    val card = runCatching { dao.get(cardId) }.getOrNull()
+                    val meta = card?.let { runCatching { JSONObject(it.meta) }.getOrNull() }
+                    val state = meta?.optString("state") ?: ""
+                    card == null || card.kind != CardMeta.KIND || CardMeta.closed(state)
                 }
-            } else if (channel == "reminders_status") {
+                cardKey != null -> {
+                    val card = runCatching {
+                        dao.notificationCards().firstOrNull { row ->
+                            runCatching { JSONObject(row.meta).optString("key") }.getOrNull() == cardKey
+                        }
+                    }.getOrNull()
+                    val meta = card?.let { runCatching { JSONObject(it.meta) }.getOrNull() }
+                    val state = meta?.optString("state") ?: ""
+                    card == null || card.kind != CardMeta.KIND || CardMeta.closed(state)
+                }
+                channel == "reminders_status" && a.id in 300_000..300_999 -> true
+                channel == "reminders" || (channel.startsWith("reminders_") && channel != "reminders_status") -> {
+                    if (g == null) false else {
+                        val legacyId = a.id.toLong() - 200_000L
+                        if (legacyId < 0) false else {
+                            val state = runCatching { g.db.reminders().state(legacyId) }.getOrNull()
+                            state == null || !ReminderEscalation.active(state)
+                        }
+                    }
+                }
+                else -> false
+            }
+            if (shouldCancel) {
                 runCatching { NotificationManagerCompat.from(context).cancel(a.id) }
                 canceled++
             }
@@ -262,7 +288,13 @@ object NotificationGate {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return emptyList()
         return runCatching {
             if (Build.VERSION.SDK_INT >= 23) nm.activeNotifications.toList() else emptyList()
-        }.getOrDefault(emptyList()).filter { it.notification.extras.containsKey(EXTRA_CARD_ID) }
-            .map { it.id to it.notification.extras.getLong(EXTRA_CARD_ID) }
+        }.getOrDefault(emptyList()).map { it.id to cardIdOf(it.notification.extras) }
+            .filter { it.second > 0L }
+    }
+
+    private fun cardIdOf(extras: android.os.Bundle?): Long = when (val raw = extras?.get(EXTRA_CARD_ID)) {
+        is Long -> raw
+        is Int -> raw.toLong()
+        else -> 0L
     }
 }

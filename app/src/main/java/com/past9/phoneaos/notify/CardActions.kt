@@ -24,23 +24,35 @@ import java.time.format.DateTimeFormatter
 object CardActions {
     private const val TAG = "CardActions"
 
-    suspend fun perform(context: Context, cardId: Long, actionId: String, fromUndo: Boolean = false): Boolean {
+    /** Distinguishes a missing card (cancel its tray entry) from an invalid action (leave it alone). */
+    enum class PerformResult { HANDLED, MISSING_CARD, UNKNOWN_ACTION, FAILED }
+
+    suspend fun perform(context: Context, cardId: Long, actionId: String, fromUndo: Boolean = false): Boolean =
+        performResult(context, cardId, actionId) == PerformResult.HANDLED
+
+    suspend fun performResult(context: Context, cardId: Long, actionId: String): PerformResult {
         val card = CardStore.card(context, cardId)
             ?: runCatching { App.graph(context).db.chat().get(cardId) }.getOrNull()
-            ?: return false
-        val meta = runCatching { JSONObject(card.meta) }.getOrNull() ?: return false
+            ?: return PerformResult.MISSING_CARD
+        val meta = runCatching { JSONObject(card.meta) }.getOrNull() ?: return PerformResult.FAILED
         if (actionId == "undo") {
-            if (meta.optJSONObject("undo") == null) return false
-            return undo(context, card, meta)
+            if (meta.optJSONObject("undo") == null) return PerformResult.UNKNOWN_ACTION
+            return try {
+                if (undo(context, card, meta)) PerformResult.HANDLED else PerformResult.FAILED
+            } catch (e: Exception) {
+                Log.w(TAG, "undo failed: ${e::class.java.simpleName}")
+                com.past9.phoneaos.agent.Crashes.record(context, "card undo: ${e::class.java.simpleName} ${e.message}", e)
+                PerformResult.FAILED
+            }
         }
         val stored = CardMeta.actions(meta).firstOrNull { it.id == actionId }
-        val action = stored ?: existingAction(card, meta, actionId) ?: return false
+        val action = stored ?: existingAction(card, meta, actionId) ?: return PerformResult.UNKNOWN_ACTION
         return try {
-            act(context, card, meta, action)
+            if (act(context, card, meta, action)) PerformResult.HANDLED else PerformResult.UNKNOWN_ACTION
         } catch (e: Exception) {
             Log.w(TAG, "action ${action.kind} failed: ${e::class.java.simpleName}")
             com.past9.phoneaos.agent.Crashes.record(context, "card action: ${e::class.java.simpleName} ${e.message}", e)
-            false
+            PerformResult.FAILED
         }
     }
 
@@ -72,23 +84,12 @@ object CardActions {
 
     private fun event(meta: JSONObject, kind: String, label: String, now: Long) {
         val events = meta.optJSONArray("events") ?: JSONArray().also { meta.put("events", it) }
-        if (events.length() > 20) {
+        if (events.length() >= 20) {
             val trimmed = JSONArray()
-            for (i in events.length() - 20 until events.length()) trimmed.put(events.get(i))
+            for (i in events.length() - 19 until events.length()) trimmed.put(events.get(i))
             meta.put("events", trimmed)
         }
         events.put(JSONObject().put("at", now).put("kind", kind).put("label", label))
-    }
-
-    private suspend fun finishCard(context: Context, card: ChatItem, meta: JSONObject, state: String, label: String, now: Long, undo: JSONObject? = null) {
-        meta.put("state", state).put("stateLabel", label)
-        if (undo != null) meta.put("undo", undo) else meta.remove("undo")
-        event(meta, state, label, now)
-        val updated = card.copy(meta = meta.toString())
-        CardStore.updateMeta(context, card.id) { it.put("state", state).put("stateLabel", label).put("updatedAt", now).also { m ->
-            if (undo != null) m.put("undo", undo) else m.remove("undo"); m.put("events", meta.optJSONArray("events") ?: JSONArray())
-        } }
-        NotificationGate.repostCard(context, updated)
     }
 
     private suspend fun act(context: Context, card: ChatItem, meta: JSONObject, action: CardAction): Boolean {
@@ -222,9 +223,8 @@ object CardActions {
             if (taskId <= 0) return false
             return actTask(context, card, meta, action, taskId, now)
         }
-        // Default: record result and close.
-        finishCard(context, card, meta, "done", context.getString(R.string.notification_state_done_at, timeLabel(now)), now)
-        return true
+        // Unknown action kind: never mutate an existing card.
+        return false
     }
 
     private suspend fun actTask(context: Context, card: ChatItem, meta: JSONObject, action: CardAction, taskId: Long, now: Long): Boolean {

@@ -132,6 +132,34 @@ class NotificationGateTest {
         CardText.provider = null
     }
 
+    @Test fun closedCardIsNeverRepostedAndExistingItemMetadataUpdatesWhileQuiet() = runBlocking {
+        val first = NotificationGate.publish(ctx, spec(key = "closed:test"))!!
+        assertTrue(first.pushed)
+        CardStore.updateMeta(ctx, first.card.id) { it.put("state", "done") }
+        val again = NotificationGate.publish(ctx, spec(key = "closed:test", text = "Updated after close"))!!
+        assertFalse(again.pushed)
+        assertTrue(shadowOf(nm).allNotifications.none { it.extras.getLong(NotificationGate.EXTRA_CARD_ID) == first.card.id })
+        assertEquals("Updated after close", db.chat().get(first.card.id)!!.text)
+
+        val settings = App.graph(ctx).settings
+        val hour = java.time.LocalTime.now().minusHours(1)
+        val start = hour.withSecond(0).withNano(0)
+        val end = java.time.LocalTime.now().plusHours(1).withSecond(0).withNano(0)
+        settings.setExtraNow("quiet_hours", "$start-$end")
+        settings.setExtraNow("quiet_mode", "all")
+        val questionId = db.chat().insert(ChatItem(kind = "question", text = "Which?"))
+        val question = db.chat().get(questionId)!!
+        val shown = NotificationGate.publishExistingItem(
+            ctx, question, "messages", CardCategory.CHAT,
+            listOf(CardAction("answer_0", "A", "answer")),
+        )
+        assertFalse(shown)
+        val meta = JSONObject(db.chat().get(questionId)!!.meta)
+        assertEquals(1, meta.getJSONArray("actions").length())
+        assertEquals("chat", meta.getString("notifyCategory"))
+        assertTrue(shadowOf(nm).allNotifications.none { it.extras.getLong("chat_item") == questionId })
+    }
+
     @Test fun orphanCleanupCancelsClosedAndMissingCardsOnly() = runBlocking {
         val open = NotificationGate.publish(ctx, spec(key = "orphan:open"))!!
         val closed = NotificationGate.publish(ctx, spec(key = "orphan:closed"))!!
@@ -145,6 +173,47 @@ class NotificationGateTest {
         assertFalse(keys.contains("orphan:closed"))
         assertFalse(keys.contains("orphan:missing"))
         assertNotNull(db.chat().get(open.card.id))
+    }
+
+    @Test fun orphanCleanupHandlesCardKeyOnlyAndLegacyReminderNotifications() = runBlocking {
+        com.past9.phoneaos.system.Channels.ensureAll(ctx)
+        db.reminders().all().forEach { db.reminders().delete(it.taskId) }
+        val shadow = shadowOf(nm)
+        shadow.allNotifications.clear()
+        CardStore.upsert(ctx, spec(key = "keyonly:open"))
+        CardStore.upsert(ctx, spec(key = "keyonly:closed"))
+        CardStore.updateMeta(ctx, CardStore.findByKey(ctx, "keyonly:closed")!!.id) { it.put("state", "done") }
+        val now = System.currentTimeMillis()
+        db.reminders().put(com.past9.phoneaos.data.ReminderStateRow(taskId = 17, dueAt = now, ack = "pending"))
+        db.reminders().put(com.past9.phoneaos.data.ReminderStateRow(taskId = 18, dueAt = now, ack = "done"))
+        listOf("reminders", "reminders_status", "reminders_normal_soft").forEach {
+            nm.createNotificationChannel(android.app.NotificationChannel(it, it, NotificationManager.IMPORTANCE_DEFAULT))
+        }
+        fun post(id: Int, channel: String, cardKey: String? = null) {
+            val b = Notification.Builder(ctx, channel).setSmallIcon(android.R.drawable.ic_dialog_info)
+            if (cardKey != null) b.addExtras(android.os.Bundle().apply { putString("card_key", cardKey) })
+            nm.notify(id, b.build())
+        }
+        post(1001, "messages", "keyonly:open")
+        post(1002, "messages", "keyonly:closed")
+        post(1003, "messages", "keyonly:missing")
+        post(300100, "reminders_status")
+        post(301000, "reminders_status") // outside id range -> unrelated legacy kept
+        post(200017, "reminders_normal_soft") // active reminder kept
+        post(200018, "reminders_normal_soft") // inactive reminder cancelled
+        post(200099, "reminders_normal_soft") // missing reminder cancelled
+        post(4401, "messages") // unrelated legacy without card extra kept
+        val canceled = NotificationGate.cancelOrphanNotifications(ctx)
+        assertEquals(5, canceled)
+        assertNotNull(shadow.getNotification(1001))
+        assertNull(shadow.getNotification(1002))
+        assertNull(shadow.getNotification(1003))
+        assertNull(shadow.getNotification(300100))
+        assertNotNull(shadow.getNotification(301000))
+        assertNotNull(shadow.getNotification(200017))
+        assertNull(shadow.getNotification(200018))
+        assertNull(shadow.getNotification(200099))
+        assertNotNull(shadow.getNotification(4401))
     }
 
     @Test fun catalogChannelsArePrivateAndGenericSummaryChannelIsMin() {
