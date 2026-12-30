@@ -246,4 +246,23 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">Ingxoxo ihlangene: i-ejenti igcine isifinyezo somongo; imilayezo yangaphambili ihlala lapha.</string>
+    <string name="resume_line_hours">Umise %1$s edlule · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">%1$d umsebenzi</item>
+    <item quantity="other">%1$d imisebenzi</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">%1$d umkhuba</item>
+    <item quantity="other">%1$d imikhuba</item>
+  </plurals>
+    <string name="resume_resume_item">Qalisa kabusha i-\"%1$s\"</string>
+    <string name="resume_phrase_task">Ngisize ngiqalise kabusha umsebenzi \"%1$s\".</string>
+    <string name="resume_phrase_habit">Ngifuna ukuhlola umkhuba \"%1$s\".</string>
+    <string name="resume_phrase_plan">Ngibonise uhlelo lwami lwanamuhla.</string>
+    <string name="resume_phrase_lists">Ngibonise uhlu lwami.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">Nalu usuku lwakho.</string>
 </resources>

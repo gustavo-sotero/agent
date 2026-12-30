@@ -407,7 +407,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Hari anda berubah. Gunakan pelan baharu?</string>
     <string name="plan_not_fit">%1$s perlukan %2$d min dan jurang terbesar ialah %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">hari anda</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -653,4 +653,10 @@
     <string name="places_action_help_remind">Hanya menghantar pemberitahuan apabila anda tiba atau keluar. Ia tidak mencipta tugas atau bangun.</string>
     <string name="places_action_help_task">Mencipta tugasan yang perlu dibayar pada masa itu, paling banyak sekali sehari.</string>
     <string name="places_action_help_wake">Jadualkan bangun pada masa itu.</string>
+    <string name="lists_rename">Namakan semula senarai</string>
+    <string name="lists_edit_item">Edit teks</string>
+    <string name="lists_name_taken">Nama itu sudah digunakan.</string>
+    <string name="lists_item_taken">Item itu sudah ada dalam senarai.</string>
+    <string name="settings_ux_helpers">Pembantu UX</string>
+    <string name="settings_ux_helpers_sub">Sambung semula jalur, pembersihan senyap, pemadatan melahu dan pembersihan draf/suhu. Mematikannya tidak menyentuh pemberitahuan, peringatan, Semalaman, Ringkasan pagi, triage peti masuk atau perancang hari.</string>
 </resources>

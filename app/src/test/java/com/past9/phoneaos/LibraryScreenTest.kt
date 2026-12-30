@@ -150,6 +150,29 @@ class LibraryScreenTest {
         assertEquals(1, picked)
     }
 
+    @Test fun queueCardShowsJsonKindEntriesAndKeepsRetryRemoveActions() {
+        var retried = 0; var removed: String? = null
+        show {
+            LibraryScreen(
+                LibraryState(
+                    configured = false, loading = false,
+                    queue = listOf(
+                        LibraryQueueView("qj", "Saved note", "text", "text/plain", 1, false, "", kind = "json"),
+                        LibraryQueueView("qu", "Saved URL", "url", "text/uri-list", 0, false, "", kind = "json"),
+                    ),
+                ),
+                LibraryActions(onRetryQueue = { retried++ }, onRemoveQueue = { removed = it }),
+            )
+        }
+        rule.onNodeWithTag("library-queue-item-qj", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("library-queue-item-qu", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("Saved note").assertExists()
+        rule.onNodeWithTag("library-queue-retry", useUnmergedTree = true).performClick()
+        assertEquals(1, retried)
+        rule.onNodeWithTag("library-queue-remove-qj", useUnmergedTree = true).performClick()
+        assertEquals("qj", removed)
+    }
+
     @Test fun parsesUsageRetentionAndShares() {
         val usageRoot = JSONObject("""{"usage":{"items":3,"bytes":4096,"quotaBytes":1024,"byOrigin":{"camera":{"items":1,"bytes":1024},"email":{"items":2,"bytes":3072}}}}""")
         val retentionRoot = JSONObject("""{"retention":{"shareLinkTtlSeconds":7200,"purgeByOrigin":true,"quotaBytes":1024},"usage":{}}""")

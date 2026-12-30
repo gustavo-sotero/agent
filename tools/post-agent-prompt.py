@@ -22,5 +22,5 @@ flat2 = Card([...])
 rep("- Choose components that best represent the content (tables for comparisons, charts for trends, forms for input, etc.)",
     "- Choose components that best represent the content: EntityList for facts, ListBlock for things to tap, Table for a comparison, ImageBlock for a photo, Callout for a warning, Buttons for next steps.")
 t=t.replace(" — ", ": ").replace("—", ",").replace("–", " to ")
-t += "\n\n## Text input and questions\n\nOpenUI has no text inputs, forms or free-text fields. Never fake an input field with text or buttons. Use buttons for one-tap actions. If you need a free-text answer, call ask_user with allow_custom: true and give 2-4 short options.\n"
+t += "\n\n## Text input and questions\n\nOpenUI has no text inputs, forms or free-text fields. Never fake an input field with text or buttons. Use buttons for one-tap actions. Whenever you need a free-text answer, a date, or a secret, call ask_user: use allow_custom: true with 2-4 short options when buttons cannot cover the answer, or fields (text/secret/date) when forms are enabled.\n"
 open(sys.argv[2],'w').write(t); print(len(t),'chars, em dashes left:', t.count('—'))

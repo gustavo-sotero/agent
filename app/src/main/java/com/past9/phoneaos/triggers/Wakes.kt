@@ -135,18 +135,34 @@ object Wakes {
     }
 
     private class Agent(private val context: Context) : WakeAgent {
-        override suspend fun run(title: String, prompt: String): String {
+        override suspend fun run(title: String, prompt: String): String = run(title, prompt, "")
+        override suspend fun run(title: String, prompt: String, key: String): String {
             ExactAlarms.holdProcess(context)
             val g = App.graph(context)
             // No AI to run it with: fail, so the engine keeps the wake and asks again later instead of dropping it with a notice.
             check(g.runtime.canRunBackground()) { "no AI available" }
-            return g.runtime.runBackground(title, prompt, silentIf = WakePlan::isQuiet)
+            return g.runtime.runBackground(title, prompt, silentIf = com.past9.phoneaos.agent.SilentMarker::isSilent, notifyKind = "wake", notifyKey = key.ifBlank { null })
         }
     }
     private class Notifier(private val context: Context) : WakeNotifier {
-        override fun tell(title: String, body: String) {
+        override fun tell(title: String, body: String) = tell(title, body, "")
+        override fun tell(title: String, body: String, key: String) {
             val g = App.graph(context)
-            g.phone.notify(title, body)
+            val cardKey = key.ifBlank { "wake:${title.trim().lowercase()}:${System.currentTimeMillis()}" }
+            val shown = com.past9.phoneaos.notify.CardText.template(context, "wake", cardKey, body.ifBlank { title })
+            kotlinx.coroutines.runBlocking {
+                runCatching {
+                    com.past9.phoneaos.notify.NotificationGate.publish(context,
+                        com.past9.phoneaos.notify.CardSpec(
+                            key = cardKey,
+                            type = "wake", title = title, text = shown,
+                            category = com.past9.phoneaos.notify.CardCategory.REMINDERS,
+                            channelId = com.past9.phoneaos.system.AndroidPhone.CH_MESSAGES,
+                            urgency = com.past9.phoneaos.notify.Urgency.WAKE,
+                            actions = listOf(com.past9.phoneaos.notify.CardAction("seen", context.getString(com.past9.phoneaos.R.string.action_seen), "seen", primary = true)),
+                        ))
+                }
+            }
             // Spoken marks are opt-in and stay silent during quiet hours; each mark is told once, so it is said once.
             if (g.settings.speakCountdown() && !quiet(context).isQuiet(ZonedDateTime.now()))
                 g.speakSystem(if (body.isBlank()) title else "$title. $body")

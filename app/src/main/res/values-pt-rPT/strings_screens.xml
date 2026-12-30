@@ -524,7 +524,7 @@
     <string name="plan_applied">Plano aplicado</string>
     <string name="plan_stale">O seu dia mudou. Aplicar o novo plano?</string>
     <string name="plan_not_fit">%1$s precisa de %2$d min e a maior folga é de %3$d min.</string>
-    <string name="morning_title">O seu dia</string>
+    <string name="morning_title">Seu dia</string>
     <string name="tasks_scheduled">Agendada %1$s</string>
     <string name="inbox_title">Caixa de entrada</string>
     <string name="activity_title">Atividade</string>
@@ -687,4 +687,10 @@
     <string name="places_action_help_remind">Envia apenas uma notifica??o quando chega ou sai. N?o cria uma tarefa nem um despertar.</string>
     <string name="places_action_help_task">Cria uma tarefa com vencimento imediato, no máximo uma vez por dia.</string>
     <string name="places_action_help_wake">Agenda um despertar nesse momento.</string>
+    <string name="lists_rename">Renomear lista</string>
+    <string name="lists_edit_item">Editar texto</string>
+    <string name="lists_name_taken">Esse nome já é usado.</string>
+    <string name="lists_item_taken">Esse item já está na lista.</string>
+    <string name="settings_ux_helpers">Ajudantes de experiência do usuário</string>
+    <string name="settings_ux_helpers_sub">Retomar faixa, limpeza silenciosa, compactação ociosa e limpeza de rascunhos/ficheiros temporários. Desligá-lo não afeta notificações, lembretes, Pernoite, Resumo da manhã, triagem da caixa de entrada ou agenda diária.</string>
 </resources>

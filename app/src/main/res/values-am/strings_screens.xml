@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">ቀንዎ ተቀይሯል። አዲሱን እቅድ ይተግብሩ?</string>
     <string name="plan_not_fit">%1$s ይፈልጋል %2$d ደቂቃ እና ትልቁ ክፍተት %3$d ደቂቃ ነው።</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">የእርስዎ ቀን</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">እርስዎ ሲደርሱ ወይም ሲወጡ ብቻ ማሳወቂያ ይልካል። ሥራ ወይም መነቃቃትን አይፈጥርም.</string>
     <string name="places_action_help_task">በዛን ጊዜ አንድ ተግባር ይፈጥራል፣ ቢበዛ በቀን አንድ ጊዜ።</string>
     <string name="places_action_help_wake">በዚያ ቅጽበት የመንቃት መርሃ ግብር ያዘጋጃል።</string>
+    <string name="lists_rename">ዝርዝር እንደገና ይሰይሙ</string>
+    <string name="lists_edit_item">ጽሑፍን ያርትዑ</string>
+    <string name="lists_name_taken">ያ ስም አስቀድሞ ጥቅም ላይ ውሏል።</string>
+    <string name="lists_item_taken">ያ ንጥል አስቀድሞ በዝርዝሩ ውስጥ አለ።</string>
+    <string name="settings_ux_helpers">UX ረዳቶች</string>
+    <string name="settings_ux_helpers_sub">ከቆመበት ቀጥል ስትሪፕ፣ ጸጥ ያለ ጽዳት፣ ስራ ፈት መጠቅለል እና ረቂቅ/የሙቀት ማጽዳት። እሱን ማጥፋት ማሳወቂያዎችን፣ አስታዋሾችን፣ የአዳር፣ የጠዋት ማጠቃለያን፣ የገቢ መልእክት ሳጥንን ወይም የቀን እቅድ አውጪን አይነካም።</string>
 </resources>

@@ -47,6 +47,58 @@ data class TeachDraft(
     }
 }
 
+/** Machine-readable metadata embedded in a saved taught skill so a later replay can revalidate it. */
+data class SkillMeta(
+    val version: Int = 1,
+    val steps: List<TeachStep> = emptyList(),
+    val expectations: List<String> = emptyList(),
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("version", 1)
+        .put("steps", JSONArray(steps.map { it.toJson() }))
+        .put("expectations", JSONArray(expectations))
+
+    fun toComment(): String = "$PREFIX${toJson()}$SUFFIX"
+
+    companion object {
+        const val PREFIX = "<!-- openbot-skill:"
+        const val SUFFIX = " -->"
+
+        fun fromDraft(draft: TeachDraft): SkillMeta = SkillMeta(steps = draft.steps.take(TeachMe.MAX_STEPS), expectations = draft.expectations.take(20))
+
+        /** Parse the metadata object; unknown versions and malformed step arrays are rejected. */
+        fun fromJson(o: JSONObject): SkillMeta? {
+            if (o.optInt("version", 0) != 1) return null
+            val arr = o.optJSONArray("steps") ?: return null
+            val steps = (0 until minOf(arr.length(), TeachMe.MAX_STEPS)).mapNotNull { i -> arr.optJSONObject(i)?.let(TeachStep::fromJson) }
+            val exp = o.optJSONArray("expectations")?.let { a -> (0 until minOf(a.length(), 20)).map { a.optString(it) } } ?: emptyList()
+            return SkillMeta(1, steps, exp)
+        }
+
+        /** Read the comment from a saved skill body, or null when the skill has no (valid) metadata. */
+        fun parse(markdown: String): SkillMeta? {
+            val at = markdown.lastIndexOf(PREFIX)
+            if (at < 0) return null
+            val end = markdown.indexOf(SUFFIX, at + PREFIX.length)
+            if (end < 0) return null
+            val raw = markdown.substring(at + PREFIX.length, end).trim()
+            return runCatching { JSONObject(raw) }.getOrNull()?.let(::fromJson)
+        }
+
+        /** Remove an existing metadata comment from a body before saving/replacing it. */
+        fun strip(markdown: String): String {
+            var out = markdown
+            while (true) {
+                val at = out.lastIndexOf(PREFIX)
+                if (at < 0) return out.trimEnd()
+                val end = out.indexOf(SUFFIX, at + PREFIX.length)
+                if (end < 0) return out.trimEnd()
+                out = (out.substring(0, at) + out.substring(end + SUFFIX.length)).trimEnd()
+            }
+        }
+    }
+}
+
 data class TeachReplayResult(
     val ok: Boolean,
     val missingExpectations: List<String> = emptyList(),
@@ -176,7 +228,15 @@ object TeachMe {
     }.trim()
 
     /** Steps whose selector would be fragile on another day: no role/name/text or only position coordinates. */
-    fun fragileSteps(draft: TeachDraft): List<Int> = draft.steps.mapIndexedNotNull { i, s ->
+    fun fragileSteps(draft: TeachDraft): List<Int> = fragileSteps(draft.steps)
+
+    /** Fragile step indexes from persisted skill metadata (same rules as a draft). */
+    fun fragileSteps(meta: SkillMeta): List<Int> = fragileSteps(meta.steps)
+
+    /** Fragile step indexes read from the metadata comment inside a saved skill body. */
+    fun fragileSteps(skillBody: String): List<Int> = SkillMeta.parse(skillBody)?.let { fragileSteps(it) } ?: emptyList()
+
+    private fun fragileSteps(steps: List<TeachStep>): List<Int> = steps.mapIndexedNotNull { i, s ->
         if (s.kind == "click" && s.role.isBlank() && s.name.isBlank() && s.text.isBlank()) i
         else s.selector?.let { sel ->
             val stable = listOf("res", "hint", "text", "desc", "inside").any { sel.optString(it).isNotBlank() }
@@ -184,12 +244,13 @@ object TeachMe {
         }
     }
 
-    /**
-     * Revalidates a taught draft on another day: missing expectations or steps fail honestly, and every
-     * fragile selector is reported (never hidden as success).
-     */
-    fun replayCheck(draft: TeachDraft, currentUrl: String, visibleTexts: List<String>, stepFound: (TeachStep) -> Boolean = { true }): TeachReplayResult {
-        val missingExp = draft.expectations.filter { exp ->
+    private fun knownExpectation(exp: String): Boolean =
+        exp == "screen:done" || exp.startsWith("url:") || exp.startsWith("text:") || !Regex("^[a-z_]+:").containsMatchIn(exp)
+
+    private fun replayMeta(meta: SkillMeta, currentUrl: String, visibleTexts: List<String>, stepFound: (TeachStep) -> Boolean): TeachReplayResult {
+        val expectations = meta.expectations
+        val unknown = expectations.filter { !knownExpectation(it) }
+        val missingExp = expectations.filter { exp ->
             val satisfied = when {
                 exp == "screen:done" -> true
                 exp.startsWith("url:") -> {
@@ -201,19 +262,38 @@ object TeachMe {
                     val want = exp.removePrefix("text:").trim()
                     want.isEmpty() || visibleTexts.any { it.contains(want, ignoreCase = true) }
                 }
+                !knownExpectation(exp) -> false
                 else -> visibleTexts.any { it.contains(exp, ignoreCase = true) }
             }
             !satisfied
         }
-        val missingSteps = draft.steps.mapIndexedNotNull { i, s -> if (stepFound(s)) null else i }
-        val frag = fragileSteps(draft)
-        val ok = missingExp.isEmpty() && missingSteps.isEmpty() && draft.steps.isNotEmpty()
-        if (draft.steps.isEmpty()) return TeachReplayResult(false, missingExp, missingSteps, frag, "empty_draft")
+        val missingSteps = meta.steps.mapIndexedNotNull { i, s -> if (stepFound(s)) null else i }
+        val structuralFrag = fragileSteps(meta)
+        // Failed or unknown expectations make the whole replay fragile: the selector/steps may need a fresh look.
+        val frag = if (missingExp.isNotEmpty() || unknown.isNotEmpty()) (structuralFrag + meta.steps.indices).distinct().sorted() else structuralFrag
+        val ok = missingExp.isEmpty() && missingSteps.isEmpty() && meta.steps.isNotEmpty()
+        if (meta.steps.isEmpty()) return TeachReplayResult(false, missingExp, missingSteps, frag, "empty_draft")
         return TeachReplayResult(ok, missingExp, missingSteps, frag, when {
             missingExp.isNotEmpty() -> "expectation_missing: ${missingExp.joinToString()}"
             missingSteps.isNotEmpty() -> "step_missing: ${missingSteps.joinToString { (it + 1).toString() }}"
             else -> null
         })
+    }
+
+    /**
+     * Revalidates a taught draft on another day: missing expectations or steps fail honestly, and every
+     * fragile selector is reported (never hidden as success). Failed/unknown expectations mark steps fragile.
+     */
+    fun replayCheck(draft: TeachDraft, currentUrl: String, visibleTexts: List<String>, stepFound: (TeachStep) -> Boolean = { true }): TeachReplayResult =
+        replayMeta(SkillMeta.fromDraft(draft), currentUrl, visibleTexts, stepFound)
+
+    /**
+     * Replay a saved skill by its markdown body. Requires the embedded SkillMeta metadata comment; without it
+     * the replay refuses (`metadata_missing`) instead of pretending the skill can be revalidated.
+     */
+    fun replayCheck(skillBody: String, currentUrl: String, visibleTexts: List<String>, stepFound: (TeachStep) -> Boolean = { true }): TeachReplayResult {
+        val meta = SkillMeta.parse(skillBody) ?: return TeachReplayResult(false, error = "metadata_missing")
+        return replayMeta(meta, currentUrl, visibleTexts, stepFound)
     }
 
     fun details(draft: TeachDraft): String = buildString {
@@ -237,10 +317,10 @@ object TeachMe {
 
     fun draftFromMeta(meta: JSONObject): TeachDraft? = meta.optJSONObject("taught")?.let { TeachDraft.fromJson(it) }
 
-    /** Approval path: saves through the same SkillStore.save used by skill_save. */
+    /** Approval path: saves through the same SkillStore.save used by skill_save, with replay metadata. */
     suspend fun approve(dao: MemoryDao, draft: TeachDraft): String {
         if (draft.name.isBlank() || draft.body.isBlank()) return "Not saved: empty taught skill."
-        SkillStore.save(dao, draft.name, draft.description, draft.body)
+        SkillStore.save(dao, draft.name, draft.description, draft.body, meta = SkillMeta.fromDraft(draft))
         return "Saved taught skill: ${draft.name}"
     }
 

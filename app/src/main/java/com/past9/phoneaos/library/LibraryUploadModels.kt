@@ -8,12 +8,28 @@ import org.json.JSONObject
  * never tokens, consent material, or arbitrary user secrets.
  */
 object LibraryOutboxLimits {
-    const val VERSION = 1
+    /** v2 adds typed entries: file (multipart) or json (text/url/file_id/raw payload). */
+    const val VERSION = 2
     const val MAX_ENTRIES = 50
     const val MAX_FILE_BYTES = 100L * 1024 * 1024
     const val MAX_TOTAL_BYTES = 1024L * 1024 * 1024
+    const val MAX_JSON_BYTES = 1024L * 1024
     const val MAX_ATTEMPTS = 5
     val RETRY_DELAYS_MS = longArrayOf(5_000L, 15_000L, 60_000L, 300_000L, 900_000L)
+}
+
+/** Payload kind: local file upload (multipart) or JSON content (text/url/file_id/raw). Wire values are lowercase. */
+enum class LibraryUploadKind(val wire: String) {
+    FILE("file"),
+    JSON("json");
+
+    companion object {
+        fun parse(raw: String?): LibraryUploadKind? {
+            val v = raw?.trim().orEmpty()
+            if (v.isEmpty()) return null
+            return entries.firstOrNull { it.wire.equals(v, ignoreCase = true) || it.name.equals(v, ignoreCase = true) }
+        }
+    }
 }
 
 enum class LibraryUploadOutcome { UPLOADED, RETRY, FAILED, UNAUTHORIZED }
@@ -50,7 +66,7 @@ object LibraryUploadResponse {
         return when {
             code == "unauthorized" || code == "401" || code == "server_not_configured" -> LibraryUploadOutcome.UNAUTHORIZED
             code == "network_error" || code == "timeout" || code == "rate_limited" || code == "server_error" ||
-                code == "internal_error" || code == "http_5xx" ||
+                code == "internal_error" || code == "http_5xx" || code == "http_408" || code == "408" ||
                 code.startsWith("http_5") || code.startsWith("5") || code == "empty_response" -> LibraryUploadOutcome.RETRY
             else -> LibraryUploadOutcome.FAILED
         }
@@ -76,6 +92,8 @@ data class LibraryOutboxEntry(
     val sensitive: Boolean = false,
     val owned: Boolean = true,
     val sourceRef: String? = null,
+    val kind: LibraryUploadKind = LibraryUploadKind.FILE,
+    val body: JSONObject? = null,
 ) {
     val failed: Boolean get() = state == "failed"
     val pending: Boolean get() = state == "pending"
@@ -87,10 +105,12 @@ data class LibraryOutboxEntry(
 
     fun json(): JSONObject = JSONObject()
         .put("id", id).put("idempotencyKey", idempotencyKey).put("title", title).put("origin", origin)
+        .put("kind", kind.wire)
         .put("sourceKind", sourceKind)
         .put("localPath", localPath ?: JSONObject.NULL)
         .put("uri", uri ?: JSONObject.NULL)
         .put("contentBase64", contentBase64 ?: JSONObject.NULL)
+        .put("body", body ?: JSONObject.NULL)
         .put("mime", mime).put("size", size).put("createdAt", createdAt).put("attempts", attempts)
         .put("lastError", lastError ?: JSONObject.NULL).put("state", state)
         .put("nextAttemptAt", nextAttemptAt).put("sensitive", sensitive).put("owned", owned)
@@ -99,12 +119,23 @@ data class LibraryOutboxEntry(
     companion object {
         fun parse(o: JSONObject): LibraryOutboxEntry {
             val lastError = if (o.isNull("lastError")) null else o.optString("lastError").takeIf { it.isNotBlank() }
+            val body = if (o.isNull("body")) null else o.optJSONObject("body")?.let { JSONObject(it.toString()) }
+            val sourceKind = o.optString("sourceKind").ifBlank {
+                if (body != null) "json" else "file"
+            }
+            // v1 files have no `kind`: localPath/uri entries are multipart files; legacy content entries are JSON.
+            val kind = LibraryUploadKind.parse(o.optString("kind")) ?: when {
+                body != null -> LibraryUploadKind.JSON
+                sourceKind == "content" || sourceKind == "json" -> LibraryUploadKind.JSON
+                !o.isNull("contentBase64") && o.optString("contentBase64").isNotBlank() && o.optString("localPath").isBlank() -> LibraryUploadKind.JSON
+                else -> LibraryUploadKind.FILE
+            }
             return LibraryOutboxEntry(
                 id = o.optString("id"),
                 idempotencyKey = o.optString("idempotencyKey"),
                 title = o.optString("title"),
                 origin = o.optString("origin").ifBlank { "upload" },
-                sourceKind = o.optString("sourceKind").ifBlank { "file" },
+                sourceKind = sourceKind,
                 localPath = if (o.isNull("localPath")) null else o.optString("localPath").takeIf { it.isNotBlank() },
                 uri = if (o.isNull("uri")) null else o.optString("uri").takeIf { it.isNotBlank() },
                 contentBase64 = if (o.isNull("contentBase64")) null else o.optString("contentBase64").takeIf { it.isNotBlank() },
@@ -118,10 +149,15 @@ data class LibraryOutboxEntry(
                 sensitive = o.optBoolean("sensitive"),
                 owned = o.optBoolean("owned", true),
                 sourceRef = if (o.isNull("sourceRef")) null else o.optString("sourceRef").takeIf { it.isNotBlank() },
+                kind = kind,
+                body = body,
             )
         }
     }
 }
+
+/** Contract name for a queued upload entry; the persisted model stays [LibraryOutboxEntry]. */
+typealias LibraryQueuedUpload = LibraryOutboxEntry
 
 internal data class LibraryOutboxFile(val version: Int = LibraryOutboxLimits.VERSION, val paused: Boolean = false, val entries: List<LibraryOutboxEntry> = emptyList()) {
     fun json(): JSONObject {
@@ -136,7 +172,8 @@ internal data class LibraryOutboxFile(val version: Int = LibraryOutboxLimits.VER
                 val o = JSONObject(raw)
                 val arr = o.optJSONArray("entries") ?: JSONArray()
                 val entries = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { LibraryOutboxEntry.parse(it) } }
-                LibraryOutboxFile(o.optInt("version", LibraryOutboxLimits.VERSION), o.optBoolean("paused"), entries)
+                // v1 JSON outbox is migrated on load: legacy content entries become JSON-kind entries; files stay files.
+                LibraryOutboxFile(LibraryOutboxLimits.VERSION, o.optBoolean("paused"), entries)
             }.getOrElse { LibraryOutboxFile() }
         }
     }

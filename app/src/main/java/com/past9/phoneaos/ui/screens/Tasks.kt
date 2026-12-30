@@ -385,7 +385,7 @@ internal fun TaskSheet(t: TaskRow, actions: TaskActions, state: ReminderStateRow
                 else -> cs.onSurfaceVariant
             }
             val lines = buildList {
-                if (done) add(stringResource(R.string.rt_done) to cs.onSurfaceVariant)
+                if (done) add(stringResource(R.string.action_done) to cs.onSurfaceVariant)
                 if (SubField.BLOCKED in fields) add(stringResource(R.string.tasks_needs, t.blocker) to cs.onSurface)
                 if (SubField.LATE in fields) t.dueAt?.let { add(stringResource(R.string.tasks_late, dueLabel(it)) to tone) }
                 else if (SubField.DUE in fields) t.dueAt?.let { add(dueLabel(it) to tone) }
@@ -407,8 +407,7 @@ internal fun TaskSheet(t: TaskRow, actions: TaskActions, state: ReminderStateRow
             val live = state?.takeIf { ReminderEscalation.active(it) && it.nextAt != null }
             if (live != null) {
                 val rule = ReminderEscalation.rule(t.reminder, t.reminderSound, t.reminderRepeatMin, t.reminderMaxTries, t.urgent, t.reminderRingMs)
-                Text(stringResource(R.string.svc_reminder_try, live.tries.coerceAtLeast(1), rule.maxTries) + " · " +
-                    stringResource(R.string.svc_reminder_next, WakeClock.label(live.nextAt!!)),
+                Text(stringResource(R.string.svc_reminder_next, WakeClock.label(live.nextAt!!)),
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
             }
             if (t.reminder != ReminderEscalation.OFF) {

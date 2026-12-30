@@ -113,8 +113,13 @@ class Schema13MigrationTest {
     @Test fun upgradingFrom13And14PreservesMemoryRowsAndUserControlledFlag() = runBlocking {
         val from13 = openFrom(13) { sdb ->
             sdb.execSQL("INSERT INTO memories (title, body, kind, topics, pinned, source, createdAt, updatedAt, essential, site, revision, user_controlled) VALUES ('From13', 'thirteen', 'fact', '', 0, 'agent', 10, 20, 0, NULL, 0, 0)")
+            sdb.execSQL("INSERT INTO triggers (name, kind, spec, prompt, enabled, lastResult, cursor, createdAt, reminder, reminderRingMs, urgent) VALUES ('existing', 'routine', '{}', 'p', 1, '', '', 10, '', 0, 0)")
         }
         assertEquals("thirteen", from13.memory().byTitle("From13")!!.body)
+        from13.openHelper.readableDatabase.query("SELECT predicate FROM triggers WHERE name='existing'").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("", c.getString(0))
+        }
         from13.close(); db = null
 
         val from14 = openFrom(14) { sdb ->

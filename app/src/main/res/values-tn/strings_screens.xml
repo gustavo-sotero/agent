@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Letsatsi la gago le fetogile. A o dirise leano le lesha?</string>
     <string name="plan_not_fit">%1$s e tlhoka %2$d min mme phatlha e kgolo ke %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Letsatsi la gago</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">E romela kitsiso fela fa o goroga kgotsa o tsamaya. Ga e tlhole tiro kgotsa go tsoga.</string>
     <string name="places_action_help_task">E tlhama tiro e e tshwanetseng go dirwa ka yone nako eo, bontsi gangwe ka letsatsi.</string>
     <string name="places_action_help_wake">O rulaganyetsa go tsoga ka nako eo.</string>
+    <string name="lists_rename">Lenaane le reina sešwa</string>
+    <string name="lists_edit_item">Tseleganya mokwalo</string>
+    <string name="lists_name_taken">Leina leo le setse le dirisiwa.</string>
+    <string name="lists_item_taken">Ntlha eo e setse e le mo lenaaneng.</string>
+    <string name="settings_ux_helpers">Bathusi ba UX</string>
+    <string name="settings_ux_helpers_sub">Resume strip, phepafatso e e didimetseng, go pitlagana go go sa direng sepe le phepafatso ya mowa/temp. Go e tima ga go ame dikitsiso, dikgopotso, Bosigo, Tshobokanyo ya Moso, go tlhopha lebokoso la poso kgotsa thulaganyo ya letsatsi.</string>
 </resources>

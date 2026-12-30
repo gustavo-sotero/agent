@@ -18,19 +18,25 @@ object PushWake {
     fun isSyncHint(data: Map<String, String>?): Boolean = data?.get("type") == SYNC_TYPE
 
     fun onDataMessage(context: Context, data: Map<String, String>?): Boolean {
+        PushProviderHolder.recordContext(context)
         val settings = SettingsStore(context)
-        return PushWakeHandler.handleData(
+        val handled = PushWakeHandler.handleData(
             data,
             WorkManagerWakeScheduler(context),
             HandoffStore(settings),
         )
+        if (handled) runCatching { PushProviderHolder.provider.onSyncWake(context.applicationContext) }
+        return handled
     }
 
     fun onToken(context: Context, token: String) {
+        PushProviderHolder.recordContext(context)
         val app = context.applicationContext
         val clean = token.trim()
         if (clean.isEmpty()) return
         if (!FirebaseConfig.configured) {
+            // Keep a token received while the optional transport is disabled; it registers on a later sign-in/build.
+            PushRegistration.persistToken(app, clean)
             PushRegistration.register(app, clean)
             return
         }

@@ -9,10 +9,12 @@ import com.past9.phoneaos.data.Provider
 import com.past9.phoneaos.data.SettingsStore
 import com.past9.phoneaos.screen.RunStep
 import com.past9.phoneaos.screen.ScreenBlocklist
+import com.past9.phoneaos.screen.SkillMeta
 import com.past9.phoneaos.screen.TeachDraft
 import com.past9.phoneaos.screen.TeachMe
 import com.past9.phoneaos.screen.TeachStep
 import com.past9.phoneaos.tools.SKILL
+import com.past9.phoneaos.tools.SkillStore
 import com.past9.phoneaos.ui.screens.Approval
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -170,5 +172,60 @@ class TeachMeTest {
         assertEquals(draft.steps, back.steps)
         assertEquals(draft.expectations, back.expectations)
         assertNull(TeachMe.postApproval(db.chat(), draft.copy(steps = emptyList())))
+    }
+
+    @Test fun approvedSkillEmbedsMetadataAndReplayRequiresAndRevalidatesIt() = runBlocking {
+        val fragile = TeachStep(kind = "tap", name = "Icon", selector = JSONObject().put("fx", 0.5).put("fy", 0.5).put("nth", 0))
+        val stable = TeachStep(kind = "tap", name = "Search", selector = JSONObject().put("res", "com.shop:id/search"))
+        val draft = TeachDraft(
+            name = "Reorder shoes",
+            description = "Repeat the shop order",
+            body = "1. Open the shop\n2. Search shoes",
+            steps = listOf(fragile, stable),
+            expectations = listOf("text:shoes"),
+        )
+        assertTrue(TeachMe.approve(db.memory(), draft).startsWith("Saved"))
+        val saved = db.memory().list().single { it.kind == SKILL }
+        assertTrue("metadata comment persisted", saved.body.contains("<!-- openbot-skill:{"))
+        assertTrue(saved.body.contains("\"version\":1"))
+        assertTrue(saved.body.contains("\"expectations\":[\"text:shoes\"]"))
+        assertTrue(saved.body.trimEnd().endsWith("-->"))
+        val meta = SkillMeta.parse(saved.body)!!
+        assertEquals(1, meta.version)
+        assertEquals(draft.steps.map { it.toJson().toString() }, meta.steps.map { it.toJson().toString() })
+        assertEquals(listOf("text:shoes"), meta.expectations)
+        assertEquals(listOf(0), TeachMe.fragileSteps(saved.body))
+        assertEquals(listOf(0), TeachMe.fragileSteps(meta))
+
+        val ok = TeachMe.replayCheck(saved.body, "", listOf("Shoes in stock"))
+        assertTrue(ok.ok)
+        assertEquals(listOf(0), ok.fragile)
+        val missing = TeachMe.replayCheck(saved.body, "", listOf("Empty cart"))
+        assertFalse(missing.ok)
+        assertTrue(missing.error!!.startsWith("expectation_missing"))
+        assertEquals("failed expectation marks all steps fragile", listOf(0, 1), missing.fragile)
+
+        // Unknown expectation kinds are not silently treated as success, and mark the replay fragile.
+        val unknownDraft = draft.copy(expectations = listOf("custom:something"))
+        val unknown = TeachMe.replayCheck(unknownDraft, "", listOf("anything"))
+        assertFalse(unknown.ok)
+        assertTrue(unknown.error!!.startsWith("expectation_missing"))
+        assertEquals(listOf(0, 1), unknown.fragile)
+
+        // A skill saved without metadata cannot be replayed as if steps existed.
+        val plain = SkillStore.save(db.memory(), "Plain skill", "when", "do it")
+        val plainRow = db.memory().get(plain.first)!!
+        assertFalse(plainRow.body.contains("openbot-skill"))
+        val noMeta = TeachMe.replayCheck(plainRow.body, "", listOf("anything"))
+        assertFalse(noMeta.ok)
+        assertEquals("metadata_missing", noMeta.error)
+        assertTrue(TeachMe.fragileSteps(plainRow.body).isEmpty())
+
+        // SkillStore.save strips/replaces stale metadata when a new draft/update is saved.
+        SkillStore.save(db.memory(), "Reorder shoes", "Repeat", "1. New body", meta = SkillMeta(steps = listOf(stable), expectations = listOf("screen:done")))
+        val updated = db.memory().list().single { it.kind == SKILL && it.title == "Reorder shoes" }
+        assertEquals(1, Regex("<!-- openbot-skill:").findAll(updated.body).count())
+        assertEquals(listOf("screen:done"), SkillMeta.parse(updated.body)!!.expectations)
+        assertEquals(emptyList<Int>(), TeachMe.fragileSteps(updated.body))
     }
 }

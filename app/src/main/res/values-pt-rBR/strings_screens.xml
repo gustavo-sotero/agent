@@ -687,4 +687,10 @@
     <string name="places_action_help_remind">Envia apenas uma notifica??o quando voc? chega ou sai. N?o cria uma tarefa nem um despertar.</string>
     <string name="places_action_help_task">Cria uma tarefa com vencimento imediato, no máximo uma vez por dia.</string>
     <string name="places_action_help_wake">Agenda um despertar naquele momento.</string>
+    <string name="lists_rename">Renomear lista</string>
+    <string name="lists_edit_item">Editar texto</string>
+    <string name="lists_name_taken">Esse nome já é usado.</string>
+    <string name="lists_item_taken">Esse item já está na lista.</string>
+    <string name="settings_ux_helpers">Ajudantes de experiência do usuário</string>
+    <string name="settings_ux_helpers_sub">Faixa de retomada, limpeza silenciosa, compactação ociosa e limpeza de rascunhos/arquivos temporários. Desligá-lo não afeta notificações, lembretes, Pernoite, Resumo da manhã, triagem da caixa de entrada ou agenda diária.</string>
 </resources>

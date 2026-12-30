@@ -492,7 +492,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">تغيّر يومك. هل تريد تطبيق الخطة الجديدة؟</string>
     <string name="plan_not_fit">يحتاج %1$s إلى %2$d دقيقة وأوسع فراغ هو %3$d دقيقة.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">يومك</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -748,4 +748,10 @@
     <string name="places_action_help_remind">يرسل إشعارًا فقط عند وصولك أو مغادرتك. لا يخلق مهمة أو الاستيقاظ.</string>
     <string name="places_action_help_task">يقوم بإنشاء مهمة مستحقة في ذلك الوقت، مرة واحدة على الأكثر يوميًا.</string>
     <string name="places_action_help_wake">جدولة الاستيقاظ في تلك اللحظة.</string>
+    <string name="lists_rename">إعادة تسمية القائمة</string>
+    <string name="lists_edit_item">تحرير النص</string>
+    <string name="lists_name_taken">هذا الاسم مستخدم بالفعل.</string>
+    <string name="lists_item_taken">هذا العنصر موجود بالفعل في القائمة.</string>
+    <string name="settings_ux_helpers">مساعدي تجربة المستخدم</string>
+    <string name="settings_ux_helpers_sub">استئناف الشريط والتنظيف الصامت والضغط الخامل والتنظيف المسودة/درجة الحرارة. لا يؤدي إيقاف تشغيله إلى لمس الإشعارات أو التذكيرات أو الليل أو ملخص الصباح أو فرز البريد الوارد أو مخطط اليوم.</string>
 </resources>

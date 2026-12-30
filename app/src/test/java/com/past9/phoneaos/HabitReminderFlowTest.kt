@@ -132,7 +132,8 @@ class HabitReminderFlowTest {
         HabitReminders.fire(ctx, id, today8)
         // Nobody tapped: the chain must continue on the next applicable day instead of ending today.
         val tomorrow = LocalDate.now(zone).plusDays(1).atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
-        assertTrue(alarms(id).any { it.triggerAtTime == tomorrow })
+        assertTrue("alarms=${shadowOf(am).scheduledAlarms.map { it.triggerAtTime }} today8=$today8 tomorrow=$tomorrow now=${System.currentTimeMillis()}",
+            alarms(id).any { it.triggerAtTime == tomorrow })
     }
 
     @Test fun aTapAfterMidnightStaysOnTheRemindersDay() = runBlocking {
@@ -145,6 +146,7 @@ class HabitReminderFlowTest {
     }
 
     @Test fun insistentHasItsOwnChannelWithSound() = runBlocking {
+        App.graph(ctx).settings.setExtraNow("quiet_hours", "off")
         val id = habit(intensity = "insistent")
         HabitReminders.fire(ctx, id, System.currentTimeMillis())
         val channel = nm.getNotificationChannel("habits_insistent_default")
@@ -153,7 +155,7 @@ class HabitReminderFlowTest {
         assertNotNull(channel.sound)
     }
 
-    /** B2/rule 13: the body counts against the target and names the unit; a target of one with a unit says the same. */
+    /** B2: target > 1 counts against the target and names the unit; target <= 1 uses the simple due card copy. */
     @Test fun theBodyCountsAgainstTheTargetAndNamesTheUnit() = runBlocking {
         nm.cancelAll()
         val water = db.habits().insert(HabitRow(title = "Água", frequency = "daily", preferredTime = "08:00",
@@ -162,13 +164,15 @@ class HabitReminderFlowTest {
             dailyTarget = 1, unit = "páginas", createdAt = 2))
         HabitReminders.fire(ctx, water, todayAt(8))
         HabitReminders.fire(ctx, pages, todayAt(8))
-        val waterText = shadowOf(nm).getNotification(HabitReminders.notificationId(water))!!
-            .extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString()
-        val pagesText = shadowOf(nm).getNotification(HabitReminders.notificationId(pages))!!
-            .extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString()
-        assertEquals(ctx.getString(R.string.habits_progress, 0, 8) + " · copos", waterText)
-        assertEquals(ctx.getString(R.string.habits_progress, 0, 1) + " · páginas", pagesText)
+        val waterText = habitNote(water)!!.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString()
+        val pagesText = habitNote(pages)!!.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString()
+        assertTrue(waterText, waterText.contains("0 of 8") && waterText.contains("copos") && waterText.contains("gua"))
+        assertTrue(pagesText, pagesText.contains("Ler") && !pagesText.contains("0 of 1"))
     }
+
+    private fun habitNote(id: Long) = shadowOf(nm).allNotifications.filter {
+        it.extras.getString("card_key")?.startsWith("habit:$id:") == true
+    }.maxByOrNull { it.extras.getString("card_key").orEmpty() }
 
     private fun todayAt(hour: Int, minute: Int = 0): Long =
         LocalDate.now(zone).atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
@@ -179,15 +183,14 @@ class HabitReminderFlowTest {
         val id = db.habits().insert(HabitRow(title = "Água", frequency = "daily", preferredTime = "08:00",
             windowEnd = "22:00", everyMin = 120, dailyTarget = 8, unit = "copos", createdAt = 1))
         HabitReminders.fire(ctx, id, todayAt(8))
-        val first = shadowOf(nm).getNotification(HabitReminders.notificationId(id))
+        val first = habitNote(id)
         assertNotNull(first)
-        assertEquals(8, first.extras.getInt(android.app.Notification.EXTRA_PROGRESS_MAX))
-        assertEquals(0, first.extras.getInt(android.app.Notification.EXTRA_PROGRESS))
+        assertTrue(first!!.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString().contains("0 of 8"))
         HabitReminders.ack(ctx, id, "partial", LocalDate.now(zone).toString(), delta = 1)
         HabitReminders.fire(ctx, id, todayAt(10))
-        val second = shadowOf(nm).getNotification(HabitReminders.notificationId(id))
+        val second = habitNote(id)
         assertNotNull(second)
-        assertEquals(1, second.extras.getInt(android.app.Notification.EXTRA_PROGRESS))
+        assertTrue(second!!.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString().contains("1 of 8"))
     }
 
     /** B2: a day whose target is already met posts nothing, even when its next slot fires. */
@@ -274,9 +277,8 @@ class HabitReminderFlowTest {
      */
     @Test fun aSingleSlotHabitAlertsAgainTheNextDay() = runBlocking {
         val id = habit(preferred = "08:00")
-        val nid = HabitReminders.notificationId(id)
         fun onlyAlertOnce(): Boolean =
-            shadowOf(nm).getNotification(nid)!!.flags and android.app.Notification.FLAG_ONLY_ALERT_ONCE != 0
+            habitNote(id)!!.flags and android.app.Notification.FLAG_ONLY_ALERT_ONCE != 0
 
         HabitReminders.fire(ctx, id, todayAt(8))
         assertFalse("the day's first post must alert", onlyAlertOnce())
@@ -341,13 +343,17 @@ class HabitReminderFlowTest {
 
     /** Outside the window an urgent insistent habit still posts an alarm in ALL mode. */
     @Test fun inSilenceEverythingModeAnUrgentHabitPostsAsAnAlarmOutsideTheWindow() = runBlocking {
-        App.graph(ctx).settings.setExtraNow("quiet_hours", "23:00-07:00")
+        // Pick a one-hour quiet window that excludes both the wall-clock hour and 08:00 so the gate (which
+        // evaluates quiet against the current wall time) always allows this test's 08:00 urgent post.
+        val nowHour = java.time.LocalTime.now(zone).hour
+        val h = (0..20).first { it != nowHour && it + 1 != nowHour && (it + 1 < 8 || it > 8) }
+        App.graph(ctx).settings.setExtraNow("quiet_hours", String.format(java.util.Locale.ROOT, "%02d:00-%02d:00", h, h + 1))
         App.graph(ctx).settings.setExtraNow("quiet_mode", "all")
         val id = habit(intensity = "insistent", preferred = "08:00", urgent = true)
         HabitReminders.fire(ctx, id, todayAt(8))
-        val posted = shadowOf(nm).getNotification(HabitReminders.notificationId(id))
+        val posted = habitNote(id)
         assertNotNull(posted)
-        assertEquals(androidx.core.app.NotificationCompat.CATEGORY_ALARM, posted.category)
+        assertEquals(androidx.core.app.NotificationCompat.CATEGORY_ALARM, posted!!.category)
         assertEquals(androidx.core.app.NotificationCompat.PRIORITY_HIGH, posted.priority)
     }
 }

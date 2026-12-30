@@ -1,11 +1,13 @@
 package com.past9.phoneaos
 
 import com.past9.phoneaos.browser.BrowserDialog
+import com.past9.phoneaos.browser.BrowserPageBridge
 import com.past9.phoneaos.browser.BrowserScript
 import com.past9.phoneaos.browser.BrowserSnapshot
 import com.past9.phoneaos.browser.Consent
 import com.past9.phoneaos.browser.PageSnapshot
 import com.past9.phoneaos.browser.PendingJsDialog
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -87,5 +89,40 @@ class BrowserSnapshotTest {
         }
         val okEval = BrowserScript.validate(JSONObject().put("steps", org.json.JSONArray().put(JSONObject().put("op", "evaluate").put("expr", "document.title"))))
         assertTrue(okEval is BrowserScript.Check.Ok)
+    }
+
+    @Test fun bridgeKeepsStableRefsBetweenReadsAndRendersCompactDiff() = runBlocking {
+        val port = FakeBrowserDomPort()
+        var refs = listOf(
+            BrowserTestFixtures.Ref("1", "link", "More", "a", "More"),
+            BrowserTestFixtures.Ref("2", "button", "Go", "button", "Go"),
+            BrowserTestFixtures.Ref("4", "link", "A", "a", "A"),
+            BrowserTestFixtures.Ref("5", "link", "B", "a", "B"),
+            BrowserTestFixtures.Ref("6", "link", "C", "a", "C"),
+        )
+        var text = "Example Domain old"
+        port.handler = BrowserTestFixtures.handler(port, { refs }, text = { text })
+        val bridge = BrowserPageBridge(port, tabKey = { "tab" })
+        val first = JSONObject(bridge.snapshotResult("auto"))
+        assertTrue(first.has("els"))
+        assertFalse(first.has("diff"))
+        assertEquals(listOf("1", "2", "4", "5", "6"), (0 until first.getJSONArray("refs").length()).map { first.getJSONArray("refs").getJSONObject(it).getString("ref") })
+
+        text = "Example Domain new"
+        refs = listOf(
+            BrowserTestFixtures.Ref("1", "link", "More", "a", "More"),
+            BrowserTestFixtures.Ref("3", "button", "Save", "button", "Save"),
+            BrowserTestFixtures.Ref("4", "link", "A", "a", "A"),
+            BrowserTestFixtures.Ref("5", "link", "B", "a", "B"),
+            BrowserTestFixtures.Ref("6", "link", "C", "a", "C"),
+        )
+        val second = JSONObject(bridge.snapshotResult("auto"))
+        assertFalse("same URL uses diff", second.has("els"))
+        val diff = second.getJSONObject("diff")
+        assertEquals("3", diff.getJSONArray("added").getJSONObject(0).getString("ref"))
+        assertTrue(diff.getJSONArray("removed").toString().contains("2 button"))
+        // The ref from the snapshot that disappeared is stale on action.
+        val stale = bridge.selectOption("2", null, "x", null)
+        assertEquals("stale_ref", stale.getJSONObject("error").getString("code"))
     }
 }

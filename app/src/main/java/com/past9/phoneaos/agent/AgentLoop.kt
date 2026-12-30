@@ -85,6 +85,8 @@ class AgentLoop(
     private val repeatLimit: Int = 6,
     /** Optional finish check for routines and long turns (>6 tool calls) when configured; never approves tools. */
     private val finishCheck: FinishCheckHook? = null,
+    /** Local kill switch check, evaluated inside the loop and its 250 ms watchdog poller. */
+    private val isPaused: () -> Boolean = { false },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val byName = tools.associateBy { it.spec.name }
@@ -108,6 +110,7 @@ class AgentLoop(
         var toolCallsMade = 0
         var continuations = 0
         for (step in 1..maxSteps) {
+            if (isPaused()) throw TurnPaused()
             watchdog.pulse()
             incoming().takeIf { it.isNotEmpty() }?.let { notes ->
                 val text = Block.Text(notes.joinToString("\n\n") { "[The main agent, while you work] $it" })
@@ -127,6 +130,7 @@ class AgentLoop(
                     provider.complete(system, history, tools.map { it.spec }, model)
                 }
             }
+            if (isPaused()) throw TurnPaused()
             val reply = completion.message
             history += reply; onAppend(reply)
             if (reply.text.isNotBlank()) {
@@ -155,6 +159,7 @@ class AgentLoop(
                         continue
                     }
                 }
+                if (isPaused()) throw TurnPaused()
                 // The turn completed: staged memory mutations now become real. Failed/cancelled turns never get here.
                 withContext(NonCancellable) { memoryStage.commit() }
                 return lastText
@@ -162,6 +167,7 @@ class AgentLoop(
             toolCallsMade += calls.size
 
             val results = calls.map { call ->
+                if (isPaused()) throw TurnPaused()
                 val key = call.name + "\u0000" + call.input.toString()
                 sameInARow = if (key == lastCallKey) sameInARow + 1 else 1
                 lastCallKey = key
@@ -180,6 +186,8 @@ class AgentLoop(
                         tool.run(call.input, toolCtx)
                     } to false
                 } catch (e: TurnStalled) {
+                    throw e
+                } catch (e: TurnPaused) {
                     throw e
                 } catch (e: CancellationException) { throw e } catch (e: Exception) {
                     "Error: ${e.message ?: e::class.simpleName}" to true
@@ -213,10 +221,17 @@ class AgentLoop(
         block: suspend () -> T,
     ): T = coroutineScope {
         val reason = CompletableDeferred<Stall>()
+        val paused = CompletableDeferred<Boolean>()
         watchdog.pulse()
         val call = async { block() }
         val poller = launch {
             while (call.isActive && reason.isActive) {
+                if (isPaused()) {
+                    paused.complete(true)
+                    Log.w("AgentLoop", "turn paused by kill switch (step $step)")
+                    call.cancel()
+                    return@launch
+                }
                 if (waiting()) watchdog.pause() else {
                     watchdog.resume()
                     watchdog.stall()?.let { stall ->
@@ -236,6 +251,7 @@ class AgentLoop(
             value
         } catch (e: CancellationException) {
             poller.cancel()
+            if (paused.isCompleted) throw TurnPaused()
             if (reason.isCompleted) throw TurnStalled(reason.getCompleted(), detail(), watchdog.elapsed())
             throw e
         } catch (e: Throwable) {
@@ -248,6 +264,9 @@ class AgentLoop(
         const val POLL_MS = 250L
     }
 }
+
+/** Thrown when the local kill switch pauses the agent mid-turn; never commits staged memory or runs more tools. */
+class TurnPaused : Exception("The agent is paused.")
 
 /**
  * A long run piles up tool output (pages, screenshots, code results) until the model's context is full.

@@ -277,4 +277,31 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">تم ضغط المحادثة: قام الوكيل بحفظ ملخص للسياق؛ الرسائل السابقة تبقى هنا.</string>
+    <string name="resume_line_hours">لقد توقفت منذ %1$s · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="zero">%1$d مهمة</item>
+    <item quantity="one">مهمة %1$d</item>
+    <item quantity="two">%1$d مهمة</item>
+    <item quantity="few">%1$d مهمة</item>
+    <item quantity="many">%1$d مهمة</item>
+    <item quantity="other">%1$d مهمة</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="zero">%1$d عادات</item>
+    <item quantity="one">%1$d عادة</item>
+    <item quantity="two">%1$d عادات</item>
+    <item quantity="few">%1$d عادات</item>
+    <item quantity="many">%1$d عادات</item>
+    <item quantity="other">%1$d عادات</item>
+  </plurals>
+    <string name="resume_resume_item">استئناف \"%1$s\"</string>
+    <string name="resume_phrase_task">ساعدني في استئناف المهمة \"%1$s\".</string>
+    <string name="resume_phrase_habit">أريد التحقق من العادة \"%1$s\".</string>
+    <string name="resume_phrase_plan">أرني خطتي لهذا اليوم.</string>
+    <string name="resume_phrase_lists">أرني قوائمي.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">هذا يومك.</string>
 </resources>

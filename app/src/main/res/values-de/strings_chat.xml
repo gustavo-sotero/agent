@@ -245,4 +245,23 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">Konversation komprimiert: Der Agent hat eine Zusammenfassung des Kontexts gespeichert; Frühere Nachrichten bleiben hier.</string>
+    <string name="resume_line_hours">Du hast vor %1$s aufgehört · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">%1$d Aufgabe</item>
+    <item quantity="other">%1$d Aufgaben</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">%1$d Gewohnheit</item>
+    <item quantity="other">%1$d Gewohnheiten</item>
+  </plurals>
+    <string name="resume_resume_item">„%1$s“ fortsetzen</string>
+    <string name="resume_phrase_task">Helfen Sie mir, die Aufgabe „%1$s“ fortzusetzen.</string>
+    <string name="resume_phrase_habit">Ich möchte die Gewohnheit „%1$s“ einchecken.</string>
+    <string name="resume_phrase_plan">Zeig mir meinen Plan für heute.</string>
+    <string name="resume_phrase_lists">Zeig mir meine Listen.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">Hier ist dein Tag.</string>
 </resources>

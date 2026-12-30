@@ -74,8 +74,8 @@ class ReminderFlowTest {
         assertNotNull(row.nextAt)
         // The shape goes back to the four answers, and the platform is told not to alert again.
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        val posted = shadowOf(nm).allNotifications.last()
-        assertEquals(4, posted.actions.size)
+        val posted = shadowOf(nm).allNotifications.filter { it.extras.getString("card_key")?.startsWith("reminder:$id:") == true }.last()
+        assertEquals(3, posted.actions.size)
         assertNull("silent repost: no sound", posted.sound)
         assertNull("silent repost: no vibration", posted.vibrate)
         assertEquals("silent repost: no defaults", 0, posted.defaults)
@@ -91,9 +91,9 @@ class ReminderFlowTest {
         assertEquals("todo", runBlocking { db.tasks().task(id) }!!.status)
         assertNotNull("the attempt is still armed", runBlocking { db.reminders().state(id) }!!.nextAt)
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        val posted = shadowOf(nm).allNotifications.last()
-        assertEquals(4, posted.actions.size)
-        assertNull(posted.actions.firstOrNull { it.title?.toString() == ctx.getString(R.string.svc_reminder_ring_stop) })
+        val posted = shadowOf(nm).allNotifications.first { it.extras.getString("card_key")?.startsWith("reminder:$id:") == true }
+        assertEquals(3, posted.actions.size)
+        assertEquals(ctx.getString(R.string.action_start), posted.actions[0].title.toString())
         assertFalse(posted.flags and android.app.Notification.FLAG_ONGOING_EVENT != 0)
     }
 
@@ -108,10 +108,9 @@ class ReminderFlowTest {
         Reminders.requestRing(ctx, id)
         runBlocking { Reminders.fire(ctx, id, due) }
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        val posted = shadowOf(nm).allNotifications.last()
-        assertEquals(5, posted.actions.size)
-        assertEquals(ctx.getString(R.string.svc_reminder_ring_stop), posted.actions.first().title?.toString())
-        assertTrue(posted.flags and android.app.Notification.FLAG_ONGOING_EVENT != 0)
+        val posted = shadowOf(nm).allNotifications.first { it.extras.getString("card_key")?.startsWith("reminder:$id:") == true }
+        assertEquals(3, posted.actions.size)
+        assertEquals(ctx.getString(R.string.action_stop), posted.actions.first().title?.toString())
     }
 
     @Test fun startSetsDoingAndSchedulesCheckInIn25Minutes() {

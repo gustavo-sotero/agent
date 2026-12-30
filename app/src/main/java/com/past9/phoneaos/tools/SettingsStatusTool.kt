@@ -87,6 +87,7 @@ class SettingsStatusTool(private val context: Context) : Tool {
             .put("prep_minutes", store.prepMinutes())
             .put("travel_minutes", store.travelMinutes())
             .put("spoken_alerts", store.speakAlerts())
+            .put("ux_helpers", store.uxHelpers())
             .put("morning_summary", store.morningSummary())
             .put("morning_summary_at", TimeText.clock(store.morningSummaryAt()))
             .put("next_only", store.focusNextOnly())

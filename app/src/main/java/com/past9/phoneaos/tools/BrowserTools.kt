@@ -12,6 +12,7 @@ import com.past9.phoneaos.agent.schema
 import com.past9.phoneaos.agent.str
 import com.past9.phoneaos.agent.MemoryRules
 import com.past9.phoneaos.browser.BrowserEngine
+import com.past9.phoneaos.browser.BrowserPageBridge
 import com.past9.phoneaos.browser.BrowserService
 import com.past9.phoneaos.browser.SiteAdapt
 import com.past9.phoneaos.browser.SiteCatalog
@@ -27,10 +28,16 @@ abstract class BrowserTool(protected val context: Context) : Tool {
     protected suspend fun engine(ctx: ToolContext): BrowserEngine =
         BrowserService.await(context, ctx.agentLabel, profiles().firstOrNull { it.equals(lastProfile[ctx.agentLabel], true) } ?: profiles().first())
 
+    /** The DOM seam tools use. Production is the real engine bridge; JVM tests inject a fake through [bridgeOverride]. */
+    protected suspend fun page(ctx: ToolContext): BrowserPageBridge = bridgeOverride ?: engine(ctx).bridge
+
     companion object {
         /** Which browser profile each agent last chose with browser_open. */
         val lastProfile = java.util.concurrent.ConcurrentHashMap<String, String>()
         var profiles: () -> List<String> = { listOf("Personal") }
+        /** Test-only deterministic DOM fake; must be cleared after the test. Production always leaves this null. */
+        @Volatile var bridgeOverride: BrowserPageBridge? = null
+        fun useBridgeForTest(bridge: BrowserPageBridge?) { bridgeOverride = bridge }
     }
 }
 
@@ -114,10 +121,10 @@ class BrowserReadTool(c: Context) : BrowserTool(c) {
     override val spec = ToolSpec("browser_read", "Re-read the current page: URL, stable element refs, visible text and (on the same page) a compact diff against the previous read. Refs are not renumbered between reads; a disappeared ref is stale and needs a fresh read. Includes up to 5 memory facts saved for this exact site origin.", schema(
         emptyList(), "mode" to enumOf("auto (diff on the same page, full otherwise), diff or full", "auto", "diff", "full"), "maxChars" to com.past9.phoneaos.agent.int("Maximum characters to return")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-        val e = engine(ctx)
+        val p = page(ctx)
         val maxChars = input.optInt("maxChars", 14_000).coerceIn(500, 30_000)
-        val raw = e.snapshotResult(input.optString("mode", "auto").ifBlank { "auto" }, maxChars)
-        val facts = siteFactsNote(context, e.page.value.url).trim()
+        val raw = p.snapshotResult(input.optString("mode", "auto").ifBlank { "auto" }, maxChars)
+        val facts = siteFactsNote(context, p.currentUrl()).trim()
         if (facts.isEmpty()) return raw
         val o = runCatching { JSONObject(raw) }.getOrNull() ?: return raw + "\n\n" + facts
         return o.put("site_facts", facts).toString()
@@ -138,11 +145,11 @@ class BrowserClickTool(c: Context) : BrowserTool(c) {
     override val spec = ToolSpec("browser_click", "Click an element: by its [number] from the outline (preferred), a CSS selector, or its visible text.",
         schema(emptyList(), "ref" to str("Element number from the outline"), "selector" to str("CSS selector"), "text" to str("Visible text")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-        val e = engine(ctx)
-        val r = e.click(input.optString("ref").ifBlank { null }, input.optString("selector").ifBlank { null }, input.optString("text").ifBlank { null })
+        val p = page(ctx)
+        val r = p.click(input.optString("ref").ifBlank { null }, input.optString("selector").ifBlank { null }, input.optString("text").ifBlank { null })
         ctx.activity("Clicked ${input.optString("text").ifBlank { r.removePrefix("clicked ") }.take(50)}", JSONObject().put("tool", "browser"))
         if (r.trimStart().startsWith("{")) return r
-        return r + "\n\n" + e.snapshot(8_000)
+        return r + "\n\n" + p.snapshot(8_000)
     }
 }
 
@@ -150,11 +157,11 @@ class BrowserTypeTool(c: Context) : BrowserTool(c) {
     override val spec = ToolSpec("browser_type", "Type text into a field (by [number], selector, or the focused field). Set submit to press Enter.",
         schema(listOf("text"), "text" to str("What to type"), "ref" to str("Element number"), "selector" to str("CSS selector"), "submit" to bool("Press Enter after")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-        val e = engine(ctx)
-        val r = e.type(input.optString("ref").ifBlank { null }, input.optString("selector").ifBlank { null }, input.optString("text"), input.optBoolean("submit"))
+        val p = page(ctx)
+        val r = p.type(input.optString("ref").ifBlank { null }, input.optString("selector").ifBlank { null }, input.optString("text"), input.optBoolean("submit"))
         ctx.activity("Typed into the page", JSONObject().put("tool", "browser"))
         if (r.trimStart().startsWith("{")) return r
-        return r + if (input.optBoolean("submit")) "\n\n" + e.snapshot(8_000) else ""
+        return r + if (input.optBoolean("submit")) "\n\n" + p.snapshot(8_000) else ""
     }
 }
 
@@ -171,10 +178,10 @@ class BrowserFillTool(c: Context) : BrowserTool(c) {
             return JSONObject().put("error", JSONObject().put("code", check.error.code).put("message", check.error.message)).toString()
         }
         val fields = (check as com.past9.phoneaos.browser.BrowserFill.Check.Ok).fields
-        val e = engine(ctx)
-        val result = e.fill(fields)
+        val p = page(ctx)
+        val result = p.fill(fields)
         ctx.activity("Filled ${result.optJSONArray("filled")?.length() ?: 0} fields", JSONObject().put("tool", "browser"))
-        result.put("snapshot", e.snapshot(8_000))
+        result.put("snapshot", p.snapshot(8_000))
         return result.toString()
     }
 }
@@ -187,66 +194,13 @@ class BrowserScriptTool(c: Context) : BrowserTool(c) {
         val check = com.past9.phoneaos.browser.BrowserScript.validate(input)
         if (check is com.past9.phoneaos.browser.BrowserScript.Check.Invalid) return JSONObject().put("ok", false).put("error", JSONObject().put("code", check.code).put("message", check.message)).toString()
         val steps = (check as com.past9.phoneaos.browser.BrowserScript.Check.Ok).steps
-        val e = engine(ctx)
-        suspend fun err(step: Int, code: String, message: String): String = JSONObject().put("ok", false).put("completedSteps", step)
-            .put("error", JSONObject().put("step", step).put("code", code).put("message", message)).put("snapshot", e.snapshot(8_000)).toString()
-        var done = 0
-        e.scriptedFlowActive = true
-        try {
-            for (s in steps) {
-            val a = s.args
-            val failure: Pair<String, String>? = when (s.op) {
-                "navigate" -> { e.goto(a.optString("url")); null }
-                "click" -> {
-                    val r = e.click(a.optString("ref").ifBlank { null }, a.optString("selector").ifBlank { null }, a.optString("text").ifBlank { null })
-                    structuredToolError(r) ?: if (r == "no match" || r.startsWith("that ")) "not_found" to r else null
-                }
-                "type" -> {
-                    val ref = a.optString("ref").ifBlank { null }
-                    val sel = a.optString("selector").ifBlank { null }
-                    val targetError: Pair<String, String>? = when {
-                        ref != null -> {
-                            val one = JSONObject().put("ref", ref).put("value", a.optString("text"))
-                            val f = com.past9.phoneaos.browser.BrowserFill.validate(JSONObject().put("fields", JSONArray().put(one)))
-                            if (f is com.past9.phoneaos.browser.BrowserFill.Check.Invalid) "forbidden_field" to f.error.message else null
-                        }
-                        sel != null -> com.past9.phoneaos.browser.BrowserFill.forbiddenReason("text", null, sel, sel, null, null)?.let {
-                            "forbidden_field" to "browser_script never types into secret or payment fields ($it)."
-                        }
-                        else -> "invalid_input" to "type needs ref or selector."
-                    }
-                    if (targetError != null) targetError else {
-                        val r = e.type(ref, sel, a.optString("text"), false)
-                        structuredToolError(r) ?: if (r == "no match") "not_found" to r else null
-                    }
-                }
-                "press" -> { val r = e.pressKey(a.optString("key", "Enter")); if (r.startsWith("no match") || r.contains("unsupported")) "failed" to r else null }
-                "selectOption" -> { val r = e.selectOption(a.optString("ref").ifBlank { null }, a.optString("selector").ifBlank { null }, a.optString("value").ifBlank { null }, a.optString("label").ifBlank { null }); if (r.optBoolean("ok")) null else (r.optString("error", "failed")) to r.optString("message", "select failed") }
-                "setChecked" -> { val r = e.setChecked(a.optString("ref").ifBlank { null }, a.optString("selector").ifBlank { null }, a.optBoolean("checked")); if (r.optBoolean("ok")) null else (r.optString("error", "failed")) to r.optString("message", "check failed") }
-                "waitFor" -> { if (e.waitForText(a.optString("text"), a.optInt("seconds", 15).coerceIn(1, 30))) null else "timeout" to "Text did not appear: ${a.optString("text")}" }
-                "evaluate" -> { val r = e.js(a.optString("expr")); if (r == "timeout" || r.startsWith("ERR ")) "failed" to r.take(300) else null }
-                else -> "invalid_input" to "unknown op"
-            }
-            if (failure != null) return err(done, failure.first, failure.second)
-            done++
-            }
-        } finally {
-            e.scriptedFlowActive = false
-        }
-        ctx.activity("Ran a $done-step browser sequence", JSONObject().put("tool", "browser"))
-        return JSONObject().put("ok", true).put("completedSteps", done).put("snapshot", e.snapshot(8_000)).toString()
+        val p = page(ctx)
+        val out = p.executeScript(steps)
+        val result = runCatching { JSONObject(out) }.getOrNull()
+        if (result?.optBoolean("ok") == true) ctx.activity("Ran a ${result.optInt("completedSteps")}-step browser sequence", JSONObject().put("tool", "browser"))
+        return out
     }
     private fun JSONObject.describe(d: String): JSONObject = put("description", d)
-
-    private fun structuredToolError(r: String): Pair<String, String>? {
-        val t = r.trim()
-        if (!t.startsWith("{")) return null
-        val o = runCatching { JSONObject(t) }.getOrNull() ?: return null
-        if (o.optBoolean("ok", true)) return null
-        val err = o.optJSONObject("error")
-        val code = err?.optString("code")?.takeIf { it.isNotBlank() } ?: o.optString("error").takeIf { it.isNotBlank() } ?: return null
-        return code to (err?.optString("message") ?: o.optString("message"))
-    }
 }
 
 class BrowserSelectTool(c: Context) : BrowserTool(c) {
@@ -257,10 +211,10 @@ class BrowserSelectTool(c: Context) : BrowserTool(c) {
         com.past9.phoneaos.browser.BrowserInteract.targetError(ref, selector)?.let { return errJson(it) }
         val value = input.optString("value").ifBlank { null }; val label = input.optString("label").ifBlank { null }
         com.past9.phoneaos.browser.BrowserInteract.selectError(value, label)?.let { return errJson(it) }
-        val e = engine(ctx)
-        val r = e.selectOption(ref, selector, value, label)
+        val p = page(ctx)
+        val r = p.selectOption(ref, selector, value, label)
         if (r.optBoolean("ok")) ctx.activity("Selected an option", JSONObject().put("tool", "browser"))
-        r.put("snapshot", e.snapshot(6_000))
+        r.put("snapshot", p.snapshot(6_000))
         return r.toString()
     }
     private fun errJson(codeMessage: String): String {
@@ -276,10 +230,10 @@ class BrowserCheckTool(c: Context) : BrowserTool(c) {
         val ref = input.optString("ref").ifBlank { null }; val selector = input.optString("selector").ifBlank { null }
         com.past9.phoneaos.browser.BrowserInteract.targetError(ref, selector)?.let { return JSONObject().put("ok", false).put("error", "invalid_input").put("message", it).toString() }
         if (!input.has("checked")) return JSONObject().put("ok", false).put("error", "invalid_input").put("message", "checked is required (true or false).").toString()
-        val e = engine(ctx)
-        val r = e.setChecked(ref, selector, input.optBoolean("checked"))
+        val p = page(ctx)
+        val r = p.setChecked(ref, selector, input.optBoolean("checked"))
         if (r.optBoolean("ok")) ctx.activity(if (input.optBoolean("checked")) "Checked a control" else "Unchecked a control", JSONObject().put("tool", "browser"))
-        r.put("snapshot", e.snapshot(6_000))
+        r.put("snapshot", p.snapshot(6_000))
         return r.toString()
     }
 }
@@ -290,9 +244,9 @@ class BrowserHoverTool(c: Context) : BrowserTool(c) {
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val ref = input.optString("ref").ifBlank { null }; val selector = input.optString("selector").ifBlank { null }
         com.past9.phoneaos.browser.BrowserInteract.targetError(ref, selector)?.let { return JSONObject().put("ok", false).put("error", "invalid_input").put("message", it).toString() }
-        val e = engine(ctx)
-        val r = e.hover(ref, selector)
-        r.put("snapshot", e.snapshot(6_000))
+        val p = page(ctx)
+        val r = p.hover(ref, selector)
+        r.put("snapshot", p.snapshot(6_000))
         return r.toString()
     }
 }
@@ -304,25 +258,25 @@ class BrowserDragTool(c: Context) : BrowserTool(c) {
         val fr = input.optString("fromRef").ifBlank { null }; val tr = input.optString("toRef").ifBlank { null }
         val fs = input.optString("fromSelector").ifBlank { null }; val ts = input.optString("toSelector").ifBlank { null }
         com.past9.phoneaos.browser.BrowserInteract.dragError(fr, tr, fs, ts)?.let { return JSONObject().put("ok", false).put("error", "invalid_input").put("message", it).toString() }
-        val e = engine(ctx)
-        val r = e.drag(fr, tr, fs, ts)
+        val p = page(ctx)
+        val r = p.drag(fr, tr, fs, ts)
         if (r.optBoolean("ok")) ctx.activity("Dragged an element", JSONObject().put("tool", "browser"))
-        r.put("snapshot", e.snapshot(6_000))
+        r.put("snapshot", p.snapshot(6_000))
         return r.toString()
     }
 }
 
 class BrowserKeyTool(c: Context) : BrowserTool(c) {
     override val spec = ToolSpec("browser_press_key", "Press a key in the page: Enter, Tab or Escape.", schema(listOf("key"), "key" to enumOf("Key", "Enter", "Tab", "Escape")))
-    override suspend fun run(input: JSONObject, ctx: ToolContext): String { val e = engine(ctx); return e.pressKey(input.optString("key", "Enter")) + "\n\n" + e.snapshot(8_000) }
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String { val p = page(ctx); return p.pressKey(input.optString("key", "Enter")) + "\n\n" + p.snapshot(8_000) }
 }
 
 class BrowserWaitTool(c: Context) : BrowserTool(c) {
     override val spec = ToolSpec("browser_wait_for", "Wait until the page shows some text (up to 30 seconds), for slow pages and sign-in steps.",
         schema(listOf("text"), "text" to str("Text to wait for"), "seconds" to com.past9.phoneaos.agent.int("Max seconds, default 15")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-        val e = engine(ctx); val ok = e.waitForText(input.optString("text"), input.optInt("seconds", 15).coerceIn(1, 30))
-        return (if (ok) "It's there." else "Didn't appear in time.") + "\n\n" + e.snapshot(8_000)
+        val p = page(ctx); val ok = p.waitForText(input.optString("text"), input.optInt("seconds", 15).coerceIn(1, 30))
+        return (if (ok) "It's there." else "Didn't appear in time.") + "\n\n" + p.snapshot(8_000)
     }
 }
 

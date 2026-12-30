@@ -68,4 +68,60 @@ class CommandPollerTest {
         val ack = JSONObject(server.takeRequest().body.readUtf8())
         assertEquals("failed", ack.getString("state")); assertTrue(ack.getString("result").contains("boom"))
     }
+
+    @Test fun ackFailurePersistsResultAndRetriesOnlyAckWithoutReexecuting(): Unit = runBlocking {
+        var runs = 0
+        val poller = CommandPoller(settings, clock = { now }, execute = { runs++; "stored ${it.commandId}" })
+        // First poll: pull, execute once, ack fails with 500.
+        server.enqueue(pull(row(1, "c-retry"), cursor = 1))
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":{"code":"internal_error"}}"""))
+        assertEquals(1, poller.pollOnce().executed)
+        assertEquals(1, runs)
+        assertEquals(settings.extra("command_cursor"), null)
+        val ledger1 = JSONObject(settings.extra("command_ledger")!!)
+        val entry1 = ledger1.getJSONObject("c-retry")
+        assertEquals("done", entry1.getString("state"))
+        assertEquals("stored c-retry", entry1.getString("result"))
+        assertTrue(!entry1.getBoolean("acked"))
+        server.takeRequest(); server.takeRequest()
+
+        // Second poll repeats the row: only the stored ack is retried; execute is not called again.
+        server.enqueue(pull(row(1, "c-retry"), cursor = 1))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        val second = poller.pollOnce()
+        assertEquals(0, second.executed); assertEquals(1, runs)
+        server.takeRequest()
+        val retryAck = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("done", retryAck.getString("state"))
+        assertEquals("stored c-retry", retryAck.getString("result"))
+        assertEquals("1", settings.extra("command_cursor"))
+        val entry2 = JSONObject(settings.extra("command_ledger")!!).getJSONObject("c-retry")
+        assertTrue(entry2.getBoolean("acked"))
+
+        // Retry pull response again: seen/acked means nothing happens.
+        server.enqueue(pull(row(1, "c-retry"), cursor = 1))
+        assertEquals(0, poller.pollOnce().executed); assertEquals(1, runs)
+        server.takeRequest()
+    }
+
+    @Test fun crashedClaimedCommandBecomesUncertainAndIsAckedFailedWithoutRerun(): Unit = runBlocking {
+        settings.setExtra("command_ledger", JSONObject().put("c-crash",
+            JSONObject().put("state", "claimed").put("result", "").put("ackState", JSONObject.NULL)
+                .put("acked", false).put("updatedAt", 1L)).toString())
+        var runs = 0
+        val poller = CommandPoller(settings, clock = { now }, execute = { runs++; "should-not-run" })
+        server.enqueue(pull(row(1, "c-crash"), cursor = 1))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        val result = poller.pollOnce()
+        assertEquals(0, result.executed)
+        assertEquals(0, runs)
+        server.takeRequest()
+        val ack = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("failed", ack.getString("state"))
+        assertTrue(ack.getString("result").contains("uncertain"))
+        val entry = JSONObject(settings.extra("command_ledger")!!).getJSONObject("c-crash")
+        assertEquals("uncertain", entry.getString("state"))
+        assertTrue(entry.getBoolean("acked"))
+        assertEquals("1", settings.extra("command_cursor"))
+    }
 }

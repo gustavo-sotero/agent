@@ -12,6 +12,7 @@ import com.past9.phoneaos.MainActivity
 import com.past9.phoneaos.R
 import com.past9.phoneaos.system.ExactAlarms
 import com.past9.phoneaos.system.Identity
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -144,18 +145,19 @@ object PersonReminders {
             if (gifts.isNotEmpty()) append("\n" + context.getString(R.string.people_reminder_gifts, gifts.take(6).joinToString(", ") { it.text }))
             else append("\n" + context.getString(R.string.people_reminder_no_gifts))
         }
-        val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.people_channel_name), NotificationManager.IMPORTANCE_HIGH))
-        val st = App.graph(context).settings.state.value
-        val nid = 400_000 + person.id.toInt()
-        val open = PendingIntent.getActivity(context, nid,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("person", person.id),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(Identity.statIcon(context, st.mascot))
-            .setContentTitle(title).setContentText(body.lineSequence().first())
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setCategory(NotificationCompat.CATEGORY_REMINDER).setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true).setContentIntent(open).build()
-        runCatching { NotificationManagerCompat.from(context).notify(nid, n) }
+        runBlocking {
+            val occurrence = (day ?: today).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val key = "person:${person.id}:${date?.key ?: "upcoming"}:$occurrence"
+            val spec = com.past9.phoneaos.notify.CardSpec(
+                key = key, type = "person", title = title, text = body,
+                category = com.past9.phoneaos.notify.CardCategory.CHAT,
+                channelId = com.past9.phoneaos.system.Channels.people(context),
+                actions = emptyList(),
+                ref = org.json.JSONObject().put("personId", person.id).put("dateKey", date?.key ?: ""),
+                route = "person:${person.id}",
+            )
+            com.past9.phoneaos.notify.NotificationGate.publish(context, spec)
+            runCatching { NotificationManagerCompat.from(context).cancel(400_000 + person.id.toInt()) }
+        }
     }
 }

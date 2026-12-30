@@ -22,7 +22,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
+import com.past9.phoneaos.checkout.CheckoutContacts
 import com.past9.phoneaos.data.AgentSettings
+import com.past9.phoneaos.data.SettingsStore
 import com.past9.phoneaos.meetings.MeetingSharedDraft
 import com.past9.phoneaos.ui.LocalSheetPreview
 import com.past9.phoneaos.ui.screens.CalendarActions
@@ -30,6 +32,8 @@ import com.past9.phoneaos.ui.screens.CalendarMeetingPrep
 import com.past9.phoneaos.ui.screens.CalendarScreen
 import com.past9.phoneaos.ui.screens.CheckoutApprovalCard
 import com.past9.phoneaos.ui.screens.CheckoutApprovalState
+import com.past9.phoneaos.ui.screens.CheckoutTrackingCard
+import com.past9.phoneaos.ui.screens.CheckoutTrackingState
 import com.past9.phoneaos.ui.screens.MeetingActions
 import com.past9.phoneaos.ui.screens.MeetingBriefItemView
 import com.past9.phoneaos.ui.screens.MeetingCitationView
@@ -47,6 +51,8 @@ import com.past9.phoneaos.ui.screens.RemoteBrowserParse
 import com.past9.phoneaos.ui.screens.RemoteBrowserScreen
 import com.past9.phoneaos.ui.screens.RemoteBrowserSessionView
 import com.past9.phoneaos.ui.screens.RemoteBrowserState
+import com.past9.phoneaos.ui.screens.Row_
+import com.past9.phoneaos.ui.screens.group
 import com.past9.phoneaos.ui.screens.RoomAgentRow
 import com.past9.phoneaos.ui.screens.RoomDetailView
 import com.past9.phoneaos.ui.screens.RoomFileRow
@@ -517,6 +523,13 @@ class A7ScreensTest {
         assertEquals("paused", blockedState.blocked)
     }
 
+    @Test fun checkoutApprovalCardReadOnlyHidesApproveAndDeny() {
+        val state = CheckoutApprovalState("co-1", "Loja X", 12990, "BRL", listOf("Café")).copy(readOnly = true)
+        show { CheckoutApprovalCard(state, onApprove = {}, onDeny = {}) }
+        rule.onNodeWithTag("checkout-approve").assertDoesNotExist()
+        rule.onNodeWithTag("checkout-deny").assertDoesNotExist()
+    }
+
     @Test fun checkoutManualCardReadOnlyShowsInstructionWithoutConfirmButton() {
         val card = JSONObject().put("id", "co-1").put("merchant", "Loja X").put("totalCents", 12990)
             .put("currency", "BRL").put("items", org.json.JSONArray().put("CafÃ©")).put("stage", "MANUAL_PURCHASE")
@@ -524,6 +537,94 @@ class A7ScreensTest {
         show { CheckoutApprovalCard(state, onApprove = null, onDeny = null, onConfirmManualPurchase = null) }
         rule.onNodeWithText(s(R.string.checkout_manual_instruction)).assertExists()
         rule.onNodeWithTag("checkout-confirm-manual").assertDoesNotExist()
+    }
+
+    @Test fun settingsHasOptionalEncryptedCheckoutContactRowAndForm() {
+        show {
+            SettingsScreen(
+                AgentSettings(onboarded = true, agentName = "Nova"), RuntimeInfo(false, 0, false, ""), "1.0",
+                SettingsActions(),
+                lines = SettingsLines(serverConfigured = false, serverAddress = null, paused = false),
+            )
+        }
+        val row = rule.onNodeWithTag("settings-item-checkout-contact", useUnmergedTree = true)
+        row.assertExists().assertIsEnabled().performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("checkout-contact-name"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("checkout-contact-name", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("checkout-contact-address1", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("checkout-contact-postal", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("checkout-contact-country", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("checkout-contact-save").assertExists()
+        rule.onNodeWithTag("checkout-contact-clear").assertExists()
+        rule.onNodeWithText(s(R.string.checkout_no_card_storage)).assertExists()
+        // No card fields exist in the form.
+        listOf("checkout-contact-card", "checkout-contact-pan", "checkout-contact-cvv").forEach {
+            rule.onNodeWithTag(it, useUnmergedTree = true).assertDoesNotExist()
+        }
+        rule.onNodeWithTag("checkout-contact-name", useUnmergedTree = true).performTextInput("Ana Silva")
+        rule.onNodeWithTag("checkout-contact-email", useUnmergedTree = true).performTextInput("ana@example.test")
+        rule.onNodeWithTag("checkout-contact-postal", useUnmergedTree = true).performTextInput("01000-000")
+        rule.onNodeWithTag("checkout-contact-save").performClick()
+        rule.waitForIdle()
+        val saved = CheckoutContacts.load(SettingsStore(ctx))
+        assertEquals("Ana Silva", saved.name)
+        assertEquals("ana@example.test", saved.email)
+        assertEquals("01000-000", saved.postalCode)
+        CheckoutContacts.clear(SettingsStore(ctx))
+    }
+
+    @Test fun checkoutTrackingCardParsesMetaAndShowsSourceReceiptIds() {
+        val tracking = JSONObject().put("source", "user_confirmed_manual_purchase").put("merchant", "Loja X")
+            .put("totalMinor", 12990).put("currency", "BRL").put("capturedOrigin", "https://loja.example")
+            .put("receiptId", "checkout-receipt-abc").put("guardianId", "lg-1").put("libraryItemId", "li-1")
+        val meta = JSONObject().put("checkout_tracking", tracking)
+        val state = CheckoutTrackingState.fromMeta(meta)!!
+        assertEquals("Loja X", state.merchant)
+        assertEquals("user_confirmed_manual_purchase", state.source)
+        assertEquals("129.90 BRL", state.totalLine)
+        val rows = group(listOf(com.past9.phoneaos.data.ChatItem(id = 7, kind = "notice", text = "Receipt saved", meta = meta.toString())))
+        assertTrue(rows.single() is Row_.Single)
+        show { CheckoutTrackingCard(state) }
+        rule.onNodeWithTag("checkout-tracking").assertExists()
+        rule.onNodeWithText("Loja X").assertExists()
+        rule.onNodeWithText(s(R.string.checkout_tracking_source, "user_confirmed_manual_purchase")).assertExists()
+        rule.onNodeWithText(s(R.string.checkout_tracking_origin, "https://loja.example")).assertExists()
+        rule.onNodeWithText(s(R.string.checkout_total, "129.90 BRL")).assertExists()
+    }
+
+    @Test fun checkoutApprovalCardHandlesNewStagesAndChatCardIsNotReadOnly() {
+        val awaiting = CheckoutApprovalState.fromCard(JSONObject().put("id", "co-1").put("merchant", "Loja X")
+            .put("totalCents", 12990).put("currency", "BRL").put("items", org.json.JSONArray().put("CafÃ©"))
+            .put("stage", "CAPTURED").put("origin", "https://loja.example"))!!
+        assertTrue(awaiting.canApprove)
+        assertTrue(!awaiting.readOnly)
+        var approved = 0; var confirmed = 0
+        show {
+            androidx.compose.foundation.layout.Column {
+                CheckoutApprovalCard(awaiting, onApprove = { approved++ }, onDeny = {}, onConfirmManualPurchase = { confirmed++ })
+                CheckoutApprovalCard(awaiting.copy(stage = "AWAITING_MANUAL_PURCHASE"), onConfirmManualPurchase = { confirmed++ })
+            }
+        }
+        rule.onNodeWithTag("checkout-approve").performClick()
+        rule.onNodeWithTag("checkout-confirm-manual").performClick()
+        assertEquals(1, approved); assertEquals(1, confirmed)
+        val done = awaiting.copy(stage = "RECEIPT")
+        assertTrue(done.isDone)
+        assertTrue(!done.canConfirmManualPurchase)
+    }
+
+    @Test fun remoteBrowserInputRequiresLiveStreamAndActiveLocalTakeover() {
+        val ready = RemoteStreamState.Live(readOnly = true, frame = null)
+        val withoutTakeover = RemoteBrowserControlState(selectedId = "bs1", stream = ready, takeoverActive = false)
+        assertTrue("stream without an active grant stays read-only", !withoutTakeover.canInput)
+        assertTrue(withoutTakeover.readOnly)
+        val withTakeover = RemoteBrowserControlState(selectedId = "bs1", stream = ready, takeoverActive = true)
+        assertTrue("active grant unlocks input on the server's default read-only ready state", withTakeover.canInput)
+        assertTrue("active grant is not read-only", !withTakeover.readOnly)
+        val notLive = RemoteBrowserControlState(selectedId = "bs1", stream = RemoteStreamState.Idle, takeoverActive = true)
+        assertTrue("no live stream means no input", !notLive.canInput)
     }
 }
 

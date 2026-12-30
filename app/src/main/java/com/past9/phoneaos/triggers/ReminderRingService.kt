@@ -50,7 +50,7 @@ class ReminderRingService : Service() {
         }
         val attempt = intent?.getIntExtra(EXTRA_ATTEMPT, 1) ?: 1
         val maxTries = (intent?.getIntExtra(EXTRA_MAX, 1) ?: 1).coerceIn(1, ReminderEscalation.MAX_TRIES_CAP)
-        val title = intent?.getStringExtra(EXTRA_TITLE) ?: getString(R.string.svc_reminder_time)
+        val title = intent?.getStringExtra(EXTRA_TITLE) ?: getString(R.string.svc_reminders_channel)
         val body = intent?.getStringExtra(EXTRA_BODY) ?: ""
         val sound = intent?.getStringExtra(EXTRA_SOUND) ?: ReminderEscalation.SOUND_DEFAULT
         val urgent = intent?.getBooleanExtra(EXTRA_URGENT, false) == true
@@ -60,8 +60,15 @@ class ReminderRingService : Service() {
         val rule = ReminderEscalation.Rule(ReminderEscalation.INSISTENT, sound, ReminderEscalation.INSISTENT_REPEAT_MIN, maxTries, urgent, ringAsked)
 
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
-        val ok = ForegroundGuard.enter(this, Reminders.notificationId(id), type) {
-            Reminders.buildNotification(this, id, title, body, rule, attempt, maxTries, ringing = true)
+        // Share the already-posted agent card notification when present, so ringing never posts a second,
+        // legacy-shaped notification for the same occurrence.
+        val cardKey = prefs().getString("cardkey_$id", null)
+        val nm0 = getSystemService(NotificationManager::class.java)
+        val card = if (Build.VERSION.SDK_INT >= 23 && cardKey != null) runCatching {
+            nm0?.activeNotifications?.firstOrNull { it.notification.extras.getString("card_key") == cardKey }
+        }.getOrNull() else null
+        val ok = ForegroundGuard.enter(this, card?.id ?: Reminders.notificationId(id), type) {
+            card?.notification ?: Reminders.buildNotification(this, id, title, body, rule, attempt, maxTries, ringing = true)
         }
         if (!ok) return
         entered = true

@@ -1,30 +1,31 @@
 package com.past9.phoneaos.server
 
 import android.content.Context
-import com.google.firebase.messaging.FirebaseMessaging
 import com.past9.phoneaos.data.SettingsStore
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 /**
- * Registers the current FCM token with the server only when Firebase is configured and signed in.
+ * Registers the current push token with the server only when push delivery is configured and signed in.
  * A token arriving while signed out is still stored locally (never dropped) and registered on sign-in.
  * The last token sent is kept so a token rotation posts once; sign-out clears both token and marker.
+ * No direct Firebase types live here; the optional transport is behind [PushProviderHolder.provider].
  */
 object PushRegistration {
     const val KEY_SENT = "server_push_token_sent"
 
     fun lastSent(context: Context): String? = SettingsStore(context.applicationContext).extra(KEY_SENT)?.takeIf { it.isNotBlank() }
 
-    /** Persists an FCM token locally before any sign-in check; returns the clean token. */
+    /** Persists a push token locally before any sign-in check; returns the clean token. */
     fun persistToken(context: Context, token: String?): String? {
+        PushProviderHolder.recordContext(context)
         val clean = token?.trim()?.takeIf { it.isNotBlank() } ?: return null
         PushTokenStore(SettingsStore(context.applicationContext)).remember(clean)
         return clean
     }
 
     fun register(context: Context, token: String? = null, link: ServerLink? = null): Boolean {
+        PushProviderHolder.recordContext(context)
         val app = context.applicationContext
         val settings = SettingsStore(app)
         val store = PushTokenStore(settings)
@@ -49,14 +50,17 @@ object PushRegistration {
     }
 
     /**
-     * Fetches the initial/current FCM token on IO and registers it (or retries a pending stored token).
+     * Fetches the initial/current token on IO and registers it (or retries a pending stored token).
      * Safe to call at startup, on every foreground and after sign-in; failures leave the token pending.
      */
     suspend fun refresh(context: Context, link: ServerLink? = null, fetchToken: (suspend () -> String?)? = null): Boolean =
         withContext(Dispatchers.IO) {
+            PushProviderHolder.recordContext(context)
             val app = context.applicationContext
             if (!FirebaseConfig.configured) return@withContext false
-            val fetcher = fetchToken ?: { fetchRemoteToken(app) }
+            val provider = PushProviderHolder.provider
+            runCatching { provider.register(app) }
+            val fetcher = fetchToken ?: { provider.token(app) }
             val fetched = try {
                 fetcher()?.trim()?.takeIf { it.isNotBlank() }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -67,15 +71,11 @@ object PushRegistration {
             if (fetched != null) register(app, fetched, link) else register(app, null, link)
         }
 
-    private suspend fun fetchRemoteToken(context: Context): String? {
-        if (!FirebaseConfig.configured) return null
-        if (!FirebaseConfig.initialize(context)) return null
-        if (!FirebaseConfig.configured) return null
-        return FirebaseMessaging.getInstance().token.await()?.trim()?.takeIf { it.isNotBlank() }
-    }
-
     fun clear(context: Context) {
-        clearSent(SettingsStore(context.applicationContext))
+        PushProviderHolder.recordContext(context)
+        val app = context.applicationContext
+        runCatching { PushProviderHolder.provider.clear(app) }
+        clearSent(SettingsStore(app))
     }
 
     private fun clearSent(settings: SettingsStore) {

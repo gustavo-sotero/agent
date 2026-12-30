@@ -52,6 +52,9 @@ import com.past9.phoneaos.ui.MinTarget
 import com.past9.phoneaos.ui.SectionHeader
 import com.past9.phoneaos.ui.SubScreen
 import com.past9.phoneaos.ui.sidePad
+import org.json.JSONObject
+import java.time.Instant
+import java.time.OffsetDateTime
 
 /** Read-only summary shown at the top of Activity: kill switch, policy version and waiting external requests. */
 data class ActivityStatus(
@@ -60,6 +63,14 @@ data class ActivityStatus(
     val paused: Boolean,
     val pendingApprovals: Int,
     val externalRequests: Int,
+)
+
+/** Result of loading the optional personal-server activity feed and pending approvals; error is shown inline. */
+data class ActivityServerSnapshot(
+    val report: JSONObject? = null,
+    val pendingApprovals: Int = 0,
+    val externalRequests: Int = 0,
+    val error: String? = null,
 )
 
 /**
@@ -78,10 +89,15 @@ fun ActivityScreen(
     pendingApprovals: Int = 0,
     externalRequests: Int = 0,
     onOpenRooms: (() -> Unit)? = null,
+    serverActivity: JSONObject? = null,
+    serverError: String? = null,
 ) {
     var filter by remember { mutableStateOf<String?>(null) }
-    val shown = remember(events, filter) {
-        events.orEmpty().filter { filter == null || it.kind == filter }
+    val merged = remember(events, serverActivity, now) {
+        events.orEmpty() + serverEvents(serverActivity, now)
+    }
+    val shown = remember(merged, filter) {
+        merged.filter { filter == null || it.kind == filter }.sortedByDescending { it.at }
     }
     val days = remember(shown) { shown.groupBy { dayKey(it.at) } }
         SubScreen(stringResource(R.string.activity_title), stringResource(R.string.activity_sub), onBack, topLevel = true) { pad ->
@@ -133,6 +149,13 @@ fun ActivityScreen(
                             stringResource(R.string.activity_external_requests, externalRequests),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (!serverError.isNullOrBlank()) {
+                            Text(
+                                "Server unavailable: $serverError",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.testTag("activity-server-error"),
+                            )
+                        }
                         if (onOpenRooms != null) {
                             OutlinedButton(
                                 onClick = onOpenRooms,
@@ -192,11 +215,53 @@ private fun ActChip(selected: Boolean, onClick: () -> Unit, label: String) {
 private fun dayKey(at: Long): Long =
     java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay()
 
+private fun serverTime(raw: String?): Long {
+    if (raw.isNullOrBlank()) return 0L
+    return runCatching { Instant.parse(raw).toEpochMilli() }
+        .recoverCatching { OffsetDateTime.parse(raw).toInstant().toEpochMilli() }
+        .getOrDefault(0L)
+}
+
+/** Server activity entries rendered in the same feed with a Server source label (redacted action/reason only). */
+private fun serverEvents(report: JSONObject?, now: Long): List<AgentEventRow> {
+    if (report == null) return emptyList()
+    val out = mutableListOf<AgentEventRow>()
+    val actions = report.optJSONArray("actions")
+    if (actions != null) for (i in 0 until actions.length()) {
+        val o = actions.optJSONObject(i) ?: continue
+        val event = o.optString("event").ifBlank { "action" }
+        val target = o.optString("target").takeIf { it.isNotBlank() }
+        val at = serverTime(o.optString("createdAt")).takeIf { it > 0 } ?: now
+        out += AgentEventRow(
+            id = -1L - i, at = at, kind = "server", refId = 0,
+            title = target ?: event,
+            line = "Server · $event" + (target?.let { " · $it" } ?: ""),
+            status = o.optString("status").ifBlank { "ok" },
+        )
+    }
+    val denials = report.optJSONArray("denials")
+    if (denials != null) for (i in 0 until denials.length()) {
+        val o = denials.optJSONObject(i) ?: continue
+        val event = o.optString("event").ifBlank { "denied" }
+        val target = o.optString("target").takeIf { it.isNotBlank() }
+        val reason = o.optString("reason").takeIf { it.isNotBlank() }
+        val at = serverTime(o.optString("createdAt")).takeIf { it > 0 } ?: now
+        out += AgentEventRow(
+            id = -10000L - i, at = at, kind = "policy", refId = 0,
+            title = target ?: event,
+            line = "Server · $event" + (target?.let { " · $it" } ?: "") + (reason?.let { " · $it" } ?: ""),
+            status = "failed",
+        )
+    }
+    return out
+}
+
 private fun routeOf(kind: String): String = when (kind) {
     "routine", "watcher" -> "routines"
     "triage" -> "inbox"
     "night" -> "chat"
     "policy" -> "autonomy"
+    "server" -> "server-connections"
     else -> "routines"
 }
 

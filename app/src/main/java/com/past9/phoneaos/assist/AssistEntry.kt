@@ -110,6 +110,7 @@ object AssistEntry {
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, app.getString(com.past9.phoneaos.R.string.assist_channel), NotificationManager.IMPORTANCE_HIGH).apply {
                 description = app.getString(com.past9.phoneaos.R.string.assist_channel_desc)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
                 setSound(null, null); enableVibration(false)
             })
         }

@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">ನಿಮ್ಮ ದಿನ ಬದಲಾಗಿದೆ. ಹೊಸ ಯೋಜನೆ ಅನ್ವಯಿಸುವುದೇ?</string>
     <string name="plan_not_fit">%1$s ಗೆ %2$d ನಿಮಿಷ ಬೇಕು ಮತ್ತು ಅತಿದೊಡ್ಡ ಅಂತರ %3$d ನಿಮಿಷ.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">ನಿಮ್ಮ ದಿನ</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">ನೀವು ಬಂದಾಗ ಅಥವಾ ಹೊರಡುವಾಗ ಮಾತ್ರ ಅಧಿಸೂಚನೆಯನ್ನು ಕಳುಹಿಸುತ್ತದೆ. ಇದು ಕಾರ್ಯವನ್ನು ರಚಿಸುವುದಿಲ್ಲ ಅಥವಾ ಎಚ್ಚರಗೊಳ್ಳುವುದಿಲ್ಲ.</string>
     <string name="places_action_help_task">ಆಗಲೇ ಬಾಕಿ ಇರುವ ಕಾರ್ಯವನ್ನು ರಚಿಸುತ್ತದೆ, ಹೆಚ್ಚೆಂದರೆ ದಿನಕ್ಕೆ ಒಮ್ಮೆ.</string>
     <string name="places_action_help_wake">ಆ ಕ್ಷಣದಲ್ಲಿ ಎಚ್ಚರಗೊಳ್ಳುವುದನ್ನು ನಿಗದಿಪಡಿಸುತ್ತದೆ.</string>
+    <string name="lists_rename">ಪಟ್ಟಿಯನ್ನು ಮರುಹೆಸರಿಸಿ</string>
+    <string name="lists_edit_item">ಪಠ್ಯವನ್ನು ಸಂಪಾದಿಸಿ</string>
+    <string name="lists_name_taken">ಆ ಹೆಸರನ್ನು ಈಗಾಗಲೇ ಬಳಸಲಾಗಿದೆ.</string>
+    <string name="lists_item_taken">ಆ ಐಟಂ ಈಗಾಗಲೇ ಪಟ್ಟಿಯಲ್ಲಿದೆ.</string>
+    <string name="settings_ux_helpers">UX ಸಹಾಯಕರು</string>
+    <string name="settings_ux_helpers_sub">ರೆಸ್ಯೂಮ್ ಸ್ಟ್ರಿಪ್, ಸೈಲೆಂಟ್ ಕ್ಲೀನಪ್, ಐಡಲ್ ಕಾಂಪಾಕ್ಷನ್ ಮತ್ತು ಡ್ರಾಫ್ಟ್/ಟೆಂಪ್ ಕ್ಲೀನಪ್. ಇದನ್ನು ಆಫ್ ಮಾಡುವುದರಿಂದ ಅಧಿಸೂಚನೆಗಳು, ಜ್ಞಾಪನೆಗಳು, ರಾತ್ರಿ, ಬೆಳಗಿನ ಸಾರಾಂಶ, ಇನ್‌ಬಾಕ್ಸ್ ಚಿಕಿತ್ಸೆಯ ಸರದಿ ನಿರ್ಧಾರ ಅಥವಾ ದಿನದ ಯೋಜಕವನ್ನು ಸ್ಪರ್ಶಿಸುವುದಿಲ್ಲ.</string>
 </resources>

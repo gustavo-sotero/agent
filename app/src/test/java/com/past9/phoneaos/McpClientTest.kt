@@ -235,6 +235,25 @@ class McpClientTest {
         assertTrue(schema.exceptionOrNull()!!.message.orEmpty().contains("schema", ignoreCase = true))
     }
 
+    @Test fun toolsListOverCapIsRejectedBeforeStoring() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val body = JSONObject(request.body.readUtf8())
+                val result = if (body.optString("method") == "initialize") JSONObject().put("protocolVersion", "2024-11-05")
+                else {
+                    val current = body.optJSONObject("params")?.optString("cursor").orEmpty()
+                    val tools = JSONArray(); repeat(250) { tools.put(toolObject("t_" + current + "_" + it)) }
+                    val page = current.removePrefix("p").toIntOrNull() ?: 0
+                    JSONObject().put("tools", tools).put("nextCursor", "p" + (page + 1))
+                }
+                return MockResponse().setHeader("Content-Type", "application/json").setBody(rpc(body.getInt("id"), result).toString())
+            }
+        }
+        val err = runCatching { McpClient(McpConfig(id = "cap", name = "cap", transport = "http", url = server.url("/mcp").toString())).probe() }.exceptionOrNull()
+        assertTrue("expected tool cap failure, got $err", err?.message.orEmpty().contains("cap", ignoreCase = true) || err?.message.orEmpty().contains("10000"))
+        assertTrue("cap checked during pagination", server.requestCount < 60)
+    }
+
     @Test fun addProbesAndMasksSecretsAndRemoveClearsSecret() = runBlocking {
         server.dispatcher = probeDispatcher(toolObject("echo"))
         val tool = McpServerAddTool(store)

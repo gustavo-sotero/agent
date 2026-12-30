@@ -45,6 +45,7 @@ object Channels {
                 )
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 700, 400, 700)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
                 setBypassDnd(dnd)
             }
         }
@@ -52,29 +53,79 @@ object Channels {
     }
 
     fun focus(context: Context): String {
-        ensure(context, FOCUS) { NotificationChannel(FOCUS, context.getString(R.string.focus_title), NotificationManager.IMPORTANCE_DEFAULT).apply { setShowBadge(false) } }
+        ensure(context, FOCUS) { NotificationChannel(FOCUS, context.getString(R.string.focus_title), NotificationManager.IMPORTANCE_DEFAULT).apply { setShowBadge(false); lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE } }
         return FOCUS
     }
 
     fun inbox(context: Context): String {
-        ensure(context, INBOX) { NotificationChannel(INBOX, context.getString(R.string.inbox_title), NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null) } }
+        ensure(context, INBOX) { NotificationChannel(INBOX, context.getString(R.string.inbox_title), NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null); lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE } }
         return INBOX
     }
 
     fun places(context: Context): String {
-        ensure(context, PLACES) { NotificationChannel(PLACES, context.getString(R.string.places_title), NotificationManager.IMPORTANCE_DEFAULT) }
+        ensure(context, PLACES) { NotificationChannel(PLACES, context.getString(R.string.places_title), NotificationManager.IMPORTANCE_DEFAULT).apply { lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE } }
         return PLACES
     }
 
     fun morning(context: Context): String {
-        ensure(context, MORNING) { NotificationChannel(MORNING, context.getString(R.string.morning_title), NotificationManager.IMPORTANCE_DEFAULT) }
+        ensure(context, MORNING) { NotificationChannel(MORNING, context.getString(R.string.morning_title), NotificationManager.IMPORTANCE_DEFAULT).apply { lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE } }
         return MORNING
+    }
+
+    fun people(context: Context): String {
+        ensure(context, PEOPLE) { NotificationChannel(PEOPLE, context.getString(R.string.people_channel_name), NotificationManager.IMPORTANCE_HIGH).apply { lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE } }
+        return PEOPLE
+    }
+
+    /** Creates the static catalog channels (content private, work/groups MIN silent) and ensures the summary channel. */
+    fun ensureAll(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        fun ch(id: String, nameRes: Int, importance: Int) {
+            if (nm.getNotificationChannel(id) != null) return
+            val c = NotificationChannel(id, context.getString(nameRes), importance).apply {
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
+                if (importance == NotificationManager.IMPORTANCE_MIN) { setSound(null, null); enableVibration(false) }
+            }
+            runCatching { nm.createNotificationChannel(c) }
+        }
+        ch("messages", R.string.svc_messages_channel, NotificationManager.IMPORTANCE_HIGH)
+        ch("work", R.string.svc_work_channel, NotificationManager.IMPORTANCE_MIN)
+        ch("focus", R.string.focus_title, NotificationManager.IMPORTANCE_DEFAULT)
+        ch("inbox", R.string.inbox_title, NotificationManager.IMPORTANCE_DEFAULT)
+        ch("places", R.string.places_title, NotificationManager.IMPORTANCE_DEFAULT)
+        ch("morning", R.string.morning_title, NotificationManager.IMPORTANCE_DEFAULT)
+        ch(PEOPLE, R.string.people_channel_name, NotificationManager.IMPORTANCE_HIGH)
+        ch("phoneaos_groups", R.string.notification_public_title, NotificationManager.IMPORTANCE_MIN)
     }
 
     private const val FOCUS = "focus"
     private const val INBOX = "inbox"
     private const val PLACES = "places"
     private const val MORNING = "morning"
+    private const val PEOPLE = "people"
+
+    private val CATALOG = setOf("messages", "work", FOCUS, INBOX, PLACES, MORNING, PEOPLE, "phoneaos_groups")
+
+    /**
+     * Deletes obsolete dynamic/legacy channels that no active rule or posted notification needs. The static
+     * catalog, every id in [activeChannelIds] and channels carrying an active notification are always kept.
+     * Never changes importance or sound of an existing channel; idempotent.
+     */
+    fun cleanup(context: Context, activeChannelIds: Set<String> = emptySet()): Int {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return 0
+        val posted = runCatching { nm.activeNotifications.map { it.notification.channelId }.toSet() }.getOrDefault(emptySet())
+        val keep = CATALOG + activeChannelIds + posted
+        var removed = 0
+        for (id in nm.notificationChannels.map { it.id }.distinct()) {
+            if (id in keep) continue
+            val obsolete = id == "reminders" || id == "reminders_status" ||
+                (id.startsWith("reminders_insistent_") && !id.contains("_r2")) ||
+                (id.startsWith("habits_insistent_") && !id.contains("_r2"))
+            if (!obsolete) continue
+            runCatching { nm.deleteNotificationChannel(id) }.onSuccess { removed++ }
+        }
+        return removed
+    }
 
     private fun ensure(context: Context, id: String, create: () -> NotificationChannel): NotificationChannel? {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return null

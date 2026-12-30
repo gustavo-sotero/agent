@@ -458,7 +458,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Twój dzień się zmienił. Zastosować nowy plan?</string>
     <string name="plan_not_fit">%1$s potrzebuje %2$d min, a największa luka to %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Twój dzień</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -710,4 +710,10 @@
     <string name="places_action_help_remind">Wysyła powiadomienie tylko wtedy, gdy przyjedziesz lub wyjdziesz. Nie tworzy zadania ani nie budzi.</string>
     <string name="places_action_help_task">Tworzy zadanie z terminem wykonania w danym momencie, najwyżej raz dziennie.</string>
     <string name="places_action_help_wake">Planuje pobudkę na ten moment.</string>
+    <string name="lists_rename">Zmień nazwę listy</string>
+    <string name="lists_edit_item">Edytuj tekst</string>
+    <string name="lists_name_taken">Ta nazwa jest już używana.</string>
+    <string name="lists_item_taken">Ta pozycja jest już na liście.</string>
+    <string name="settings_ux_helpers">Pomocnicy UX</string>
+    <string name="settings_ux_helpers_sub">Wznów usuwanie paska, ciche czyszczenie, zagęszczanie w stanie bezczynności i czyszczenie po przeciągach/temperaturze. Wyłączenie tej opcji nie wpływa na powiadomienia, przypomnienia, podsumowanie nocne, poranne, segregację skrzynki odbiorczej ani planer dnia.</string>
 </resources>

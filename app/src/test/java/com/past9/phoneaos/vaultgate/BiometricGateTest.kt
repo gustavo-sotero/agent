@@ -153,7 +153,7 @@ class BiometricGateTest {
         }
     }
 
-    @Test fun showPostsFullScreenNotificationFromRequestAndCloseCancelsIt() {
+    @Test fun showPostsGenericFullScreenNotificationAndCloseCancelsIt() {
         val request = BiometricConfirmRequest(id = "notif", title = "Confirm payment request", details = listOf("Merchant: Shop", "Amount: USD 12.90"))
         val pending = BiometricGateRequests.open(request)
         BiometricGateRequests.show(context, pending)
@@ -164,11 +164,36 @@ class BiometricGateTest {
         assertEquals(android.app.Notification.CATEGORY_CALL, posted.category)
         assertEquals(android.app.Notification.PRIORITY_MAX, posted.priority)
         val title = posted.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString()
-        val body = posted.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString()
-        assertEquals("Confirm payment request", title)
-        assertTrue(body.orEmpty().contains("Merchant: Shop"))
-        assertFalse(body.orEmpty().contains("Amount"))
+        val body = posted.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty()
+        assertEquals(context.getString(com.past9.phoneaos.R.string.vg_bio_title), title)
+        // Request-specific text (merchant, origin, amount) must never reach the lock-screen notification.
+        assertFalse(title.orEmpty().contains("payment"))
+        assertFalse(title.orEmpty().contains("Shop"))
+        assertFalse(body.contains("Merchant"))
+        assertFalse(body.contains("Amount"))
         BiometricGateRequests.close(pending, BiometricOutcome.CANCELLED)
         assertNull(org.robolectric.Shadows.shadowOf(nm).getNotification(pending.id))
+    }
+
+    @Test fun timeoutClosesPendingRequestAndCancelsNotification() = runBlocking {
+        val original = BiometricKey.ops
+        val keyPair = java.security.KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
+        BiometricKey.ops = object : BiometricKey.Ops {
+            override fun exists(): Boolean = true
+            override fun create(): ByteArray = byteArrayOf(1, 2, 3)
+            override fun publicKey(): ByteArray? = byteArrayOf(1, 2, 3)
+            override fun signer(): java.security.Signature =
+                java.security.Signature.getInstance("SHA256withECDSA").apply { initSign(keyPair.private) }
+            override fun delete() {}
+        }
+        try {
+            val gate = AndroidBiometricGate(context, availability = { null })
+            val outcome = gate.confirm(BiometricConfirmRequest(title = "Approve", details = listOf("Shop 10.00"), timeoutMs = 1000L))
+            assertEquals(BiometricOutcome.CANCELLED, outcome)
+            assertTrue(BiometricGateRequests.waiting.isEmpty())
+        } finally {
+            BiometricKey.ops = original
+            BiometricGateRequests.clear()
+        }
     }
 }

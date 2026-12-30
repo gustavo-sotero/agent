@@ -441,7 +441,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">La tua giornata è cambiata. Applicare il nuovo piano?</string>
     <string name="plan_not_fit">%1$s richiede %2$d min e lo spazio più ampio è di %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">La tua giornata</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -690,4 +690,10 @@
     <string name="places_action_help_remind">Invia una notifica solo quando arrivi o parti. Non crea un\'attività o una sveglia.</string>
     <string name="places_action_help_task">Crea un\'attività con scadenza in quel momento, al massimo una volta al giorno.</string>
     <string name="places_action_help_wake">Pianifica una sveglia in quel momento.</string>
+    <string name="lists_rename">Rinomina elenco</string>
+    <string name="lists_edit_item">Modifica testo</string>
+    <string name="lists_name_taken">Quel nome è già utilizzato.</string>
+    <string name="lists_item_taken">Quell\'elemento è già nell\'elenco.</string>
+    <string name="settings_ux_helpers">Aiutanti UX</string>
+    <string name="settings_ux_helpers_sub">Riprendi striscia, pulizia silenziosa, compattazione inattiva e pulizia bozza/temperatura. La disattivazione non influisce sulle notifiche, sui promemoria, durante la notte, sul riepilogo mattutino, sul triage della posta in arrivo o sull\'agenda giornaliera.</string>
 </resources>

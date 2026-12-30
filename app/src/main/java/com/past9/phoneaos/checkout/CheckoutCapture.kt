@@ -32,7 +32,7 @@ object CheckoutCapture {
           function clean(s){return String(s||'').replace(/\s+/g,' ').trim().slice(0,400)}
           function txt(el){return clean((el&&(el.innerText||el.textContent))||'')}
           function attr(el,name){try{return clean(el.getAttribute(name))}catch(e){return ''}}
-          var out={origin:'',url:'',capturedAt:0,title:'',merchant:'',currency:'',amount:'',dataTotals:[],dataItems:[],totalCandidates:[],itemCandidates:[],jsonLd:''};
+          var out={origin:'',url:'',capturedAt:0,title:'',siteName:'',merchant:'',currency:'',amount:'',structured:null,visibleTexts:[],dataTotals:[],dataItems:[],totalCandidates:[],itemCandidates:[],jsonLd:''};
           try{out.origin=String(location.origin||'')}catch(e){}
           try{out.url=String(location.href||'')}catch(e){}
           try{out.capturedAt=Date.now()}catch(e){}
@@ -94,6 +94,16 @@ object CheckoutCapture {
               var t=attr(el,'data-item-name')||txt(el)||attr(el,'content');
               if(t&&t.length<=150&&!seenI[t]){seenI[t]=1;out.itemCandidates.push(t.slice(0,150));ni++}
             });
+          }catch(e){}
+          try{
+            out.siteName=out.merchant||out.title;
+            out.visibleTexts=out.totalCandidates.map(function(x){return x.text}).slice(0,16);
+            var mappedItems=out.dataItems.map(function(x){return {name:x.name,price:x.price,quantity:x.quantity,currency:x.currency}});
+            if(out.dataTotals.length===1){
+              out.structured={merchant:out.merchant,totalText:out.dataTotals[0].text,currency:out.dataTotals[0].currency||out.currency,items:mappedItems};
+            }else if(out.merchant||out.currency||mappedItems.length>0){
+              out.structured={merchant:out.merchant,currency:out.currency,items:mappedItems};
+            }
           }catch(e){}
           return JSON.stringify(out);
         })()
@@ -232,25 +242,25 @@ object CheckoutCaptureParser {
             CheckoutCaptureResult(false, null, origin, pageUrl, capturedAt, domHash, code, message)
 
         // Provenance checks: the page script reports location.origin/href and Date.now(); validate them
-        // instead of trusting them. A page cannot claim one origin while its URL is another.
-        if (pageUrl.isNotBlank() && pageOrigin.isBlank()) {
-            return fail("quote_unsupported", "captured page URL must be an http(s) URL")
-        }
+        // instead of trusting them. Provenance is required: no URL/origin means no quote.
+        if (pageUrl.isBlank()) return fail("quote_unsupported", "captured page URL is missing")
+        if (pageOrigin.isBlank()) return fail("quote_unsupported", "captured page URL must be an http(s) URL")
+        if (origin.isBlank()) return fail("quote_unsupported", "captured page origin is missing")
         if (claimedOrigin.isNotBlank() && normalizeOrigin(claimedOrigin).isBlank()) {
             return fail("quote_unsupported", "captured origin is not a valid http(s) origin")
         }
-        if (claimedOrigin.isNotBlank() && pageUrl.isNotBlank() && normalizeOrigin(claimedOrigin) != pageOrigin) {
+        if (claimedOrigin.isNotBlank() && normalizeOrigin(claimedOrigin) != pageOrigin) {
             return fail("quote_mismatch", "captured page origin does not match the page URL origin")
         }
         if (nativeUrl.isNotBlank()) {
             if (nativeOrigin.isBlank()) return fail("quote_unsupported", "native browser URL is not an http(s) URL")
-            if (origin.isNotBlank() && origin != nativeOrigin) {
+            if (origin != nativeOrigin) {
                 return fail("quote_mismatch", "captured origin does not match the native browser URL")
             }
             if (claimedOrigin.isNotBlank() && normalizeOrigin(claimedOrigin) != nativeOrigin) {
                 return fail("quote_mismatch", "captured origin does not match the native browser URL")
             }
-            if (pageUrl.isNotBlank() && pageOrigin != nativeOrigin) {
+            if (pageOrigin != nativeOrigin) {
                 return fail("quote_mismatch", "captured page URL origin does not match the native browser URL")
             }
         }

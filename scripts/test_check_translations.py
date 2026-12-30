@@ -202,10 +202,11 @@ class Checker(unittest.TestCase):
         code, out = run({"values-pt-rBR": text, "values-pt-rPT": text}, allow="pt places\n")
         self.assertEqual(code, 0, out)
 
-    def test_star_exemption_covers_every_folder(self):
+    def test_wildcard_exemption_is_rejected(self):
         text = self.pt_with_places()
         code, out = run({"values-pt-rBR": text, "values-pt-rPT": text}, allow="* places\n")
-        self.assertEqual(code, 0, out)
+        self.assertEqual(code, 1, out)
+        self.assertIn("wildcard", out)
 
     def test_exemption_is_for_the_named_key_only(self):
         text = self.pt_with_places()
@@ -243,6 +244,7 @@ class Checker(unittest.TestCase):
             ("values-xx places\n", "unknown language"),
             ("values-foo places\n", "unknown language"),
             ("xx places\n", "unknown locale token"),
+            ("* places\n", "wildcard"),
         ]
         for line, needle in cases:
             with self.subTest(line=line):

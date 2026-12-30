@@ -296,6 +296,42 @@ class PeopleRepository(
             p.copy(gifts = p.gifts + GiftIdea(key, text.trim(), occasion.trim())) to key
         }
 
+    /** Change one important date in place, keeping its key so reminders name the same date before and after. */
+    suspend fun updateDate(personId: Long, key: String, label: String? = null, date: LocalDate? = null,
+                           yearly: Boolean? = null, daysBefore: Int? = null): ImportantDate? = writeLock.withLock {
+        val row = dao.person(personId) ?: return@withLock null
+        val current = open(row)
+        val existing = current.dates.firstOrNull { it.key == key } ?: return@withLock null
+        val updated = existing.copy(
+            label = label?.trim()?.ifBlank { "Date" } ?: existing.label,
+            date = date ?: existing.date,
+            yearly = yearly ?: existing.yearly,
+            daysBefore = daysBefore?.coerceIn(0, 60) ?: existing.daysBefore,
+        )
+        val next = current.copy(dates = current.dates.map { if (it.key == key) updated else it })
+        val now = clock()
+        dao.updatePerson(row.copy(sealed = cipher.seal(body(next, next.name, next.note, next.phone, next.email, next.favorite)), updatedAt = now))
+        updated
+    }
+
+    /** Change one gift idea in place; a provided text must not be blank, and the key stays stable. */
+    suspend fun updateGift(personId: Long, key: String, text: String? = null,
+                           occasion: String? = null, given: Boolean? = null): GiftIdea? = writeLock.withLock {
+        val row = dao.person(personId) ?: return@withLock null
+        val current = open(row)
+        val existing = current.gifts.firstOrNull { it.key == key } ?: return@withLock null
+        if (text != null && text.trim().isEmpty()) return@withLock null
+        val updated = existing.copy(
+            text = text?.trim() ?: existing.text,
+            occasion = occasion?.trim() ?: existing.occasion,
+            given = given ?: existing.given,
+        )
+        val next = current.copy(gifts = current.gifts.map { if (it.key == key) updated else it })
+        val now = clock()
+        dao.updatePerson(row.copy(sealed = cipher.seal(body(next, next.name, next.note, next.phone, next.email, next.favorite)), updatedAt = now))
+        updated
+    }
+
     suspend fun removeDate(personId: Long, key: String): ImportantDate? {
         var removed: ImportantDate? = null
         edit(personId) { p ->

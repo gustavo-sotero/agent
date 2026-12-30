@@ -423,7 +423,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Din dag har ändrats. Använd den nya planen?</string>
     <string name="plan_not_fit">%1$s behöver %2$d min och den största luckan är %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Din dag</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -671,4 +671,10 @@
     <string name="places_action_help_remind">Skickar bara ett meddelande när du kommer eller går. Det skapar inte en uppgift eller väckning.</string>
     <string name="places_action_help_task">Skapar en uppgift förfallo just då, högst en gång om dagen.</string>
     <string name="places_action_help_wake">Schemalägger en väckning i det ögonblicket.</string>
+    <string name="lists_rename">Byt namn på listan</string>
+    <string name="lists_edit_item">Redigera text</string>
+    <string name="lists_name_taken">Det namnet används redan.</string>
+    <string name="lists_item_taken">Det objektet finns redan på listan.</string>
+    <string name="settings_ux_helpers">UX-hjälpare</string>
+    <string name="settings_ux_helpers_sub">Återuppta remsa, tyst rengöring, tomgångskomprimering och drag/temp rengöring. Att stänga av det rör inte aviseringar, påminnelser, övernattning, morgonsammanfattning, triage i inkorgen eller dagsplaneraren.</string>
 </resources>

@@ -261,4 +261,27 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">Zkomprimovaná konverzace: agent uložil souhrn kontextu; dřívější zprávy zde zůstávají.</string>
+    <string name="resume_line_hours">Zastavili jste před %1$s · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">%1$d úkol</item>
+    <item quantity="few">%1$d úkolů</item>
+    <item quantity="many">%1$d úkolů</item>
+    <item quantity="other">%1$d úkolů</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">%1$d zvyk</item>
+    <item quantity="few">%1$d zvyků</item>
+    <item quantity="many">%1$d zvyků</item>
+    <item quantity="other">%1$d zvyků</item>
+  </plurals>
+    <string name="resume_resume_item">Obnovit „%1$s“</string>
+    <string name="resume_phrase_task">Pomozte mi obnovit úlohu „%1$s“.</string>
+    <string name="resume_phrase_habit">Chci zkontrolovat zvyk \"%1$s\".</string>
+    <string name="resume_phrase_plan">Ukaž mi můj plán na dnešek.</string>
+    <string name="resume_phrase_lists">Ukaž mi moje seznamy.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">Tady je tvůj den.</string>
 </resources>

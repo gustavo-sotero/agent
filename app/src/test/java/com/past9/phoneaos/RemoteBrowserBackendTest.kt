@@ -25,6 +25,8 @@ import com.past9.phoneaos.tools.BrowserOpenTool
 import com.past9.phoneaos.tools.BrowserSessionForgetTool
 import com.past9.phoneaos.tools.BrowserSessionListTool
 import com.past9.phoneaos.tools.BrowserTakeoverStartTool
+import com.past9.phoneaos.vaultgate.BiometricOutcome
+import com.past9.phoneaos.vaultgate.FakeBiometricGate
 import com.past9.phoneaos.tools.BrowserTakeoverStopTool
 import com.past9.phoneaos.tools.RemoteBrowserTools
 import com.past9.phoneaos.tools.ServerRev2Tools
@@ -89,7 +91,16 @@ class RemoteBrowserBackendTest {
                     """)
                     method == "POST" && path.endsWith("/v1/browser/jobs") -> {
                         val b = JSONObject(body); jobs += b
-                        MockResponse().setBody("""{"job":{"id":"j1","state":"done","result":{"texts":["{\"url\":\"https://example.test/\",\"title\":\"Example\",\"text\":\"Example Domain\"}"],"lastText":"{\"url\":\"https://example.test/\",\"title\":\"Example\",\"text\":\"Example Domain\"}","screenshots":[],"steps":1}},"existing":false}""")
+                        val type = b.optJSONArray("actions")?.optJSONObject(0)?.optString("type")
+                        val lastText = when (type) {
+                            "snapshot" -> """{"ok":true,"url":"https://example.test/","title":"Example","refs":[{"ref":"1","role":"link","name":"More","tag":"a","text":"More"}],"els":"[1] link \"More\"","text":"Example Domain","truncated":false,"refsTruncated":false}"""
+                            "dialog" -> """{"ok":true,"answered":true,"kind":"confirm","action":"accept","result":{"answered":true}}"""
+                            else -> """{"url":"https://example.test/","title":"Example","text":"Example Domain"}"""
+                        }
+                        val result = JSONObject().put("texts", JSONArray().put(JSONObject(lastText))).put("lastText", lastText)
+                            .put("screenshots", JSONArray()).put("steps", 1)
+                        MockResponse().setBody(JSONObject().put("job", JSONObject().put("id", "j1").put("state", "done").put("result", result))
+                            .put("existing", false).toString())
                     }
                     method == "DELETE" && path.contains("/v1/browser/sessions/bs1") -> MockResponse().setBody("""{"ok":true,"id":"bs1","status":"revoked","profileWiped":true}""")
                     method == "POST" && path.endsWith("/v1/browser/sessions/bs1/takeover") -> MockResponse().setBody("""
@@ -158,8 +169,11 @@ class RemoteBrowserBackendTest {
         val snap = JSONObject(b.snapshot("full", 1200))
         assertEquals("https://example.test/", snap.getString("url"))
         assertEquals("Example", snap.getString("title"))
-        val script = jobs.last().getJSONArray("actions").getJSONObject(0).getString("script")
-        assertTrue(script.contains("location.href")); assertTrue(script.contains("slice(0,1200)"))
+        val snapAction = jobs.last().getJSONArray("actions").getJSONObject(0)
+        assertEquals("snapshot", snapAction.getString("type"))
+        assertEquals("full", snapAction.getString("mode"))
+        assertFalse(snapAction.has("script"))
+        assertEquals(1, snap.getJSONArray("refs").length())
 
         val fill = JSONObject(b.fill(JSONObject().put("fields", JSONArray().put(JSONObject().put("ref", "#email").put("value", "a@b.c")))))
         assertTrue(fill.getBoolean("ok"))
@@ -195,7 +209,11 @@ class RemoteBrowserBackendTest {
         assertTrue(select.getBoolean("ok"))
         val check = b.check(null, "[data-agent-ref=\"3\"]", true)
         assertTrue(check.getBoolean("ok"))
-        assertFalse(b.dialog("accept", null).getBoolean("ok"))
+        val dialog = b.dialog("accept", null)
+        assertTrue(dialog.getBoolean("ok"))
+        assertTrue(dialog.getBoolean("answered"))
+        assertEquals("server", dialog.getString("where"))
+        assertEquals("dialog", jobs.last().getJSONArray("actions").getJSONObject(0).getString("type"))
         val schema = BrowserOpenTool(ApplicationProvider.getApplicationContext<Context>()).spec.schema
         val where = schema.getJSONObject("properties").getJSONObject("where")
         assertEquals("string", where.getString("type"))
@@ -217,7 +235,7 @@ class RemoteBrowserBackendTest {
         RemoteTakeoverGrants.put("bs1", "big1", System.currentTimeMillis() + 60_000)
         b.forget("bs1")
         assertNull(RemoteTakeoverGrants.active("bs1", System.currentTimeMillis()))
-        val toolOut = JSONObject(BrowserSessionForgetTool(b).run(JSONObject().put("session_id", "bs1"), Ctx(null)))
+        val toolOut = JSONObject(BrowserSessionForgetTool(b, FakeBiometricGate(BiometricOutcome.APPROVED)).run(JSONObject().put("session_id", "bs1"), Ctx("Approve")))
         assertTrue(toolOut.getBoolean("forgotten"))
     }
 
@@ -225,7 +243,7 @@ class RemoteBrowserBackendTest {
         val link = signedIn()
         val forwarded = Collections.synchronizedList(mutableListOf<Triple<String, String, JSONObject>>())
         val b = backend(link) { sid, grant, action -> forwarded += Triple(sid, grant, action); JSONObject().put("forwarded", true) }
-        val start = BrowserTakeoverStartTool(b)
+        val start = BrowserTakeoverStartTool(b, FakeBiometricGate(BiometricOutcome.APPROVED))
         val input = JSONObject().put("session_id", "bs1").put("ttl_seconds", 30)
         val noCard = start.run(input, Ctx(null))
         assertTrue(noCard.startsWith("approval_required"))
@@ -275,7 +293,7 @@ class RemoteBrowserBackendTest {
             if (type == "script") action.put("script", "document.cookie")
             val out = b.sendTakeoverInput("bs1", "big1", action)
             assertFalse("$type must be rejected", out.getBoolean("ok"))
-            assertEquals("forbidden_action", out.getString("error"))
+            assertEquals("input_rejected", out.getString("error"))
         }
         assertTrue("forbidden actions must never reach the sender", forwarded.isEmpty())
         RemoteTakeoverGrants.put("bs1", "expired", 2_000L)
@@ -435,7 +453,7 @@ class RemoteBrowserBackendTest {
 
     @Test fun remoteCheckoutCapturePostsFixedScriptJobAndSelectionSharesSessionAcrossWiredBackends() = runBlocking {
         val link = signedIn()
-        val opener = RemoteBrowserBackend.wired(link, pollDelayMs = 0, maxPolls = 2)
+        val opener = RemoteBrowserBackend.wired(link, pollDelayMs = 0, maxPolls = 2, clock = { 1_700_000_000_500L })
         val capturedPage = JSONObject().put("origin", "https://example.test").put("url", "https://example.test/cart")
             .put("capturedAt", 1_700_000_000_000L).put("merchant", "Example Shop").put("currency", "BRL")
             .put("dataTotals", JSONArray().put(JSONObject().put("text", "129,90").put("currency", "BRL")))
@@ -463,9 +481,10 @@ class RemoteBrowserBackendTest {
         opener.open("https://example.test/")
         assertEquals("bs1", opener.cachedSessionId)
         // A separate wired backend (as used by browser_open/server tools/checkout) sees the same active session.
-        val checkoutBackend = RemoteBrowserBackend.wired(link, pollDelayMs = 0, maxPolls = 2)
+        val checkoutBackend = RemoteBrowserBackend.wired(link, pollDelayMs = 0, maxPolls = 2, clock = { 1_700_000_000_500L })
         assertEquals("bs1", checkoutBackend.cachedSessionId)
         assertEquals("https://example.test", checkoutBackend.cachedOrigin)
+        assertEquals("https://example.test/", checkoutBackend.cachedUrl)
 
         val local = FakeCheckoutCapture(JSONObject().put("origin", "https://local.example").put("url", "https://local.example/cart")
             .put("merchant", "Local Shop").put("currency", "BRL")
@@ -483,6 +502,9 @@ class RemoteBrowserBackendTest {
         val action = captureJob.getJSONArray("actions").getJSONObject(0)
         assertEquals("script", action.getString("type"))
         assertEquals(CheckoutCapture.JS, action.getString("script"))
+        // Native URL/time provenance parity with LocalCheckoutCapture (outside the page script).
+        assertEquals("https://example.test/", captured!!.getString("nativeUrl"))
+        assertEquals(1_700_000_000_500L, captured!!.getLong("nativeCapturedAt"))
         val parsed = CheckoutCapture.captured(captured!!, nowMs = 1_700_000_001_000L)
         assertTrue(parsed.error ?: "", parsed.ok)
         assertEquals("Example Shop", parsed.quote!!.merchant)

@@ -15,6 +15,8 @@ import com.past9.phoneaos.data.MemoryRow
 import com.past9.phoneaos.data.PowerMode
 import com.past9.phoneaos.data.Provider
 import com.past9.phoneaos.data.SettingsStore
+import com.past9.phoneaos.tools.MemorySaveTool
+import com.past9.phoneaos.tools.MemoryUpdateTool
 import com.past9.phoneaos.tools.SKILL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +27,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -46,6 +49,9 @@ class MemoryStagingTest {
         db = AppDb.inMemory(ctx)
         settings = SettingsStore(ctx); settings.resetAll()
         settings.setMode(PowerMode.API_KEY); settings.setProvider(Provider.ANTHROPIC); settings.setApiKey(Provider.ANTHROPIC, "sk-test")
+        // These tests cover memory staging, not policy prompts: allow tools explicitly so the
+        // restrictive empty-policy default does not wait for an approval nobody can answer.
+        com.past9.phoneaos.policy.PolicyStore(settings).save("""{"version":1,"rules":[{"id":"test-allow","scope":"global","decision":"allow"}]}""")
     }
 
     private fun runtime(provider: LlmProvider) =
@@ -165,5 +171,58 @@ class MemoryStagingTest {
         val row = db.memory().byTitle("Pinned by user")!!
         assertEquals("do not touch", row.body)
         assertTrue(row.userControlled)
+    }
+
+    @Test fun memoryRevisionConflictBudgetAndUserEditAreEnforcedByTools() = runBlocking {
+        val toolCtx = TestToolContext()
+        val save = MemorySaveTool(db.memory())
+        val update = MemoryUpdateTool(db.memory())
+
+        val first = save.run(memorySave("Seat preference", "Window seat"), toolCtx)
+        assertTrue(first, first.startsWith("Saved page"))
+        val page = db.memory().byTitle("Seat preference")!!
+        assertEquals(1, page.revision)
+
+        // Stale revision on update (via save path) is refused with conflict and leaves the body untouched.
+        val staleSave = save.run(JSONObject().put("title", "Seat preference").put("body", "Aisle seat")
+            .put("kind", "preference").put("tags", "travel").put("revision", 0), toolCtx)
+        assertEquals("conflict", JSONObject(staleSave).getJSONObject("error").getString("code"))
+        assertEquals("Window seat", db.memory().byTitle("Seat preference")!!.body)
+
+        // Stale revision on memory_update is refused too; correct revision advances monotonically.
+        val staleUpdate = update.run(JSONObject().put("id", page.id).put("body", "Aisle").put("revision", 0), toolCtx)
+        assertEquals("conflict", JSONObject(staleUpdate).getJSONObject("error").getString("code"))
+        val freshUpdate = update.run(JSONObject().put("id", page.id).put("body", "Aisle seat").put("revision", 1), toolCtx)
+        assertTrue(freshUpdate, freshUpdate.startsWith("Updated"))
+        val now = db.memory().get(page.id)!!
+        assertEquals(2, now.revision)
+        assertEquals("Aisle seat", now.body)
+        assertTrue(now.updatedAt > page.updatedAt)
+
+        // Essential block budget returns error budget and never saves a partial page.
+        val huge = save.run(JSONObject().put("title", "Giant essential").put("body", "x".repeat(9_000))
+            .put("kind", "fact").put("tags", "test").put("essential", true), toolCtx)
+        assertEquals("budget", JSONObject(huge).getJSONObject("error").getString("code"))
+        assertNull(db.memory().byTitle("Giant essential"))
+
+        // Essential pages are injected into the system prompt as the compact <agent_memories> JSON block.
+        val short = save.run(JSONObject().put("title", "Allergy").put("body", "Peanuts").put("kind", "fact")
+            .put("tags", "health").put("essential", true), toolCtx)
+        assertTrue(short, short.startsWith("Saved page"))
+        save.run(memorySave("Ordinary fact", "Not in the essential block"), toolCtx)
+        val prompt = runtime(ScriptedProvider()).systemPrompt("what should I remember")
+        val block = Regex("""<agent_memories count="1">.*?</agent_memories>""").find(prompt)?.value
+        assertTrue("essential block present in prompt", block != null)
+        assertTrue(block!!.contains("Allergy: Peanuts"))
+        assertFalse(block.contains("Ordinary fact"))
+
+        // User-controlled pages cannot be changed or deleted by the agent.
+        val userRowId = db.memory().insert(MemoryRow(title = "User page", body = "user text", userControlled = true))
+        val refusedSave = save.run(memorySave("User page", "agent overwrite"), toolCtx)
+        assertEquals("forbidden", JSONObject(refusedSave).getJSONObject("error").getString("code"))
+        val refusedUpdate = update.run(JSONObject().put("id", userRowId).put("delete", true), toolCtx)
+        assertEquals("forbidden", JSONObject(refusedUpdate).getJSONObject("error").getString("code"))
+        val userRow = db.memory().get(userRowId)!!
+        assertEquals("user text", userRow.body)
     }
 }

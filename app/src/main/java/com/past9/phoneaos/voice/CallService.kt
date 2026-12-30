@@ -52,7 +52,7 @@ class CallService : Service() {
      */
     private fun notification(): Notification {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(com.past9.phoneaos.R.string.svc_calls_channel), NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null); enableVibration(false) })
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(com.past9.phoneaos.R.string.svc_calls_channel), NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null); enableVibration(false); lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE })
         val st = App.graph(this).settings.state.value
         val name = st.agentName.takeIf { it.isNotBlank() && it != "Your agent" } ?: getString(com.past9.phoneaos.R.string.svc_your_agent)
         val open = PendingIntent.getActivity(this, 7, Intent(this, MainActivity::class.java).putExtra("open", "call").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),

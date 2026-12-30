@@ -123,6 +123,29 @@ class VaultFillToolTest {
         assertEquals("""{"filled":false}""", blocked)
     }
 
+    @Test fun cancelAndLockoutFailClosedWithoutConsentOrNetwork() = runBlocking {
+        HandoffStore(settings).save(server.url("/").toString(), "me@example.com", "tok")
+        val local = LocalVault(settings)
+        val secret = local.put("Shop login", "https://shop.example", "login", "canary-secret-value").getOrThrow()
+        val tool = VaultFillTool(ServerRoute(ServerLink(settings)), local, Gate())
+        for (outcome in listOf(BiometricOutcome.CANCELLED, BiometricOutcome.LOCKED_OUT)) {
+            var calls = 0
+            val gate = object : BiometricGate {
+                override suspend fun confirm(request: com.past9.phoneaos.vaultgate.BiometricConfirmRequest): BiometricOutcome { calls++; return outcome }
+            }
+            val out = VaultFillTool(ServerRoute(ServerLink(settings)), local, gate).run(
+                JSONObject().put("item_id", secret.id).put("browser_session_id", "bs1")
+                    .put("origin", "https://shop.example").put("selector", "#password"),
+                Ctx(),
+            )
+            assertEquals("biometric_denied", JSONObject(out).getString("error"))
+            assertEquals(1, calls)
+            assertFalse(out.contains("canary-secret-value"))
+            assertFalse("no consent on $outcome", local.hasConsent("https://shop.example"))
+            assertEquals(0, server.requestCount)
+        }
+    }
+
     @Test fun totpGeneratesOnPhoneDeliversEphemeralCodeAndReturnsOnlyFilledBool() = runBlocking {
         HandoffStore(settings).save(server.url("/").toString(), "me@example.com", "tok")
         val local = LocalVault(settings)

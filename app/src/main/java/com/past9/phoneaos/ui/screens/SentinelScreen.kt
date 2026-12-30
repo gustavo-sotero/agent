@@ -36,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.App
 import com.past9.phoneaos.R
+import com.past9.phoneaos.server.ServerCache
 import com.past9.phoneaos.server.ServerClient
 import com.past9.phoneaos.server.ServerLink
 import com.past9.phoneaos.ui.AppCard
@@ -60,6 +61,7 @@ data class SentinelTopicView(
     val maxPerDay: Int,
     val paused: Boolean,
     val lastStatus: String,
+    val quietHours: String = "",
 )
 
 data class SentinelCitationView(val source: String, val url: String, val time: String, val sha256: String, val digest: String)
@@ -72,6 +74,7 @@ data class SentinelEvidenceView(
     val summary: String,
     val citations: List<SentinelCitationView>,
     val capturedAt: String,
+    val diff: String = "",
 )
 
 data class SentinelState(
@@ -83,6 +86,8 @@ data class SentinelState(
     val evidenceLoading: Boolean = false,
     val busy: Boolean = false,
     val error: String? = null,
+    /** True when topics/evidence came from the persisted on-disk cache after the server was unreachable. */
+    val offline: Boolean = false,
 )
 
 data class SentinelActions(
@@ -108,6 +113,7 @@ fun SentinelScreen(state: SentinelState, actions: SentinelActions, onOpenServer:
                 return@DetailColumn
             }
             ServerLine(state.error, isError = true)
+            if (state.offline) ServerLine(stringResource(R.string.sentinel_offline))
             val selected = state.selected
             if (selected != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -117,7 +123,7 @@ fun SentinelScreen(state: SentinelState, actions: SentinelActions, onOpenServer:
                     Text(selected.name, style = MaterialTheme.typography.titleMedium)
                     if (selected.objective.isNotBlank()) Text(selected.objective, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(stringResource(R.string.sentinel_sources, selected.sources.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(stringResource(R.string.sentinel_schedule, selected.schedule), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.sentinel_schedule, if (selected.quietHours.isBlank()) selected.schedule else "${selected.schedule} - ${selected.quietHours}"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(stringResource(R.string.sentinel_budget, formatCents(selected.budgetCents), selected.maxPerDay), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 SectionHeader(stringResource(R.string.sentinel_evidence), null, Modifier.padding(start = 4.dp, top = 6.dp))
@@ -133,6 +139,7 @@ fun SentinelScreen(state: SentinelState, actions: SentinelActions, onOpenServer:
                                 if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).testTag("sentinel-evidence-${e.id}")) {
                                     if (e.summary.isNotBlank()) Text(e.summary, style = MaterialTheme.typography.bodySmall)
+                                    if (e.diff.isNotBlank()) Text(e.diff, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("sentinel-diff-${e.id}"))
                                     Text(stringResource(R.string.sentinel_evidence_source, shortStamp(e.capturedAt)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     e.citations.forEach { c ->
                                         Text(stringResource(R.string.sentinel_citation, c.source, c.url), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -207,6 +214,10 @@ object SentinelParse {
                     id = o.optString("id"), name = o.optString("name"), objective = o.optString("objective"),
                     sources = sources, schedule = o.optString("schedule"), budgetCents = o.optInt("budgetCents"),
                     maxPerDay = o.optInt("maxPerDay", 24), paused = o.optBoolean("paused"), lastStatus = o.optString("lastStatus"),
+                    quietHours = o.optJSONObject("quietHours")?.let { q ->
+                        val s = q.optString("start"); val e = q.optString("end"); val tz = q.optString("timezone")
+                        if (s.isNotBlank() && e.isNotBlank()) ("$s-$e" + (if (tz.isNotBlank()) " $tz" else "")) else ""
+                    }.orEmpty(),
                 )
             }
         }
@@ -231,8 +242,26 @@ object SentinelParse {
             if (citations.isEmpty()) null else SentinelEvidenceView(
                 id = o.optString("id"), sourceUrl = o.optString("sourceUrl"), changed = o.optBoolean("changed"),
                 relevant = o.optBoolean("relevant"), summary = o.optString("summary"), citations = citations, capturedAt = o.optString("capturedAt"),
+                diff = o.optString("diff"),
             )
         }
+    }
+}
+
+/** Persisted read-only sentinel summaries so topics/evidence stay visible offline after a successful sync. */
+object SentinelCache {
+    const val TOPICS_KEY = "watch_topics"
+    const val EVIDENCE_PREFIX = "watch_topics_evidence"
+    const val TTL_MS = 7L * 24 * 60 * 60 * 1000
+    fun evidenceKey(topicId: String) = "$EVIDENCE_PREFIX:$topicId"
+
+    fun storeTopics(cache: ServerCache, raw: JSONObject) { cache.put(TOPICS_KEY, raw, TTL_MS) }
+    fun cachedTopics(cache: ServerCache): JSONObject? = cache.get(TOPICS_KEY)
+    fun storeEvidence(cache: ServerCache, topicId: String, raw: JSONObject) { cache.put(evidenceKey(topicId), raw, TTL_MS) }
+    fun cachedEvidence(cache: ServerCache, topicId: String): JSONObject? = cache.get(evidenceKey(topicId))
+    fun invalidate(cache: ServerCache, topicId: String? = null) {
+        cache.invalidate(TOPICS_KEY)
+        if (topicId != null) cache.invalidate(evidenceKey(topicId)) else cache.invalidatePrefix(EVIDENCE_PREFIX)
     }
 }
 
@@ -248,13 +277,35 @@ fun SentinelRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
         val link = ServerLink(App.graph(ctx).settings)
         if (!link.configured) return@rememberLoaded SentinelState(configured = false, loading = false)
         val client = ServerClient(); val base = link.url!!; val token = link.token!!
+        val cache = link.cache
         try {
-            val topics = SentinelParse.topics(client.request(base, token, "GET", "/watch-topics"))
+            val rawTopics = client.request(base, token, "GET", "/watch-topics")
+            SentinelCache.storeTopics(cache, rawTopics)
+            val topics = SentinelParse.topics(rawTopics)
             val selected = selectedId?.let { id -> topics.firstOrNull { it.id == id } }
-            val evidence = selected?.let { t -> SentinelParse.evidence(client.request(base, token, "GET", "/watch-topics/${java.net.URLEncoder.encode(t.id, "UTF-8")}/evidence")) }.orEmpty()
-            SentinelState(configured = true, loading = false, topics = topics, selected = selected, evidence = evidence)
+            var offlineEvidence = false
+            val evidence = selected?.let { t ->
+                val key = java.net.URLEncoder.encode(t.id, "UTF-8")
+                try {
+                    val raw = client.request(base, token, "GET", "/watch-topics/$key/evidence")
+                    SentinelCache.storeEvidence(cache, t.id, raw)
+                    SentinelParse.evidence(raw)
+                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    offlineEvidence = true
+                    SentinelCache.cachedEvidence(cache, t.id)?.let { SentinelParse.evidence(it) }.orEmpty()
+                }
+            }.orEmpty()
+            SentinelState(configured = true, loading = false, topics = topics, selected = selected, evidence = evidence, offline = offlineEvidence)
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            SentinelState(configured = true, loading = false, error = e.message ?: e.javaClass.simpleName)
+            val cached = SentinelCache.cachedTopics(cache)
+            if (cached != null) {
+                val topics = SentinelParse.topics(cached)
+                val selected = selectedId?.let { id -> topics.firstOrNull { it.id == id } }
+                val evidence = selected?.let { t -> SentinelCache.cachedEvidence(cache, t.id)?.let { SentinelParse.evidence(it) } }.orEmpty()
+                SentinelState(configured = true, loading = false, topics = topics, selected = selected, evidence = evidence, offline = true)
+            } else {
+                SentinelState(configured = true, loading = false, error = e.message ?: e.javaClass.simpleName)
+            }
         }
     }
     val state = loaded?.copy(busy = busy, error = error ?: loaded.error) ?: SentinelState(configured = true, loading = true)
@@ -270,6 +321,7 @@ fun SentinelRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
                     try {
                         val link = ServerLink(App.graph(ctx).settings)
                         ServerClient().request(link.url!!, link.token!!, "POST", "/watch-topics/${java.net.URLEncoder.encode(id, "UTF-8")}/${if (paused) "pause" else "resume"}")
+                        SentinelCache.invalidate(link.cache, id)
                         null
                     } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                 }
@@ -284,7 +336,18 @@ fun SentinelRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
                 val failure = withContext(Dispatchers.IO) {
                     try {
                         val link = ServerLink(App.graph(ctx).settings)
-                        ServerClient().request(link.url!!, link.token!!, "DELETE", "/watch-topics/${java.net.URLEncoder.encode(id, "UTF-8")}")
+                        val client = ServerClient(); val base = link.url!!; val token = link.token!!
+                        val path = "/watch-topics/${java.net.URLEncoder.encode(id, "UTF-8")}"
+                        var res = client.request(base, token, "DELETE", path, JSONObject())
+                        if (res.optBoolean("approvalRequired", false)) {
+                            val approvalId = res.optString("approvalId"); val actionHash = res.optString("actionHash")
+                            if (approvalId.isNotBlank() && actionHash.isNotBlank()) {
+                                client.respondApproval(base, token, approvalId, "approve", "approved on the phone")
+                                res = client.request(base, token, "DELETE", path, JSONObject().put("grantId", approvalId).put("approvedActionHash", actionHash))
+                            }
+                        }
+                        if (res.has("error")) throw IllegalStateException(res.optJSONObject("error")?.optString("message") ?: "delete_failed")
+                        SentinelCache.invalidate(link.cache, id)
                         null
                     } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                 }

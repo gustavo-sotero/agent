@@ -30,7 +30,8 @@ data class PageState(val url: String = "", val title: String = "", val loading: 
  * another app. When the user opens the Browser screen the same WebView is attached to it, so
  * they can watch, or take over for a sign-in or captcha, and hand it back.
  */
-class BrowserEngine(private val context: Context, val profile: String = "Personal", val owner: String = "main") {    private val main = Handler(Looper.getMainLooper())
+class BrowserEngine(private val context: Context, val profile: String = "Personal", val owner: String = "main") : BrowserDomPort {
+    private val main = Handler(Looper.getMainLooper())
     private var web: WebView? = null
     private var pageDone: CompletableDeferred<Unit>? = null
     private val _page = MutableStateFlow(PageState())
@@ -41,12 +42,10 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
     /** True while this browser is a human handoff tab; the consent shim is disabled and stays disabled. */
     @Volatile var handoffTab: Boolean = false
         private set
-    private val refStore = RefStore()
     @Volatile private var consentEnabled: Boolean = true
     private var consentShimHandler: androidx.webkit.ScriptHandler? = null
     /** JS dialogs are tracked per WebView so a popup's dialog never overwrites the main tab's pending dialog. */
-    private data class DialogSlot(val pending: PendingJsDialog, val answer: (Boolean, String) -> Unit, val token: Int)
-    private val dialogs = java.util.WeakHashMap<WebView, DialogSlot>()
+    private val dialogQueue = DialogQueue<WebView>()
 
     /** What the Browser screen draws: page, history flags, typed error/notice. Published on the main thread. */
     private val _ui = MutableStateFlow(BrowserUiState())
@@ -287,11 +286,15 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 // A pending JS dialog belongs to the page that is navigating away: dismiss it so the tab is not stuck.
                 finishDialog(view, false, "", "navigation")
-                refStore.clear(tabKey(view))
-                if (view === web) { _page.value = PageState(url, view.title ?: "", true); notice = null; lastStatus = null; lastError = null; lastErrorCode = null; navSeq++; publishUi() }
+                pageBridge.clearRefs(tabKey(view))
+                if (view === web) { _page.value = PageState(url, view.title ?: "", true); notice = null; lastStatus = null; lastError = null; lastErrorCode = null; navSeq++; if (teach.active && teach.recordOpen(url)) publishUi() }
+                else if (teach.active && teach.recordOpen(url)) publishUi()
                 if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
                     view.evaluateJavascript(WebNotifications.SHIM, null); view.evaluateJavascript(com.past9.phoneaos.connections.PageJs.NET_SHIM, null)
                     view.evaluateJavascript(ElementNote.OVERLAY_JS, null); view.evaluateJavascript(TeachRecorder.OVERLAY_JS, null)
+                    if (Consent.shouldAutoReject(profile, handoffTab = handoffTab, enabled = consentEnabled)) {
+                        view.evaluateJavascript(Consent.SHIM, null)
+                    }
                 }
             }
             // While network logging is on, note every request the browser makes (pages, scripts, workers, frames), with its headers.
@@ -497,6 +500,33 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
     /** Run script text in the page as the app itself (no site security policy applies); returns what it evaluates to, as JSON. */
     suspend fun evalRaw(script: String): String = onMain<String> { w, cb -> w.evaluateJavascript(script) { cb(it ?: "null") } } ?: "timeout"
 
+    /** [BrowserDomPort] production adapter: browser_fill/select/check/hover/drag/script run through this. */
+    override suspend fun eval(js: String): String = this.js(js)
+
+    /** [BrowserDomPort] production adapter: the live page URL, falling back to the last known page state. */
+    override suspend fun url(): String {
+        val live = js("location.href")
+        return if (live == "timeout" || live == "null" || live.isBlank() || live.startsWith("ERR ")) currentUrl() else live.trim()
+    }
+
+    /** Production bridge over this engine's WebView; tools use it (or a test fake via BrowserTool). */
+    private val pageBridge: BrowserPageBridge by lazy {
+        BrowserPageBridge(
+            port = this,
+            tabKey = { tabKey() },
+            dialog = { currentDialog },
+            consent = { consentState() },
+            notice = { notice },
+            navigate = { url -> goto(url) },
+            clickDelegate = { ref, selector, text -> click(ref, selector, text) },
+            typeDelegate = { ref, selector, value, submit -> type(ref, selector, value, submit) },
+            pressKeyDelegate = { key -> pressKey(key) },
+            waitDelegate = { text, seconds -> waitForText(text, seconds) },
+            onScriptedFlow = { scriptedFlowActive = it },
+        )
+    }
+    val bridge: BrowserPageBridge get() = pageBridge
+
     /** Evaluate [body] (an async function body that sees `args`) in the page and wait for what it returns, as JSON {ok,v} or {ok:false,e}. */
     suspend fun runAsync(body: String, args: JSONObject, timeoutMs: Long = 30_000): String {
         val P = com.past9.phoneaos.connections.PageJs
@@ -557,7 +587,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
     private fun pop(window: WebView) {
         if (stack.size <= 1 || !stack.remove(window)) return
         finishDialog(window, false, "", "popup_closed")
-        refStore.clear(tabKey(window))
+        pageBridge.clearRefs(tabKey(window))
         container?.removeView(window)
         window.destroy()
         val top = stack.last(); web = top
@@ -570,7 +600,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         v.layout(0, 0, width, height)
     }
 
-    fun destroy() = main.post { noteModeOn = false; teach.cancel(); runCatching { callBridge?.stop() }; callReply = null; lastPageSnapshots.clear(); stack.forEach { finishDialog(it, false, "", "destroy"); (it.parent as? ViewGroup)?.removeView(it); it.destroy() }; stack.clear(); web = null; container = null; refStore.clearAll() }
+    fun destroy() = main.post { noteModeOn = false; teach.cancel(); runCatching { callBridge?.stop() }; callReply = null; stack.forEach { finishDialog(it, false, "", "destroy"); (it.parent as? ViewGroup)?.removeView(it); it.destroy() }; stack.clear(); web = null; container = null; dialogQueue.clear(); pageBridge.clearAll() }
 
     /** For the Browser screen: hand the live WebView to a container, and take it back after. */
     fun attachTo(parent: ViewGroup) {
@@ -666,6 +696,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         if (teach.start(userInitiated, consent) != null) return false
         evalRaw(TeachRecorder.OVERLAY_JS)
         evalRaw(TeachRecorder.startJs())
+        teach.recordOpen(_page.value.url)
         publishUi()
         return true
     }
@@ -740,11 +771,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         override suspend fun snapshot() = this@BrowserEngine.snapshot()
     }
 
-    private val lastPageSnapshots = java.util.concurrent.ConcurrentHashMap<String, PageSnapshot>()
-    private var dialogToken = 0
-    private val dialogLock = Any()
-
-    val currentDialog: PendingJsDialog? get() = synchronized(dialogLock) { web?.let { dialogs[it]?.pending } }
+    val currentDialog: PendingJsDialog? get() = web?.let { dialogQueue.current(it)?.pending }
 
     private fun tabKey(view: WebView? = web): String = "tab-" + System.identityHashCode(view)
 
@@ -772,27 +799,31 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
     suspend fun consentState(): String {
         if (!consentEnabled) return "off"
         val raw = js("(window.__agentConsentDisabled===true?'disabled':(window.__agentConsentDone===undefined?'inactive':(window.__agentConsentDone===null?'watching':'dismissed:'+window.__agentConsentDone)))")
-        return if (raw == "timeout" || raw.startsWith("ERR ") || raw.isBlank() || raw == "null") "inactive" else raw
+        return if (raw == "timeout" || raw == "dismissed:timeout" || raw.startsWith("ERR ") || raw.isBlank() || raw == "null") "inactive" else raw
     }
+
+    @Volatile private var lastDialogResolution: String? = null
+
+    /** Last dialog auto-dismiss reason (timeout/replaced/navigation/popup_closed/destroy) for audit/tests. */
+    fun lastDialogDismissReason(): String? = lastDialogResolution
 
     private fun queueDialog(view: WebView, kind: String, message: String, defaultValue: String, answer: (Boolean, String) -> Unit) {
         main.post {
             // A new dialog on the same tab replaces the old one: the old result is dismissed, never left blocking JS.
-            finishDialog(view, false, "", "replaced")
-            val token = ++dialogToken
-            synchronized(dialogLock) {
-                dialogs[view] = DialogSlot(PendingJsDialog(kind, message.take(2_000), defaultValue.take(1_000)), answer, token)
-            }
+            val (token, replaced) = dialogQueue.put(view, PendingJsDialog(kind, message.take(2_000), defaultValue.take(1_000)), answer)
+            replaced?.let { lastDialogResolution = "replaced"; runCatching { it.answer(false, "") } }
             main.postDelayed({
-                val same = synchronized(dialogLock) { dialogs[view]?.token == token }
-                if (same) main.post { finishDialog(view, false, "", "timeout") }
+                val timed = dialogQueue.timeout(view, token) ?: return@postDelayed
+                lastDialogResolution = "timeout"
+                runCatching { timed.answer(false, "") }
             }, BrowserDialog.AUTO_DISMISS_MS)
         }
     }
 
     private fun finishDialog(view: WebView?, accept: Boolean, promptText: String, reason: String): Boolean {
         val target = view ?: web ?: return false
-        val slot = synchronized(dialogLock) { dialogs.remove(target) } ?: return false
+        val slot = dialogQueue.remove(target) ?: return false
+        lastDialogResolution = reason
         runCatching { slot.answer(accept, promptText) }
         return true
     }
@@ -810,82 +841,14 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
             .put("promptText", text).put("result", org.json.JSONObject().put("answered", true))
     }
 
-    private suspend fun liveRef(ref: String): SnapshotRef? {
-        val raw = js("""(()=>{
-          const roots=[document]; for(let i=0;i<roots.length&&i<40;i++) roots[i].querySelectorAll('*').forEach(x=>{ if(x.shadowRoot) roots.push(x.shadowRoot) });
-          const qa=s=>roots.flatMap(r=>[...r.querySelectorAll(s)]);
-          const e=qa('[data-agent-ref="'+${q(ref)}+'"]')[0];
-          if(!e) return null;
-          const tag=e.tagName.toLowerCase(); const type=e.getAttribute('type');
-          const role=(e.getAttribute('role')||(tag==='a'?'link':(tag==='button'||type==='submit'||type==='button')?'button':(tag==='input'||tag==='textarea'||tag==='select')?tag:'option')).slice(0,40);
-          const name=(e.getAttribute('aria-label')||e.innerText||e.value||e.getAttribute('placeholder')||e.getAttribute('title')||e.getAttribute('name')||'').trim().replace(/\s+/g,' ').slice(0,80);
-          const text=(e.innerText||e.value||e.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').slice(0,200);
-          return {ref:${q(ref)},role,name,tag,text};
-        })()""")
-        return runCatching {
-            val o = JSONObject(raw)
-            SnapshotRef(o.optString("ref"), o.optString("role"), o.optString("name"), o.optString("tag"), o.optString("text"))
-        }.getOrNull()
-    }
-
-    private suspend fun staleRefResponse(ref: String, reason: String): String {
-        val fresh = snapshot(6_000)
-        return JSONObject().put("ok", false).put("stale", true).put("ref", ref)
-            .put("error", JSONObject().put("code", "stale_ref").put("message", reason).put("ref", ref))
-            .put("snapshot", fresh).toString()
-    }
-
-    /** Null when [ref] is still exactly the element from the last snapshot; otherwise a structured stale_ref reply. */
-    private suspend fun checkRefOrStale(ref: String?): String? {
-        if (ref.isNullOrBlank()) return null
-        val tab = tabKey()
-        val url = js("location.href").let { if (it == "timeout" || it.startsWith("ERR ") || it.isBlank() || it == "null") currentUrl() else it }
-        val expected = refStore.get(tab, url, ref)
-            ?: return staleRefResponse(ref, "Ref $ref was not in the last snapshot for this page; read the fresh snapshot and retry with a current ref.")
-        val actual = liveRef(ref)
-        return when (val v = refStore.validate(tab, url, ref, actual)) {
-            RefValidation.Ok -> null
-            is RefValidation.Stale -> staleRefResponse(ref, v.reason)
-        }
-    }
-
-    private fun rememberSnapshot(cur: PageSnapshot) {
-        refStore.update(tabKey(), cur.url.ifBlank { currentUrl() }, cur.refs.map { SnapshotRef(it.ref, it.role, it.name, it.tag, it.text) })
-    }
+    private suspend fun checkRefOrStale(ref: String?): String? = pageBridge.checkRefOrStale(ref)
 
     /** Structured read for `browser_read`: stable refs and a diff when it is the same page, or the full outline. */
-    suspend fun snapshotResult(mode: String = "auto", maxChars: Int = 14_000): String {
-        if (mode !in BrowserSnapshot.MODES) return org.json.JSONObject().put("error", org.json.JSONObject().put("code", "invalid_input").put("message", "mode must be auto, diff or full")).toString()
-        val raw = js(SNAPSHOT_JS)
-        val cur = BrowserSnapshot.parse(raw) ?: return org.json.JSONObject().put("error", org.json.JSONObject().put("code", "snapshot_failed").put("message", "page did not answer")).toString()
-        rememberSnapshot(cur)
-        val old = lastPageSnapshots.put(tabKey(), cur)
-        val out = BrowserSnapshot.render(cur, old, mode)
-        BrowserDialog.json(currentDialog)?.let { out.put("dialog", it) }
-        out.put("consent", consentState())
-        return BrowserSnapshot.encodeWithin(out, maxChars)
-    }
+    suspend fun snapshotResult(mode: String = "auto", maxChars: Int = 14_000): String =
+        pageBridge.snapshotResult(mode, maxChars)
 
     /** Number every visible interactive element and return a compact, readable outline of the page. */
-    suspend fun snapshot(maxChars: Int = 14_000): String {
-        val raw = js(SNAPSHOT_JS)
-        val note = notice?.let { "NOTE: $it\n\n" }.orEmpty()
-        val cur = BrowserSnapshot.parse(raw)
-        if (cur != null) rememberSnapshot(cur)
-        val dialogLine = BrowserDialog.summaryBlock(currentDialog)?.let { "$it\n\n" }.orEmpty()
-        val consentLine = when (val c = consentState()) {
-            "off", "inactive" -> ""
-            else -> "CONSENT: $c\n\n"
-        }
-        val body = cur?.let { s ->
-            buildString {
-                appendLine("URL: ${s.url}"); appendLine("Title: ${s.title}")
-                appendLine("\nInteractive (use the number as ref):"); appendLine(s.els)
-                appendLine("\nText:"); append(s.text)
-            }
-        } ?: raw
-        return BrowserSnapshot.fitBytes(note + dialogLine + consentLine + body, maxChars)
-    }
+    suspend fun snapshot(maxChars: Int = 14_000): String = pageBridge.snapshot(maxChars)
 
     /**
      * Click like a finger does: find the element (by ref, selector or visible text, through shadow
@@ -900,14 +863,16 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
             let e=null; const ref=${q(ref)}, sel=${q(selector)}, txt=${q(text)};
             if(ref) e=qa('[data-agent-ref="'+ref+'"]')[0];
             if(!e && sel) e=qa(sel)[0];
+            const sec=e=>{const t=(e.type||'').toLowerCase(),a=(e.getAttribute('autocomplete')||'').toLowerCase(),m=((e.name||'')+' '+(e.id||'')+' '+(e.placeholder||'')+' '+(e.getAttribute('aria-label')||'')).toLowerCase();return t==='password'||/(current-password|new-password|one-time-code|cc-)/.test(a)||/(password|passcode|senha|contrase|otp|one.?time|2fa|cvv|cvc|card.?number|security.?code|pin)/.test(m)};
+            const val=x=>sec(x)?(x.getAttribute('aria-label')||x.getAttribute('placeholder')||x.getAttribute('title')||x.name||''):(x.innerText||x.value||x.getAttribute('aria-label')||'');
             if(!e && txt){ const all=qa('a,button,[role=button],[role=link],[role=option],input[type=submit],input[type=button],label,summary,[onclick],div,span');
-              const t=txt.toLowerCase(); const lab=x=>(x.getAttribute&&x.getAttribute('aria-label')||x.innerText||x.value||'').trim().toLowerCase();
+              const t=txt.toLowerCase(); const lab=x=>val(x).trim().toLowerCase();
               e=all.find(x=>lab(x)===t) || all.find(x=>lab(x).includes(t)&&lab(x).length<t.length+40); }
             if(!e) return {ok:false};
             e.scrollIntoView({block:'center',inline:'center'});
             const r=e.getBoundingClientRect();
             window.__agentEl=e;
-            return {ok:true,x:r.left+r.width/2,y:r.top+r.height/2,dis:!!(e.disabled||e.getAttribute('aria-disabled')==='true'),label:(e.innerText||e.value||e.getAttribute('aria-label')||'').trim().slice(0,60),tag:e.tagName.toLowerCase(),vw:window.innerWidth}
+            return {ok:true,x:r.left+r.width/2,y:r.top+r.height/2,dis:!!(e.disabled||e.getAttribute('aria-disabled')==='true'),label:val(e).trim().slice(0,60),tag:e.tagName.toLowerCase(),vw:window.innerWidth}
         })()""")
         val o = runCatching { JSONObject(found) }.getOrNull() ?: return "no match"
         if (!o.optBoolean("ok")) return "no match"
@@ -979,56 +944,7 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
      * Fill up to 16 non-secret fields by ref in one pass. Never clicks submit and refuses password,
      * OTP and payment fields both before (BrowserFill) and here against the live DOM.
      */
-    suspend fun fill(fields: List<BrowserFill.Field>): org.json.JSONObject {
-        for (f in fields) checkRefOrStale(f.ref)?.let { return org.json.JSONObject(it) }
-        val payload = org.json.JSONArray().apply {
-            fields.forEach { put(org.json.JSONObject().put("ref", it.ref).put("value", it.value)) }
-        }
-        val raw = js("""(()=>{
-          const fields=$payload;
-          const forbidden=(e)=>{
-            const t=(e.getAttribute('type')||'').toLowerCase();
-            if(t==='password') return 'password field';
-            const ac=(e.getAttribute('autocomplete')||'').toLowerCase().split(/\s+/).filter(Boolean);
-            const badAc=['current-password','new-password','one-time-code','cc-number','cc-csc','cc-exp','cc-exp-month','cc-exp-year','cc-name','cc-type','transaction-amount','transaction-currency'];
-            if(ac.some(a=>badAc.includes(a)||a.startsWith('cc-'))) return 'secret or payment autocomplete field';
-            const hints=[e.getAttribute('name'),e.id,e.getAttribute('placeholder'),e.getAttribute('aria-label'),e.labels&&e.labels[0]?e.labels[0].innerText:''].filter(Boolean).join(' ').replace(/([a-z0-9])([A-Z])/g,'$1 $2').toLowerCase();
-            const hay=' '+hints.replace(/[^a-z0-9]+/g,' ')+' ';
-            const words=['password','passwd','passcode','one-time','one time','otp','2fa','mfa','verification code','verify code','security code','cvv','cvc','csc','card number','cardnumber','credit card','debit card','expiry','expiration date','pin'];
-            for(const w of words){ if(hay.includes(' '+w+' ')) return 'secret or payment field'; }
-            return null;
-          };
-          const visible=(e)=>{
-            if(e.hidden||e.getAttribute('aria-hidden')==='true'||e.inert) return false;
-            try{ const s=getComputedStyle(e); if(s.display==='none'||s.visibility==='hidden'||s.visibility==='collapse'||Number(s.opacity)===0) return false; }catch(_){}
-            return true;
-          };
-          const roots=[document]; for(let i=0;i<roots.length&&i<40;i++) roots[i].querySelectorAll('*').forEach(x=>{ if(x.shadowRoot) roots.push(x.shadowRoot) });
-          const qa=s=>roots.flatMap(r=>[...r.querySelectorAll(s)]);
-          const filled=[],uncertain=[],refused=[];
-          for(const f of fields){
-            const e=qa('[data-agent-ref="'+f.ref+'"]')[0];
-            if(!e){ uncertain.push(f.ref); continue; }
-            const bad=forbidden(e); if(bad){ refused.push({ref:f.ref,reason:bad}); continue; }
-            if(!visible(e)){ refused.push({ref:f.ref,reason:'hidden or invisible field'}); continue; }
-            const tag=e.tagName.toLowerCase();
-            const editable=tag==='textarea'||e.isContentEditable||(tag==='input'&&!['hidden','file','checkbox','radio','submit','button','reset','image'].includes((e.getAttribute('type')||'text').toLowerCase()));
-            if(!editable||e.disabled||e.readOnly){ uncertain.push(f.ref); continue; }
-            e.scrollIntoView({block:'center'}); e.focus&&e.focus();
-            try{
-              if(e.isContentEditable){ e.textContent=f.value; }
-              else { const proto=tag==='textarea'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype; const setter=Object.getOwnPropertyDescriptor(proto,'value'); setter.set.call(e,f.value); }
-              e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));
-              if(String(e.value!==undefined?e.value:e.textContent)!==String(f.value)) uncertain.push(f.ref); else filled.push(f.ref);
-            }catch(err){ uncertain.push(f.ref); }
-          }
-          return {filled,uncertain,refused};
-        })()""")
-        return runCatching { org.json.JSONObject(raw) }.getOrElse {
-            org.json.JSONObject().put("filled", org.json.JSONArray()).put("uncertain", org.json.JSONArray().also { a -> fields.forEach { a.put(it.ref) } })
-                .put("refused", org.json.JSONArray()).put("error", "page did not answer")
-        }
-    }
+    suspend fun fill(fields: List<BrowserFill.Field>): org.json.JSONObject = pageBridge.fill(fields)
 
     /**
      * Phone-vault fill bridge: writes a decrypted secret into one login field and returns only whether the page
@@ -1073,78 +989,17 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
         return runCatching { JSONObject(raw).optBoolean("ok", false) }.getOrDefault(false)
     }
 
-    private val findJs = """const roots=[document]; for(let i=0;i<roots.length&&i<40;i++) roots[i].querySelectorAll('*').forEach(x=>{ if(x.shadowRoot) roots.push(x.shadowRoot) }); const qa=s=>roots.flatMap(r=>[...r.querySelectorAll(s)]); const pick=(ref,sel)=>ref?qa('[data-agent-ref="'+ref+'"]')[0]:(sel?qa(sel)[0]:null);"""
+    suspend fun selectOption(ref: String?, selector: String?, value: String?, label: String?): JSONObject =
+        pageBridge.selectOption(ref, selector, value, label)
 
-    suspend fun selectOption(ref: String?, selector: String?, value: String?, label: String?): JSONObject {
-        if (ref != null) checkRefOrStale(ref)?.let { return JSONObject(it) }
-        val raw = js("""(()=>{ $findJs
-            const e=pick(${q(ref)},${q(selector)});
-            if(!e) return {ok:false,error:'no_match',message:'No element matches that ref or selector.'};
-            if(e.disabled) return {ok:false,error:'disabled',message:'That control is disabled.'};
-            if(e.tagName!=='SELECT') return {ok:false,error:'wrong_type',message:'browser_select only works on a <select> element.'};
-            const wantV=${q(value)}, wantL=${q(label)};
-            const opts=[...e.options];
-            let idx=-1;
-            if(wantV!==null&&wantV!=='') idx=opts.findIndex(o=>o.value===wantV);
-            if(idx<0&&wantL!==null&&wantL!==''){ const l=wantL.trim().toLowerCase(); idx=opts.findIndex(o=>(o.label||o.textContent||'').trim().toLowerCase()===l); if(idx<0) idx=opts.findIndex(o=>(o.label||o.textContent||'').trim().toLowerCase().includes(l)); }
-            if(idx<0) return {ok:false,error:'invalid_option',message:'No option matches that value or label.',options:opts.slice(0,20).map(o=>o.value)};
-            e.selectedIndex=idx;
-            e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));
-            const o=opts[idx];
-            return {ok:true,selected:{value:o.value,label:(o.label||o.textContent||'').trim()}};
-        })()""")
-        return runCatching { JSONObject(raw) }.getOrElse { JSONObject().put("ok", false).put("error", "timeout").put("message", "page did not answer") }
-    }
+    suspend fun setChecked(ref: String?, selector: String?, checked: Boolean): JSONObject =
+        pageBridge.setChecked(ref, selector, checked)
 
-    suspend fun setChecked(ref: String?, selector: String?, checked: Boolean): JSONObject {
-        if (ref != null) checkRefOrStale(ref)?.let { return JSONObject(it) }
-        val raw = js("""(()=>{ $findJs
-            const e=pick(${q(ref)},${q(selector)});
-            if(!e) return {ok:false,error:'no_match',message:'No element matches that ref or selector.'};
-            const type=(e.getAttribute('type')||'').toLowerCase();
-            const tag=e.tagName.toLowerCase();
-            if(e.disabled) return {ok:false,error:'disabled',message:'That control is disabled.'};
-            if(tag!=='input'||(type!=='checkbox'&&type!=='radio')) return {ok:false,error:'wrong_type',message:'browser_check works only on checkboxes and radio buttons.'};
-            const want=${if (checked) "true" else "false"};
-            if(type==='radio'&&want===false){ return {ok:true,checked:!!e.checked}; }
-            if(e.checked!==want){ const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'checked').set; setter.call(e,want); }
-            e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));
-            return {ok:true,checked:!!e.checked};
-        })()""")
-        return runCatching { JSONObject(raw) }.getOrElse { JSONObject().put("ok", false).put("error", "timeout").put("message", "page did not answer") }
-    }
+    suspend fun hover(ref: String?, selector: String?): JSONObject =
+        pageBridge.hover(ref, selector)
 
-    suspend fun hover(ref: String?, selector: String?): JSONObject {
-        if (ref != null) checkRefOrStale(ref)?.let { return JSONObject(it) }
-        val raw = js("""(()=>{ $findJs
-            const e=pick(${q(ref)},${q(selector)});
-            if(!e) return {ok:false,error:'no_match',message:'No element matches that ref or selector.'};
-            e.scrollIntoView({block:'center'});
-            const r=e.getBoundingClientRect();
-            for(const t of ['mouseover','mouseenter','mousemove']) e.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,view:window,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));
-            return {ok:true,tag:e.tagName.toLowerCase()};
-        })()""")
-        return runCatching { JSONObject(raw) }.getOrElse { JSONObject().put("ok", false).put("error", "timeout").put("message", "page did not answer") }
-    }
-
-    suspend fun drag(fromRef: String?, toRef: String?, fromSelector: String?, toSelector: String?): JSONObject {
-        if (fromRef != null) checkRefOrStale(fromRef)?.let { return JSONObject(it) }
-        if (toRef != null) checkRefOrStale(toRef)?.let { return JSONObject(it) }
-        val raw = js("""(()=>{ $findJs
-            const a=pick(${q(fromRef)},${q(fromSelector)}), b=pick(${q(toRef)},${q(toSelector)});
-            if(!a||!b) return {ok:false,error:'no_match',message:'Both drag endpoints must exist.'};
-            a.scrollIntoView({block:'center'}); b.scrollIntoView({block:'center'});
-            const ra=a.getBoundingClientRect(), rb=b.getBoundingClientRect();
-            const dt=(typeof DataTransfer!=='undefined')?new DataTransfer():null;
-            const ev=(type,x,y,el,target)=>el.dispatchEvent((type.startsWith('pointer')?new PointerEvent(type,{bubbles:true,cancelable:true,view:window,clientX:x,clientY:y,pointerId:1,pointerType:'mouse'}):new DragEvent(type,{bubbles:true,cancelable:true,view:window,clientX:x,clientY:y,dataTransfer:dt})),target);
-            const ax=ra.left+ra.width/2, ay=ra.top+ra.height/2, bx=rb.left+rb.width/2, by=rb.top+rb.height/2;
-            ev('pointerdown',ax,ay,a,a); ev('mousedown',ax,ay,a,a); ev('dragstart',ax,ay,a,a);
-            ev('pointermove',bx,by,b,b); ev('mousemove',bx,by,b,b); ev('dragenter',bx,by,b,b); ev('dragover',bx,by,b,b);
-            ev('drop',bx,by,b,b); ev('dragend',bx,by,a,a); ev('mouseup',bx,by,b,b); ev('pointerup',bx,by,b,b);
-            return {ok:true,from:a.tagName.toLowerCase(),to:b.tagName.toLowerCase()};
-        })()""")
-        return runCatching { JSONObject(raw) }.getOrElse { JSONObject().put("ok", false).put("error", "timeout").put("message", "page did not answer") }
-    }
+    suspend fun drag(fromRef: String?, toRef: String?, fromSelector: String?, toSelector: String?): JSONObject =
+        pageBridge.drag(fromRef, toRef, fromSelector, toSelector)
 
     suspend fun pressKey(key: String): String = js("""(()=>{const e=document.activeElement||document.body;const k={key:${q(key)},code:${q(key)},bubbles:true,keyCode:${q(key)}==='Enter'?13:${q(key)}==='Tab'?9:${q(key)}==='Escape'?27:0};
         e.dispatchEvent(new KeyboardEvent('keydown',k));e.dispatchEvent(new KeyboardEvent('keyup',k));
@@ -1178,12 +1033,10 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
           const vis=e=>{const r=e.getBoundingClientRect();const s=getComputedStyle(e);return r.width>1&&r.height>1&&s.visibility!=='hidden'&&s.display!=='none'&&s.opacity!=='0'};
           const sel='a[href],button,input:not([type=hidden]),textarea,select,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=radio],[role=switch],[role=combobox],[contenteditable=true],[tabindex]:not([tabindex="-1"]),summary,label[for],[onclick]';
           let n=window.__agentRefNext||0; const out=[]; const refs=[];
-          // Walk the page, open shadow roots and same-origin iframes: modern sign-in pages hide buttons in all three.
+          // Walk the page and open shadow roots; scripts that resolve/click refs only traverse these roots too.
           const roots=[document]; const seen=new Set();
-          const collect=(root)=>{
-            root.querySelectorAll('*').forEach(e=>{ if(e.shadowRoot&&!seen.has(e.shadowRoot)){seen.add(e.shadowRoot);roots.push(e.shadowRoot)} if(e.tagName==='IFRAME'){try{const d=e.contentDocument;if(d&&!seen.has(d)){seen.add(d);roots.push(d)}}catch(_){}} });
-          };
-          for(let i=0;i<roots.length&&i<40;i++) collect(roots[i]);
+          for(let i=0;i<roots.length&&i<40;i++) roots[i].querySelectorAll('*').forEach(e=>{ if(e.shadowRoot&&!seen.has(e.shadowRoot)){seen.add(e.shadowRoot);roots.push(e.shadowRoot)} });
+          const sec=e=>{const t=(e.type||'').toLowerCase(),a=(e.getAttribute('autocomplete')||'').toLowerCase(),m=((e.name||'')+' '+(e.id||'')+' '+(e.placeholder||'')+' '+(e.getAttribute('aria-label')||'')).toLowerCase();return t==='password'||/(current-password|new-password|one-time-code|cc-)/.test(a)||/(password|passcode|senha|contrase|otp|one.?time|2fa|cvv|cvc|card.?number|security.?code|pin)/.test(m)};
           const cands=[];
           roots.forEach(r=>{ r.querySelectorAll(sel).forEach(e=>cands.push(e)); r.querySelectorAll('div,span,li').forEach(e=>{ if(getComputedStyle(e).cursor==='pointer'&&!e.closest(sel)&&e.innerText&&e.innerText.trim().length<60&&e.children.length<4) cands.push(e) }) });
           const inView=e=>{const r=e.getBoundingClientRect();return r.bottom>0&&r.top<(window.innerHeight||0)&&r.right>0&&r.left<(window.innerWidth||0)};
@@ -1192,8 +1045,8 @@ class BrowserEngine(private val context: Context, val profile: String = "Persona
           cands.forEach(e=>{ if(!vis(e)||refs.length>=200) return;
             let ref=e.getAttribute('data-agent-ref'); if(!ref){ ref=String(++n); e.setAttribute('data-agent-ref',ref); }
             const tag=e.tagName.toLowerCase(); const type=e.getAttribute('type');
-            const label=(e.getAttribute('aria-label')||e.innerText||e.value||e.getAttribute('placeholder')||e.getAttribute('title')||e.getAttribute('name')||'').trim().replace(/\s+/g,' ').slice(0,80);
-            const text=(e.innerText||e.value||e.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').slice(0,200);
+            const label=(e.getAttribute('aria-label')||(sec(e)?'':e.innerText||e.value)||e.getAttribute('placeholder')||e.getAttribute('title')||e.getAttribute('name')||'').trim().replace(/\s+/g,' ').slice(0,80);
+            const text=(sec(e)?(e.getAttribute('aria-label')||e.getAttribute('placeholder')||e.getAttribute('title')||''):(e.innerText||e.value)||e.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').slice(0,200);
             const href=tag==='a'?(' -> '+(e.getAttribute('href')||'').slice(0,80)):'';
             const off=(e.disabled||e.getAttribute('aria-disabled')==='true')?' (disabled)':'';
             const role=(e.getAttribute('role')||(tag==='a'?'link':(tag==='button'||type==='submit'||type==='button')?'button':(tag==='input'||tag==='textarea'||tag==='select')?tag:'option')).slice(0,40);

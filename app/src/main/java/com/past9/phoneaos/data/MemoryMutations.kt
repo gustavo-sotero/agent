@@ -40,11 +40,13 @@ object MemoryMutations {
         return try {
             val matches = dao.titleMatches(title, MemoryLimits.TITLE_MATCHES).filter { it.id != row.id }
             if (matches.isNotEmpty() && !allowDuplicate) return MemorySaveResult.Collision(matches)
+            // Any page written from the user UI is user-controlled: agent memory tools may not overwrite or delete it.
+            val controlled = row.copy(title = title, body = body, userControlled = true)
             val id = db.withTransaction {
-                if (row.id == 0L) dao.insert(row.copy(title = title, body = body))
-                else { dao.update(row.copy(title = title, body = body)); row.id }
+                if (row.id == 0L) dao.insert(controlled)
+                else { dao.update(controlled); row.id }
             }
-            MemorySaveResult.Saved(row.copy(id = id, title = title, body = body))
+            MemorySaveResult.Saved(controlled.copy(id = id))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

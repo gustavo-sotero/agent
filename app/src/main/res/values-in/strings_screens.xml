@@ -407,7 +407,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Harimu berubah. Terapkan rencana baru?</string>
     <string name="plan_not_fit">%1$s butuh %2$d mnt dan celah terlebar %3$d mnt.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">harimu</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -653,4 +653,10 @@
     <string name="places_action_help_remind">Hanya mengirimkan pemberitahuan ketika Anda tiba atau pergi. Itu tidak membuat tugas atau bangun.</string>
     <string name="places_action_help_task">Membuat tugas yang harus diselesaikan saat itu juga, paling banyak sekali sehari.</string>
     <string name="places_action_help_wake">Jadwalkan bangun pada saat itu.</string>
+    <string name="lists_rename">Ganti nama daftar</string>
+    <string name="lists_edit_item">Sunting teks</string>
+    <string name="lists_name_taken">Nama itu sudah digunakan.</string>
+    <string name="lists_item_taken">Item itu sudah ada dalam daftar.</string>
+    <string name="settings_ux_helpers">Pembantu UX</string>
+    <string name="settings_ux_helpers_sub">Lanjutkan strip, pembersihan senyap, pemadatan idle, dan pembersihan draft/temp. Mematikannya tidak menyentuh notifikasi, pengingat, Semalam, Ringkasan pagi, triase kotak masuk, atau agenda harian.</string>
 </resources>

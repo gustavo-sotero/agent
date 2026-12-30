@@ -50,10 +50,11 @@ class ChatRetentionTest {
         val gone = listOf(
             ChatItem(kind = "user", text = "old chatter", createdAt = old),
             ChatItem(kind = "branch", text = "merged away", meta = "{\"merged\":true}", createdAt = old),
+            ChatItem(kind = "notice", text = "compacted", meta = "{\"v\":1,\"type\":\"compact_marker\"}", createdAt = old),
         )
         (keep + gone).forEach { db.chat().insert(it) }
 
-        assertEquals(2, ChatRetention.prune(db, now, 90))
+        assertEquals(3, ChatRetention.prune(db, now, 90))
 
         val left = db.chat().items()
         assertEquals(keep.size, left.size)

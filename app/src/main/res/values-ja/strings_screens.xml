@@ -407,7 +407,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">今日の予定が変わりました。新しい計画を適用しますか？</string>
     <string name="plan_not_fit">%1$s には %2$d 分必要ですが、最大の空きは %3$d 分です。</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">あなたの一日</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -653,4 +653,10 @@
     <string name="places_action_help_remind">到着時または出発時にのみ通知を送信します。タスクやウェイクアップは作成されません。</string>
     <string name="places_action_help_task">最大 1 日に 1 回、その日の期限のタスクを作成します。</string>
     <string name="places_action_help_wake">その瞬間に起床するようにスケジュールを設定します。</string>
+    <string name="lists_rename">リストの名前を変更する</string>
+    <string name="lists_edit_item">テキストを編集する</string>
+    <string name="lists_name_taken">その名前はすでに使用されています。</string>
+    <string name="lists_item_taken">その項目はすでにリストにあります。</string>
+    <string name="settings_ux_helpers">UXヘルパー</string>
+    <string name="settings_ux_helpers_sub">ストリップ、サイレント クリーンアップ、アイドル圧縮、およびドラフト/温度クリーンアップを再開します。オフにすると、通知、リマインダー、夜間、朝のサマリー、受信トレイのトリアージ、またはデイ プランナーには影響しません。</string>
 </resources>

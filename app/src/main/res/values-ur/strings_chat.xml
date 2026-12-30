@@ -245,4 +245,23 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">بات چیت کو کمپیکٹ کیا گیا: ایجنٹ نے سیاق و سباق کا خلاصہ محفوظ کیا۔ پہلے کے پیغامات یہاں باقی ہیں۔</string>
+    <string name="resume_line_hours">آپ نے %1$s پہلے روکا · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">%1$d کام</item>
+    <item quantity="other">%1$d کام</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">%1$d عادت</item>
+    <item quantity="other">%1$d عادات</item>
+  </plurals>
+    <string name="resume_resume_item">\"%1$s\" دوبارہ شروع کریں</string>
+    <string name="resume_phrase_task">\"%1$s\" کو دوبارہ شروع کرنے میں میری مدد کریں۔</string>
+    <string name="resume_phrase_habit">میں عادت \"%1$s\" کو چیک کرنا چاہتا ہوں۔</string>
+    <string name="resume_phrase_plan">مجھے آج کے لیے میرا پلان دکھائیں۔</string>
+    <string name="resume_phrase_lists">مجھے میری فہرستیں دکھائیں۔</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">یہ آپ کا دن ہے۔</string>
 </resources>

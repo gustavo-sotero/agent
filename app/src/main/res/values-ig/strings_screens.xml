@@ -407,7 +407,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Ụbọchị gị agbanweela. Tinye atụmatụ ọhụrụ ahụ?</string>
     <string name="plan_not_fit">%1$s chọrọ %2$d min na oghere kasị ukwuu bụ %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Ụbọchị gị</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -653,4 +653,10 @@
     <string name="places_action_help_remind">Naanị izipu ọkwa mgbe ị rutere ma ọ bụ pụọ. Ọ naghị emepụta ọrụ ma ọ bụ teta.</string>
     <string name="places_action_help_task">Na-emepụta ọrụ kwesịrị ekwesị mgbe ahụ, kacha otu ugboro n\'ụbọchị.</string>
     <string name="places_action_help_wake">Hazie iteta n\'ụra n\'oge ahụ.</string>
+    <string name="lists_rename">Nyegharịa ndepụta aha</string>
+    <string name="lists_edit_item">Dezie ederede</string>
+    <string name="lists_name_taken">Aha ahụ ejirilarị.</string>
+    <string name="lists_item_taken">Ihe ahụ abanyelarị na ndepụta ahụ.</string>
+    <string name="settings_ux_helpers">Ndị enyemaka UX</string>
+    <string name="settings_ux_helpers_sub">Malitegharịa warara, nhicha dị jụụ, mkpirisi na-adịghị arụ ọrụ na mkpocha ihe/okpomọkụ. Ịgbanyụ ya anaghị emetụ ọkwa, ncheta, abalị, nchịkọta ụtụtụ, ntinye igbe mbata ma ọ bụ nhazi ụbọchị.</string>
 </resources>

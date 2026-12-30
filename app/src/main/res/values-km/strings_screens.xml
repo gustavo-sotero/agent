@@ -407,7 +407,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">ថ្ងៃរបស់អ្នកបានផ្លាស់ប្ដូរ។ អនុវត្តផែនការថ្មី?</string>
     <string name="plan_not_fit">%1$s ត្រូវការ %2$d នាទី ហើយចន្លោះធំបំផុតគឺ %3$d នាទី។</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">ថ្ងៃរបស់អ្នក។</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -653,4 +653,10 @@
     <string name="places_action_help_remind">ផ្ញើតែការជូនដំណឹងនៅពេលដែលអ្នកមកដល់ ឬចាកចេញ។ វា​មិន​បង្កើត​កិច្ចការ ឬ​ការ​ភ្ញាក់​ឡើង​ទេ។</string>
     <string name="places_action_help_task">បង្កើត​កិច្ចការ​ដែល​ត្រូវ​កំណត់​នៅ​ពេល​នោះ ច្រើន​បំផុត​ម្តង​ក្នុង​មួយ​ថ្ងៃ។</string>
     <string name="places_action_help_wake">កំណត់ពេលភ្ញាក់នៅពេលនោះ។</string>
+    <string name="lists_rename">ប្តូរឈ្មោះបញ្ជី</string>
+    <string name="lists_edit_item">កែសម្រួលអត្ថបទ</string>
+    <string name="lists_name_taken">ឈ្មោះនេះត្រូវបានប្រើប្រាស់រួចហើយ។</string>
+    <string name="lists_item_taken">ធាតុនោះមាននៅក្នុងបញ្ជីរួចហើយ។</string>
+    <string name="settings_ux_helpers">អ្នកជំនួយ UX</string>
+    <string name="settings_ux_helpers_sub">បន្តឆ្នូត ការសម្អាតដោយស្ងាត់ ការបង្រួមទំនេរ និងការសម្អាតព្រាង/សីតុណ្ហភាព។ ការបិទវាមិនប៉ះការជូនដំណឹង ការរំលឹក ពេញមួយយប់ សង្ខេបពេលព្រឹក ប្រអប់សំបុត្របី ឬកម្មវិធីរៀបចំផែនការថ្ងៃ។</string>
 </resources>

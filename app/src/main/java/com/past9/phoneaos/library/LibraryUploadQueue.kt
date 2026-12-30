@@ -53,7 +53,13 @@ class LibraryUploadQueue(
     private fun <T> locked(block: () -> T): T = runBlocking { mutex.withLock(action = block) }
 
     private fun read(): LibraryOutboxFile {
-        val parsed = LibraryOutboxFile.parse(runCatching { file.readText() }.getOrNull())
+        val raw = runCatching { file.readText() }.getOrNull()
+        val parsed = LibraryOutboxFile.parse(raw)
+        // v1 JSON outbox migration is persisted on first load so the file on disk is v2 from then on.
+        if (!raw.isNullOrBlank()) {
+            val originalVersion = runCatching { JSONObject(raw).optInt("version", 1) }.getOrDefault(1)
+            if (originalVersion < LibraryOutboxLimits.VERSION) runCatching { write(parsed) }
+        }
         // A process crash mid-upload leaves "uploading" on disk; recover it on load so it is retried (or failed
         // at the attempt cap) instead of being invisible to both flushOnce and retry.
         if (parsed.entries.none { it.state == "uploading" }) return parsed
@@ -67,11 +73,20 @@ class LibraryUploadQueue(
         val parent = file.absoluteFile.parentFile
         parent?.mkdirs()
         val tmp = File(parent, file.name + ".tmp-" + UUID.randomUUID().toString().take(8))
-        tmp.writeText(model.json().toString())
+        val bytes = model.json().toString().toByteArray(Charsets.UTF_8)
         try {
-            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        } catch (_: Exception) {
-            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            java.io.FileOutputStream(tmp).use { out ->
+                out.write(bytes)
+                out.flush()
+                out.fd.sync()
+            }
+            try {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: Exception) {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            if (tmp.exists()) runCatching { tmp.delete() }
         }
     }
 
@@ -126,13 +141,72 @@ class LibraryUploadQueue(
                 sensitive = sensitive,
                 owned = owned,
                 sourceRef = sourceRef?.take(200),
+                kind = LibraryUploadKind.FILE,
             )
             write(cur.copy(entries = cur.entries + entry))
             Result.success(entry)
         }
     }
 
-    /** Enqueues in-memory text/URL bytes as base64 so the outbox can flush after the share sheet is gone. */
+    /**
+     * Enqueues a structured JSON content payload (text, url, file_id, raw content) as a v2 JSON-kind entry.
+     * Bounded to 1 MiB; duplicate bodies share the deterministic idempotency key.
+     */
+    fun enqueueJson(
+        body: JSONObject,
+        title: String = "",
+        origin: String = "upload",
+        mime: String = "",
+        sensitive: Boolean = false,
+        idempotencyKey: String? = null,
+        sourceRef: String? = null,
+        owned: Boolean = true,
+    ): Result<LibraryOutboxEntry> {
+        if (body.length() == 0) return Result.failure(IllegalArgumentException("invalid_input: JSON content is empty"))
+        val copy = JSONObject(body.toString())
+        val serialized = copy.toString()
+        val bytes = serialized.toByteArray(Charsets.UTF_8)
+        if (bytes.isEmpty()) return Result.failure(IllegalArgumentException("invalid_input: JSON content is empty"))
+        if (bytes.size.toLong() > MAX_JSON_BYTES) return Result.failure(IllegalArgumentException("too_large: JSON payload exceeds the 1 MiB upload queue limit"))
+        val safeTitle = title.trim().take(120).ifBlank {
+            copy.optString("title").takeIf { it.isNotBlank() }?.take(120)
+                ?: copy.optString("text").takeIf { it.isNotBlank() }?.take(60)
+                ?: copy.optString("url").takeIf { it.isNotBlank() }?.take(120)
+                ?: copy.optString("fileId").takeIf { it.isNotBlank() }?.take(120)
+                ?: "content"
+        }
+        val safeOrigin = origin.trim().lowercase().takeIf { it in ORIGINS } ?: "upload"
+        val key = idempotencyKey?.trim()?.takeIf { it.isNotBlank() }?.take(120) ?: ("lib-" + sha256(serialized.toByteArray(Charsets.UTF_8)).take(32))
+        return locked {
+            val cur = read()
+            val existing = cur.entries.firstOrNull { it.idempotencyKey == key }
+            if (existing != null) return@locked Result.success(existing)
+            if (cur.entries.size >= MAX_ENTRIES) return@locked Result.failure(IllegalStateException("queue_full: remove pending uploads first"))
+            val total = cur.entries.sumOf { entrySize(it) }
+            if (total + bytes.size > MAX_TOTAL_BYTES) return@locked Result.failure(IllegalStateException("queue_full: upload queue exceeds 1 GiB"))
+            val entry = LibraryOutboxEntry(
+                id = "up-" + UUID.randomUUID().toString().take(10),
+                idempotencyKey = key,
+                title = safeTitle,
+                origin = safeOrigin,
+                sourceKind = "json",
+                contentBase64 = null,
+                mime = mime.ifBlank { defaultJsonMime(copy) },
+                size = bytes.size.toLong(),
+                createdAt = clock(),
+                state = "pending",
+                sensitive = sensitive,
+                owned = owned,
+                sourceRef = sourceRef?.take(200),
+                kind = LibraryUploadKind.JSON,
+                body = copy,
+            )
+            write(cur.copy(entries = cur.entries + entry))
+            Result.success(entry)
+        }
+    }
+
+    /** Enqueues in-memory text/URL bytes as base64 JSON content so the outbox can flush after the share sheet is gone. */
     fun enqueueContent(
         bytes: ByteArray,
         title: String,
@@ -143,7 +217,7 @@ class LibraryUploadQueue(
         sensitive: Boolean = false,
     ): Result<LibraryOutboxEntry> {
         if (bytes.isEmpty()) return Result.failure(IllegalArgumentException("invalid_input: content is empty"))
-        if (bytes.size.toLong() > MAX_FILE_BYTES) return Result.failure(IllegalArgumentException("too_large: file exceeds the 100 MiB upload queue limit"))
+        if (bytes.size.toLong() > MAX_JSON_BYTES) return Result.failure(IllegalArgumentException("too_large: JSON payload exceeds the 1 MiB upload queue limit"))
         val safeTitle = title.trim().take(120).ifBlank { "content" }
         val safeOrigin = origin.trim().lowercase().takeIf { it in ORIGINS } ?: "upload"
         val key = idempotencyKey?.trim()?.takeIf { it.isNotBlank() }?.take(120) ?: ("lib-" + sha256(bytes).take(32))
@@ -168,6 +242,8 @@ class LibraryUploadQueue(
                 sensitive = sensitive,
                 owned = true,
                 sourceRef = sourceRef?.take(200),
+                kind = LibraryUploadKind.JSON,
+                body = null,
             )
             write(cur.copy(entries = cur.entries + entry))
             Result.success(entry)
@@ -218,6 +294,7 @@ class LibraryUploadQueue(
             val f = File(p)
             if (f.isFile) return f.length()
         }
+        e.body?.let { return it.toString().toByteArray(Charsets.UTF_8).size.toLong() }
         return e.size.coerceAtLeast(0L)
     }
 
@@ -241,13 +318,14 @@ class LibraryUploadQueue(
      */
     suspend fun flushOnce(
         force: Boolean = false,
+        onlyId: String? = null,
         upload: suspend (LibraryOutboxEntry) -> LibraryUploadOutcome,
     ): FlushOutcome {
         val now = clock()
         val candidates = mutex.withLock {
             val cur = read()
             if (cur.paused) return FlushOutcome(paused = true, remaining = cur.entries.size)
-            cur.entries.filter { it.state == "pending" && (force || it.nextAttemptAt <= now) }
+            cur.entries.filter { (onlyId == null || it.id == onlyId) && it.state == "pending" && (force || it.nextAttemptAt <= now) }
         }
         val chosen = candidates.firstOrNull() ?: return FlushOutcome(remaining = list().count { it.state != "failed" })
         val marked = mutex.withLock {
@@ -272,7 +350,7 @@ class LibraryUploadQueue(
             val code = failureCode(e)
             val mapped = when (code) {
                 "unauthorized", "401" -> LibraryUploadOutcome.UNAUTHORIZED
-                "rate_limited", "network_error", "timeout", "server_error", "internal_error" -> LibraryUploadOutcome.RETRY
+                "rate_limited", "network_error", "timeout", "server_error", "internal_error", "408" -> LibraryUploadOutcome.RETRY
                 else -> if (code.startsWith("http_5") || code.startsWith("5")) LibraryUploadOutcome.RETRY else LibraryUploadOutcome.FAILED
             }
             return finishFlush(marked, mapped, code)
@@ -331,7 +409,7 @@ class LibraryUploadQueue(
         var retryable = 0
         val limit = list().size + 1
         while (attempted < limit) {
-            val res = flushOnce(force, upload)
+            val res = flushOnce(force = force, upload = upload)
             if (res.entry == null) {
                 if (res.paused || res.remaining == 0) break
                 break
@@ -409,12 +487,23 @@ class LibraryUploadQueue(
     companion object {
         private val sharedMutex = Mutex()
         const val OUTBOX_FILE = "server-library-outbox.json"
+        const val VERSION = LibraryOutboxLimits.VERSION
         const val MAX_ENTRIES = LibraryOutboxLimits.MAX_ENTRIES
         const val MAX_FILE_BYTES = LibraryOutboxLimits.MAX_FILE_BYTES
+        const val MAX_JSON_BYTES = LibraryOutboxLimits.MAX_JSON_BYTES
         const val MAX_TOTAL_BYTES = LibraryOutboxLimits.MAX_TOTAL_BYTES
         const val MAX_ATTEMPTS = LibraryOutboxLimits.MAX_ATTEMPTS
         val RETRY_DELAYS_MS: LongArray get() = LibraryOutboxLimits.RETRY_DELAYS_MS
         val ORIGINS = setOf("email", "upload", "meeting", "camera", "page", "share", "url", "text")
+
+        internal fun defaultJsonMime(body: JSONObject): String {
+            val explicit = body.optString("mime").trim()
+            if (explicit.isNotEmpty()) return explicit
+            if (body.has("url") && !body.has("text")) return "text/uri-list"
+            if (body.has("text")) return "text/plain"
+            if (body.has("fileId")) return "application/octet-stream"
+            return "application/json"
+        }
 
         fun guessMime(file: File): String = when (file.extension.lowercase()) {
             "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; "webp" -> "image/webp"; "gif" -> "image/gif"

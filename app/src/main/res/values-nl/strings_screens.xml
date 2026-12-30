@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Je dag is veranderd. Het nieuwe plan toepassen?</string>
     <string name="plan_not_fit">%1$s heeft %2$d min nodig en de grootste opening is %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Jouw dag</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">Stuurt alleen een melding als je aankomt of vertrekt. Het creëert geen taak of wake-up.</string>
     <string name="places_action_help_task">Creëert een taak die op dat moment moet worden uitgevoerd, maximaal één keer per dag.</string>
     <string name="places_action_help_wake">Plant een wake-up op dat moment.</string>
+    <string name="lists_rename">Lijst hernoemen</string>
+    <string name="lists_edit_item">Tekst bewerken</string>
+    <string name="lists_name_taken">Die naam wordt al gebruikt.</string>
+    <string name="lists_item_taken">Dat item staat al op de lijst.</string>
+    <string name="settings_ux_helpers">UX-helpers</string>
+    <string name="settings_ux_helpers_sub">Hervatten van strippen, stille reiniging, inactieve verdichting en tocht-/temperatuurreiniging. Als u het uitschakelt, raakt u geen meldingen, herinneringen, \'s nachts, ochtendsamenvatting, inbox-triage of de dagplanner aan.</string>
 </resources>

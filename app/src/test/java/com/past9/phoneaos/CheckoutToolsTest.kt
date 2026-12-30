@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.checkout.CheckoutContact
+import com.past9.phoneaos.checkout.CheckoutContacts
 import com.past9.phoneaos.checkout.CheckoutFillResult
 import com.past9.phoneaos.checkout.CheckoutFlow
 import com.past9.phoneaos.checkout.CheckoutPageBridge
@@ -27,6 +28,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -41,10 +43,11 @@ class CheckoutToolsTest {
     private lateinit var policy: PolicyStore
     private lateinit var store: CheckoutSessionStore
 
-    private class Ctx : ToolContext {
+    private class Ctx(private val answer: String? = null) : ToolContext {
         override val agentLabel = "main"
         val activities = mutableListOf<Pair<String, JSONObject>>()
         val updates = mutableListOf<Pair<Long, JSONObject>>()
+        val questions = mutableListOf<Pair<String, List<String>>>()
         private var nextActivityId = 100L
         override suspend fun activity(text: String, meta: JSONObject): Long {
             activities += text to JSONObject(meta.toString())
@@ -53,7 +56,10 @@ class CheckoutToolsTest {
         override suspend fun updateActivity(id: Long, text: String, meta: JSONObject) {
             updates += id to JSONObject(meta.toString())
         }
-        override suspend fun ask(question: String, options: List<String>): String? = null
+        override suspend fun ask(question: String, options: List<String>): String? {
+            questions += question to options
+            return answer
+        }
         override suspend fun notify(title: String, body: String) {}
     }
 
@@ -77,11 +83,14 @@ class CheckoutToolsTest {
     }
 
     private class Page(var quote: CheckoutFlow.Quote? = CheckoutFlow.Quote("Loja X", 12990, "BRL", listOf("Café", "Bolo")),
-                       var contact: CheckoutContact = CheckoutContact()) : CheckoutPageBridge {
+                       var contact: CheckoutContact = CheckoutContact(),
+                       var navOk: Boolean = true) : CheckoutPageBridge {
         var captures = 0
         val filledContacts = mutableListOf<Map<String, String>>()
+        val navigated = mutableListOf<String>()
         override suspend fun capture(): CheckoutFlow.Quote? { captures++; return quote }
         override fun contact(): CheckoutContact = contact
+        override suspend fun navigate(url: String): Boolean { navigated += url; return navOk }
         override suspend fun fillNonSecret(contact: CheckoutContact): CheckoutFillResult {
             val safe = contact.safeValues()
             filledContacts += safe
@@ -118,7 +127,7 @@ class CheckoutToolsTest {
         assertEquals("https://loja.example/checkout", out.getString("pageUrl"))
         assertTrue(out.getString("domHash").length == 64)
         assertTrue(out.getBoolean("ok"))
-        assertEquals(CheckoutFlow.Stage.MANUAL_PURCHASE.name, out.getString("stage"))
+        assertEquals(CheckoutFlow.Stage.FILLED.name, out.getString("stage"))
         assertFalse(out.getBoolean("canAutoSubmitPayment"))
         assertFalse(out.getBoolean("cardDataStored"))
         assertFalse(out.getBoolean("secretsAccepted"))
@@ -126,12 +135,18 @@ class CheckoutToolsTest {
         assertEquals("Café", out.getJSONObject("quote").getJSONArray("items").getString(0))
         assertTrue(out.getString("instruction").contains("no card form"))
 
-        val status = JSONObject(CheckoutStatusTool(policy, store, gate = gate).run(JSONObject().put("id", "co-test"), Ctx()))
-        assertEquals(CheckoutFlow.Stage.MANUAL_PURCHASE.name, status.getString("stage"))
+        val status = JSONObject(CheckoutStatusTool(policy, store, gate = gate, pageBridge = page).run(JSONObject().put("id", "co-test"), Ctx()))
+        assertEquals(CheckoutFlow.Stage.FILLED.name, status.getString("stage"))
         assertFalse(status.getBoolean("canAutoSubmitPayment"))
-        val done = JSONObject(CheckoutStatusTool(policy, store, gate = gate).run(JSONObject().put("id", "co-test").put("action", "confirm_manual_purchase"), Ctx()))
+        val navigated = JSONObject(CheckoutStatusTool(policy, store, gate = gate, pageBridge = page)
+            .run(JSONObject().put("id", "co-test").put("action", "navigate").put("url", "https://loja.example/checkout"), Ctx()))
+        assertTrue(navigated.getBoolean("ok"))
+        assertEquals(CheckoutFlow.Stage.AWAITING_MANUAL_PURCHASE.name, navigated.getString("stage"))
+        assertEquals(listOf("https://loja.example/checkout"), page.navigated)
+        val done = JSONObject(CheckoutStatusTool(policy, store, gate = gate, pageBridge = page)
+            .run(JSONObject().put("id", "co-test").put("action", "confirm_manual_purchase"), Ctx()))
         assertTrue(done.getBoolean("completed"))
-        assertEquals(CheckoutFlow.Stage.DONE.name, done.getString("stage"))
+        assertEquals(CheckoutFlow.Stage.RECEIPT.name, done.getString("stage"))
         assertEquals("user_confirmed_manual_purchase", done.getJSONObject("receipt").getString("source"))
         assertEquals(2, gate.requests.size)
     }
@@ -142,6 +157,7 @@ class CheckoutToolsTest {
         val capture = FakeCheckoutCapture(validRaw())
         val start = CheckoutStartTool(policy, store, capture, gate, page)
         val modelQuote = JSONObject().put("merchant", "Loja Falsa").put("total_cents", 100).put("currency", "USD")
+            .put("where", "remote").put("items", JSONArray().put("Injected"))
         val refused = JSONObject(start.run(modelQuote, Ctx()))
         assertEquals("quote_must_be_captured", refused.getString("error"))
         assertFalse(refused.getBoolean("ok"))
@@ -175,6 +191,21 @@ class CheckoutToolsTest {
         assertEquals(1, deniedGate.requests.size)
         val unknown = JSONObject(CheckoutStatusTool(policy, store).run(JSONObject().put("id", "nope"), Ctx()))
         assertEquals("not_found", unknown.getString("error"))
+    }
+
+    @Test fun cancelledAndLockedOutNeverLeaveBlockedOrReachFill() = runBlocking {
+        for (outcome in listOf(BiometricOutcome.CANCELLED, BiometricOutcome.LOCKED_OUT)) {
+            val store2 = CheckoutSessionStore(idGen = { "co-$outcome" })
+            val gate = Gate(outcome)
+            val page = Page()
+            val out = JSONObject(CheckoutStartTool(policy, store2, FakeCheckoutCapture(validRaw()), gate, page).run(JSONObject(), Ctx()))
+            assertFalse(out.getBoolean("ok"))
+            assertEquals(CheckoutFlow.Stage.BLOCKED.name, out.getString("stage"))
+            assertEquals(1, gate.requests.size)
+            assertEquals(1, store2.size())
+            assertTrue("no non-secret fill after $outcome", page.filledContacts.isEmpty())
+            assertFalse(out.getBoolean("canAutoSubmitPayment"))
+        }
     }
 
     @Test fun killSwitchPausesTheFlowImmediatelyAndRejectsResumeUntilUnpaused() = runBlocking {
@@ -238,7 +269,7 @@ class CheckoutToolsTest {
         assertEquals("refused before biometric prompt", 0, gate.requests.size)
         val status = CheckoutStatusTool(policy, store).run(JSONObject().put("id", "co-test").put("secret", "canary"), Ctx())
         assertTrue(status.startsWith("forbidden"))
-        assertTrue(CheckoutStartTool(policy, store, FakeCheckoutCapture(validRaw()), gate, page).run(JSONObject(), Ctx()).contains("MANUAL_PURCHASE"))
+        assertTrue(CheckoutStartTool(policy, store, FakeCheckoutCapture(validRaw()), gate, page).run(JSONObject(), Ctx()).contains("FILLED"))
     }
 
     @Test fun confirmedManualPurchaseEmitsReceiptToPersistenceHook() = runBlocking {
@@ -248,8 +279,10 @@ class CheckoutToolsTest {
         val start = tools.single { it.spec.name == "checkout_start" }
         val status = tools.single { it.spec.name == "checkout_status" }
         val started = JSONObject(start.run(JSONObject(), Ctx()))
-        assertEquals(CheckoutFlow.Stage.MANUAL_PURCHASE.name, started.getString("stage"))
+        assertEquals(CheckoutFlow.Stage.FILLED.name, started.getString("stage"))
         assertTrue(receipts.isEmpty())
+        val nav = JSONObject(status.run(JSONObject().put("id", "co-test").put("action", "navigate").put("url", "/checkout"), Ctx()))
+        assertTrue(nav.getBoolean("ok"))
         val done = JSONObject(status.run(JSONObject().put("id", "co-test").put("action", "confirm_manual_purchase"), Ctx()))
         assertTrue(done.getBoolean("completed"))
         val saved = receipts.single()
@@ -275,7 +308,7 @@ class CheckoutToolsTest {
         val ctx = Ctx()
         val out = JSONObject(CheckoutStartTool(policy, store, FakeCheckoutCapture(validRaw()), Gate(), page).run(JSONObject(), ctx))
         assertTrue(out.getBoolean("ok"))
-        assertEquals(CheckoutFlow.Stage.MANUAL_PURCHASE.name, out.getString("stage"))
+        assertEquals(CheckoutFlow.Stage.FILLED.name, out.getString("stage"))
         assertFalse(out.getBoolean("canAutoSubmitPayment"))
         assertFalse(out.getBoolean("cardDataStored"))
         val fill = out.getJSONObject("nonSecretFill")
@@ -299,12 +332,12 @@ class CheckoutToolsTest {
         assertEquals(12990, card.getInt("totalCents"))
         assertEquals("BRL", card.getString("currency"))
         assertEquals(listOf("Café", "Bolo"), jsonStrings(card.getJSONArray("items")))
-        assertEquals(CheckoutFlow.Stage.AWAIT_APPROVAL.name, card.getString("stage"))
+        assertEquals(CheckoutFlow.Stage.CAPTURED.name, card.getString("stage"))
         assertFalse(card.getBoolean("biometricConfirmed"))
         assertFalse(cardActivity.second.toString().contains(canary))
         assertFalse(cardActivity.second.toString().contains("Ana Silva"))
         val updated = ctx.updates.last().second.getJSONObject("checkout_card")
-        assertEquals(CheckoutFlow.Stage.MANUAL_PURCHASE.name, updated.getString("stage"))
+        assertEquals(CheckoutFlow.Stage.FILLED.name, updated.getString("stage"))
         assertTrue(updated.getBoolean("biometricConfirmed"))
         val rows = group(listOf(com.past9.phoneaos.data.ChatItem(id = 1, kind = "activity", text = cardActivity.first, meta = cardActivity.second.toString())))
         assertTrue(rows.single() is Row_.Single)
@@ -329,7 +362,7 @@ class CheckoutToolsTest {
         val page = Page(contact = CheckoutContact())
         val out = JSONObject(CheckoutStartTool(policy, store, FakeCheckoutCapture(validRaw()), Gate(), page).run(JSONObject(), Ctx()))
         assertTrue(out.getBoolean("ok"))
-        assertEquals(CheckoutFlow.Stage.MANUAL_PURCHASE.name, out.getString("stage"))
+        assertEquals(CheckoutFlow.Stage.FILLED.name, out.getString("stage"))
         assertEquals("non_secret_fields_missing", out.getString("nonSecretFillStatus"))
         val fill = out.getJSONObject("nonSecretFill")
         assertFalse(fill.getBoolean("attempted"))
@@ -341,11 +374,14 @@ class CheckoutToolsTest {
     @Test fun pausedFlowBlocksManualPurchaseConfirmationAndReceipt() = runBlocking {
         val gate = Gate()
         val receipts = mutableListOf<JSONObject>()
-        val tools = CheckoutTools.all(policy, store, gate = gate, pageBridge = Page(), captureSource = FakeCheckoutCapture(validRaw())) { receipt -> receipts += JSONObject(receipt.toString()) }
+        val page = Page()
+        val tools = CheckoutTools.all(policy, store, gate = gate, pageBridge = page, captureSource = FakeCheckoutCapture(validRaw())) { receipt -> receipts += JSONObject(receipt.toString()) }
         val start = tools.single { it.spec.name == "checkout_start" }
         val status = tools.single { it.spec.name == "checkout_status" }
         val started = JSONObject(start.run(JSONObject(), Ctx()))
-        assertEquals(CheckoutFlow.Stage.MANUAL_PURCHASE.name, started.getString("stage"))
+        assertEquals(CheckoutFlow.Stage.FILLED.name, started.getString("stage"))
+        val nav = JSONObject(status.run(JSONObject().put("id", "co-test").put("action", "navigate").put("url", "/pay"), Ctx()))
+        assertTrue(nav.getBoolean("ok"))
         policy.pause("global")
         val ctx = Ctx()
         val paused = JSONObject(status.run(JSONObject().put("id", "co-test").put("action", "confirm_manual_purchase"), ctx))
@@ -369,7 +405,9 @@ class CheckoutToolsTest {
         val start = tools.single { it.spec.name == "checkout_start" }
         val status = tools.single { it.spec.name == "checkout_status" }
         val started = JSONObject(start.run(JSONObject(), Ctx()))
-        assertEquals(CheckoutFlow.Stage.MANUAL_PURCHASE.name, started.getString("stage"))
+        assertEquals(CheckoutFlow.Stage.FILLED.name, started.getString("stage"))
+        val nav = JSONObject(status.run(JSONObject().put("id", "co-test").put("action", "navigate").put("url", "/pay"), Ctx()))
+        assertTrue(nav.getBoolean("ok"))
         val done = JSONObject(status.run(JSONObject().put("id", "co-test").put("action", "confirm_manual_purchase"), Ctx()))
         assertTrue(done.getBoolean("completed"))
         val saved = receipts.single()
@@ -388,17 +426,20 @@ class CheckoutToolsTest {
     @Test fun manualConfirmationNeedsFreshBiometricApprovalAndDoesNotEmitReceiptOnDenial() = runBlocking {
         val receipts = mutableListOf<JSONObject>()
         val gate = Gate(BiometricOutcome.APPROVED)
-        val tools = CheckoutTools.all(policy, store, gate = gate, pageBridge = Page(), captureSource = FakeCheckoutCapture(validRaw())) { receipt -> receipts += JSONObject(receipt.toString()) }
+        val page = Page()
+        val tools = CheckoutTools.all(policy, store, gate = gate, pageBridge = page, captureSource = FakeCheckoutCapture(validRaw())) { receipt -> receipts += JSONObject(receipt.toString()) }
         val start = tools.single { it.spec.name == "checkout_start" }
         val status = tools.single { it.spec.name == "checkout_status" }
         val started = JSONObject(start.run(JSONObject(), Ctx()))
-        assertEquals(CheckoutFlow.Stage.MANUAL_PURCHASE.name, started.getString("stage"))
+        assertEquals(CheckoutFlow.Stage.FILLED.name, started.getString("stage"))
+        val nav = JSONObject(status.run(JSONObject().put("id", "co-test").put("action", "navigate").put("url", "/pay"), Ctx()))
+        assertTrue(nav.getBoolean("ok"))
         gate.outcome = BiometricOutcome.DENIED
         val declined = JSONObject(status.run(JSONObject().put("id", "co-test").put("action", "confirm_manual_purchase"), Ctx()))
         assertFalse(declined.getBoolean("ok"))
         assertFalse(declined.getBoolean("completed"))
         assertEquals("checkout_declined", declined.getString("error"))
-        assertEquals(CheckoutFlow.Stage.MANUAL_PURCHASE.name, declined.getString("stage"))
+        assertEquals(CheckoutFlow.Stage.AWAITING_MANUAL_PURCHASE.name, declined.getString("stage"))
         assertTrue(receipts.isEmpty())
         assertEquals(2, gate.requests.size)
         assertFalse(gate.requests[1].details.joinToString("\n").contains("4111111111111111"))
@@ -454,14 +495,17 @@ class CheckoutToolsTest {
         var now = 1_700_000_000_000L
         val gate = Gate()
         val receipts = mutableListOf<JSONObject>()
-        val tools = CheckoutTools.all(policy, store, gate = gate, pageBridge = Page(),
+        val page = Page()
+        val tools = CheckoutTools.all(policy, store, gate = gate, pageBridge = page,
             captureSource = FakeCheckoutCapture(validRaw(capturedAt = now)), clock = { now }) { receipt ->
             receipts += JSONObject(receipt.toString())
         }
         val start = tools.single { it.spec.name == "checkout_start" }
         val status = tools.single { it.spec.name == "checkout_status" }
         val started = JSONObject(start.run(JSONObject(), Ctx()))
-        assertEquals(CheckoutFlow.Stage.MANUAL_PURCHASE.name, started.getString("stage"))
+        assertEquals(CheckoutFlow.Stage.FILLED.name, started.getString("stage"))
+        val nav = JSONObject(status.run(JSONObject().put("id", "co-test").put("action", "navigate").put("url", "/pay"), Ctx()))
+        assertTrue(nav.getBoolean("ok"))
         assertEquals(1, gate.requests.size)
 
         now += 16 * 60_000L
@@ -489,6 +533,138 @@ class CheckoutToolsTest {
         assertEquals(0, gate.requests.size)
         assertTrue(page.filledContacts.isEmpty())
         assertEquals(0, store.size())
+    }
+
+    @Test fun checkoutStartUsesSavedEncryptedContactWithoutModelArguments() = runBlocking {
+        val saved = CheckoutContact(
+            name = "Ana Silva", email = "ana@example.test", phone = "+55 11 99999-0000",
+            addressLine1 = "Rua A, 10", addressLine2 = "Apto 2", city = "São Paulo",
+            state = "SP", postalCode = "01000-000", country = "BR",
+        )
+        CheckoutContacts.save(settings, saved)
+        val page = Page(contact = CheckoutContact.fromSettings(settings))
+        val ctx = Ctx()
+        val out = JSONObject(CheckoutStartTool(policy, store, FakeCheckoutCapture(validRaw()), Gate(), page, contacts = { CheckoutContacts.load(settings) }).run(JSONObject(), ctx))
+        assertTrue(out.getBoolean("ok"))
+        assertEquals("non_secret_fields_filled", out.getString("nonSecretFillStatus"))
+        assertEquals(saved.safeValues().keys, page.filledContacts.single().keys)
+        assertEquals("Ana Silva", page.filledContacts.single()[CheckoutContact.NAME])
+        assertEquals("Rua A, 10", page.filledContacts.single()[CheckoutContact.ADDRESS_LINE1])
+        // Contact never reaches model tool input/result, approval details or the persisted session.
+        assertFalse(out.toString().contains("Ana Silva"))
+        assertFalse(out.toString().contains("ana@example.test"))
+        assertFalse(out.toString().contains("Rua A"))
+        assertTrue(ctx.activities.none { it.second.toString().contains("Ana Silva") })
+        assertTrue(ctx.updates.none { it.second.toString().contains("ana@example.test") })
+    }
+
+    @Test fun navigationStepAllowsSameOriginAndRefusesCrossOriginBeforePageNavigation() = runBlocking {
+        val page = Page()
+        val start = CheckoutStartTool(policy, store, FakeCheckoutCapture(validRaw()), Gate(), page)
+        val status = CheckoutStatusTool(policy, store, gate = Gate(), pageBridge = page)
+        assertTrue(JSONObject(start.run(JSONObject(), Ctx())).getBoolean("ok"))
+        val cross = JSONObject(status.run(JSONObject().put("id", "co-test").put("action", "navigate").put("url", "https://evil.example/pay"), Ctx()))
+        assertFalse(cross.getBoolean("ok"))
+        assertEquals("navigation_cross_origin", cross.getString("error"))
+        assertEquals(CheckoutFlow.Stage.BLOCKED.name, cross.getString("stage"))
+        assertTrue("cross-origin target never reaches the browser bridge", page.navigated.isEmpty())
+
+        val store2 = CheckoutSessionStore(idGen = { "co-nav" })
+        val page2 = Page()
+        val start2 = CheckoutStartTool(policy, store2, FakeCheckoutCapture(validRaw()), Gate(), page2)
+        val status2 = CheckoutStatusTool(policy, store2, gate = Gate(), pageBridge = page2)
+        assertTrue(JSONObject(start2.run(JSONObject(), Ctx())).getBoolean("ok"))
+        val same = JSONObject(status2.run(JSONObject().put("id", "co-nav").put("action", "navigate").put("url", "/checkout/pay"), Ctx()))
+        assertTrue(same.getBoolean("ok"))
+        assertEquals(CheckoutFlow.Stage.AWAITING_MANUAL_PURCHASE.name, same.getString("stage"))
+        assertEquals(listOf("https://loja.example/checkout/pay"), page2.navigated)
+    }
+
+    @Test fun crossOriginNavigationRequiresExplicitUserConfirmation() = runBlocking {
+        val page = Page()
+        val start = CheckoutStartTool(policy, store, FakeCheckoutCapture(validRaw()), Gate(), page)
+        val status = CheckoutStatusTool(policy, store, gate = Gate(), pageBridge = page)
+        assertTrue(JSONObject(start.run(JSONObject(), Ctx())).getBoolean("ok"))
+
+        val cancelCtx = Ctx(answer = "Cancel")
+        val cancelled = JSONObject(status.run(JSONObject().put("id", "co-test").put("action", "navigate").put("url", "https://pay.example/checkout"), cancelCtx))
+        assertFalse(cancelled.getBoolean("ok"))
+        assertEquals("navigation_cross_origin", cancelled.getString("error"))
+        assertTrue(page.navigated.isEmpty())
+        assertEquals(1, cancelCtx.questions.size)
+        assertTrue(cancelCtx.questions.single().first.contains("https://pay.example/checkout"))
+        assertTrue(cancelCtx.questions.single().first.contains("https://loja.example"))
+
+        val store2 = CheckoutSessionStore(idGen = { "co-confirm" })
+        val page2 = Page()
+        val start2 = CheckoutStartTool(policy, store2, FakeCheckoutCapture(validRaw()), Gate(), page2)
+        val status2 = CheckoutStatusTool(policy, store2, gate = Gate(), pageBridge = page2)
+        assertTrue(JSONObject(start2.run(JSONObject(), Ctx())).getBoolean("ok"))
+        val confirmCtx = Ctx(answer = "Continue")
+        val confirmed = JSONObject(status2.run(JSONObject().put("id", "co-confirm").put("action", "navigate").put("url", "https://pay.example/checkout"), confirmCtx))
+        assertTrue(confirmed.getBoolean("ok"))
+        assertEquals(CheckoutFlow.Stage.AWAITING_MANUAL_PURCHASE.name, confirmed.getString("stage"))
+        assertEquals(listOf("https://pay.example/checkout"), page2.navigated)
+        assertEquals(1, confirmCtx.questions.size)
+    }
+
+    @Test fun processDeathRestoresSessionQuoteApprovalStageAndExpiryButStillRequiresFreshBiometric() = runBlocking {
+        val store1 = CheckoutSessionStore(settings = settings, idGen = { "co-persist" })
+        val page = Page(contact = CheckoutContact(name = "Ana Silva", email = "ana@example.test"))
+        val start = CheckoutStartTool(policy, store1, FakeCheckoutCapture(validRaw()), Gate(), page)
+        val started = JSONObject(start.run(JSONObject(), Ctx()))
+        assertEquals(CheckoutFlow.Stage.FILLED.name, started.getString("stage"))
+
+        // A fresh SettingsStore + fresh CheckoutSessionStore simulate process death.
+        val settings2 = SettingsStore(ApplicationProvider.getApplicationContext())
+        val store2 = CheckoutSessionStore(settings = settings2)
+        val restored = store2.get("co-persist")
+        assertNotNull("session restored from encrypted settings", restored)
+        assertEquals(CheckoutFlow.Stage.FILLED, restored!!.currentStage)
+        assertEquals("Loja X", restored.currentQuote!!.merchant)
+        assertEquals(12990, restored.currentQuote!!.totalCents)
+        assertEquals(64, restored.currentQuote!!.domHash.length)
+        assertEquals("approved", restored.currentApproval?.state)
+        assertEquals("https://loja.example", restored.currentQuote!!.origin)
+
+        val persisted = settings2.secret(CheckoutSessionStore.PERSIST_KEY).orEmpty()
+        assertTrue(persisted.contains("quoteHash"))
+        assertTrue(persisted.contains("expiresAt"))
+        assertTrue(persisted.contains("domHash"))
+        assertFalse(persisted.contains("4111111111111111"))
+        assertFalse(persisted.contains("Ana Silva"))
+        assertFalse(persisted.contains("ana@example.test"))
+
+        val page2 = Page()
+        val gate2 = Gate(BiometricOutcome.APPROVED)
+        val savedReceipts = mutableListOf<CheckoutReceipts.Saved>()
+        val status2 = CheckoutStatusTool(policy, store2, onReceipt = { receipt ->
+            savedReceipts += CheckoutReceipts(settings2).save(receipt)
+        }, gate = gate2, pageBridge = page2)
+        val nav = JSONObject(status2.run(JSONObject().put("id", "co-persist").put("action", "navigate").put("url", "/pay"), Ctx()))
+        assertTrue(nav.getBoolean("ok"))
+        assertEquals(CheckoutFlow.Stage.AWAITING_MANUAL_PURCHASE.name, nav.getString("stage"))
+        // Restored session does not bypass the fresh biometric confirmation gate.
+        assertEquals(CheckoutFlow.Stage.AWAITING_MANUAL_PURCHASE, restored.apply(CheckoutFlow.Event.CONFIRM_MANUAL_PURCHASE, biometric = false))
+        gate2.outcome = BiometricOutcome.DENIED
+        val declined = JSONObject(status2.run(JSONObject().put("id", "co-persist").put("action", "confirm_manual_purchase"), Ctx()))
+        assertFalse(declined.getBoolean("completed"))
+        assertTrue(savedReceipts.isEmpty())
+        gate2.outcome = BiometricOutcome.APPROVED
+        val done = JSONObject(status2.run(JSONObject().put("id", "co-persist").put("action", "confirm_manual_purchase"), Ctx()))
+        assertTrue(done.getBoolean("completed"))
+        assertEquals(CheckoutFlow.Stage.RECEIPT.name, done.getString("stage"))
+        val saved = savedReceipts.single()
+        assertTrue(saved.ok)
+        val tracking = saved.tracking!!
+        assertEquals(CheckoutReceipts.SOURCE, tracking.getString("source"))
+        assertEquals("Loja X", tracking.getString("merchant"))
+        assertEquals(12990, tracking.getInt("totalMinor"))
+        assertEquals("BRL", tracking.getString("currency"))
+        assertEquals("https://loja.example", tracking.getString("capturedOrigin"))
+        assertTrue(tracking.getString("receiptId").isNotBlank())
+        assertTrue(tracking.optString("guardianId").isNotBlank())
+        assertEquals(2, gate2.requests.size)
     }
 
     private fun jsonStrings(arr: JSONArray): List<String> = (0 until arr.length()).map { arr.getString(it) }

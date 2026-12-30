@@ -81,7 +81,9 @@ class SpeechModelTest {
         val many = (0 until 130).map { "Name$it" }
         val config = SpeechModel.body("gemini-3.5-transcribe", "AAAA", many, listOf("en-ZA"))
             .getJSONObject("generation_config").getJSONObject("transcription_config")
-        assertEquals(100, config.getJSONArray("custom_vocabulary").length())
-        assertTrue(true)
+        val vocabulary = config.getJSONArray("custom_vocabulary")
+        assertEquals(100, vocabulary.length())
+        assertEquals("Name0", vocabulary.getString(0))
+        assertEquals("Name99", vocabulary.getString(99))
     }
 }

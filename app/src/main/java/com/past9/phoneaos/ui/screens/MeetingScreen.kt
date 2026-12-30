@@ -47,8 +47,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.App
 import com.past9.phoneaos.R
-import com.past9.phoneaos.data.MemoryRow
-import com.past9.phoneaos.data.TaskRow
+import com.past9.phoneaos.agent.ToolContext
+import com.past9.phoneaos.data.AppDb
+import com.past9.phoneaos.data.SettingsStore
 import com.past9.phoneaos.meetings.LocalTranscribeOutcome
 import com.past9.phoneaos.meetings.MeetingLocalTranscribe
 import com.past9.phoneaos.meetings.MeetingNotesUpload
@@ -56,8 +57,12 @@ import com.past9.phoneaos.meetings.MeetingShare
 import com.past9.phoneaos.meetings.MeetingSharedDraft
 import com.past9.phoneaos.meetings.MeetingTransfers
 import com.past9.phoneaos.meetings.RuntimeWhisperEngine
+import com.past9.phoneaos.policy.PolicyEnforcer
+import com.past9.phoneaos.policy.PolicyGuardedTool
 import com.past9.phoneaos.server.ServerClient
 import com.past9.phoneaos.server.ServerLink
+import com.past9.phoneaos.tools.MemorySaveTool
+import com.past9.phoneaos.tools.TaskAddTool
 import com.past9.phoneaos.ui.AgentSheet
 import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.AppTextField
@@ -68,6 +73,7 @@ import com.past9.phoneaos.ui.SheetHead
 import com.past9.phoneaos.ui.SubScreen
 import com.past9.phoneaos.ui.rememberLoaded
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -401,6 +407,39 @@ object MeetingParse {
     }
 }
 
+/**
+ * Confirms a meeting suggestion through the same tool + policy gate path as the agent: TaskAddTool/MemorySaveTool
+ * wrapped in PolicyGuardedTool with the caller's ToolContext. Nothing is written to the DAOs before the policy
+ * decision allows it (ask/deny/background runs leave the database untouched).
+ */
+object MeetingSuggestionRunner {
+    internal fun taskInput(s: MeetingSuggestionView): JSONObject? {
+        val title = s.title.ifBlank { s.body }.trim().take(200)
+        if (title.isBlank()) return null
+        return JSONObject().put("title", title).put("notes", s.body.take(4000)).put("owner", "user")
+            .put("source", "meeting").put("source_ref", s.id)
+    }
+
+    internal fun memoryInput(s: MeetingSuggestionView): JSONObject? {
+        val body = s.body.ifBlank { s.title }.trim()
+        val title = s.title.ifBlank { body }.trim().take(80)
+        if (body.isBlank() || title.isBlank()) return null
+        return JSONObject().put("title", title).put("body", body).put("kind", "fact").put("tags", "meeting")
+    }
+
+    suspend fun confirmTask(db: AppDb, settings: SettingsStore, suggestion: MeetingSuggestionView, ctx: ToolContext): String {
+        val input = taskInput(suggestion) ?: return "invalid_suggestion"
+        return PolicyGuardedTool(TaskAddTool(db.tasks()), PolicyEnforcer(settings)).run(input, ctx)
+    }
+
+    suspend fun confirmMemory(db: AppDb, settings: SettingsStore, suggestion: MeetingSuggestionView, ctx: ToolContext): String {
+        val input = memoryInput(suggestion) ?: return "invalid_suggestion"
+        return PolicyGuardedTool(MemorySaveTool(db.memory()), PolicyEnforcer(settings)).run(input, ctx)
+    }
+}
+
+private data class MeetingApprovalRequest(val question: String, val options: List<String>)
+
 @Composable
 fun MeetingRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
     val ctx = LocalContext.current
@@ -413,11 +452,32 @@ fun MeetingRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
     var confirmed by remember { mutableStateOf(emptySet<String>()) }
     var localTranscript by remember { mutableStateOf<String?>(null) }
     var sharedDraft by remember { mutableStateOf<MeetingSharedDraft?>(null) }
+    var pendingApproval by remember { mutableStateOf<MeetingApprovalRequest?>(null) }
+    var approvalAnswer by remember { mutableStateOf<CompletableDeferred<String?>?>(null) }
     val pendingShare by MeetingShare.pending.collectAsState()
     LaunchedEffect(pendingShare) {
-        if (pendingShare != null) {
-            sharedDraft = pendingShare
+        val shared = pendingShare
+        if (shared != null) {
+            sharedDraft = shared
+            shared.meetingId?.takeIf { it.isNotBlank() }?.let { selectedId = it; bump++ }
             MeetingShare.pending.value = null
+        }
+    }
+    val suggestionCtx = remember {
+        object : ToolContext {
+            override val agentLabel = "main"
+            override suspend fun activity(text: String, meta: JSONObject): Long = 0
+            override suspend fun updateActivity(id: Long, text: String, meta: JSONObject) {}
+            override suspend fun ask(question: String, options: List<String>): String? {
+                val deferred = CompletableDeferred<String?>()
+                withContext(Dispatchers.Main) {
+                    approvalAnswer?.complete(null)
+                    approvalAnswer = deferred
+                    pendingApproval = MeetingApprovalRequest(question, options)
+                }
+                return deferred.await()
+            }
+            override suspend fun notify(title: String, body: String) {}
         }
     }
     var pickedAudio by remember { mutableStateOf<MeetingAudioSource?>(null) }
@@ -468,7 +528,7 @@ fun MeetingRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
         if (!link.configured) return@rememberLoaded MeetingState(configured = false, loading = false)
         val client = ServerClient(); val base = link.url!!; val token = link.token!!
         try {
-            val list = MeetingParse.rows(client.request(base, token, "GET", "/meetings"))
+            val list = MeetingParse.rows(link.meetings())
             val selected = selectedId?.let { id ->
                 val m = client.request(base, token, "GET", "/meetings/${java.net.URLEncoder.encode(id, "UTF-8")}")
                 val summary = runCatching { client.request(base, token, "GET", "/meetings/${java.net.URLEncoder.encode(id, "UTF-8")}/summary") }.getOrNull()
@@ -489,7 +549,9 @@ fun MeetingRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
             val failure = withContext(Dispatchers.IO) {
                 try {
                     val link = ServerLink(App.graph(ctx).settings)
-                    block(ServerClient(), link.url!!, link.token!!)
+                    val failure = block(ServerClient(), link.url!!, link.token!!)
+                    if (failure == null) link.invalidateCache(com.past9.phoneaos.server.ServerCacheKeys.MEETINGS, com.past9.phoneaos.server.ServerCacheKeys.DASHBOARD)
+                    failure
                 } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
             }
             busy = false
@@ -531,6 +593,7 @@ fun MeetingRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
                             idempotencyKey = MeetingTransfers.idempotencyKey(id, "audio:${src.name}:${src.mime}:${src.path ?: src.uri}"),
                         )
                     }
+                    link.invalidateCache(com.past9.phoneaos.server.ServerCacheKeys.MEETINGS, com.past9.phoneaos.server.ServerCacheKeys.DASHBOARD)
                     val media = raw.optJSONObject("media")
                     success = if (media?.optString("status") == "ready" || raw.has("processed")) uploaded else queued
                     null
@@ -584,33 +647,23 @@ fun MeetingRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
         onConfirmTask = { s ->
             scope.launch {
                 busy = true; error = null; notice = null
-                val failure = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val title = s.title.ifBlank { s.body }.take(200)
-                        if (title.isBlank()) return@runCatching "invalid_suggestion"
-                        App.graph(ctx).db.tasks().insertTask(TaskRow(title = title, notes = s.body, owner = "user", source = "meeting", sourceRef = s.id))
-                        null
-                    }.getOrElse { it.message ?: it.javaClass.simpleName }
+                val out = withContext(Dispatchers.IO) {
+                    runCatching { MeetingSuggestionRunner.confirmTask(App.graph(ctx).db, App.graph(ctx).settings, s, suggestionCtx) }
+                        .getOrElse { it.message ?: it.javaClass.simpleName }
                 }
                 busy = false
-                if (failure == null) { confirmed = confirmed + s.id; notice = taskAdded } else error = failure
+                if (out.startsWith("Task #")) { confirmed = confirmed + s.id; notice = taskAdded } else error = refusalText(out)
             }
         },
         onConfirmMemory = { s ->
             scope.launch {
                 busy = true; error = null; notice = null
-                val failure = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val body = s.body.ifBlank { s.title }.trim()
-                        val title = s.title.ifBlank { body }.take(80)
-                        if (body.isBlank()) return@runCatching "invalid_suggestion"
-                        val dao = App.graph(ctx).db.memory()
-                        if (dao.byTitle(title) == null) dao.insert(MemoryRow(title = title, body = body, kind = "fact", topics = "meeting", source = "meeting"))
-                        null
-                    }.getOrElse { it.message ?: it.javaClass.simpleName }
+                val out = withContext(Dispatchers.IO) {
+                    runCatching { MeetingSuggestionRunner.confirmMemory(App.graph(ctx).db, App.graph(ctx).settings, s, suggestionCtx) }
+                        .getOrElse { it.message ?: it.javaClass.simpleName }
                 }
                 busy = false
-                if (failure == null) { confirmed = confirmed + s.id; notice = memorySaved } else error = failure
+                if (out.startsWith("Saved page #") || out.startsWith("Updated page #")) { confirmed = confirmed + s.id; notice = memorySaved } else error = refusalText(out)
             }
         },
         onDeleteTranscript = { id ->
@@ -654,4 +707,29 @@ fun MeetingRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
             }
         },
     ), onOpenServer = onOpenServer)
+    pendingApproval?.let { req ->
+        val body = req.question.removePrefix("APPROVAL|")
+        val summary = body.substringBefore('|').ifBlank { stringResource(R.string.meetings_title) }
+        val detail = body.substringAfter('|', "")
+        ConfirmSheet(
+            Icons.Rounded.Event, stringResource(R.string.meetings_title), summary, detail,
+            confirm = req.options.firstOrNull() ?: stringResource(R.string.chat_approve),
+            cancel = req.options.getOrNull(1) ?: stringResource(R.string.chat_decline),
+            onConfirm = {
+                val deferred = approvalAnswer
+                approvalAnswer = null; pendingApproval = null
+                deferred?.complete("Approve")
+            },
+            onDismiss = {
+                val deferred = approvalAnswer
+                approvalAnswer = null; pendingApproval = null
+                deferred?.complete("Decline")
+            },
+        )
+    }
+}
+
+private fun refusalText(out: String): String {
+    val o = runCatching { JSONObject(out) }.getOrNull() ?: return out
+    return o.optJSONObject("error")?.optString("message").orEmpty().ifBlank { out }
 }

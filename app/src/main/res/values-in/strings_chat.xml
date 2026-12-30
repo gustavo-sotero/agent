@@ -237,4 +237,21 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">Percakapan dipadatkan: agen menyimpan ringkasan konteks; pesan sebelumnya tetap ada di sini.</string>
+    <string name="resume_line_hours">Anda berhenti %1$s yang lalu · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="other">%1$d tugas</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="other">%1$d kebiasaan</item>
+  </plurals>
+    <string name="resume_resume_item">Lanjutkan \"%1$s\"</string>
+    <string name="resume_phrase_task">Bantu saya melanjutkan tugas \"%1$s\".</string>
+    <string name="resume_phrase_habit">Saya ingin memeriksa kebiasaan \"%1$s\".</string>
+    <string name="resume_phrase_plan">Tunjukkan padaku rencanaku hari ini.</string>
+    <string name="resume_phrase_lists">Tunjukkan daftar saya.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">Inilah harimu.</string>
 </resources>

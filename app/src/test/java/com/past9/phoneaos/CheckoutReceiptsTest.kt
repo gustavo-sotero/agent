@@ -46,6 +46,10 @@ class CheckoutReceiptsTest {
         .put("currency", "BRL")
         .put("items", JSONArray().put("Café").put("Bolo"))
         .put("source", CheckoutReceipts.SOURCE)
+        .put("origin", "https://loja.example")
+        .put("pageUrl", "https://loja.example/checkout")
+        .put("capturedAt", 1_700_000_000_000L)
+        .put("domHash", "a".repeat(64))
 
     @Test fun receiptIsSavedLocallyInEncryptedGuardianWithSourceAndNoCardData() = runBlocking {
         val saved = CheckoutReceipts(settings) { 1_700_000_000_000L }.save(receipt())
@@ -156,6 +160,14 @@ class CheckoutReceiptsTest {
         assertEquals("invalid_receipt", CheckoutReceipts(settings).save(future).error)
         val secretProvenance = withProvenance.put("pageUrl", "https://loja.example/checkout?card=$canary")
         assertEquals("invalid_receipt", CheckoutReceipts(settings).save(secretProvenance).error)
+        val noOrigin = receipt().apply { remove("origin") }
+        assertEquals("invalid_receipt", CheckoutReceipts(settings).save(noOrigin).error)
+        val noUrl = receipt().apply { remove("pageUrl") }
+        assertEquals("invalid_receipt", CheckoutReceipts(settings).save(noUrl).error)
+        val noHash = receipt().apply { remove("domHash") }
+        assertEquals("invalid_receipt", CheckoutReceipts(settings).save(noHash).error)
+        val noCapturedAt = receipt().apply { remove("capturedAt") }
+        assertEquals("invalid_receipt", CheckoutReceipts(settings).save(noCapturedAt).error)
     }
 
     @Test fun serverLibraryFailureKeepsTheLocalReceiptAndNoServerSkipsIndexing() = runBlocking {

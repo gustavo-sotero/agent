@@ -120,6 +120,7 @@ class RemoteReplyNotificationTest {
         val n = reply()
         assertNotNull(n)
         assertTrue(said(n!!), said(n).contains("Second"))
-        assertEquals("one line in the shade, not one per turn", 1, shadowOf(nm).allNotifications.size)
+        assertEquals("one line in the shade, not one per turn", 1,
+            shadowOf(nm).allNotifications.count { it.flags and Notification.FLAG_GROUP_SUMMARY == 0 })
     }
 }

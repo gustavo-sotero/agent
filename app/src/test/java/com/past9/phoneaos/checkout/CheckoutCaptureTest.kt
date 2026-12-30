@@ -102,6 +102,20 @@ class CheckoutCaptureTest {
 
         val zero = order(total = "0,00")
         assertEquals("quote_unsupported", CheckoutCapture.captured(zero).error)
+
+        val noUrl = order(extra = { remove("url") })
+        assertEquals("quote_unsupported", CheckoutCapture.captured(noUrl).error)
+        val noOrigin = order(extra = { remove("origin") })
+        assertTrue("origin may derive from the page URL, but URL is required", CheckoutCapture.captured(noOrigin).ok)
+        val missingBoth = JSONObject().put("merchant", "Shop").put("totalCandidates", JSONArray().put("$10.00"))
+        assertEquals("quote_unsupported", CheckoutCapture.captured(missingBoth).error)
+    }
+
+    @Test fun mixedOriginAndNativeUrlMismatchAreRejected() {
+        val spoofed = order(extra = { put("origin", "https://evil.example") })
+        assertEquals("quote_mismatch", CheckoutCapture.captured(spoofed).error)
+        val nativeMismatch = order(extra = { put("nativeUrl", "https://other.example/checkout") })
+        assertEquals("quote_mismatch", CheckoutCapture.captured(nativeMismatch).error)
     }
 
     @Test fun itemSumMismatchLongMerchantAndTooManyItemsAreRejected() {

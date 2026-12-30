@@ -64,9 +64,9 @@ class RoutinesSilentTest {
         assertTrue(SilentMarker.isSilent("[[no-update]]  "))
         assertFalse(SilentMarker.isSilent("Nothing new [[no-update]]"))
         assertFalse(SilentMarker.isSilent("[[no-update]] because all clear"))
-        assertFalse(SilentMarker.isSilent("[silent]"))
+        assertTrue(SilentMarker.isSilent("[silent]"))
         assertFalse(SilentMarker.isSilent(""))
-        assertFalse(SilentMarker.isSilent("[[NO-UPDATE]]"))
+        assertTrue(SilentMarker.isSilent("[[NO-UPDATE]]"))
     }
 
     @Test fun quietAnswerIsKeptInHistoryButNotUnreadOrNotified() = runBlocking {
@@ -85,18 +85,51 @@ class RoutinesSilentTest {
 
     @Test fun normalAndMarkerInProseNotifyAndStayUnread() = runBlocking {
         runtime(ReplyProvider("Nothing new [[no-update]]")).runBackground("Mail check", "check mail", silentIf = SilentMarker::isSilent)
-        val row = db.chat().all().first().single()
+        val row = db.chat().all().first().single { it.kind == "agent" }
         assertFalse(JSONObject(row.meta).optBoolean("quiet"))
         assertTrue(NewBelow.isMessageRow(row))
-        assertEquals(1, phone.notes.size)
+        val cards = db.chat().items()
+            .filter { it.kind == com.past9.phoneaos.notify.CardMeta.KIND }
+        assertEquals(1, cards.size)
+        assertEquals("routine", JSONObject(cards.single().meta).optString("type"))
+        assertTrue(phone.notes.isEmpty())
     }
 
-    @Test fun failureAlwaysNotifiesEvenWithSilentIf() = runBlocking {
+    @Test fun silentRoutineResultSuppressesFailureNoticeToo() = runBlocking {
         val out = runtime(FailingProvider()).runBackground("Mail check", "check mail", silentIf = { true })
         assertTrue(out.contains("provider offline"))
         val items = db.chat().all().first()
-        assertTrue(items.any { it.kind == "notice" })
-        assertTrue("failures always notify, even with silent markers", phone.notes.isNotEmpty())
+        assertTrue("silent markers suppress routine flow-failure notices (B-G3)", items.none { it.kind == "notice" })
+        assertTrue("no notification/escalation for a silent routine result", phone.notes.isEmpty())
+    }
+
+    @Test fun manualRunWithMarkerIsNeverQuietAndKeepsFullHistory() = runBlocking {
+        // Manual runs pass silentIf = null (see RoutineWorker: only automatic runs use SilentMarker::isSilent).
+        val out = runtime(ReplyProvider("[[no-update]]")).runBackground("Mail check", "check mail", silentIf = null)
+        assertEquals("[[no-update]]", out)
+        val row = db.chat().all().first().single { it.kind == "agent" }
+        assertEquals("[[no-update]]", row.text)
+        assertFalse("manual marker is not a quiet row", JSONObject(row.meta).optBoolean("quiet"))
+        assertTrue(NewBelow.isMessageRow(row))
+        val cards = db.chat().items()
+            .filter { it.kind == com.past9.phoneaos.notify.CardMeta.KIND }
+        assertEquals(1, cards.size)
+        assertTrue(phone.notes.isEmpty())
+    }
+
+    @Test fun quietRowIsExcludedFromPreviewUnreadAndNotificationPaths() = runBlocking {
+        val out = runtime(ReplyProvider("[[no-update]]")).runBackground("Mail check", "check mail", silentIf = SilentMarker::isSilent)
+        assertEquals("[[no-update]]", out)
+        val items = db.chat().all().first()
+        val row = items.single()
+        assertTrue("full answer is retained in history", row.text == "[[no-update]]")
+        assertTrue(JSONObject(row.meta).optBoolean("quiet"))
+        // NewBelow drives the chat preview/unread pill and unread divider; quiet rows stay out of all three.
+        assertFalse(NewBelow.isMessageRow(row))
+        assertEquals(0, NewBelow.countNewMessages(items, emptySet()))
+        assertTrue(NewBelow.unreadAfter(items, 0).isEmpty())
+        // No notification/sound path is entered for a quiet run.
+        assertTrue(phone.notes.isEmpty())
     }
 
 }

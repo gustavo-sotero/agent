@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,15 +28,22 @@ class NotificationReplyTest {
     private val nm = app.getSystemService(NotificationManager::class.java)
     private val phone = AndroidPhone(app)
 
+    @Before fun setUp() { App.graph(app).settings.setExtraNow("quiet_hours", "off") }
+
     private fun replyAction(n: Notification) = n.actions.orEmpty().firstOrNull {
         it.remoteInputs?.any { input -> input.resultKey == AndroidPhone.EXTRA_REPLY } == true
     }
 
-    @Test fun aFinishedNoticeOffersOneTextReply() {
+    @Test fun aFinishedNoticeBecomesAnAgentCardAndAFinishedReplyStillOffersTextReply() {
         phone.notify("Agent", "the answer", null, emptyList())
-        val n = shadowOf(nm).allNotifications.single()
-        val action = replyAction(n)
-        assertNotNull("a plain notice can be answered from the shade", action)
+        val card = shadowOf(nm).allNotifications.single { it.extras.containsKey("card_key") }
+        assertNull("a plain card has no fake reply field", replyAction(card))
+        assertEquals("the answer", card.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        phone.replyPosted("the answer")
+        val reply = shadowOf(nm).allNotifications.single { it.flags and Notification.FLAG_GROUP_SUMMARY == 0 && it.extras.getString("card_key") == null }
+        val action = replyAction(reply)
+        assertNotNull("a finished reply can be answered from the shade", action)
         assertEquals("Reply", action!!.title.toString())
         assertEquals(1, action.remoteInputs!!.size)
         val input = action.remoteInputs!!.single()
@@ -45,10 +53,14 @@ class NotificationReplyTest {
         assertEquals(ReplyReceiver::class.java.name, pi.savedIntent.component?.className)
     }
 
+    private fun cardNotification() = shadowOf(nm).allNotifications.single {
+        it.extras.containsKey("card_key") && it.flags and Notification.FLAG_GROUP_SUMMARY == 0
+    }
+
     @Test fun theReplyIntentIsTheOnlyMutableOne() {
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         phone.replyPosted("while you were away")
-        val n = shadowOf(nm).allNotifications.single()
+        val n = shadowOf(nm).allNotifications.single { it.flags and Notification.FLAG_GROUP_SUMMARY == 0 && replyAction(it) != null }
         val action = replyAction(n)!!
         val flags = shadowOf(action.actionIntent).flags
         assertTrue("the system fills the text", flags and PendingIntent.FLAG_MUTABLE != 0)
@@ -59,7 +71,7 @@ class NotificationReplyTest {
     @Test fun aBlankReplyOnlyClearsTheNotification() {
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         phone.replyPosted("the answer")
-        assertEquals(1, shadowOf(nm).allNotifications.size)
+        assertTrue(shadowOf(nm).allNotifications.any { it.flags and Notification.FLAG_GROUP_SUMMARY == 0 })
         val intent = Intent()
         val results = Bundle().apply { putCharSequence(AndroidPhone.EXTRA_REPLY, "   ") }
         RemoteInput.addResultsToIntent(arrayOf(RemoteInput.Builder(AndroidPhone.EXTRA_REPLY).build()), intent, results)
@@ -87,7 +99,7 @@ class NotificationReplyTest {
 
     @Test fun aQuestionKeepsItsOptionsAndGetsNoTextField() {
         phone.notify("Agent", "which one?", 42, listOf("One", "Two"))
-        val n = shadowOf(nm).allNotifications.single()
+        val n = cardNotification()
         assertNull(replyAction(n))
         assertEquals(listOf("One", "Two"), n.actions.orEmpty().map { it.title.toString() })
     }
@@ -95,14 +107,13 @@ class NotificationReplyTest {
     @Test fun aMultiOrCustomQuestionOffersOnlyOpenOnPhoneAndTargetsTheCard() {
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         phone.notify("Agent", "which ones?", 42L, emptyList())
-        val n = shadowOf(nm).allNotifications.single()
+        val n = cardNotification()
         assertNull(replyAction(n))
         val action = n.actions.single()
         assertEquals(app.getString(R.string.share_open_app), action.title.toString())
         val saved = shadowOf(action.actionIntent).savedIntent
-        assertEquals(com.past9.phoneaos.MainActivity::class.java.name, saved.component?.className)
-        assertEquals("chat", saved.getStringExtra("open"))
-        assertEquals(42L, saved.getLongExtra("chat_item", -1L))
+        assertEquals(com.past9.phoneaos.notify.CardActionReceiver::class.java.name, saved.component?.className)
+        assertEquals(42L, saved.getLongExtra(com.past9.phoneaos.notify.NotificationGate.EXTRA_CARD_ID, -1L))
         assertTrue(shadowOf(action.actionIntent).flags and PendingIntent.FLAG_MUTABLE == 0)
         val content = shadowOf(n.contentIntent).savedIntent
         assertEquals("chat", content.getStringExtra("open"))
@@ -112,19 +123,22 @@ class NotificationReplyTest {
     @Test fun explicitFlagsKeepASingleChoiceQuestionWithOptionsInlineEvenWhenOptionsIsEmpty() {
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         phone.notifyQuestion("Agent", "which?", 42L, emptyList(), multiple = false, allowCustom = false)
-        val n = shadowOf(nm).allNotifications.single()
+        val n = cardNotification()
         assertTrue("single-choice does not get the phone-first action", n.actions.orEmpty().none { it.title.toString() == app.getString(R.string.share_open_app) })
     }
 
     @Test fun explicitCustomFlagGetsThePhoneFirstActionEvenIfTheCallerPassedOptions() {
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         phone.notifyQuestion("Agent", "which?", 42L, listOf("One", "Two"), multiple = false, allowCustom = true)
-        val n = shadowOf(nm).allNotifications.single()
+        val n = cardNotification()
         val action = n.actions.single()
         assertEquals(app.getString(R.string.share_open_app), action.title.toString())
         val saved = shadowOf(action.actionIntent).savedIntent
-        assertEquals("chat", saved.getStringExtra("open"))
-        assertEquals(42L, saved.getLongExtra("chat_item", -1L))
+        assertEquals(com.past9.phoneaos.notify.CardActionReceiver::class.java.name, saved.component?.className)
+        assertEquals(42L, saved.getLongExtra(com.past9.phoneaos.notify.NotificationGate.EXTRA_CARD_ID, -1L))
+        val content = shadowOf(n.contentIntent).savedIntent
+        assertEquals("chat", content.getStringExtra("open"))
+        assertEquals(42L, content.getLongExtra("chat_item", -1L))
     }
 
     @Test fun textIsReadFromTheRemoteInputResults() {

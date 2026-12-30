@@ -128,13 +128,17 @@ def load_allow(path=None):
                 parts = line.split()
                 if len(parts) == 1:
                     tok = parts[0]
-                    if tok.startswith("values-") or tok == "*" or tok in KNOWN_LANGS:
+                    if tok.startswith("values-") or tok in KNOWN_LANGS:
                         raise ValueError("line %d: expected '<locale> <key>', got %r" % (lineno, line))
+                    if tok == "*":
+                        raise ValueError("line %d: wildcard '*' entries are not allowed; use explicit <locale> <key> entries" % lineno)
                     brands.add(tok.lower())
                     continue
                 if len(parts) != 2:
                     raise ValueError("line %d: expected '<locale> <key>' (2 tokens), got %d: %r" % (lineno, len(parts), line))
                 loc, key = parts
+                if loc == "*":
+                    raise ValueError("line %d: wildcard '*' entries are not allowed; use explicit <locale> <key> entries" % lineno)
                 if loc.startswith("values-"):
                     m = FOLDER_TOKEN.match(loc)
                     if not m:
@@ -142,11 +146,11 @@ def load_allow(path=None):
                     flang = m.group(1) or m.group(2)
                     if ALIAS.get(flang, flang) not in KNOWN_LANGS:
                         raise ValueError("line %d: folder %r has unknown language %r" % (lineno, loc, flang))
-                elif loc != "*" and loc not in KNOWN_LANGS and ALIAS.get(loc, loc) not in KNOWN_LANGS:
-                    raise ValueError("line %d: unknown locale token %r (use '*', a language code, or an exact values-* folder)" % (lineno, loc))
-                # Exact folders and "*" stay literal; a language token is canonicalised the same way as lang_of(folder),
+                elif loc not in KNOWN_LANGS and ALIAS.get(loc, loc) not in KNOWN_LANGS:
+                    raise ValueError("line %d: unknown locale token %r (use a language code or an exact values-* folder)" % (lineno, loc))
+                # Exact folders stay literal; a language token is canonicalised the same way as lang_of(folder),
                 # so `tl key` covers values-tl and values-fil alike.
-                token = loc if loc == "*" or loc.startswith("values-") else ALIAS.get(loc, loc)
+                token = loc if loc.startswith("values-") else ALIAS.get(loc, loc)
                 identical.add((token, key))
     return brands, identical
 

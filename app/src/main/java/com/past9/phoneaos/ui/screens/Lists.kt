@@ -59,10 +59,12 @@ data class ListsActions(
     val onOpen: (ListRow) -> Unit = {},
     val onCreate: (String) -> Unit = {},
     val onDeleteList: (ListRow) -> Unit = {},
+    val onRenameList: (ListRow, String) -> Unit = { _, _ -> },
     val onAddItem: (ListRow, String) -> Unit = { _, _ -> },
     val onToggle: (ListItemRow) -> Unit = {},
     val onMove: (ListItemRow, Boolean) -> Unit = { _, _ -> },
     val onDeleteItem: (ListItemRow) -> Unit = {},
+    val onEditItem: (ListItemRow, String) -> Unit = { _, _ -> },
 )
 
 /** Every list the user keeps, newest first, with how much is in each. */
@@ -74,6 +76,9 @@ fun ListsScreen(
     bottomPadding: Dp = 120.dp,
 ) {
     var adding by rememberSaveable { mutableStateOf(false) }
+    var menuList by rememberSaveable { mutableStateOf<Long?>(null) }
+    var renamingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var renameError by rememberSaveable { mutableStateOf<String?>(null) }
     SubScreen(
         stringResource(R.string.lists_title),
         stringResource(R.string.lists_sub),
@@ -110,11 +115,33 @@ fun ListsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        IconButton(onClick = { actions.onDeleteList(row) }) {
-                            Icon(Icons.Rounded.Delete, stringResource(R.string.routines_delete))
+                        IconButton(onClick = { menuList = row.id }) {
+                            Icon(Icons.Rounded.MoreVert, stringResource(R.string.ui_more))
                         }
                     }
                 }
+            }
+        }
+    }
+    lists.firstOrNull { it.id == menuList }?.let { row ->
+        AppSheet(
+            icon = Icons.Rounded.MoreVert,
+            eyebrow = stringResource(R.string.lists_title),
+            title = row.title,
+            onDismiss = { menuList = null },
+            primary = stringResource(R.string.ui_close),
+            primaryEnabled = true,
+            onPrimary = { menuList = null },
+        ) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                TextButton(
+                    onClick = { menuList = null; renameError = null; renamingId = row.id },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.lists_rename)) }
+                TextButton(
+                    onClick = { menuList = null; actions.onDeleteList(row) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.routines_delete), color = MaterialTheme.colorScheme.error) }
             }
         }
     }
@@ -126,6 +153,27 @@ fun ListsScreen(
             confirm = stringResource(R.string.conn_add),
             onDone = { text -> adding = false; actions.onCreate(text) },
             onDismiss = { adding = false },
+        )
+    }
+    renamingId?.let { id -> lists.firstOrNull { it.id == id } }?.let { row ->
+        val taken = stringResource(R.string.lists_name_taken)
+        TextSheet(
+            eyebrow = stringResource(R.string.lists_title),
+            title = stringResource(R.string.lists_rename),
+            field = stringResource(R.string.lists_name),
+            confirm = stringResource(R.string.machines_save),
+            initial = row.title,
+            error = renameError,
+            onDone = { text ->
+                if (lists.any { it.id != row.id && it.title.trim().equals(text, ignoreCase = true) }) {
+                    renameError = taken
+                } else {
+                    renameError = null
+                    renamingId = null
+                    actions.onRenameList(row, text)
+                }
+            },
+            onDismiss = { renamingId = null; renameError = null },
         )
     }
 }
@@ -140,7 +188,10 @@ fun ListDetailScreen(
 ) {
     var text by rememberSaveable(list?.id) { mutableStateOf("") }
     var menuFor by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editError by rememberSaveable { mutableStateOf<String?>(null) }
     val open = menuFor?.let { id -> items.firstOrNull { it.id == id } }
+    val editing = editingId?.let { id -> items.firstOrNull { it.id == id } }
     SubScreen(
         list?.title ?: stringResource(R.string.lists_title),
         stringResource(R.string.lists_items_count, items.size),
@@ -202,6 +253,10 @@ fun ListDetailScreen(
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 TextButton(
+                    onClick = { menuFor = null; editError = null; editingId = item.id },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.lists_edit_item)) }
+                TextButton(
                     onClick = { menuFor = null; actions.onMove(item, true) },
                     enabled = items.firstOrNull()?.id != item.id,
                     modifier = Modifier.fillMaxWidth(),
@@ -218,6 +273,27 @@ fun ListDetailScreen(
             }
         }
     }
+    editing?.let { item ->
+        val taken = stringResource(R.string.lists_item_taken)
+        TextSheet(
+            eyebrow = list?.title ?: stringResource(R.string.lists_title),
+            title = stringResource(R.string.lists_edit_item),
+            field = stringResource(R.string.lists_edit_item),
+            confirm = stringResource(R.string.machines_save),
+            initial = item.text,
+            error = editError,
+            onDone = { newText ->
+                if (items.any { it.id != item.id && it.text.trim().equals(newText, ignoreCase = true) }) {
+                    editError = taken
+                } else {
+                    editError = null
+                    editingId = null
+                    actions.onEditItem(item, newText)
+                }
+            },
+            onDismiss = { editingId = null; editError = null },
+        )
+    }
 }
 
 /** The list and its trimmed text, or null when there is nothing to add. */
@@ -233,8 +309,10 @@ private fun TextSheet(
     confirm: String,
     onDone: (String) -> Unit,
     onDismiss: () -> Unit,
+    initial: String = "",
+    error: String? = null,
 ) {
-    var text by rememberSaveable { mutableStateOf("") }
+    var text by rememberSaveable(initial) { mutableStateOf(initial) }
     AppSheet(
         icon = Icons.Rounded.Add,
         eyebrow = eyebrow,
@@ -254,6 +332,14 @@ private fun TextSheet(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) onDone(text.trim()) }),
             )
+            if (error != null) {
+                Text(
+                    error,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
         }
     }
 }

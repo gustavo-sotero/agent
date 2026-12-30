@@ -91,12 +91,11 @@ object BiometricGateRequests {
         }.getOrNull()
         p.notificationContext = context.applicationContext
         if (pi != null) {
-            val title = p.request.title.ifBlank {
-                runCatching { context.getString(R.string.vg_note_title) }.getOrDefault("")
-            }
-            val body = p.request.details.map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty().take(160)
+            // The notification is visible on the lock screen; never place request-specific (merchant/origin/site)
+            // text in it. Generic wording only; details live in memory and on the in-app biometric sheet.
+            val title = runCatching { context.getString(R.string.vg_bio_title) }.getOrDefault("")
             val b = NotificationCompat.Builder(context, AndroidPhone.CH_MESSAGES)
-                .setSmallIcon(android.R.drawable.ic_lock_lock).setContentTitle(title).setContentText(body)
+                .setSmallIcon(android.R.drawable.ic_lock_lock).setContentTitle(title)
                 .setCategory(NotificationCompat.CATEGORY_CALL).setPriority(NotificationCompat.PRIORITY_MAX).setAutoCancel(true)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setFullScreenIntent(pi, true).setContentIntent(pi)
             runCatching { NotificationManagerCompat.from(context).notify(p.id, b.build()) }

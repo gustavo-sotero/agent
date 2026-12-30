@@ -24,6 +24,10 @@ class LocalGuardian(private val settings: SettingsStore, private val clock: () -
         val createdAt: Long,
     )
 
+    fun obligations(): List<Entry> = list().filter { it.kind == "obligation" }
+
+    fun openObligations(): List<Entry> = obligations().filter { it.state == "open" || it.state == "snoozed" }
+
     fun list(): List<Entry> {
         val arr = runCatching { JSONArray(settings.secret(KEY) ?: "[]") }.getOrElse { JSONArray() }
         return (0 until arr.length()).mapNotNull { i ->
@@ -112,6 +116,19 @@ class LocalGuardian(private val settings: SettingsStore, private val clock: () -
             val d = runCatching { BigDecimal(text) }.getOrNull() ?: return null
             if (d <= BigDecimal.ZERO) return null
             return runCatching { d.setScale(2, RoundingMode.HALF_UP).movePointRight(2).longValueExact() }.getOrNull()
+        }
+
+        /**
+         * Parses a stored due date/time (ISO instant, offset/local date-time or date-only) to epoch millis.
+         * Date-only values use 09:00 local time so an obligation does not ring at midnight. Null when unparseable.
+         */
+        fun parseDueAt(raw: String?, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Long? {
+            val text = raw?.trim().orEmpty(); if (text.isEmpty()) return null
+            runCatching { java.time.Instant.parse(text).toEpochMilli() }.getOrNull()?.let { return it }
+            runCatching { java.time.OffsetDateTime.parse(text).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
+            runCatching { java.time.LocalDateTime.parse(text).atZone(zone).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
+            runCatching { java.time.LocalDate.parse(text).atTime(9, 0).atZone(zone).toInstant().toEpochMilli() }.getOrNull()?.let { return it }
+            return null
         }
     }
 }

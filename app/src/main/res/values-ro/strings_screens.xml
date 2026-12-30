@@ -441,7 +441,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Ziua ta s-a schimbat. Aplici noul plan?</string>
     <string name="plan_not_fit">%1$s are nevoie de %2$d min, iar cea mai mare pauză este de %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">ziua ta</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -691,4 +691,10 @@
     <string name="places_action_help_remind">Trimite o notificare doar când sosiți sau plecați. Nu creează o sarcină sau trezire.</string>
     <string name="places_action_help_task">Creează o sarcină datorată chiar atunci, cel mult o dată pe zi.</string>
     <string name="places_action_help_wake">Programează o trezire în acel moment.</string>
+    <string name="lists_rename">Redenumiți lista</string>
+    <string name="lists_edit_item">Editați textul</string>
+    <string name="lists_name_taken">Acest nume este deja folosit.</string>
+    <string name="lists_item_taken">Acest articol este deja pe listă.</string>
+    <string name="settings_ux_helpers">Ajutoare UX</string>
+    <string name="settings_ux_helpers_sub">Reluați banda, curățarea silențioasă, compactarea inactiv și curățarea cu curent/temp. Dezactivarea acesteia nu atinge notificările, mementourile, Rezumatul peste noapte, Rezumatul dimineții, triajul căsuței primite sau planificatorul de zi.</string>
 </resources>

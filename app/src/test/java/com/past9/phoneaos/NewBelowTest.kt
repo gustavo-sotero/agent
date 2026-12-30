@@ -112,6 +112,17 @@ class NewBelowTest {
         assertFalse("an agent row of spaces", m("agent", text = "  \n"))
         assertTrue("an agent row that is only a drawing", m("agent", text = "", meta = """{"visual":"Table"}"""))
         assertTrue("meta that is not JSON does not hide a message", m("agent", meta = ""))
+        assertFalse("a quiet routine answer stays in history but is not previewed/unread", m("agent", text = "[[no-update]]", meta = """{"routine":"Mail check","quiet":true}"""))
+    }
+
+    @Test fun quietRowsStayOutOfCountAndUnreadDivider() {
+        (1L..3L).forEach { write(it, if (it % 2 == 0L) "agent" else "user", "Earlier $it") }
+        val seen = items().mapTo(HashSet()) { it.id }
+        writes.clear()
+        add("agent", "[[no-update]]", JSONObject().put("routine", "Mail check").put("quiet", true))
+        add("agent", "Real update", JSONObject().put("routine", "Mail check"))
+        assertEquals(1, NewBelow.countNewMessages(items(), seen))
+        assertEquals(listOf("Real update"), NewBelow.unreadAfter(items(), 3).map { it.text })
     }
 
     @Test fun idsNeedNoOrder() {

@@ -45,6 +45,10 @@ object Handoffs {
                     while (isActive) {
                         try { inbox.check(waitSec = if (failures == 0) 50 else 0); failures = 0 }
                         catch (e: CancellationException) { throw e }
+                        catch (e: HandoffException) {
+                            if (e.status == 401) { com.past9.phoneaos.server.ServerLink(g.settings).handleUnauthorized(); break }
+                            failures++; delay(minOf(5 * 60_000L, 5_000L * (1L shl minOf(failures, 6))))
+                        }
                         catch (e: Exception) { failures++; delay(minOf(5 * 60_000L, 5_000L * (1L shl minOf(failures, 6)))) }
                     }
                 }
@@ -54,6 +58,10 @@ object Handoffs {
                     while (isActive) {
                         try { pollLock.withLock { poller.pollOnce(if (failures == 0) 25 else 0) }; failures = 0 }
                         catch (e: CancellationException) { throw e }
+                        catch (e: com.past9.phoneaos.server.ServerException) {
+                            if (e.code == "unauthorized") { com.past9.phoneaos.server.ServerLink(g.settings).handleUnauthorized(); break }
+                            failures++; delay(minOf(5 * 60_000L, 5_000L * (1L shl minOf(failures, 6))))
+                        }
                         catch (e: Exception) { failures++; delay(minOf(5 * 60_000L, 5_000L * (1L shl minOf(failures, 6)))) }
                     }
                 }

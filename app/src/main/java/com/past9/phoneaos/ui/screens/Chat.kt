@@ -135,6 +135,8 @@ data class ChatActions(
     val onModel: () -> Unit = {},
     /** Open a live card (by id) in its sheet. */
     val onCard: (String) -> Unit = {},
+    /** Navigate to a notification card's secondary domain route. */
+    val onOpenRoute: ((String) -> Unit)? = null,
     val onCall: (() -> Unit)? = null,
     /** False when this phone can't place a call right now: the button still shows, dimmed, and a tap says why. */
     val callReady: Boolean = true,
@@ -254,8 +256,8 @@ fun group(items: List<ChatItem>, hideHelpers: Boolean = false): List<Row_> {
         when {
             it.kind == "activity" && m.has("helper") -> {} // shown inside its helper's card
             it.kind == "activity" && m.has("branch") -> {} // shown inside its branch's sheet
-            // Checkout approval card is a first-class card, never folded into a step line.
-            it.kind == "activity" && m.has("checkout_card") -> { flush(); out += Row_.Single(it) }
+            // Checkout approval/tracking cards are first-class cards, never folded into a step line.
+            (it.kind == "activity" || it.kind == "notice") && (m.has("checkout_card") || m.has("checkout_tracking") || m.has("receiptId") || m.optJSONObject("tracking")?.has("receiptId") == true) -> { flush(); out += Row_.Single(it) }
             hideHelpers && it.kind == "helper" -> {} // shown as a live card at the foot of the chat
             // A helper only shows while it works: once it's done or stopped it leaves the chat; its result lives in the agent's reply.
             it.kind == "helper" && run {
@@ -305,9 +307,28 @@ fun ChatScreen(
     /** Older ordinary messages exist beyond the window on screen. */
     olderHidden: Boolean = false,
     onShowOlder: () -> Unit = {},
+    /** Deterministic resume strip (B5); null hides it. Chips send immediately via onSend. */
+    resume: com.past9.phoneaos.plan.ResumeStrip? = null,
+    onResumeChip: ((com.past9.phoneaos.plan.ResumeChip) -> Unit)? = null,
+    /** A notification deep link is still loading/focused: never cover the chat with Welcome or MorningUi. */
+    focusPending: Boolean = false,
+    /** Called once the strip is actually composed and visible, so a draft/search/deep link does not consume it. */
+    onResumeShown: ((Long) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
+    var resumeHidden by remember(resume?.lastUserId) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(draft) { if (draft.isNotBlank()) resumeHidden = true }
+    val lastUserId = items.lastOrNull { it.kind == "user" }?.id ?: 0L
+    androidx.compose.runtime.LaunchedEffect(lastUserId) {
+        if (resume != null && lastUserId > resume.lastUserId) resumeHidden = true
+    }
+    androidx.compose.runtime.LaunchedEffect(resume?.lastUserId, resumeHidden, items.isNotEmpty(), morning, focusPending, draft) {
+        val strip = resume
+        if (strip != null && !resumeHidden && items.isNotEmpty() && morning == null && !focusPending && draft.isBlank()) {
+            onResumeShown?.invoke(strip.lastUserId)
+        }
+    }
     val byId = remember(items) { items.associateBy { it.id } }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -372,6 +393,36 @@ fun ChatScreen(
         val g = withMarker(group(visible, hideHelpers), markerId, markerCount)
         if (shown.start > 0 || shown.endExclusive < items.size) listOf<Row_>(Row_.History) + g else g
     }
+    suspend fun runCheckoutCard(item: ChatItem, state: CheckoutApprovalState, action: CheckoutCardAction) {
+        val graph = runCatching { com.past9.phoneaos.App.graph(ctx) }.getOrNull() ?: return
+        val store = com.past9.phoneaos.checkout.CheckoutSessionStore.shared.also { runCatching { it.attach(graph.settings) } }
+        val bridge = com.past9.phoneaos.checkout.BrowserCheckoutPageBridge(ctx)
+        val outcome = runCatching {
+            runCheckoutCardAction(
+                state, action, store, com.past9.phoneaos.vaultgate.AndroidBiometricGate(ctx),
+                fillContact = { bridge.fillNonSecret(com.past9.phoneaos.checkout.CheckoutContacts.load(graph.settings)) },
+                navigatePage = { url -> bridge.navigate(url) },
+                onReceipt = { receipt ->
+                    com.past9.phoneaos.checkout.CheckoutReceipts(graph.settings, com.past9.phoneaos.server.ServerLink(graph.settings)).save(receipt)
+                },
+            )
+        }.getOrNull() ?: return
+        outcome.state?.let { newState ->
+            runCatching {
+                val row = graph.db.chat().get(item.id) ?: item
+                val meta = JSONObject(row.meta)
+                meta.put("checkout_card", newState.toCard())
+                graph.db.chat().update(row.copy(meta = meta.toString()))
+            }
+        }
+        outcome.tracking?.let { tracking ->
+            runCatching {
+                val meta = JSONObject().put("checkout_tracking", tracking).put("tracking", tracking)
+                    .put("source", tracking.optString("source"))
+                graph.db.chat().insert(ChatItem(kind = "notice", text = "Receipt saved: ${tracking.optString("merchant")}", meta = meta.toString()))
+            }
+        }
+    }
     /**
      * Growing the slice keeps the reader's place: the row they were on is scrolled back once the new rows compose.
      * A "Show older" is the exception — it goes to the top, because the whole point of the tap is to see what just
@@ -415,7 +466,7 @@ fun ChatScreen(
 
     // A card opened from Home: scroll to it once the first open has settled.
     val focusId by ChatFocus.id.collectAsState()
-    LaunchedEffect(focusId, phase) { val f = focusId; if (f != null && phase == 2) { ChatFocus.id.value = null; stick = false; jumpTo(f) } }
+    LaunchedEffect(focusId, phase, items) { val f = focusId; if (f != null && phase == 2 && items.any { it.id == f }) { ChatFocus.id.value = null; stick = false; jumpTo(f) } }
     // First open (and every return from the background): land on the first unread, else the latest.
     LaunchedEffect(phase, items.isNotEmpty()) {
         if (items.isEmpty()) return@LaunchedEffect
@@ -540,7 +591,7 @@ fun ChatScreen(
             onPick = { hit -> searchOpen = false; searchQuery = ""; searchHits = emptyList(); stick = false; jumpTo(hit.id) },
             partial = olderHidden,
         )
-        else if (items.isEmpty() || morning != null) Column(Modifier.padding(pad)) {
+        else if ((items.isEmpty() && !focusPending) || morning != null) Column(Modifier.padding(pad)) {
             if (setupReady == false) SetupBanner(onFinishSetup)
             Welcome(userName, Modifier, actions.onSend, morning, hasChat = items.isNotEmpty(),
                 onSuggest = { text -> actions.onSuggest(text); focusTick++ })
@@ -550,6 +601,9 @@ fun ChatScreen(
             contentPadding = PaddingValues(start = com.past9.phoneaos.ui.sidePad(16.dp, com.past9.phoneaos.ui.Readable.CHAT), end = com.past9.phoneaos.ui.sidePad(16.dp, com.past9.phoneaos.ui.Readable.CHAT), top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (resume != null && !resumeHidden) item(key = "resume-strip") {
+                ResumeStripView(resume) { chip -> resumeHidden = true; onResumeChip?.invoke(chip) }
+            }
             if (olderHidden) item(key = "older") {
                 // Step 25: loading older rows also widens what is drawn, so the tap always shows something.
                 TextButton(onClick = { pinnedStart = 0; revealOlder = true; onShowOlder() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.chat_show_older)) }
@@ -641,6 +695,10 @@ fun ChatScreen(
                                 }
                             } else Notice(r.item)
                         }
+                        "notification" -> {
+                            val meta = remember(r.item.id, r.item.meta) { runCatching { JSONObject(r.item.meta) }.getOrDefault(JSONObject()) }
+                            NotificationCardView(r.item, meta, onSend = actions.onSend, onOpenRoute = actions.onOpenRoute, agentName = agentName)
+                        }
                         "voice" -> VoiceBubble(r.item)
                         // A call held through the computer: one tidy row (duration, last thing said, tap for the words).
                         "call" -> CallLogRow(r.item, agentName)
@@ -652,15 +710,24 @@ fun ChatScreen(
                         "activity" -> {
                             val meta = JSONObject(r.item.meta)
                             val checkoutState = CheckoutApprovalState.fromCard(meta.optJSONObject("checkout_card"))
+                            val checkoutTracking = CheckoutTrackingState.fromMeta(meta)
                             when {
-                                checkoutState != null -> CheckoutApprovalCard(checkoutState, onApprove = null, onDeny = null, onConfirmManualPurchase = null)
+                                checkoutState != null -> CheckoutApprovalCard(
+                                    checkoutState,
+                                    onApprove = { scope.launch { runCheckoutCard(r.item, checkoutState, CheckoutCardAction.APPROVE) } },
+                                    onDeny = { scope.launch { runCheckoutCard(r.item, checkoutState, CheckoutCardAction.DENY) } },
+                                    onConfirmManualPurchase = { scope.launch { runCheckoutCard(r.item, checkoutState, CheckoutCardAction.CONFIRM_MANUAL_PURCHASE) } },
+                                )
+                                checkoutTracking != null -> CheckoutTrackingCard(checkoutTracking)
                                 meta.has("file") -> FileCard(r.item, actions.onMarkSaved)
                                 else -> ImageActivity(r.item)
                             }
                         }
                         else -> { val sent = com.past9.phoneaos.remote.Mentions.noticeOf(r.item.meta)
                             val answer = if (sent == null) com.past9.phoneaos.remote.Mentions.replyOf(r.item.meta) else null
+                            val checkoutTracking = CheckoutTrackingState.fromMeta(JSONObject(r.item.meta))
                             when {
+                                checkoutTracking != null -> CheckoutTrackingCard(checkoutTracking)
                                 sent != null -> MentionSent(sent) { actions.onOpenChat(sent.chat, sent.name) }
                                 answer != null -> MentionReplyCard(r.item, answer) { actions.onOpenChat(answer.chat, answer.name) }
                                 // A turn that failed is recoverable: retry it, read the detail, or put it away without

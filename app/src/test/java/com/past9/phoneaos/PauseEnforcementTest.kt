@@ -22,6 +22,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.awaitCancellation
+import com.past9.phoneaos.agent.AgentLoop
+import com.past9.phoneaos.agent.Block
+import com.past9.phoneaos.agent.Completion
+import com.past9.phoneaos.agent.LlmProvider
+import com.past9.phoneaos.agent.Msg
+import com.past9.phoneaos.agent.Role
+import com.past9.phoneaos.agent.ToolSpec
+import com.past9.phoneaos.agent.TurnPaused
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -95,6 +107,42 @@ class PauseEnforcementTest {
         assertTrue(provider!!.seen.isEmpty())
         assertTrue(db.tasks().allTasks().none { it.title == "Must not exist D" })
         assertTrue(db.agentEvents().recent(20).any { it.kind == "policy" && it.line.contains("kill_switch") })
+    }
+
+    @Test fun pauseDuringSlowProviderStopsLoopWithinFiveSecondsWithoutToolSideEffects() = runBlocking {
+        val paused = java.util.concurrent.atomic.AtomicBoolean(true)
+        var providerCalls = 0
+        val slow = object : LlmProvider {
+            override val name = "slow"
+            override suspend fun complete(system: String, messages: List<Msg>, tools: List<ToolSpec>, model: String, maxTokens: Int): Completion {
+                providerCalls++
+                return awaitCancellation()
+            }
+        }
+        val hits = mutableListOf<String>()
+        val sideEffect = object : Tool {
+            override val spec = ToolSpec("side_effect", "Records a side effect", JSONObject().put("type", "object"))
+            override suspend fun run(input: JSONObject, ctx: ToolContext): String { hits += "ran"; return "ok" }
+        }
+        val history = mutableListOf(Msg.user("do work"))
+        val loop = AgentLoop(slow, "m", listOf(sideEffect), isPaused = { paused.get() })
+        val refused = runCatching { loop.run("sys", history, Ctx()) }.exceptionOrNull()
+        assertTrue(refused is TurnPaused)
+        assertEquals("paused before the step never calls the provider", 0, providerCalls)
+        assertTrue(history.size == 1)
+
+        // Running provider stays in flight; the kill switch cancels it within the 250 ms poll and never commits.
+        paused.set(false)
+        val started = System.nanoTime()
+        val job = async(kotlinx.coroutines.Dispatchers.Default) { runCatching { loop.run("sys", history, Ctx()) } }
+        while (providerCalls == 0) delay(10)
+        paused.set(true)
+        val outcome = withTimeout(5_000) { job.await() }
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
+        assertTrue("got: $outcome", outcome.exceptionOrNull() is TurnPaused)
+        assertTrue("pause stopped loop in ${elapsedMs}ms", elapsedMs < 5_000)
+        assertTrue("never ran a tool after the pause", hits.isEmpty())
+        assertTrue("no assistant reply committed after the pause", history.size == 1)
     }
 
     @Test fun denyRuleRefusesWithStructuredErrorAndAudit() = runBlocking {

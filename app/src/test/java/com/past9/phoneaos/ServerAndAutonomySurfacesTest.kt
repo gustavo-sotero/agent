@@ -62,6 +62,8 @@ import com.past9.phoneaos.ui.screens.ServerConnectionsState
 import com.past9.phoneaos.ui.screens.ServerSettingsActions
 import com.past9.phoneaos.ui.screens.ServerSettingsScreen
 import com.past9.phoneaos.ui.screens.ServerSettingsState
+import com.past9.phoneaos.ui.screens.serverDashboardLine
+import com.past9.phoneaos.ui.screens.serverStatusLine
 import com.past9.phoneaos.ui.screens.SettingsActions
 import com.past9.phoneaos.ui.screens.SettingsLines
 import com.past9.phoneaos.ui.screens.SettingsScreen
@@ -70,6 +72,7 @@ import com.past9.phoneaos.ui.screens.VaultMetaView
 import com.past9.phoneaos.ui.screens.VaultScreen
 import com.past9.phoneaos.ui.screens.VaultState
 import com.past9.phoneaos.ui.theme.AppTheme
+import com.past9.phoneaos.vaultgate.FakeBiometricGate
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -98,6 +101,14 @@ class ServerAndAutonomySurfacesTest {
             }
         }
         rule.waitForIdle()
+    }
+
+    @Test fun serverStatusAndDashboardSummaryConsumerLinesUseServerPayloads() {
+        val status = JSONObject().put("status", "ok")
+        val dashboard = JSONObject().put("status", status).put("activity", JSONObject().put("changes", org.json.JSONArray().put(JSONObject().put("id", "c1")).put(JSONObject().put("id", "c2"))))
+        assertEquals("status: ok", serverStatusLine(status))
+        assertEquals("server: ok · changes: 2", serverDashboardLine(dashboard))
+        assertEquals("", serverStatusLine(null))
     }
 
     @Test fun settingsServerRowsAreDisabledWithExplanationWithoutServerAndLocalRowsWork() {
@@ -182,6 +193,38 @@ class ServerAndAutonomySurfacesTest {
         rule.onNodeWithTag("server-password").performTextInput("pw")
         rule.onNodeWithTag("server-sign-in").assertIsEnabled().performClick()
         assertEquals(listOf("https://srv.example", "me@example.com", "pw", "false"), signIn)
+    }
+
+    @Test fun serverSettingsInviteFieldCallsRegisterAndConnectedShowsInviteCallback() {
+        var registered: List<String>? = null
+        show {
+            ServerSettingsScreen(
+                ServerSettingsState(loading = false, configured = false),
+                ServerSettingsActions(onRegister = { url, email, password, invite -> registered = listOf(url, email, password, invite) }),
+            )
+        }
+        rule.onNodeWithTag("server-url").performTextInput("https://srv.example")
+        rule.onNodeWithTag("server-email").performTextInput("new@example.com")
+        rule.onNodeWithTag("server-password").performTextInput("correct-horse-1")
+        rule.onNodeWithTag("server-invite").performTextInput("invite-canary")
+        rule.onNodeWithTag("server-create-account").performClick()
+        assertEquals(listOf("https://srv.example", "new@example.com", "correct-horse-1", "invite-canary"), registered)
+    }
+
+    @Test fun connectedPanelCreatesInviteAndShowsItOnce() {
+        var created = 0
+        show {
+            ServerSettingsScreen(
+                ServerSettingsState(
+                    loading = false, configured = true, url = "https://srv.example", email = "me@example.com",
+                    invite = "https://srv.example/invite?token=invite-once-canary",
+                ),
+                ServerSettingsActions(onCreateInvite = { created++ }),
+            )
+        }
+        rule.onNodeWithTag("server-create-invite").performClick()
+        assertEquals(1, created)
+        rule.onNodeWithText(ctx.getString(R.string.server_invite_created, "https://srv.example/invite?token=invite-once-canary")).assertExists()
     }
 
     @Test fun serverSettingsShowsDevicesFlagsAndRevokeCallback() {
@@ -421,6 +464,7 @@ class ServerAndAutonomySurfacesTest {
                     serverConfigured = false, loading = false,
                 ),
                 VaultActions(onAdd = { l, o, k, s -> added = listOf(l, o, k, s) }, onRevokeLocal = { revoked = it }),
+                gate = FakeBiometricGate(),
             )
         }
         rule.onNodeWithText("Bank login").assertExists()

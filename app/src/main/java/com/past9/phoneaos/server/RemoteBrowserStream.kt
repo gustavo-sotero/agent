@@ -62,7 +62,7 @@ object RemoteBrowserInputPolicy {
         val type = action.optString("type").trim()
         return when {
             type.isEmpty() -> ServerException("invalid_input", "Input action type is required.")
-            type in FORBIDDEN_TYPES -> ServerException("forbidden_action", "That remote input action is not allowed.")
+            type in FORBIDDEN_TYPES -> ServerException("input_rejected", "That remote input action is not allowed.")
             type !in ALLOWED_TYPES -> ServerException("invalid_input", "Unsupported remote input action.")
             else -> null
         }
@@ -372,7 +372,19 @@ class OkHttpRemoteBrowserStream(
         }
         when (msg.optString("type")) {
             "ready" -> {
-                val readOnly = msg.optBoolean("readOnly", true)
+                val requested = currentSessionId
+                val readySession = msg.optString("sessionId").trim()
+                val readOnlyRaw = msg.opt("readOnly")
+                val seqRaw = msg.opt("seq")
+                val seqValid = seqRaw is Number && seqRaw.toLong() >= 0L && seqRaw.toDouble() == seqRaw.toLong().toDouble()
+                if (requested == null || readySession != requested || readOnlyRaw !is Boolean || !seqValid) {
+                    val reason = if (requested == null || readySession != requested) "session_mismatch" else "invalid_ready"
+                    lastError.value = reason
+                    socket?.close(1008, reason)
+                    _state.update { s -> if (s is RemoteStreamState.Closed) s else RemoteStreamState.Closed(1008, reason) }
+                    return
+                }
+                val readOnly = readOnlyRaw
                 _state.update { s ->
                     val existing = (s as? RemoteStreamState.Live)?.frame
                     if (s is RemoteStreamState.Closed) s else RemoteStreamState.Live(readOnly, existing)

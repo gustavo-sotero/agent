@@ -256,42 +256,28 @@ object Geofences {
                 "wake" -> runCatching {
                     Wakes.engine(context).schedule(Wake(reason = "place", job = trigger.text, at = at, check = Check()), at)
                 }
-                else -> notify(context, place, trigger)
+                else -> notify(context, place, trigger.copy(lastFiredAt = at))
             }
             fired = true
         }
         return fired
     }
 
-    fun notify(context: Context, place: PlaceRow, trigger: GeofenceTriggerRow) {
-        val nid = notificationId(trigger.id)
-        val open = PendingIntent.getActivity(
-            context,
-            nid,
-            Intent(context, com.past9.phoneaos.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    suspend fun notify(context: Context, place: PlaceRow, trigger: GeofenceTriggerRow) {
+        val spec = com.past9.phoneaos.notify.CardSpec(
+            key = "geofence:${trigger.id}:${trigger.lastFiredAt}",
+            type = "place", title = place.name, text = trigger.text,
+            category = com.past9.phoneaos.notify.CardCategory.CHAT,
+            channelId = Channels.places(context),
+            actions = listOf(
+                com.past9.phoneaos.notify.CardAction("done", context.getString(R.string.action_done), "done", primary = true),
+                com.past9.phoneaos.notify.CardAction("later", context.getString(R.string.action_later), "later"),
+            ),
+            ref = org.json.JSONObject().put("triggerId", trigger.id).put("placeId", place.id),
+            route = com.past9.phoneaos.ui.Routes.Places,
         )
-        fun action(what: String, code: Int) = PendingIntent.getBroadcast(
-            context,
-            nid * 4 + code,
-            Intent(context, PlaceActionReceiver::class.java).setAction(what).putExtra("id", trigger.id).putExtra("nid", nid),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val g = App.graph(context)
-        val notification = NotificationCompat.Builder(context, Channels.places(context))
-            .setSmallIcon(Identity.statIcon(context, g.settings.state.value.mascot))
-            .setContentTitle(place.name)
-            .setContentText(trigger.text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(trigger.text))
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
-            .setContentIntent(open)
-            .addAction(0, context.getString(R.string.rt_done), action(PlaceActionReceiver.DONE, 0))
-            .addAction(0, context.getString(R.string.svc_reminder_later), action(PlaceActionReceiver.LATER, 1))
-            .build()
-        runCatching { NotificationManagerCompat.from(context).notify(nid, notification) }
+        com.past9.phoneaos.notify.NotificationGate.publish(context, spec)
+        runCatching { NotificationManagerCompat.from(context).cancel(notificationId(trigger.id)) }
     }
 
     fun done(context: Context, triggerId: Long) {
@@ -309,6 +295,14 @@ object Geofences {
         val g = App.graph(context)
         val trigger = g.db.places().trigger(triggerId) ?: return
         val place = g.db.places().place(trigger.placeId) ?: return
+        val key = "geofence:${trigger.id}:${trigger.lastFiredAt}"
+        runCatching {
+            com.past9.phoneaos.notify.CardStore.findByKey(context, key)?.let { card ->
+                com.past9.phoneaos.notify.CardStore.updateMeta(context, card.id) { m ->
+                    m.put("state", "open").put("stateLabel", "").remove("undo")
+                }
+            }
+        }
         notify(context, place, trigger)
     }
 }

@@ -244,4 +244,23 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">Mazungumzo yameunganishwa: wakala alihifadhi muhtasari wa muktadha; ujumbe wa awali kubaki hapa.</string>
+    <string name="resume_line_hours">Ulisimama %1$s zilizopita · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">Jukumu %1$d</item>
+    <item quantity="other">Kazi %1$d</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">%1$d tabia</item>
+    <item quantity="other">%1$d tabia</item>
+  </plurals>
+    <string name="resume_resume_item">Endelea \"%1$s\"</string>
+    <string name="resume_phrase_task">Nisaidie kurudisha kazi \"%1$s\".</string>
+    <string name="resume_phrase_habit">Ninataka kuangalia tabia \"%1$s\".</string>
+    <string name="resume_phrase_plan">Nionyeshe mpango wangu wa leo.</string>
+    <string name="resume_phrase_lists">Nionyeshe orodha zangu.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">Huu ni siku yako.</string>
 </resources>

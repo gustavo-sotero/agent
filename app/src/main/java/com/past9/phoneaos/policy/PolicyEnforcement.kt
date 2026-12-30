@@ -88,9 +88,10 @@ class PolicyUsageMeter(private val settings: SettingsStore, private val clock: (
 
 /**
  * Central local policy enforcement used by the agent's tool wrappers and background runs. Pause flags win first
- * (global, scope/target, tool), then the policy document decides. With no policy rules configured only pause flags
- * apply, so an unconfigured install keeps working; once any rule exists an unmatched action defaults to ask (and a
- * background/automation ask is refused and recorded as pending instead of silently allowed).
+ * (global, scope/target, tool), then the policy document decides. With no policy rules configured, read-only tools
+ * stay allowed while every side-effect action defaults to ask (and a background/automation ask is refused and
+ * recorded as pending instead of silently allowed). Once any rule exists an unmatched action also defaults to ask.
+ * Fail closed on parse errors and unreadable policy.
  */
 class PolicyEnforcer(
     private val settings: SettingsStore,
@@ -137,7 +138,7 @@ class PolicyEnforcer(
             notifyAudit(tool, "deny", "kill_switch", kill, "kill_switch", scope, target)
             return refusal("kill_switch", kill, tool, "kill_switch", scope, target)
         }
-        if (doc.rules.isEmpty()) {
+        if (doc.rules.isEmpty() && isReadOnlyTool(tool)) {
             meter.record(tool, input)
             return null
         }
@@ -234,6 +235,36 @@ class PolicyEnforcer(
             "now", "memory_search", "memory_get", "memory_save", "memory_update", "task_list", "task_add", "task_update", "task_delete",
             "goal_create", "goal_update", "goal_delete", "skill_find", "skill_read", "skill_save", "ask_user", "notify_user", "report",
         )
+
+        /**
+         * Conservative allowlist of tools with no side effects on the user's accounts, files, money or other people.
+         * Everything not listed (including unknown tools and every write/send/delete/command tool) asks by default
+         * when the policy has no rules. Explicit policy deny/ask rules still apply to these read-only tools.
+         */
+        val READ_ONLY_TOOLS = setOf(
+            "now", "web_search", "web_fetch", "ask_user", "request_api_key", "notify_user", "report",
+            // Internal orchestration/coordination tools have no external effect themselves; any work they hand
+            // off still runs behind the policy gate, and agent_unpin asks its own explicit user confirmation.
+            "delegate", "escalation_triage", "request_approval", "browser_handoff", "agent_pin", "agent_unpin",
+            "browser_read", "browser_snapshot", "browser_look", "site_catalog", "phone_files",
+            "browser_session_list", "browser_connection_list",
+            "memory_search", "memory_get", "memory_list",
+            "task_list", "goal_list", "calendar_read", "reminder_list",
+            "skill_find", "skill_read",
+            "channel_list", "channel_status",
+            "library_list", "library_get", "library_item", "library_search",
+            "mail_identity_get", "mail_inbox", "mail_thread_list", "mail_thread_get",
+            "watch_evidence", "watch_topic_list", "receipt_list", "receipt_get", "subscription_list", "obligation_list",
+            "policy_get", "approval_list", "activity_report",
+            "server_status", "server_get", "server_list", "connection_list",
+            "mcp_client_list", "vault_item_list", "browser_session_list",
+            "room_list", "room_summary", "meeting_list", "meeting_get", "meeting_summary",
+            "agent_list", "profile_list", "file_list", "list_files", "read_file",
+            "list_lists", "list_items", "person_list", "person_get", "place_list", "geofence_list", "inbox_list",
+            "library_share_list", "mail_draft_list",
+        )
+
+        fun isReadOnlyTool(tool: String): Boolean = tool in READ_ONLY_TOOLS
 
         fun refusal(code: String, message: String, tool: String? = null, rule: String? = null, scope: String? = null, target: String? = null): String {
             val err = JSONObject().put("code", code).put("message", message)

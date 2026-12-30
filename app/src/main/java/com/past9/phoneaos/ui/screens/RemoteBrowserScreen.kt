@@ -49,6 +49,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.past9.phoneaos.App
 import com.past9.phoneaos.R
+import com.past9.phoneaos.data.SettingsStore
 import com.past9.phoneaos.server.RemoteBrowserBackend
 import com.past9.phoneaos.server.OkHttpRemoteBrowserStream
 import com.past9.phoneaos.server.RemoteBrowserStream
@@ -84,8 +85,11 @@ data class RemoteBrowserControlState(
     val approvalId: String? = null,
     val notice: String? = null,
 ) {
-    /** Input is accepted only while the local takeover grant is active and the stream is live. */
-    val canInput: Boolean get() = takeoverActive && stream is RemoteStreamState.Live
+    /**
+     * Input is accepted only while the local takeover grant is active and the stream is live. The server's
+     * `ready.readOnly` describes the default (no grant) mode; an active local grant unlocks the controls.
+     */
+    val canInput: Boolean get() = takeoverActive && (stream as? RemoteStreamState.Live) != null
     val readOnly: Boolean get() = !canInput
 }
 data class RemoteBrowserState(
@@ -415,6 +419,34 @@ object RemoteBrowserParse {
     }
 }
 
+data class RemoteBrowserRestore(val sessions: List<RemoteBrowserSessionView>, val selectedId: String?)
+
+/**
+ * Persists the last selected remote browser session id in settings and restores it only while the server
+ * still lists that session. When it is gone the stale id is cleared and the list opens with no selection.
+ */
+class RemoteBrowserSessionSelection(private val settings: SettingsStore) {
+    fun persistedId(): String? = settings.remoteBrowserSelectedSession()
+
+    fun save(id: String?) = settings.setRemoteBrowserSelectedSession(id)
+
+    fun restore(sessions: List<RemoteBrowserSessionView>, persisted: String? = persistedId()): String? {
+        val candidate = persisted?.trim().orEmpty()
+        if (candidate.isEmpty()) return null
+        if (sessions.none { it.id == candidate }) {
+            save(null)
+            return null
+        }
+        return candidate
+    }
+
+    /** Restores the server session list and the persisted selection from one listSessions response. */
+    fun resolve(root: JSONObject): RemoteBrowserRestore {
+        val sessions = RemoteBrowserParse.sessions(root)
+        return RemoteBrowserRestore(sessions, restore(sessions))
+    }
+}
+
 @Composable
 fun RemoteBrowserRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
     val ctx = LocalContext.current
@@ -423,12 +455,14 @@ fun RemoteBrowserRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
     val link = remember { ServerLink(settings) }
     val client = remember { ServerClient() }
     val backend = remember { RemoteBrowserBackend.wired(link, client) }
+    val selection = remember { RemoteBrowserSessionSelection(settings) }
     var bump by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var selectedId by remember { mutableStateOf<String?>(null) }
+    var restoredSelection by remember { mutableStateOf(false) }
     var channel by remember { mutableStateOf<RemoteBrowserStream?>(null) }
     var streamState by remember { mutableStateOf<RemoteStreamState>(RemoteStreamState.Idle) }
     var streamError by remember { mutableStateOf<String?>(null) }
@@ -487,6 +521,7 @@ fun RemoteBrowserRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
         streamState = RemoteStreamState.Idle
         streamError = null
         selectedId = id
+        selection.save(id)
         resetSessionControl()
         error = null
         if (id == null) return
@@ -585,6 +620,16 @@ fun RemoteBrowserRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
             RemoteBrowserState(configured = true, loading = false, error = e.message ?: e.javaClass.simpleName)
         }
     }
+    // Restore the last selected session once the server's list arrives (never before, never over a user choice).
+    // A session that disappeared from the server clears the stale id and leaves the list with no selection.
+    LaunchedEffect(loaded) {
+        if (restoredSelection) return@LaunchedEffect
+        val snap = loaded ?: return@LaunchedEffect
+        if (!snap.configured) { restoredSelection = true; return@LaunchedEffect }
+        if (snap.loading || snap.error != null) return@LaunchedEffect
+        restoredSelection = true
+        if (selectedId == null) selection.restore(snap.sessions)?.let { selectSession(it) }
+    }
     val control = RemoteBrowserControlState(
         selectedId = selectedId, stream = streamState, streamError = streamError,
         takeoverActive = takeoverActive && streamState is RemoteStreamState.Live, paused = paused,
@@ -608,6 +653,7 @@ fun RemoteBrowserRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
                 if (selectedId == id) {
                     channel?.disconnect(); channel = null
                     selectedId = null
+                    selection.save(null)
                     streamState = RemoteStreamState.Idle
                     streamError = null
                     resetSessionControl()

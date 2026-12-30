@@ -18,6 +18,8 @@ import com.past9.phoneaos.tools.ApprovalListTool
 import com.past9.phoneaos.tools.ApprovalRespondTool
 import com.past9.phoneaos.tools.PolicyGetTool
 import com.past9.phoneaos.tools.PolicySetTool
+import com.past9.phoneaos.vaultgate.BiometricOutcome
+import com.past9.phoneaos.vaultgate.FakeBiometricGate
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -56,19 +58,19 @@ class PolicyToolsTest {
         val get = PolicyGetTool(store).run(JSONObject(), Ctx(Answer.NONE))
         assertEquals(0, JSONObject(get).getJSONObject("policy").getInt("version"))
         val rule = """{"version":2,"rules":[{"id":"r1","scope":"tool","tool":"web_fetch","action":"get","decision":"deny"}]}"""
-        val saved = PolicySetTool(store).run(JSONObject().put("policy", rule), Ctx(Answer.APPROVE))
+        val saved = PolicySetTool(store, null, FakeBiometricGate(BiometricOutcome.APPROVED)).run(JSONObject().put("policy", rule), Ctx(Answer.APPROVE))
         assertTrue(saved, JSONObject(saved).getBoolean("saved"))
         assertEquals(2, store.document().version)
         val badTtl = """{"version":3,"rules":[{"id":"x","scope":"global","decision":"allow","approval_ttl_s":10}]}"""
-        assertTrue(PolicySetTool(store).run(JSONObject().put("policy", badTtl), Ctx(Answer.APPROVE)).startsWith("invalid_policy"))
-        val stale = PolicySetTool(store).run(JSONObject().put("policy", """{"version":3,"rules":[]}""").put("expected_version", "1"), Ctx(Answer.APPROVE))
+        assertTrue(PolicySetTool(store, null, FakeBiometricGate(BiometricOutcome.APPROVED)).run(JSONObject().put("policy", badTtl), Ctx(Answer.APPROVE)).startsWith("invalid_policy"))
+        val stale = PolicySetTool(store, null, FakeBiometricGate(BiometricOutcome.APPROVED)).run(JSONObject().put("policy", """{"version":3,"rules":[]}""").put("expected_version", "1"), Ctx(Answer.APPROVE))
         assertTrue(stale.startsWith("conflict"))
     }
 
     @Test fun modelCannotChangePolicyOrApproveWithoutUser() = runBlocking {
         val rule = """{"version":1,"rules":[{"id":"a","scope":"global","decision":"allow"}]}"""
-        assertTrue(PolicySetTool(store).run(JSONObject().put("policy", rule), Ctx(Answer.NONE)).startsWith("approval_required"))
-        assertTrue(PolicySetTool(store).run(JSONObject().put("policy", rule), Ctx(Answer.DECLINE)).startsWith("policy_denied"))
+        assertTrue(PolicySetTool(store, null, FakeBiometricGate(BiometricOutcome.APPROVED)).run(JSONObject().put("policy", rule), Ctx(Answer.NONE)).startsWith("approval_required"))
+        assertTrue(PolicySetTool(store, null, FakeBiometricGate(BiometricOutcome.APPROVED)).run(JSONObject().put("policy", rule), Ctx(Answer.DECLINE)).startsWith("policy_denied"))
         assertEquals(0, store.document().version)
         val approvals = ApprovalStore(settings)
         val a = approvals.create("mail_send", JSONObject().put("to", "x@example.com")).getOrThrow()
@@ -79,10 +81,10 @@ class PolicyToolsTest {
 
     @Test fun pauseAndResumeStopActionsImmediatelyAndAreScoped() = runBlocking {
         assertTrue(gate.check(PolicyRequest("web_fetch")).decision == "ask")
-        AgentPauseTool(store).run(JSONObject().put("scope", "global"), Ctx(Answer.APPROVE))
+        AgentPauseTool(store, null, FakeBiometricGate(BiometricOutcome.APPROVED)).run(JSONObject().put("scope", "global"), Ctx(Answer.APPROVE))
         assertEquals("deny", gate.check(PolicyRequest("web_fetch")).decision)
         assertEquals("kill_switch", gate.check(PolicyRequest("web_fetch")).ruleId)
-        AgentResumeTool(store).run(JSONObject().put("scope", "global"), Ctx(Answer.APPROVE))
+        AgentResumeTool(store, null, FakeBiometricGate(BiometricOutcome.APPROVED)).run(JSONObject().put("scope", "global"), Ctx(Answer.APPROVE))
         assertFalse(store.paused("global"))
         store.pause("routine", "morning")
         assertEquals("deny", gate.check(PolicyRequest("routine_run", scope = "routine", target = "morning")).decision)

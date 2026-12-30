@@ -458,7 +458,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Твой день изменился. Применить новый план?</string>
     <string name="plan_not_fit">%1$s нужно %2$d мин, а самый большой промежуток — %3$d мин.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Твой день</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -710,4 +710,10 @@
     <string name="places_action_help_remind">Отправляет уведомление только тогда, когда вы приезжаете или уходите. Он не создает задачи или пробуждения.</string>
     <string name="places_action_help_task">Создает задачу, которую необходимо выполнить прямо сейчас, не чаще одного раза в день.</string>
     <string name="places_action_help_wake">Планирует пробуждение в этот момент.</string>
+    <string name="lists_rename">Переименовать список</string>
+    <string name="lists_edit_item">Редактировать текст</string>
+    <string name="lists_name_taken">Это имя уже используется.</string>
+    <string name="lists_item_taken">Этот элемент уже есть в списке.</string>
+    <string name="settings_ux_helpers">UX-помощники</string>
+    <string name="settings_ux_helpers_sub">Полоса возобновления, бесшумная очистка, уплотнение на холостом ходу и очистка сквозняков/температур. Его выключение не затрагивает уведомления, напоминания, сводку на ночь, утреннюю сводку, сортировку входящих сообщений или ежедневник.</string>
 </resources>

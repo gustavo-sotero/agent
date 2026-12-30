@@ -282,7 +282,7 @@ class SurviveTest {
         val rows = db.chat().all().first()
         assertTrue(rows.any { it.kind == "agent" && JSONObject(it.meta).optString("routine") == "X session" })
         assertTrue(rows.none { it.text.contains("No AI provider") })
-        assertTrue(phone.notes.any { it.startsWith("X session|") })
+        assertTrue(db.chat().items().any { it.kind == com.past9.phoneaos.notify.CardMeta.KIND && JSONObject(it.meta).optString("type") == "routine" })
     }
 
     @Test fun aRoutineWithNoAiAtAllSaysSoClearly() = runBlocking {
@@ -291,7 +291,8 @@ class SurviveTest {
         val out = rt.runBackground("Morning brief", "brief me")
         assertTrue(out, out.contains("No AI is set up"))
         assertTrue(db.chat().all().first().any { it.kind == "notice" && it.text.contains("Morning brief") })
-        assertTrue(phone.notes.any { it.contains("didn't run") })
+        val card = db.chat().items().firstOrNull { it.kind == com.past9.phoneaos.notify.CardMeta.KIND }
+        assertTrue("failure is announced as a routine card", card != null && JSONObject(card.meta).optString("type") == "routine")
     }
 
     // ---- start-up self-check -----------------------------------------------------------------
@@ -332,10 +333,16 @@ class SurviveTest {
         rt.subscription = callingEngine(false, JSONObject().put("type", "error").put("message", "failed to spawn code-mode host /lib/arm64/codex-code-mode-host: No such file or directory (os error 2)"))
         val r = rt.selfCheck("59")!!
         assertFalse(r.ok); assertEquals("ChatGPT", r.power); assertTrue(r.detail.contains("code-mode host"))
-        val notice = db.chat().all().first().single { it.kind == "notice" }.text
+        val noticeRow = db.chat().all().first().single { it.kind == "notice" }
+        val notice = noticeRow.text
         assertTrue(notice, notice.contains("ChatGPT") && notice.contains("code-mode host"))
         assertFalse(notice.contains("developer", true)); assertTrue(notice.contains("nothing for you to send"))
-        assertTrue(phone.notes.any { it.startsWith("Tools don't work with ChatGPT|") })
+        val nm = ApplicationProvider.getApplicationContext<android.content.Context>().getSystemService(android.app.NotificationManager::class.java)
+        assertTrue("the self-check notice is announced as its existing chat item card",
+            org.robolectric.Shadows.shadowOf(nm).allNotifications.any {
+                it.extras.getString("card_key") == "item:${noticeRow.id}" &&
+                    it.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty().startsWith("Tools don't work with ChatGPT")
+            })
         // It is told again only if it changes, and is retried at the next start.
         rt.selfCheck("59", force = true)
         assertEquals(1, db.chat().all().first().count { it.kind == "notice" })

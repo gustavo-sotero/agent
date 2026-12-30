@@ -28,6 +28,7 @@ class CheckoutPageCaptureTest {
 
     @Test fun pageTextCandidatesParseCurrencyAndCommaDecimalTotals() {
         val raw = JSONObject()
+            .put("url", "https://shop.example/cart")
             .put("title", "Sacola - Loja X")
             .put("merchant", "Loja X")
             .put("totalCandidates", org.json.JSONArray().put("Subtotal R$ 100,00").put("Total R$ 1.299,90"))
@@ -41,13 +42,13 @@ class CheckoutPageCaptureTest {
     }
 
     @Test fun pageWithoutTotalOrCurrencyFailsClosedWithNoQuote() {
-        val noTotal = JSONObject().put("merchant", "Loja X").put("totalCandidates", org.json.JSONArray().put("Frete grátis"))
+        val noTotal = JSONObject().put("url", "https://shop.example/cart").put("merchant", "Loja X").put("totalCandidates", org.json.JSONArray().put("Frete grátis"))
         assertNull(CheckoutPageQuotes.parseCaptured(noTotal).quote)
         assertTrue(CheckoutPageQuotes.parseCaptured(noTotal).error!!.startsWith("no_page_quote"))
-        val noCurrency = JSONObject().put("merchant", "Loja X").put("totalCandidates", org.json.JSONArray().put("Total: 129.90"))
+        val noCurrency = JSONObject().put("url", "https://shop.example/cart").put("merchant", "Loja X").put("totalCandidates", org.json.JSONArray().put("Total: 129.90"))
         // Plain "$" is not assumed when the page has no currency marker and no 3-letter code? It detects none -> fail closed.
         assertNull(CheckoutPageQuotes.parseCaptured(noCurrency).quote)
-        val meta = JSONObject().put("merchant", "Loja X").put("amount", "12.90").put("currency", "USD")
+        val meta = JSONObject().put("url", "https://shop.example/cart").put("merchant", "Loja X").put("amount", "12.90").put("currency", "USD")
         assertEquals(1290, CheckoutPageQuotes.parseCaptured(meta).quote!!.totalCents)
     }
 }

@@ -65,7 +65,7 @@ class RemoteBrowserStreamTest {
         streams.clear()
         RemoteBrowserStreamRegistry.clearForTest()
         RemoteTakeoverGrants.clearAll()
-        server.shutdown()
+        runCatching { server.shutdown() }
     }
 
     private fun awaitUntil(what: String, timeoutMs: Long = 5000, cond: () -> Boolean) {
@@ -79,7 +79,7 @@ class RemoteBrowserStreamTest {
 
     private fun serverThatCloses(code: Int, reason: String): WebSocketListener = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", false).toString())
+            webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", false).put("seq", 0).toString())
             webSocket.close(code, reason)
         }
     }
@@ -98,7 +98,7 @@ class RemoteBrowserStreamTest {
     @Test fun connectsWithBearerHeaderParsesFrameAckAndSendsInputOnlyWhileLive() = runBlocking {
         server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", true)
+                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", true).put("seq", 0)
                     .put("maxFrameBytes", 256 * 1024).put("maxWidth", 1920).put("maxHeight", 1080).put("idleTimeoutMs", 30_000)
                     .put("message", "Read-only stream by default").toString())
                 webSocket.send(JSONObject().put("type", "frame").put("seq", 7).put("data", b64(jpegBytes))
@@ -164,7 +164,7 @@ class RemoteBrowserStreamTest {
         val nonJpeg = Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3, 4))
         server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", false).toString())
+                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", false).put("seq", 0).toString())
                 webSocket.send(JSONObject().put("type", "frame").put("seq", 1).put("data", huge).put("width", 10).put("height", 10).put("imageType", "jpeg").toString())
                 webSocket.send(JSONObject().put("type", "frame").put("seq", 2).put("data", nonJpeg).put("width", 4).put("height", 3).put("imageType", "jpeg").toString())
                 webSocket.send(JSONObject().put("type", "frame").put("seq", 2).put("data", b64(jpegBytes)).put("width", 4).put("height", 3).put("imageType", "jpeg").toString())
@@ -185,7 +185,7 @@ class RemoteBrowserStreamTest {
     @Test fun rejectsMalformedBase64AndNonJpegFramesAndBadDimensions() {
         server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", true).toString())
+                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", true).put("seq", 0).toString())
                 webSocket.send(JSONObject().put("type", "frame").put("seq", 1).put("data", "@@@not-base64@@@").put("width", 4).put("height", 3).put("imageType", "jpeg").toString())
                 webSocket.send(JSONObject().put("type", "frame").put("seq", 2).put("data", b64(byteArrayOf(1, 2, 3, 4))).put("width", 4).put("height", 3).put("imageType", "jpeg").toString())
                 webSocket.send(JSONObject().put("type", "frame").put("seq", 3).put("data", b64(jpegBytes)).put("width", 5000).put("height", 3).put("imageType", "jpeg").toString())
@@ -210,7 +210,7 @@ class RemoteBrowserStreamTest {
         val answered = AtomicBoolean(false)
         server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", false).toString())
+                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", false).put("seq", 0).toString())
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val msg = JSONObject(text)
@@ -244,7 +244,7 @@ class RemoteBrowserStreamTest {
         val answered = AtomicBoolean(false)
         server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", false).toString())
+                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", false).put("seq", 0).toString())
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val msg = JSONObject(text)
@@ -278,7 +278,7 @@ class RemoteBrowserStreamTest {
     @Test fun forbiddenTypesExpiredAndUnboundGrantsAreRejectedBeforeSending() = runBlocking {
         server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", false).toString())
+                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", false).put("seq", 0).toString())
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 received += text
@@ -299,7 +299,7 @@ class RemoteBrowserStreamTest {
         listOf("script", "evaluate", "download", "uploadFile", "fileChooser", "input", "focus").forEach { type ->
             val err = runCatching { stream.sendInput("g1", JSONObject().put("type", type)) }.exceptionOrNull()
             assertTrue("$type must be rejected locally", err is ServerException)
-            assertEquals("forbidden_action", (err as ServerException).code)
+            assertEquals("input_rejected", (err as ServerException).code)
         }
         val wrongGrant = runCatching { stream.sendInput("g2", JSONObject().put("type", "click")) }.exceptionOrNull()
         assertTrue(wrongGrant is ServerException); assertEquals("binding_mismatch", (wrongGrant as ServerException).code)
@@ -318,7 +318,7 @@ class RemoteBrowserStreamTest {
         RemoteBrowserStreamRegistry.attach("bs1", stream)
         RemoteTakeoverGrants.put("bs1", "g4", System.currentTimeMillis() + 60_000)
         val registryForbidden = RemoteBrowserStreamRegistry.sendInput("bs1", "g4", JSONObject().put("type", "script").put("script", "1+1")).exceptionOrNull()
-        assertTrue(registryForbidden is ServerException); assertEquals("forbidden_action", (registryForbidden as ServerException).code)
+        assertTrue(registryForbidden is ServerException); assertEquals("input_rejected", (registryForbidden as ServerException).code)
         val registryWrong = RemoteBrowserStreamRegistry.sendInput("bs1", "other", JSONObject().put("type", "click")).exceptionOrNull()
         assertTrue(registryWrong is ServerException); assertEquals("binding_mismatch", (registryWrong as ServerException).code)
         val registryOk = RemoteBrowserStreamRegistry.sendInput("bs1", "g4", JSONObject().put("type", "click").put("x", 1).put("y", 1))
@@ -332,7 +332,7 @@ class RemoteBrowserStreamTest {
         val answered = AtomicBoolean(false)
         server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", false).toString())
+                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", false).put("seq", 0).toString())
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val msg = JSONObject(text)
@@ -376,5 +376,51 @@ class RemoteBrowserStreamTest {
             val after = runCatching { stream.sendInput("g1", JSONObject().put("type", "click")) }.exceptionOrNull()
             assertTrue(after is ServerException); assertEquals("input_stream_unavailable", (after as ServerException).code)
         }
+    }
+
+    @Test fun readyWithWrongSessionOrInvalidReadOnlyClosesStream() {
+        server.enqueue(MockResponse().withWebSocketUpgrade(object : okhttp3.WebSocketListener() {
+            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs2").put("readOnly", false).put("seq", 0).toString())
+            }
+        }))
+        val wrongSession = OkHttpRemoteBrowserStream(OkHttpClient(), server.url("/").toString(), "tok", pingIntervalMs = 0)
+        streams += wrongSession
+        wrongSession.connect("bs1")
+        awaitUntil("wrong ready session closes stream") { wrongSession.state.value is RemoteStreamState.Closed }
+        assertEquals("session_mismatch", wrongSession.lastError.value)
+
+        server.enqueue(MockResponse().withWebSocketUpgrade(object : okhttp3.WebSocketListener() {
+            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", "true").put("seq", 0).toString())
+            }
+        }))
+        val badReadOnly = OkHttpRemoteBrowserStream(OkHttpClient(), server.url("/").toString(), "tok", pingIntervalMs = 0)
+        streams += badReadOnly
+        badReadOnly.connect("bs1")
+        awaitUntil("invalid ready readOnly closes stream") { badReadOnly.state.value is RemoteStreamState.Closed }
+        assertEquals("invalid_ready", badReadOnly.lastError.value)
+
+        server.enqueue(MockResponse().withWebSocketUpgrade(object : okhttp3.WebSocketListener() {
+            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", false).toString())
+            }
+        }))
+        val missingSeq = OkHttpRemoteBrowserStream(OkHttpClient(), server.url("/").toString(), "tok", pingIntervalMs = 0)
+        streams += missingSeq
+        missingSeq.connect("bs1")
+        awaitUntil("ready without seq closes stream") { missingSeq.state.value is RemoteStreamState.Closed }
+        assertEquals("invalid_ready", missingSeq.lastError.value)
+
+        server.enqueue(MockResponse().withWebSocketUpgrade(object : okhttp3.WebSocketListener() {
+            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                webSocket.send(JSONObject().put("type", "ready").put("sessionId", "bs1").put("readOnly", false).put("seq", -1).toString())
+            }
+        }))
+        val badSeq = OkHttpRemoteBrowserStream(OkHttpClient(), server.url("/").toString(), "tok", pingIntervalMs = 0)
+        streams += badSeq
+        badSeq.connect("bs1")
+        awaitUntil("ready with negative seq closes stream") { badSeq.state.value is RemoteStreamState.Closed }
+        assertEquals("invalid_ready", badSeq.lastError.value)
     }
 }

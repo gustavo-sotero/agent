@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Nagbago ang araw mo. Ilapat ang bagong plano?</string>
     <string name="plan_not_fit">Kailangan ng %1$s ang %2$d min at ang pinakamalaking puwang ay %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Araw mo</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">Nagpapadala lang ng notification kapag dumating ka o umalis ka. Hindi ito lumilikha ng gawain o paggising.</string>
     <string name="places_action_help_task">Gumagawa ng gawaing dapat bayaran sa oras na iyon, hindi hihigit sa isang beses sa isang araw.</string>
     <string name="places_action_help_wake">Nag-iskedyul ng wake-up sa sandaling iyon.</string>
+    <string name="lists_rename">Palitan ang pangalan ng listahan</string>
+    <string name="lists_edit_item">I-edit ang text</string>
+    <string name="lists_name_taken">Nagamit na ang pangalang iyon.</string>
+    <string name="lists_item_taken">Nasa listahan na ang item na iyon.</string>
+    <string name="settings_ux_helpers">Mga katulong sa UX</string>
+    <string name="settings_ux_helpers_sub">Ipagpatuloy ang strip, silent cleanup, idle compaction at draft/temp cleanup. Ang pag-off nito ay hindi makakaapekto sa mga notification, paalala, Magdamag, Buod ng umaga, triage ng inbox o tagaplano ng araw.</string>
 </resources>

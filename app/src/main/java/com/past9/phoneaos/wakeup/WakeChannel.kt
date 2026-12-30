@@ -189,7 +189,7 @@ class WakeChannelService : Service() {
             val nm = context.getSystemService(NotificationManager::class.java)
             if (Build.VERSION.SDK_INT >= 26 && nm?.getNotificationChannel(CHANNEL) == null) {
                 nm?.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(com.past9.phoneaos.R.string.wake_ready), NotificationManager.IMPORTANCE_MIN).apply {
-                    description = context.getString(com.past9.phoneaos.R.string.wake_ready_channel_desc); setShowBadge(false)
+                    description = context.getString(com.past9.phoneaos.R.string.wake_ready_channel_desc); setShowBadge(false); lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
                 })
             }
             val open = PendingIntent.getActivity(context, 7302, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)

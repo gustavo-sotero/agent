@@ -36,7 +36,15 @@ object Watchers {
 
     data class Outcome(val ok: Boolean, val fire: Boolean, val message: String, val state: String, val raw: String, val json: JSONObject? = null)
 
-    suspend fun execute(context: Context, script: String, state: String, extraEnv: Map<String, String> = emptyMap(), timeoutSeconds: Int = 90): Outcome = withContext(Dispatchers.IO) {
+    /** Test-only execution seam; production always leaves this null and runs the real Node runtime. */
+    @Volatile internal var executeOverride: (suspend (Context, String, String, Map<String, String>, Int) -> Outcome)? = null
+
+    suspend fun execute(context: Context, script: String, state: String, extraEnv: Map<String, String> = emptyMap(), timeoutSeconds: Int = 90): Outcome {
+        executeOverride?.let { return it(context, script, state, extraEnv, timeoutSeconds) }
+        return executeReal(context, script, state, extraEnv, timeoutSeconds)
+    }
+
+    private suspend fun executeReal(context: Context, script: String, state: String, extraEnv: Map<String, String>, timeoutSeconds: Int): Outcome = withContext(Dispatchers.IO) {
         val rt = SubscriptionRuntime(context, SubKind.CLAUDE)
         if (!rt.nodeAvailable) {
             runCatching { rt.ensureNode() }
@@ -80,8 +88,22 @@ object Watchers {
             g.db.triggers().upsert(t.copy(cursor = meta.toString()))
             if (breaks >= BREAKS_BEFORE_REPAIR) {
                 meta.put("breaks", 0); g.db.triggers().upsert(t.copy(cursor = meta.toString()))
-                val out = g.runtime.runBackground("Fix watcher: ${t.name}", "Your watcher #${t.id} \"${t.name}\" broke (the site probably changed). Output:\n${o.raw}\n\nCurrent script:\n```js\n${file.readText()}\n```\nFind out what changed (browser, run_code), fix the script, test it with run_code, then save it with watcher_save using id ${t.id}. Only tell the user if you can't fix it.", route = com.past9.phoneaos.data.ModelRoute.WATCHER, post = Post.NONE, notifyFailure = false)
-                if (Wakes.quietNotice(context)) humanLine(out)?.let { g.phone.notify("Fix watcher: ${t.name}", it) }
+                val out = g.runtime.runBackground("Fix watcher: ${t.name}", "Your watcher #${t.id} \"${t.name}\" broke (the site probably changed). Output:\n${o.raw}\n\nCurrent script:\n```js\n${file.readText()}\n```\nFind out what changed (browser, run_code), fix the script, test it with run_code, then save it with watcher_save using id ${t.id}. Only tell the user if you can't fix it.", route = com.past9.phoneaos.data.ModelRoute.WATCHER, post = Post.NONE, notifyFailure = false, silentIf = com.past9.phoneaos.agent.SilentMarker::isSilent)
+                if (!com.past9.phoneaos.agent.SilentMarker.isSilent(out)) humanLine(out)?.let { note ->
+                    val firedAt = System.currentTimeMillis()
+                    val cardKey = "watcher:${t.id}:$firedAt"
+                    val cardText = com.past9.phoneaos.notify.CardText.template(context, "watcher", cardKey, note)
+                    runCatching { kotlinx.coroutines.runBlocking {
+                        com.past9.phoneaos.notify.NotificationGate.publish(context,
+                            com.past9.phoneaos.notify.CardSpec(
+                                key = cardKey, type = "watcher",
+                                title = "Fix watcher: ${t.name}", text = cardText,
+                                category = com.past9.phoneaos.notify.CardCategory.REMINDERS,
+                                channelId = com.past9.phoneaos.system.AndroidPhone.CH_MESSAGES,
+                                actions = listOf(com.past9.phoneaos.notify.CardAction("seen", context.getString(com.past9.phoneaos.R.string.action_seen), "seen", primary = true)),
+                            ))
+                    } }
+                }
                 val line = context.getString(com.past9.phoneaos.R.string.svc_watch_broke_twice)
                 com.past9.phoneaos.system.AgentLog.record(g.db, "watcher", t.id, t.name, line, "info", g.app)
                 return line
@@ -95,7 +117,19 @@ object Watchers {
         if (o.fire) {
             g.runtime.runBackground(t.name, "Your watcher \"${t.name}\" just fired: ${o.message}\n\n${t.prompt}", route = com.past9.phoneaos.data.ModelRoute.WATCHER, post = Post.NONE, notifyFailure = false)
             if (t.reminder != ReminderEscalation.OFF) Reminders.alertRoutine(context, t.id, o.message)
-            else if (Wakes.quietNotice(context)) g.phone.notify(t.name, o.message)
+            else runCatching { kotlinx.coroutines.runBlocking {
+                val firedAt = System.currentTimeMillis()
+                val cardKey = "watcher:${t.id}:$firedAt"
+                val cardText = com.past9.phoneaos.notify.CardText.template(context, "watcher", cardKey, o.message)
+                com.past9.phoneaos.notify.NotificationGate.publish(context,
+                    com.past9.phoneaos.notify.CardSpec(
+                        key = cardKey, type = "watcher",
+                        title = t.name, text = cardText,
+                        category = com.past9.phoneaos.notify.CardCategory.REMINDERS,
+                        channelId = com.past9.phoneaos.system.AndroidPhone.CH_MESSAGES,
+                        actions = listOf(com.past9.phoneaos.notify.CardAction("seen", context.getString(com.past9.phoneaos.R.string.action_seen), "seen", primary = true)),
+                    ))
+            } }
             val line = context.getString(com.past9.phoneaos.R.string.svc_watch_fired, o.message)
             com.past9.phoneaos.system.AgentLog.record(g.db, "watcher", t.id, t.name, line, "ok", g.app)
             return line

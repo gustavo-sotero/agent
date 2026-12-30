@@ -245,4 +245,23 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">Gesprek gecomprimeerd: de agent heeft een samenvatting van de context bewaard; eerdere berichten blijven hier staan.</string>
+    <string name="resume_line_hours">Je bent %1$s geleden gestopt · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">%1$d taak</item>
+    <item quantity="other">%1$d taken</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">%1$d gewoonte</item>
+    <item quantity="other">%1$d gewoonten</item>
+  </plurals>
+    <string name="resume_resume_item">Hervat \"%1$s\"</string>
+    <string name="resume_phrase_task">Help me de taak \"%1$s\" te hervatten.</string>
+    <string name="resume_phrase_habit">Ik wil de gewoonte \"%1$s\" controleren.</string>
+    <string name="resume_phrase_plan">Laat me mijn plan voor vandaag zien.</string>
+    <string name="resume_phrase_lists">Laat mij mijn lijsten zien.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">Hier is je dag.</string>
 </resources>

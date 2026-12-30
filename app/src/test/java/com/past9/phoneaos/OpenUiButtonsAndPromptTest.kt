@@ -224,7 +224,7 @@ class OpenUiButtonsAndPromptTest {
         assertTrue(p.startsWith("GENERATIVE UI"))
         assertTrue(p.contains("UI BY DEFAULT") && p.contains("One Card per item") && p.contains("approval flow"))
         assertTrue("a tapped button is described", p.contains("the app records the tap, keeps the label the user read"))
-        assertTrue("no fake form fields", p.contains("no text inputs") && p.contains("ask_user with allow_custom: true"))
+        assertTrue("no fake form fields", p.contains("no text inputs") && p.contains("ask_user: use allow_custom: true") && p.contains("fields (text/secret/date)"))
         assertFalse("no em dashes", p.contains('—') || p.contains('–'))
         val signatures = Regex("""(?m)^([A-Z][A-Za-z]+)\(""").findAll(p).map { it.groupValues[1] }.toSet()
         assertTrue(signatures.size >= 20)
@@ -250,7 +250,7 @@ class OpenUiButtonsAndPromptTest {
         assertTrue("tools/post-agent-prompt.py not found from the test's working directory", post != null)
         val text = post!!.readText()
         assertTrue(text.contains("## Text input and questions"))
-        assertTrue(text.contains("no text inputs") && text.contains("ask_user with allow_custom: true"))
+        assertTrue(text.contains("no text inputs") && text.contains("ask_user: use allow_custom: true") && text.contains("fields (text/secret/date)"))
     }
 
     @Test fun everyTextRoleGetsLiveQuietStateAndAskFlagGuidance() = runBlocking {

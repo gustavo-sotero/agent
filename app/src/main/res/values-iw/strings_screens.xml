@@ -458,7 +458,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">היום שלך השתנה. להחיל את התוכנית החדשה?</string>
     <string name="plan_not_fit">%1$s דורש %2$d דקות והפער הרחב ביותר הוא %3$d דקות.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">היום שלך</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -709,4 +709,10 @@
     <string name="places_action_help_remind">שולח התראה רק כאשר אתה מגיע או עוזב. זה לא יוצר משימה או התעוררות.</string>
     <string name="places_action_help_task">יוצר משימה למועד זה, לכל היותר פעם ביום.</string>
     <string name="places_action_help_wake">מתזמן השכמה באותו הרגע.</string>
+    <string name="lists_rename">שנה את שם הרשימה</string>
+    <string name="lists_edit_item">ערוך טקסט</string>
+    <string name="lists_name_taken">השם הזה כבר בשימוש.</string>
+    <string name="lists_item_taken">הפריט הזה כבר ברשימה.</string>
+    <string name="settings_ux_helpers">עוזרי UX</string>
+    <string name="settings_ux_helpers_sub">רצועת קורות חיים, ניקוי שקט, דחיסה סרק וניקוי טיוטה/טמפ\'. כיבוי זה לא נוגע בהתראות, תזכורות, לילה, סיכום בוקר, טריז\' תיבת הדואר הנכנס או מתכנן היום.</string>
 </resources>

@@ -237,4 +237,21 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">對話壓縮：代理保存了上下文摘要；較早的消息仍保留在這裡。</string>
+    <string name="resume_line_hours">您已在 %1$s 前停止·%2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="other">%1$d 任務</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="other">%1$d 個習慣</item>
+  </plurals>
+    <string name="resume_resume_item">恢復“%1$s”</string>
+    <string name="resume_phrase_task">幫我恢復任務「%1$s」。</string>
+    <string name="resume_phrase_habit">我想檢查習慣「%1$s」。</string>
+    <string name="resume_phrase_plan">告訴我我今天的計畫。</string>
+    <string name="resume_phrase_lists">顯示我的清單。</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">這是您的一天。</string>
 </resources>

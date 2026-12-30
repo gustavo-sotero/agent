@@ -47,9 +47,9 @@ object DeviceTools {
         "browser_back", "browser_show_user", "browser_look", "browser_handoff", "browser_eval", "browser_network", "browser_console", "browser_call_voice", "place_whatsapp_call",
         "browser_dialog", "browser_fill", "browser_script", "browser_select", "browser_check", "browser_hover", "browser_drag",
         "webapp_list", "webapp_test",
-        "inbox_list", "inbox_triage", "inbox_mute",
+        "inbox_list", "inbox_triage", "inbox_mute", "inbox_unmute", "inbox_to_task", "inbox_snooze", "inbox_archive", "inbox_restore",
         "habit_add", "habit_list", "habit_checkin", "habit_update", "habit_archive",
-    "place_add", "place_list", "geofence_add", "geofence_list", "geofence_remove",
+    "place_add", "place_list", "place_update", "place_remove", "geofence_add", "geofence_list", "geofence_update", "geofence_remove",
         "receive_file", "notifications_read", "notifications_wait_code", "notification_act", "phone_files", "photos_recent", "ask_user", "request_approval", "notify_user", "phone_location",
         "vault_confirm", "vault_enrol",
         "android_intent", "android_apps", "macrodroid_run", "play_media", "media_control",
@@ -66,7 +66,10 @@ object DeviceTools {
         "time_until" to "Counts down to the phone's own calendar and clock.", "commitment_plan" to "Reads the phone's own calendar and saves its prep and travel minutes.", "calendar_read" to "Reads the phone's own calendar; agenda questions stay on the phone.",
         "task_breakdown" to "Validates the phone agent's own task steps; a computer holds its own tasks.",
         "list_add" to "Lists are local to the phone; a computer has no list entity.", "list_check" to "Lists are local to the phone; a computer has no list entity.",
-        "list_items" to "Lists are local to the phone; a computer has no list entity.",
+        "list_items" to "Lists are local to the phone; a computer has no list entity.", "list_lists" to "Lists are local to the phone; a computer has no list entity.",
+        "list_create" to "Lists are local to the phone; a computer has no list entity.", "list_rename" to "Lists are local to the phone; a computer has no list entity.",
+        "list_delete" to "Lists are local to the phone; a computer has no list entity.", "list_item_update" to "Lists are local to the phone; a computer has no list entity.",
+        "list_item_delete" to "Lists are local to the phone; a computer has no list entity.", "list_item_move" to "Lists are local to the phone; a computer has no list entity.",
         "focus_start" to "Runs the phone's own focus timer.", "focus_status" to "Reads the phone's own focus session.",
         "focus_stop" to "Ends the phone's own focus session.",
         "focus_extend" to "Adds five minutes to the phone's own focus session.",
@@ -87,19 +90,21 @@ object DeviceTools {
         "commitment_defaults" to "Sets the phone agent's default prep and travel minutes.",
     ) + listOf("paypal_create_invoice", "paypal_send_invoice", "paypal_get_invoice", "paypal_list_invoices", "paypal_cancel_invoice", "paypal_create_order", "paypal_get_order", "paypal_capture_order", "paypal_refund", "paypal_list_transactions", "paypal_recent")
         .associateWith { "PayPal keys live on the phone and money moves only with an approval in the phone's own chat." } + listOf("delegate", "helpers_status", "helper_steer", "helper_push", "helper_stop", "escalation_triage", "agent_pin", "agent_unpin", "agents_pinned").associateWith { "Runs the phone's own helpers; the computer has its own." } +
-        listOf("routine_create", "routine_list", "routine_update", "routine_delete", "wake_schedule", "wake_list", "wake_cancel", "quiet_hours").associateWith { "The phone agent's own routines and wake-ups; the computer has its own." } +
+        listOf("routine_create", "routine_list", "routine_update", "routine_delete", "routine_run", "wake_schedule", "wake_list", "wake_cancel", "quiet_hours").associateWith { "The phone agent's own routines and wake-ups; the computer has its own." } +
         listOf("memory_search", "memory_save", "memory_get", "memory_update", "skill_save", "skill_find", "goal_create", "goal_update", "goal_delete", "task_add", "task_update", "task_delete", "task_list", "reminder_set").associateWith { "The phone agent's own memory and tasks; a linked computer is the one that holds them." } +
         listOf("card_guide", "card_save", "card_update", "card_list", "card_show", "card_pin", "card_delete").associateWith { "Cards in the phone's own chat." } +
         listOf("machine_list", "machine_run", "machine_job_start", "machine_job_status", "machine_upload", "machine_download", "send_file", "machine_handoff", "machine_handoff_status", "machine_host_setup").associateWith { "The phone agent reaching computers; a computer does not need the phone for that." } +
         listOf("apps_connected", "apps_connect", "apps_find_tools", "apps_run").associateWith { "Connected apps run on the computer's own account." } +
-        listOf("person_add", "person_log", "person_list", "person_get", "person_date_add", "gift_add").associateWith { "People live in the phone's own sealed store, which a linked computer cannot open yet." } +
+        listOf("person_add", "person_log", "person_list", "person_get", "person_update", "person_favorite", "person_delete", "person_date_add", "person_date_update", "person_date_remove", "gift_add", "gift_update", "gift_remove", "person_log_delete").associateWith { "People live in the phone's own sealed store, which a linked computer cannot open yet." } +
         listOf("connection_list", "connection_begin", "connection_revoke", "mcp_client_list", "mcp_client_add", "mcp_client_remove", "mcp_token_create", "mcp_token_list", "mcp_token_revoke").associateWith { "OAuth connections and MCP grants are held on the phone's personal server link; a linked computer uses its own tools." } +
         listOf("meeting_brief_prepare", "meeting_notes_upload", "meeting_get", "meeting_followup_draft").associateWith { "Meeting briefs and consent-gated notes live on the phone's personal server; a linked computer does not share that link." } +
         listOf("room_create", "room_list", "room_get", "room_agent_add", "room_agent_update", "room_message_send", "room_task_assign").associateWith { "Rooms are managed on the phone's personal server; a linked computer does not share that link." } +
         listOf("vault_item_list", "vault_fill", "vault_payment_request", "vault_totp", "vault_local_list", "vault_local_add", "vault_local_fill", "vault_local_revoke").associateWith { "Vault metadata and fills require the phone's platform biometric sheet and local encrypted store; secrets never travel to a linked computer." } +
         listOf("channel_send", "channel_reply", "channel_list", "channel_status", "checkout_start", "checkout_status").associateWith { "Channels and assisted checkout are phone-owned local state; checkout captures its quote from the live page and requires the phone's platform biometric sheet." } +
         listOf("crm_contact_upsert", "crm_deal_create", "crm_deal_update", "crm_deal_list", "crm_pipeline_summary").associateWith { "The lightweight CRM is stored in the phone's Room database." } +
-        listOf("library_save", "library_search", "library_get", "library_share", "library_delete", "mail_identity_get", "mail_identity_set", "mail_thread_list", "mail_thread_get", "mail_reply_draft", "mail_inbox", "mail_send").associateWith { "Mail and library surfaces use the phone's personal server link and local account settings." } +
+        listOf("library_save", "library_search", "library_get", "library_share", "library_delete", "library_share_list", "library_share_revoke",
+            "mail_identity_get", "mail_identity_set", "mail_thread_list", "mail_thread_get", "mail_reply_draft", "mail_inbox", "mail_send",
+            "mail_draft_list", "mail_draft_cancel").associateWith { "Mail and library surfaces use the phone's personal server link and local account settings." } +
         listOf("mcp_server_add", "mcp_server_list", "mcp_server_remove", "mcp_client_call", "webhook_create", "webhook_list", "webhook_delete").associateWith { "Outbound MCP clients and signed app webhooks are loopback/phone-local features disabled by default." } +
         listOf("policy_get", "policy_set", "approval_list", "approval_respond", "agent_pause", "agent_resume", "activity_report").associateWith { "Autonomy policy, approvals and the kill switch belong to the phone's own agent." } +
         listOf("browser_session_list", "browser_session_forget", "browser_takeover_start", "browser_takeover_stop").associateWith { "Remote-browser sessions and takeover grants are server-gated and controlled from the phone." } +
@@ -116,7 +121,7 @@ object DeviceTools {
         name == "notify_user" -> "phone"
         name == "phone_location" -> "location"
         name.startsWith("habit_") -> "phone"
-        name == "place_add" || name == "place_list" || name.startsWith("geofence_") -> "location"
+        name == "place_add" || name == "place_list" || name == "place_update" || name == "place_remove" || name.startsWith("geofence_") -> "location"
         name.startsWith("inbox_") -> "notifications"
         name == "phone_logs" -> "logs"
         name == "macrodroid_run" || name == "android_intent" || name == "android_apps" || name == "play_media" || name == "media_control" -> "automation"
@@ -137,6 +142,11 @@ object DeviceTools {
             com.past9.phoneaos.tools.InboxListTool(context),
             com.past9.phoneaos.tools.InboxTriageTool(context),
             com.past9.phoneaos.tools.InboxMuteTool(context),
+            com.past9.phoneaos.tools.InboxUnmuteTool(context),
+            com.past9.phoneaos.tools.InboxToTaskTool(context),
+            com.past9.phoneaos.tools.InboxSnoozeTool(context),
+            com.past9.phoneaos.tools.InboxArchiveTool(context),
+            com.past9.phoneaos.tools.InboxRestoreTool(context),
             com.past9.phoneaos.tools.HabitAddTool(context),
             com.past9.phoneaos.tools.HabitListTool(context),
             com.past9.phoneaos.tools.HabitCheckinTool(context),
@@ -144,8 +154,11 @@ object DeviceTools {
             com.past9.phoneaos.tools.HabitArchiveTool(context),
             com.past9.phoneaos.places.PlaceAddTool(context),
             com.past9.phoneaos.places.PlaceListTool(g.db.places()),
+            com.past9.phoneaos.places.PlaceUpdateTool(context, g.db.places()),
+            com.past9.phoneaos.places.PlaceRemoveTool(context, g.db.places()),
             com.past9.phoneaos.places.GeofenceAddTool(context, g.db.places()),
             com.past9.phoneaos.places.GeofenceListTool(g.db.places()),
+            com.past9.phoneaos.places.GeofenceUpdateTool(context, g.db.places()),
             com.past9.phoneaos.places.GeofenceRemoveTool(context, g.db.places()),
             com.past9.phoneaos.tools.PhoneFilesTool(context), ReceiveFileTool(context),
             com.past9.phoneaos.tools.AskUserTool { g.settings.askFormsEnabled() }, com.past9.phoneaos.tools.ApprovalTool(), com.past9.phoneaos.tools.NotifyTool(),
@@ -235,7 +248,7 @@ object DeviceTools {
             return questions.ask(question, options)
         }
         override suspend fun askWithOrigin(question: String, options: List<String>, origin: JSONObject): String? = questions.ask(question, options, origin)
-        override suspend fun notify(title: String, body: String) = App.graph(context).phone.notify(title, body)
+        override suspend fun notify(title: String, body: String) = App.graph(context).phone.notifyLegacy(title, body)
     }
 }
 
@@ -399,7 +412,7 @@ class DeviceCommands(private val context: Context, private val session: RemoteSe
         }
         "send_file" -> receive(c, open = false)
         "show_image" -> receive(c, open = true)
-        "notify" -> { App.graph(context).phone.notify(c.optString("title").ifBlank { "Your agent" }, c.optString("body")); true to "shown" }
+        "notify" -> { App.graph(context).phone.notifyLegacy(c.optString("title").ifBlank { "Your agent" }, c.optString("body")); true to "shown" }
         else -> false to "This phone doesn't know ${c.optString("kind")}."
     }
 

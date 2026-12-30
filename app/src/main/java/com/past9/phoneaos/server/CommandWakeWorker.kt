@@ -21,20 +21,34 @@ object CommandWakeWork {
     const val FALLBACK = "server-command-poll"
     private const val FALLBACK_MINUTES = 15L
 
+    @Volatile private var lastContext: Context? = null
+
+    private fun remember(context: Context): Context {
+        val app = context.applicationContext
+        lastContext = app
+        return app
+    }
+
+    /** Last application context observed by any worker entry point; used by context-free sign-out cleanup. */
+    @JvmStatic
+    fun lastAppContext(): Context? = lastContext
+
     private fun network(): Constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
     fun schedule(context: Context) {
+        val app = remember(context)
         runCatching {
             val request = OneTimeWorkRequestBuilder<CommandWakeWorker>().setConstraints(network()).build()
-            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(WAKE, ExistingWorkPolicy.REPLACE, request)
+            WorkManager.getInstance(app).enqueueUniqueWork(WAKE, ExistingWorkPolicy.REPLACE, request)
         }
     }
 
     /** A 15-minute periodic poll only while FCM is not configured (or init failed); sign-out cancels it. */
     fun ensureFallback(context: Context, forceOff: Boolean = false) {
+        val app = remember(context)
         runCatching {
-            val manager = WorkManager.getInstance(context.applicationContext)
-            if (!shouldRunFallback(context, forceOff)) {
+            val manager = WorkManager.getInstance(app)
+            if (!shouldRunFallback(app, forceOff)) {
                 manager.cancelUniqueWork(FALLBACK)
                 return
             }
@@ -46,13 +60,21 @@ object CommandWakeWork {
     }
 
     /** Pure decision used by [ensureFallback]: signed in and Firebase not usable. */
-    fun shouldRunFallback(context: Context, forceOff: Boolean = false): Boolean =
-        !forceOff && !FirebaseConfig.configured && HandoffStoreHolder.signedIn(context)
+    fun shouldRunFallback(context: Context, forceOff: Boolean = false): Boolean {
+        remember(context)
+        return !forceOff && !FirebaseConfig.configured && HandoffStoreHolder.signedIn(context)
+    }
 
     fun cancelFallback(context: Context) {
+        val app = remember(context)
         runCatching {
-            WorkManager.getInstance(context.applicationContext).cancelUniqueWork(FALLBACK)
+            WorkManager.getInstance(app).cancelUniqueWork(FALLBACK)
         }
+    }
+
+    /** Context-free cancellation for no-arg sign-out; safe when no worker context was ever seen. */
+    fun cancelFallback() {
+        lastContext?.let { cancelFallback(it) }
     }
 
     /** WorkManager runs on a background executor; runBlocking only blocks this worker thread. */

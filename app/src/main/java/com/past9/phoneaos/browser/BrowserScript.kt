@@ -10,10 +10,21 @@ object BrowserScript {
     const val MAX_EVAL_LENGTH = 300
     val OPS = setOf("navigate", "click", "type", "press", "selectOption", "setChecked", "waitFor", "evaluate")
 
+    private val ALLOWED_KEYS = mapOf(
+        "navigate" to setOf("op", "url"),
+        "click" to setOf("op", "ref", "selector", "text"),
+        "type" to setOf("op", "ref", "selector", "text", "value"),
+        "press" to setOf("op", "key"),
+        "selectOption" to setOf("op", "ref", "selector", "value", "label"),
+        "setChecked" to setOf("op", "ref", "selector", "checked"),
+        "waitFor" to setOf("op", "text"),
+        "evaluate" to setOf("op", "expr", "expression"),
+    )
+
     /** Only read-only document properties may be chained; no calls, brackets, templates or constructors. */
     private val SAFE_DOM_PROPS = setOf(
         "title", "body", "head", "documentElement", "URL", "domain", "referrer", "readyState", "doctype",
-        "innerText", "textContent", "outerHTML", "innerHTML", "value", "href", "tagName", "id", "className",
+        "innerText", "textContent", "outerHTML", "innerHTML", "href", "tagName", "id", "className",
         "children", "childElementCount", "firstElementChild", "lastElementChild", "activeElement",
         "forms", "images", "links", "scripts", "style", "dataset", "lang", "dir", "name", "placeholder",
         "type", "checked", "disabled", "selected", "selectedIndex", "options", "length", "src", "alt",
@@ -45,6 +56,10 @@ object BrowserScript {
             val s = arr.optJSONObject(i) ?: return Check.Invalid("invalid_input", "Step $i is not an object.")
             val op = s.optString("op")
             if (op !in OPS) return Check.Invalid("invalid_input", "Step $i has unknown op '$op'.")
+            val allowed = ALLOWED_KEYS.getValue(op)
+            for (key in s.keys()) {
+                if (key !in allowed) return Check.Invalid("invalid_input", "Step $i has unknown field '$key'.")
+            }
             val args = JSONObject()
             when (op) {
                 "navigate" -> s.optString("url").trim().takeIf { it.isNotEmpty() }?.let { args.put("url", it) }

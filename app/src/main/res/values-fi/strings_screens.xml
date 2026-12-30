@@ -423,7 +423,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Päiväsi muuttui. Käytetäänkö uusi suunnitelma?</string>
     <string name="plan_not_fit">%1$s tarvitsee %2$d min ja suurin väli on %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Sinun päiväsi</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -671,4 +671,10 @@
     <string name="places_action_help_remind">Lähettää vain ilmoituksen saapuessasi tai poistuessasi. Se ei luo tehtävää tai herätystä.</string>
     <string name="places_action_help_task">Luo juuri silloin erääntyvän tehtävän, enintään kerran päivässä.</string>
     <string name="places_action_help_wake">Suunnittelee herätyksen sillä hetkellä.</string>
+    <string name="lists_rename">Nimeä luettelo uudelleen</string>
+    <string name="lists_edit_item">Muokkaa tekstiä</string>
+    <string name="lists_name_taken">Tämä nimi on jo käytössä.</string>
+    <string name="lists_item_taken">Tämä kohde on jo listalla.</string>
+    <string name="settings_ux_helpers">UX-apulaiset</string>
+    <string name="settings_ux_helpers_sub">Jatka nauhaa, hiljaista puhdistusta, tyhjäkäyntiä tiivistämistä ja vedon/lämpöpuhdistusta. Sen poistaminen käytöstä ei koske ilmoituksia, muistutuksia, Yön yli, Aamuyhteenvetoa, postilaatikon erittelyä tai päiväsuunnittelijaa.</string>
 </resources>

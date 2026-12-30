@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Usuku lwakho lutshintshile. Sebenzisa isicwangciso esitsha?</string>
     <string name="plan_not_fit">%1$s idinga %2$d min kwaye esona sithuba sikhulu yi %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Usuku lwakho</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">Ithumela isaziso kuphela xa ufika okanye uhamba. Ayidali msebenzi okanye ukuvuka.</string>
     <string name="places_action_help_task">Yenza umsebenzi ofanele ukuwenza kanye ngelo xesha, kanye ngemini.</string>
     <string name="places_action_help_wake">Ucwangcisa ukuvuka ngelo xesha.</string>
+    <string name="lists_rename">Luthiye ngokutsha uluhlu</string>
+    <string name="lists_edit_item">Hlela umbhalo</string>
+    <string name="lists_name_taken">Elo gama sele lisetyenziswa.</string>
+    <string name="lists_item_taken">Loo nto sele ikuluhlu.</string>
+    <string name="settings_ux_helpers">Abancedisi be-UX</string>
+    <string name="settings_ux_helpers_sub">Qalisa kwakhona umcu, ukucoca okuthe cwaka, ukudityaniswa kokungenzi nto kunye nokucoca idrafti / isantya. Ukuyicima akuchukumisi izaziso, izikhumbuzo, ngobusuku, isishwankathelo sakusasa, ukuvavanywa kwebhokisi okanye isicwangcisi sosuku.</string>
 </resources>

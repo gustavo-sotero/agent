@@ -93,8 +93,8 @@ object PolicyModel {
             else -> r.target == null || (req.target != null && r.target == req.target)
         }
         if (!targetMatches) return null
-        if (r.scope != "global" && r.scope != req.scope && !(r.scope == "tool" && r.tool != null)) return null
-        if (r.scope == "tool" && r.tool == null) return null
+        // A tool-scope rule may target an agent/routine (`target`) or a specific tool (`tool`), or both.
+        if (r.scope != "global" && r.scope != req.scope && !(r.scope == "tool" && (r.tool != null || r.target != null))) return null
         return when {
             r.tool != null && r.action != null -> 4
             r.tool != null -> 3

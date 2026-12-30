@@ -77,7 +77,12 @@ object HabitReminders {
         val date = if (silenced) today.plusDays(1) else today
         val mark = if (silenced) null else markFor(db, habit.id, today)
         val marks = weekMarks(db, habit.id, date, weekStart)
-        return HabitSchedule.nextSlot(habit, now, date, mark, state, marks, weekStart)
+        val next = HabitSchedule.nextSlot(habit, now, date, mark, state, marks, weekStart)
+        val lastFired = prefs.getLong("last_fired_${habit.id}", 0L)
+        if (next != null && lastFired > 0L && next.toInstant().toEpochMilli() <= lastFired) {
+            return HabitSchedule.nextSlot(habit, next, date, null, state, marks, weekStart)
+        }
+        return next
     }
 
     suspend fun fire(context: Context, habitId: Long, at: Long) {
@@ -115,7 +120,9 @@ object HabitReminders {
         } else {
             delayedSlot(context, habit, firedAt, date, mark, factor, quietState, marks, weekStart)
         }
-        // Arm before posting: a notification nobody touches still rings at the next slot instead of ending the day.
+        // Record and arm before posting: a concurrent syncAll must not re-arm the slot just fired, and a
+        // notification nobody touches still rings at the next slot instead of ending the day.
+        prefs.edit().putLong("last_fired_$habitId", at).apply()
         arm(context, habit, next?.toInstant()?.toEpochMilli())
         // The mode or window can change after this alarm was armed. Re-check at fire time so a slot that is
         // no longer heard never posts; the next armed slot already uses the current state.
@@ -137,7 +144,7 @@ object HabitReminders {
         }
         val slotCount = HabitSchedule.slots(habit, date, quietState).size
         debug("post $habitId on $date at $count/${habit.dailyTarget} slot=${firedAt} next=$next")
-        post(context, habit, date, count, slotCount)
+        post(context, habit, date, count, slotCount, at)
         // The count this alert went out with; unchanged at the next fire means the slot was ignored.
         prefs.edit().putInt("last_count_$habitId", count).putString("last_day_$habitId", date.toString()).apply()
     }
@@ -270,63 +277,96 @@ object HabitReminders {
         if (at != null) ExactAlarms.set(context, ExactAlarms.ACTION_HABIT, habit.id, at)
     }
 
-    private fun post(context: Context, habit: HabitRow, date: LocalDate, count: Int, slotCount: Int) {
-        val nid = notificationId(habit.id)
-        // D3: a single-slot habit keeps one notification id for the whole habit, so a quiet update is only right
-        // when this is the same day that id already posted for. A new day must alert again.
+    private suspend fun post(context: Context, habit: HabitRow, date: LocalDate, count: Int, slotCount: Int, slotAt: Long) {
+        // D3/B2: a single-slot habit alerts once a day; only the same day's later post stays quiet.
         val sameDay = context.getSharedPreferences("habits", Context.MODE_PRIVATE)
             .getString("last_day_${habit.id}", null) == date.toString()
-        val graph = App.graph(context)
-        val state = graph.settings.state.value
         val target = habit.dailyTarget.coerceIn(1, 99)
-        val open = PendingIntent.getActivity(
-            context,
-            nid,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE,
+        val key = "habit:${habit.id}:$date:$slotAt"
+        val channel = Channels.habit(context, habit.reminderIntensity, ReminderEscalation.SOUND_DEFAULT, habit.urgent)
+        val due = target <= 1
+        val templateType = if (due) "habit_due" else "habit_progress"
+        val args: List<Any> = if (due) listOf(habit.title)
+            else listOf(count, target, habit.unit.ifBlank { context.getString(R.string.lists_items_count, target).replace("$target ", "") }, habit.title)
+        val text = com.past9.phoneaos.notify.CardText.template(context, templateType, key, *args.toTypedArray())
+        val actions = if (target <= 1) listOf(
+            com.past9.phoneaos.notify.CardAction("done", context.getString(R.string.action_done), "done", primary = true),
+            com.past9.phoneaos.notify.CardAction("later", context.getString(R.string.action_later), "snooze", payload = org.json.JSONObject().put("minutes", 30)),
+            com.past9.phoneaos.notify.CardAction("silence", context.getString(R.string.action_silence_today), "silence"),
+        ) else listOf(
+            com.past9.phoneaos.notify.CardAction("step", context.getString(R.string.action_plus_one), "step", primary = true),
+            com.past9.phoneaos.notify.CardAction("done", context.getString(R.string.action_done), "done"),
+            com.past9.phoneaos.notify.CardAction("later", context.getString(R.string.action_later), "snooze", payload = org.json.JSONObject().put("minutes", 30)),
+            com.past9.phoneaos.notify.CardAction("silence", context.getString(R.string.action_silence_today), "silence", secondary = true),
         )
-        fun action(what: String, code: Int): PendingIntent = PendingIntent.getBroadcast(
-            context,
-            (300_000 + habit.id * 8 + code).toInt(),
-            Intent(context, HabitActionReceiver::class.java)
-                .setAction(what)
-                .putExtra("id", habit.id)
-                .putExtra("nid", nid)
-                .putExtra("date", date.toString()),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        val spec = com.past9.phoneaos.notify.CardSpec(
+            key = key, type = "habit", title = habit.title, text = text,
+            category = com.past9.phoneaos.notify.CardCategory.HABITS, channelId = channel,
+            urgency = if (habit.urgent) com.past9.phoneaos.notify.Urgency.URGENT_HABIT else com.past9.phoneaos.notify.Urgency.NORMAL,
+            actions = actions,
+            ref = org.json.JSONObject().put("habitId", habit.id).put("date", date.toString()).put("count", count).put("target", target),
+            route = com.past9.phoneaos.ui.Routes.habitsWith(habit.id),
+            inPlace = sameDay && slotCount == 1,
         )
-        // B2/rule 13: the body counts against the target; the generic "it is time" line is only for a habit with
-        // neither a target above one nor a unit to say what is being counted.
-        val progress = context.getString(R.string.habits_progress, count, target)
-        val text = when {
-            target <= 1 && habit.unit.isBlank() -> context.getString(R.string.habit_due)
-            habit.unit.isNotBlank() -> progress + " · " + habit.unit
-            else -> progress
-        }
-        val builder = NotificationCompat.Builder(
-            context,
-            Channels.habit(context, habit.reminderIntensity, ReminderEscalation.SOUND_DEFAULT, habit.urgent),
-        )
-            .setSmallIcon(Identity.statIcon(context, state.mascot))
-            .setContentTitle(habit.title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            // An urgent habit is an alarm in the shade as well, so Do Not Disturb treats it as one.
-            .setCategory(if (HabitSchedule.intrinsicUrgentAlarm(habit)) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
-            .setPriority(
-                if (HabitSchedule.intrinsicUrgentAlarm(habit)) NotificationCompat.PRIORITY_HIGH
-                else NotificationCompat.PRIORITY_DEFAULT,
+        com.past9.phoneaos.notify.NotificationGate.publish(context, spec)
+        // Keep the legacy id cancelled in case an old notification was still around.
+        NotificationManagerCompat.from(context).cancel(notificationId(habit.id))
+    }
+
+    /** Progress text for an open habit card, shared by card actions, Undo and UI answers. */
+    suspend fun cardText(context: Context, habit: HabitRow, date: LocalDate, count: Int, key: String): String {
+        val target = habit.dailyTarget.coerceIn(1, 99)
+        return if (target <= 1) {
+            com.past9.phoneaos.notify.CardText.template(context, "habit_due", key, habit.title)
+        } else {
+            com.past9.phoneaos.notify.CardText.template(
+                context, "habit_progress", key,
+                count, target, habit.unit.ifBlank { context.getString(R.string.lists_items_count, target).replace("$target ", "") }, habit.title,
             )
-            .setAutoCancel(true)
-            // A new day must alert even on a single-slot habit; only the same day's later post stays quiet.
-            .setOnlyAlertOnce(slotCount == 1 && sameDay)
-            .setContentIntent(open)
-            .addAction(0, "+1", action(HabitActionReceiver.STEP, 0))
-            .addAction(0, context.getString(R.string.rt_done), action(HabitActionReceiver.DONE, 1))
-            .addAction(0, context.getString(R.string.habits_silence_today), action(HabitActionReceiver.SILENCE, 2))
-            .addAction(0, context.getString(R.string.inbox_snooze), action(HabitActionReceiver.SNOOZE, 3))
-        if (target > 1) builder.setProgress(target, count.coerceIn(0, target), false)
-        runCatching { NotificationManagerCompat.from(context).notify(nid, builder.build()) }
+        }
+    }
+
+    /**
+     * Keeps the existing habit card/tray in step with answers made outside the card (Habits screen or legacy
+     * receiver). [kind] is "done", "silence", "snooze" or "reset"; null leaves an unfinished card open with
+     * refreshed progress.
+     */
+    suspend fun refreshCard(context: Context, habitId: Long, date: String, kind: String? = null) {
+        val graph = App.graph(context)
+        val habit = graph.db.habits().habit(habitId) ?: return
+        val row = com.past9.phoneaos.notify.CardStore.visibleDao(context).notificationCards().firstOrNull { card ->
+            val meta = runCatching { org.json.JSONObject(card.meta) }.getOrNull()
+            meta != null && meta.optString("key").startsWith("habit:$habitId:$date:")
+        } ?: return
+        val meta = runCatching { org.json.JSONObject(row.meta) }.getOrNull() ?: return
+        val key = meta.optString("key")
+        val checkin = graph.db.habits().checkins(habitId, date).firstOrNull { it.date == date }
+        val count = checkin?.count ?: 0
+        val target = habit.dailyTarget.coerceIn(1, 99)
+        val reached = checkin?.state == HabitPlan.DONE || count >= target
+        val text = cardText(context, habit, LocalDate.parse(date), count, key)
+        val stateLabel: String
+        val state: String = when {
+            kind == "done" || (kind == null && reached) -> { stateLabel = context.getString(R.string.notification_state_done_at, java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(java.time.LocalTime.now())); "done" }
+            kind == "silence" -> { stateLabel = context.getString(R.string.notification_state_silenced_today); "silenced" }
+            kind == "snooze" -> { stateLabel = context.getString(R.string.notification_state_snoozed_until, java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(java.time.LocalTime.now().plusMinutes(30))); "snoozed" }
+            kind == "reset" -> { stateLabel = ""; "open" }
+            else -> { stateLabel = meta.optString("stateLabel"); "open" }
+        }
+        meta.put("text", text).put("state", state).put("stateLabel", stateLabel)
+        meta.optJSONObject("ref")?.put("count", count)
+        val updated = row.copy(text = text, meta = meta.toString())
+        com.past9.phoneaos.notify.CardStore.updateMeta(context, row.id) { m ->
+            m.put("text", text).put("state", state).put("stateLabel", stateLabel)
+            m.optJSONObject("ref")?.put("count", count)
+        }
+        NotificationManagerCompat.from(context).cancel(notificationId(habitId))
+        if (state == "open") {
+            com.past9.phoneaos.notify.NotificationGate.repostCard(context, com.past9.phoneaos.notify.CardStore.card(context, row.id) ?: updated)
+        } else {
+            com.past9.phoneaos.notify.NotificationGate.cancelNotification(context, key)
+        }
+        com.past9.phoneaos.notify.NotificationGate.syncGroup(context, com.past9.phoneaos.notify.CardCategory.HABITS)
     }
 }
 

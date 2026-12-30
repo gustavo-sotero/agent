@@ -170,7 +170,8 @@ class CalendarBehaviourTest {
 
     @Test fun tappingADayMovesThePanelToItWithoutLeavingTheGridBehind() {
         val today = LocalDate.now(zone)
-        val later = today.plusDays(3)
+        // Keep the tapped day inside the currently displayed month even near the month's end.
+        val later = if (today.dayOfMonth + 3 <= today.lengthOfMonth()) today.plusDays(3) else today.minusDays(3)
         show(tasks = listOf(task("Dentist", at()), task("Buy milk", later.atTime(9, 0).atZone(zone).toInstant().toEpochMilli())))
         rule.onNodeWithContentDescription(longDate(later), substring = true).performClick()
         rule.waitForIdle()

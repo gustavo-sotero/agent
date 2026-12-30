@@ -865,7 +865,7 @@ private fun markLabel(habit: HabitRow, mark: HabitMark?, isToday: Boolean = true
         return stringResource(R.string.habits_progress, mark.count, habit.dailyTarget)
     }
     return when (mark?.state) {
-        "done" -> stringResource(if (isToday) R.string.habits_done_today else R.string.rt_done)
+        "done" -> stringResource(if (isToday) R.string.habits_done_today else R.string.action_done)
         "partial" -> stringResource(R.string.focus_partial)
         "paused" -> stringResource(R.string.focus_paused)
         "not_applicable" -> stringResource(R.string.habits_not_today)

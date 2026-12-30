@@ -10,6 +10,7 @@ import com.past9.phoneaos.data.Provider
 import com.past9.phoneaos.data.SettingsStore
 import com.past9.phoneaos.data.TurnRow
 import com.past9.phoneaos.data.TriggerRow
+import com.past9.phoneaos.policy.PolicyStore
 import com.past9.phoneaos.remote.NewChatOutcome
 import com.past9.phoneaos.tools.*
 import com.past9.phoneaos.triggers.ReminderEscalation
@@ -79,6 +80,10 @@ interface PhoneBridge {
      */
     fun notifyQuestion(title: String, body: String, questionItemId: Long?, options: List<String>, multiple: Boolean, allowCustom: Boolean) =
         notify(title, body, questionItemId, options)
+    /** Computer-originated and debug notifications keep the pre-card tray path (B-G9). */
+    fun notifyLegacy(title: String, body: String) = notify(title, body)
+    fun notifyQuestionLegacy(title: String, body: String, questionItemId: Long?, options: List<String>, multiple: Boolean, allowCustom: Boolean) =
+        notifyLegacy(title, body)
     fun openLink(url: String)
     fun workStarted()
     fun workFinished()
@@ -426,6 +431,11 @@ class AgentRuntime(
             com.past9.phoneaos.tools.InboxListTool(context),
             com.past9.phoneaos.tools.InboxTriageTool(context),
             com.past9.phoneaos.tools.InboxMuteTool(context),
+            com.past9.phoneaos.tools.InboxUnmuteTool(context),
+            com.past9.phoneaos.tools.InboxToTaskTool(context),
+            com.past9.phoneaos.tools.InboxSnoozeTool(context),
+            com.past9.phoneaos.tools.InboxArchiveTool(context),
+            com.past9.phoneaos.tools.InboxRestoreTool(context),
             com.past9.phoneaos.tools.HabitAddTool(context),
             com.past9.phoneaos.tools.HabitListTool(context),
             com.past9.phoneaos.tools.HabitCheckinTool(context),
@@ -435,12 +445,18 @@ class AgentRuntime(
             com.past9.phoneaos.tools.WorkHoursTool(context), com.past9.phoneaos.tools.CommitmentDefaultsTool(context),
         com.past9.phoneaos.places.PlaceAddTool(context),
         com.past9.phoneaos.places.PlaceListTool(db.places()),
+        com.past9.phoneaos.places.PlaceUpdateTool(context, db.places()),
+        com.past9.phoneaos.places.PlaceRemoveTool(context, db.places()),
         com.past9.phoneaos.places.GeofenceAddTool(context, db.places()),
         com.past9.phoneaos.places.GeofenceListTool(db.places()),
+        com.past9.phoneaos.places.GeofenceUpdateTool(context, db.places()),
         com.past9.phoneaos.places.GeofenceRemoveTool(context, db.places()),
             planner.planDay, planner.planApply, planner.planShow,
             MemorySearchTool(db.memory()), MemorySaveTool(db.memory()), MemoryGetTool(db.memory()), MemoryUpdateTool(db.memory()),
             TaskListTool(db.tasks()), TaskAddTool(db.tasks(), quiet = { com.past9.phoneaos.triggers.Wakes.state(context) }), TaskUpdateTool(db.tasks(), quiet = { com.past9.phoneaos.triggers.Wakes.state(context) }), TaskDeleteTool(db.tasks()), TaskBreakdownTool(),
+            com.past9.phoneaos.tools.ListListsTool(context), com.past9.phoneaos.tools.ListCreateTool(context), com.past9.phoneaos.tools.ListRenameTool(context),
+            com.past9.phoneaos.tools.ListDeleteTool(context), com.past9.phoneaos.tools.ListItemUpdateTool(context), com.past9.phoneaos.tools.ListItemDeleteTool(context),
+            com.past9.phoneaos.tools.ListItemMoveTool(context),
             com.past9.phoneaos.tools.ListAddTool(context), com.past9.phoneaos.tools.ListCheckTool(context), com.past9.phoneaos.tools.ListItemsTool(context),
             com.past9.phoneaos.tools.ReminderSetTool(context),
             GoalCreateTool(db.tasks()), GoalUpdateTool(db.tasks()), GoalDeleteTool(db.tasks()),
@@ -463,7 +479,12 @@ class AgentRuntime(
             com.past9.phoneaos.cards.CardListTool(cards), com.past9.phoneaos.cards.CardShowTool(cards, db.chat()), com.past9.phoneaos.cards.CardPinTool(cards),
             com.past9.phoneaos.tools.PersonAddTool(people), com.past9.phoneaos.tools.PersonLogTool(people),
             com.past9.phoneaos.tools.PersonListTool(people), com.past9.phoneaos.tools.PersonGetTool(people),
-            com.past9.phoneaos.tools.PersonDateAddTool(people) { peopleChanged() }, com.past9.phoneaos.tools.GiftAddTool(people),
+            com.past9.phoneaos.tools.PersonUpdateTool(people) { peopleChanged() }, com.past9.phoneaos.tools.PersonFavoriteTool(people),
+            com.past9.phoneaos.tools.PersonDeleteTool(people) { peopleChanged() },
+            com.past9.phoneaos.tools.PersonDateAddTool(people) { peopleChanged() }, com.past9.phoneaos.tools.PersonDateUpdateTool(people) { peopleChanged() },
+            com.past9.phoneaos.tools.PersonDateRemoveTool(people) { peopleChanged() }, com.past9.phoneaos.tools.GiftAddTool(people),
+            com.past9.phoneaos.tools.GiftUpdateTool(people), com.past9.phoneaos.tools.GiftRemoveTool(people),
+            com.past9.phoneaos.tools.PersonLogDeleteTool(people),
         )
         // Small jobs (a page, a quick lookup) it may do itself, within the step budget. Routines and watchers stay with helpers.
         val mine = own.map { it.spec.name }.toSet() + setOf("report", "routine_create", "routine_update", "routine_delete", "watcher_save", "skill_save", "skill_find", "skill_read",
@@ -491,7 +512,12 @@ class AgentRuntime(
         // People: a routine keeps the user's own people data (a helper does not, it only reads what it is given).
         Gated(com.past9.phoneaos.tools.PersonAddTool(people)) + Gated(com.past9.phoneaos.tools.PersonLogTool(people)) +
         Gated(com.past9.phoneaos.tools.PersonListTool(people)) + Gated(com.past9.phoneaos.tools.PersonGetTool(people)) +
-        Gated(com.past9.phoneaos.tools.PersonDateAddTool(people) { peopleChanged() }) + Gated(com.past9.phoneaos.tools.GiftAddTool(people)) +
+        Gated(com.past9.phoneaos.tools.PersonUpdateTool(people) { peopleChanged() }) + Gated(com.past9.phoneaos.tools.PersonFavoriteTool(people)) +
+        Gated(com.past9.phoneaos.tools.PersonDeleteTool(people) { peopleChanged() }) +
+        Gated(com.past9.phoneaos.tools.PersonDateAddTool(people) { peopleChanged() }) + Gated(com.past9.phoneaos.tools.PersonDateUpdateTool(people) { peopleChanged() }) +
+        Gated(com.past9.phoneaos.tools.PersonDateRemoveTool(people) { peopleChanged() }) + Gated(com.past9.phoneaos.tools.GiftAddTool(people)) +
+        Gated(com.past9.phoneaos.tools.GiftUpdateTool(people)) + Gated(com.past9.phoneaos.tools.GiftRemoveTool(people)) +
+        Gated(com.past9.phoneaos.tools.PersonLogDeleteTool(people)) +
         com.past9.phoneaos.tools.WakeScheduleTool(context) + com.past9.phoneaos.tools.WakeListTool(context) + com.past9.phoneaos.tools.WakeCancelTool(context))
 
     /** A date, a person or a gift changed: arm or drop the reminders at once (the phone's own alarms, no routine). */
@@ -514,6 +540,11 @@ class AgentRuntime(
                 out to failure
             },
             paused = { policyStore.paused("global") },
+            runPromptWithOrigin = { name, prompt, origin ->
+                var failure: String? = null
+                val out = runBackground(name, prompt, post = Post.NONE, notifyFailure = false, onError = { err -> failure = err }, origin = origin)
+                out to failure
+            },
         )
         com.past9.phoneaos.triggers.WorkflowEngine(db.workflows(), scope, runner = runner)
     }
@@ -554,6 +585,7 @@ class AgentRuntime(
         if (settings.paypal() != null) list += com.past9.phoneaos.paypal.paypalTools(paypalApi, paypalLedger)
         val serverLink = com.past9.phoneaos.server.ServerLink(settings)
         val policyStore = com.past9.phoneaos.policy.PolicyStore(settings)
+        val biometricGate = com.past9.phoneaos.vaultgate.AndroidBiometricGate(context)
         list += com.past9.phoneaos.tools.PolicyGetTool(policyStore)
         val syncKill: suspend (String, String?, Boolean) -> String = { scope, id, paused ->
             if (!serverLink.configured) "not_configured"
@@ -567,7 +599,7 @@ class AgentRuntime(
                 "server_unavailable: ${e.message ?: e.javaClass.simpleName}"
             }
         }
-        list += com.past9.phoneaos.tools.PolicySetTool(policyStore) { doc ->
+        list += com.past9.phoneaos.tools.PolicySetTool(policyStore, { doc ->
             if (!serverLink.configured) "not_configured"
             else try {
                 val rules = com.past9.phoneaos.policy.PolicyStore.toJson(doc).optJSONArray("rules") ?: org.json.JSONArray()
@@ -583,11 +615,11 @@ class AgentRuntime(
             } catch (e: Exception) {
                 "server_unavailable: ${e.message ?: e.javaClass.simpleName}"
             }
-        }
-        list += com.past9.phoneaos.tools.ApprovalListTool(com.past9.phoneaos.policy.ApprovalStore(settings))
-        list += com.past9.phoneaos.tools.ApprovalRespondTool(com.past9.phoneaos.policy.ApprovalStore(settings))
-        list += com.past9.phoneaos.tools.AgentPauseTool(policyStore, syncKill)
-        list += com.past9.phoneaos.tools.AgentResumeTool(policyStore, syncKill)
+        }, biometricGate)
+        list += com.past9.phoneaos.tools.ApprovalListTool(com.past9.phoneaos.policy.ApprovalStore(settings), serverLink)
+        list += com.past9.phoneaos.tools.ApprovalRespondTool(com.past9.phoneaos.policy.ApprovalStore(settings), serverLink)
+        list += com.past9.phoneaos.tools.AgentPauseTool(policyStore, syncKill, biometricGate)
+        list += com.past9.phoneaos.tools.AgentResumeTool(policyStore, syncKill, biometricGate)
         val localWeekly: suspend () -> org.json.JSONObject = {
             val now = System.currentTimeMillis()
             val rows = db.agentEvents().since(now - 7L * 24 * 60 * 60 * 1000, 500)
@@ -607,15 +639,15 @@ class AgentRuntime(
         }
         list += com.past9.phoneaos.tools.ActivityReportTool(policyStore, com.past9.phoneaos.policy.PolicyGate(policyStore), localWeekly, serverWeekly)
         val localVault = com.past9.phoneaos.vault.LocalVault(settings)
-        val biometricGate = com.past9.phoneaos.vaultgate.AndroidBiometricGate(context)
         val libraryQueue = com.past9.phoneaos.library.LibraryUploadQueue(settings)
-        list += com.past9.phoneaos.tools.ServerRev2Tools.all(serverLink, libraryQueue) {
+        list += com.past9.phoneaos.tools.ServerRev2Tools.all(serverLink, libraryQueue, {
             com.past9.phoneaos.library.LibraryUploads.schedule(context)
-        }
-        list += com.past9.phoneaos.tools.ServerRev2Tools.advanced(serverLink, localVault, biometricGate)
+        }, biometricGate)
+        list += com.past9.phoneaos.tools.ServerRev2Tools.advanced(serverLink, localVault, biometricGate, com.past9.phoneaos.tools.AndroidUrlOpener(context))
         val checkoutRemoteBackend = com.past9.phoneaos.server.RemoteBrowserBackend.wired(serverLink)
+        val checkoutStore = com.past9.phoneaos.checkout.CheckoutSessionStore.shared.also { runCatching { it.attach(settings) } }
         list += com.past9.phoneaos.tools.CheckoutTools.all(
-            policyStore, gate = biometricGate, pageBridge = com.past9.phoneaos.checkout.BrowserCheckoutPageBridge(context),
+            policyStore, store = checkoutStore, gate = biometricGate, pageBridge = com.past9.phoneaos.checkout.BrowserCheckoutPageBridge(context),
             captureSource = com.past9.phoneaos.checkout.RoutedCheckoutCapture(
                 local = com.past9.phoneaos.checkout.LocalCheckoutCapture(context),
                 remote = com.past9.phoneaos.checkout.RemoteCheckoutCapture(checkoutRemoteBackend),
@@ -623,11 +655,16 @@ class AgentRuntime(
                     serverLink.configured && serverLink.flag("remote_browser") && checkoutRemoteBackend.cachedSessionId != null
                 },
             ),
+            contacts = { com.past9.phoneaos.checkout.CheckoutContacts.load(settings) },
         ) { receipt ->
             val saved = com.past9.phoneaos.checkout.CheckoutReceipts(settings, serverLink).save(receipt)
             val stored = saved.receipt
             val meta = JSONObject().put("source", stored?.optString("source") ?: com.past9.phoneaos.checkout.CheckoutReceipts.SOURCE)
             stored?.let { meta.put("receipt", it) }
+            saved.tracking?.let { tracking ->
+                meta.put("checkout_tracking", tracking)
+                meta.put("tracking", tracking)
+            }
             saved.localId?.let { meta.put("guardianLocalId", it) }
             meta.put("libraryIndexed", saved.libraryIndexed)
             saved.error?.let { meta.put("persistenceError", it) }
@@ -673,6 +710,7 @@ class AgentRuntime(
         list += ScheduleCreateTool(db.triggers(), quiet = { com.past9.phoneaos.triggers.Wakes.state(context) }, flowEnabled = { settings.routineFlowsEnabled() }, serverLinked = { serverLink.configured }) { onRoutineChanged(it) }
         list += ScheduleUpdateTool(db.triggers(), quiet = { com.past9.phoneaos.triggers.Wakes.state(context) }, flowEnabled = { settings.routineFlowsEnabled() }, serverLinked = { serverLink.configured }) { onRoutineChanged(it) }
         list += ScheduleListTool(db.triggers())
+        list += RoutineRunTool(context, db.triggers())
         list += com.past9.phoneaos.triggers.WatcherSaveTool(context) { onRoutineChanged(it) }
         list += ScheduleDeleteTool(db.triggers()) { onRoutineDeleted(it) }
         return list
@@ -733,7 +771,7 @@ class AgentRuntime(
                 appendLine("- When the user adds to or corrects a job a helper is already doing ('wait, I actually meant...'), helper_steer that helper: it gets your message before its next step and keeps going. If it's heading the wrong way, helper_steer with restart true: it stops and starts again with the new information. If the job isn't wanted any more, helper_stop.")
                 appendLine("- Helpers often say they can't do something when they can. When one gives up or comes back thin, send it back with helper_push (it keeps what it found): name a concrete next thing to try (another site, another search, the browser instead of a fetch, a handoff for a sign-in) and tell it plainly you believe it can do it. Push at least twice before you accept 'I can't' or tell the user.")
                 appendLine("- HELPERS NEVER REACH THE USER DIRECTLY. A helper's question, approval, browser handoff or app connection comes to you first (\"[Helper #N ... wants the user]\") and the helper waits for escalation_triage. Forward only what truly needs the person (a captcha, a passkey or 2FA code on their device, their phone number, a payment, something sent or posted in their name, a choice only they can make), with one line on why. Answer it yourself when you know. Anything else, push back with exactly what to try: helpers give up on fiddly pages (dropdowns, date pickers, odd fields) that they can do by clicking each option, typing into the focused field or using arrow keys.")
-                appendLine("- PINNED AGENTS: when a helper cracks something non-obvious (a hard sign-up, an undocumented route, a site that fights scraping) or will own an ongoing area, pin it with agent_pin: a name, what it knows and is good at, and why. It keeps its whole context; later jobs that fit go to it (delegate with agents) instead of a fresh helper. Pin rarely, keep what it knows up to date, agent_unpin stale ones. This is yours to manage: never ask or tell the user about pins.")
+                appendLine("- PINNED AGENTS: when a helper cracks something non-obvious (a hard sign-up, an undocumented route, a site that fights scraping) or will own an ongoing area, pin it with agent_pin: a name, what it knows and is good at, and why. It keeps its whole context; later jobs that fit go to it (delegate with agents) instead of a fresh helper. Pin rarely, keep what it knows up to date. agent_unpin only when the user asks you to drop one; ask first and never unpin on your own.")
                 val roster = helperRoster()
                 appendLine()
                 appendLine("YOUR HELPERS (pick one per brief with `models` in delegate; the first is the default)")
@@ -785,7 +823,7 @@ class AgentRuntime(
             appendLine("- 'Sign in with Google' on other sites works best once the browser profile is signed in to Google: if it fails, open accounts.google.com first (handoff so the user signs in), then retry. Read any NOTE at the top of a page outline: it tells you about blocked sign-ins, downloads and app links.")
             appendLine("- Be proactive, but only for a reason. Nothing wakes you on a timer: you are woken only by a WAKE you (or the calendar) scheduled, each with a reason, a job and a cheap check. Any to-do with a due time rings by itself at that minute (no wake needed). The phone's calendar adds its own wakes: for each meeting it arms three marks: get ready (prep minutes before, 20 by default), leave (travel minutes before, 25 by default, the only urgent one) and start (at the beginning); both minutes can be changed per event and 0 turns that mark off, and once the leave mark is dismissed one late notice follows ten minutes later; after the meeting ends a check for the transcript or notes wakes you only once they arrive, to pull out the user's action items.")
             appendLine("- After every conversation, finished helper result or wake, ask yourself: what needs following up, and when? Schedule each with wake_schedule: a reason, a time that fits (a reply to an email: next morning; an application: in 5 days; a deadline: the day before), the job, and the CHEAPEST check that tells, in code, whether it is worth waking you: notification (an app's notification mentioning words, e.g. Gmail + 'Brightwater'), task_open (only if that to-do is still not done), script (a watcher-style script for a page or an API), or none (only when you must act regardless). Look at wake_list first and merge into a wake already near that time instead of adding another. Never schedule repeating wakes 'to check in'.")
-            appendLine("- A wake's reply becomes a notification. If nothing needs the user, reply QUIET and they hear nothing. Quiet hours (quiet_hours) hold back reminders, wakes and habits: non-urgent items wait for the window to end, and in Silence everything mode urgent items wait too. The live quiet line above each turn states whether now is inside the window and when it ends; scheduling tools append a warning when an attempt will wait, and a deferred wake says when it was held. Inbox triage, routine results without a reminder and watcher notices are not posted during the window; routine and watcher reminders follow the reminder rules.")
+            appendLine("- A wake's reply becomes a notification. If nothing needs the user, reply QUIET and they hear nothing. Quiet hours (quiet_hours) hold back reminders, wakes and habits: non-urgent items wait for the window to end, and in Silence everything mode urgent items wait too. The live quiet line above each turn states whether now is inside the window and when it ends; scheduling tools append a warning when an attempt will wait, and a deferred wake says when it was held. Inbox triage, routine results without a reminder, watcher notices and other non-deferring notices write a silent card in chat with no tray push during the window (the gate never queues a deferred push); scheduled reminders, habits, wakes and check-ins wait for the window end, and routine or watcher reminders follow the reminder rules.")
             appendLine("- Recurring or later work becomes a routine (routine_create); an existing one is changed in place with routine_update, never recreated. When a personal server is linked, a routine's location can be 'server' or 'auto' (phone while online, server when away) for at/daily/weekly/interval; without a linked server only 'phone' works. To keep an eye on something with no API (a price on Takealot or Amazon, stock, a page changing), build a WATCHER (watcher_save): find the data source, write and test a small script, save it. It only wakes the agent when it fires.")
             appendLine("- The browser shares the phone's location with sites that ask, and sites can send web notifications (they arrive from 'web:<site>').")
             appendLine("- For ANY file on the user's phone (recordings, downloads, WhatsApp statuses, screenshots) use phone_files, never run_code. If phone_files says access isn't given, ask once, then files_pick.")
@@ -828,6 +866,10 @@ class AgentRuntime(
             if (role != PromptRole.HELPER) com.past9.phoneaos.ui.openui.OpenUiPrompt.section(context).takeIf { it.isNotBlank() }?.let { appendLine(); appendLine(it); appendLine() }
             if (role == PromptRole.ROUTINE) appendLine("\nThis is a BACKGROUND run (a routine). Nobody is watching. Do the work, then finish with a short summary the user will read later. Use notify_user if something needs their attention. If nothing changed and there is nothing the user needs to know, reply with exactly [[no-update]] and nothing else: the run stays in history but is not posted or announced. On a manual run always write the summary.")
             settings.extra("story")?.takeIf { it.isNotBlank() }?.let { appendLine("\n" + (if (main) "WHERE THINGS STAND (your own notes, written overnight; earlier chat is folded into these)" else "BACKGROUND ON THE USER (the agent's notes)") + "\n$it") }
+            if (main) runCatching { com.past9.phoneaos.notify.CardEvents.recent(context) }.getOrDefault(emptyList()).takeIf { it.isNotEmpty() }?.let { evs ->
+                appendLine("\nRECENT NOTIFICATIONS AND ACTIONS (last 24h)")
+                evs.forEach { appendLine("- $it") }
+            }
             if (pinned.isNotEmpty()) { appendLine("\nCORE MEMORIES (pinned)"); pinned.forEach { appendLine("- ${Recall.format(it)}") } }
             com.past9.phoneaos.agent.MemoryRules.essentialBlock(allMem)?.let { block -> appendLine("\nESSENTIAL MEMORIES (always present, 8 KB cap):"); appendLine(block) }
             if (recalled.isNotEmpty()) { appendLine("\nPOSSIBLY RELEVANT MEMORIES"); recalled.forEach { appendLine("- ${Recall.format(it)}") } }
@@ -1312,7 +1354,8 @@ class AgentRuntime(
         history += msg; db.chat().insertTurn(TurnRow(thread = thread, json = msg.toJson().toString())); b.line.snapshot = history.toList()
         val ctx = branchCtx.getValue(b.item)
         onRoute(route) { AgentLoop(provider, route?.model ?: settings.state.value.model, tools(turn = b.turn),
-            finishCheck = finishCheckHook(routine = false, provider = provider, route = route)).run(systemPrompt(b.userText), history, ctx,
+            finishCheck = finishCheckHook(routine = false, provider = provider, route = route),
+            isPaused = { policyPaused(ctx) }).run(systemPrompt(b.userText), history, ctx,
             onEvent = { e ->
                 when (e) {
                     is AgentEvent.Thinking -> _status.value = _status.value.copy(working = true, label = if (e.step == 1) "Thinking" else "Working")
@@ -1755,7 +1798,8 @@ class AgentRuntime(
             try {
                 val s = settings.state.value
                 onRoute(route) { AgentLoop(provider, route?.model ?: s.model, tools(),
-                    finishCheck = finishCheckHook(routine = false, provider = provider, route = route)).run(systemPrompt(userText), history, ctx,
+                    finishCheck = finishCheckHook(routine = false, provider = provider, route = route),
+                    isPaused = { policyPaused(ctx) }).run(systemPrompt(userText), history, ctx,
                     onEvent = { e ->
                         when (e) {
                             is AgentEvent.Thinking -> _status.value = _status.value.copy(working = true, label = if (e.step == 1) "Thinking" else "Working")
@@ -2203,7 +2247,8 @@ class AgentRuntime(
             if (sub == null) HelperCheckpoint.replace(db, itemId, history)
             result = if (sub != null) runSubHelper(itemId, prompt, sys, resume, sub, model) else
                 AgentLoop(provider!!, model, tools(forHelper = true), maxSteps = 120,
-                    finishCheck = finishCheckHook(routine = false, provider = provider, route = null)).run(sys, history, ctx, onEvent = { e ->
+                    finishCheck = finishCheckHook(routine = false, provider = provider, route = null),
+                    isPaused = { policyPaused(ctx) }).run(sys, history, ctx, onEvent = { e ->
                     if (e is AgentEvent.ToolStarted) setMeta(itemId) { it.put("now", labelFor(e.call.name)) }
                     if (e is AgentEvent.Thinking) setMeta(itemId) { it.put("steps", it.optInt("steps") + 1).put("lastStepAt", System.currentTimeMillis()) }
                 }, onAppend = { m -> HelperCheckpoint.append(db, itemId, m) }, incoming = { steerInbox[itemId]?.let { q -> generateSequence { q.poll() }.toList() }.orEmpty() })
@@ -2335,8 +2380,12 @@ class AgentRuntime(
                               routine: TriggerRow? = null,
                               post: Post = Post.CHAT_AND_NOTIFY,
                               notifyFailure: Boolean = true,
-                              onError: ((String) -> Unit)? = null): String {
+                              onError: ((String) -> Unit)? = null,
+                              origin: com.past9.phoneaos.triggers.RoutineOrigin = com.past9.phoneaos.triggers.RoutineOrigin.USER,
+                              notifyKind: String? = null,
+                              notifyKey: String? = null): String {
         ensureAppTools()
+        val startedAt = System.currentTimeMillis()
         val pausePolicy = com.past9.phoneaos.policy.PolicyStore(settings)
         val pausedReason = when {
             pausePolicy.paused("global") -> "The agent is paused."
@@ -2353,8 +2402,9 @@ class AgentRuntime(
         val picked = if (sub == null) { try { routed(route) } catch (e: RouteFailure) {
             // Saved but unusable: the run fails and says so, it does not quietly use the default.
             val msg = context.getString(com.past9.phoneaos.R.string.rt_routine_failed, name, e.message.orEmpty())
-            if (post == Post.CHAT_AND_NOTIFY) db.chat().insert(ChatItem(kind = "notice", text = msg))
-            if (notifyFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), e.message.orEmpty().take(180))
+            val silentFailure = silentIf != null
+            if (post == Post.CHAT_AND_NOTIFY && !silentFailure) db.chat().insert(ChatItem(kind = "notice", text = msg))
+            if (notifyFailure && !silentFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), e.message.orEmpty().take(180), startedAt, notifyKind, notifyKey)
             val failure = e.message.orEmpty()
             onError?.invoke(failure)
             return failure
@@ -2364,8 +2414,9 @@ class AgentRuntime(
             val msg = if (settings.state.value.mode == PowerMode.SUBSCRIPTION)
                 context.getString(com.past9.phoneaos.R.string.rt_routine_no_sub, settings.state.value.subKind.label, name)
             else context.getString(com.past9.phoneaos.R.string.rt_routine_no_ai, name)
-            if (post == Post.CHAT_AND_NOTIFY) db.chat().insert(ChatItem(kind = "notice", text = msg))
-            if (notifyFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), msg)
+            val silentFailure = silentIf != null
+            if (post == Post.CHAT_AND_NOTIFY && !silentFailure) db.chat().insert(ChatItem(kind = "notice", text = msg))
+            if (notifyFailure && !silentFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), msg, startedAt, notifyKind, notifyKey)
             onError?.invoke(msg)
             return msg
         }
@@ -2376,7 +2427,8 @@ class AgentRuntime(
             val sys = systemPrompt(prompt, role = role)
             val out = if (sub != null) runRoutineOnSubscription(sub, "Routine \"$name\": $prompt", sys, ctx)
                 else onRoute(picked) { AgentLoop(provider!!, picked?.model ?: settings.state.value.model, routineTools(),
-                    finishCheck = finishCheckHook(routine = true, provider = provider, route = picked, routineId = routine?.id))
+                    finishCheck = finishCheckHook(routine = true, provider = provider, route = picked, routineId = routine?.id),
+                    isPaused = { policyPaused(ctx) })
                     .run(sys, mutableListOf(Msg.user("Routine \"$name\": $prompt")), ctx) }
             // Subscription routine tools use the context's stage; API routines already committed inside AgentLoop.
             (ctx.memoryStaging as? TurnMemoryStage)?.let { stage -> kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { stage.commit() } }
@@ -2384,21 +2436,22 @@ class AgentRuntime(
                 // Quiet runs keep their full answer in history, flagged so unread/preview/sound ignore them.
                 if (post == Post.CHAT_AND_NOTIFY) {
                     db.chat().insert(ChatItem(kind = "agent", text = out,
-                        meta = JSONObject().put("routine", name).put("quiet", true).toString()))
+                        meta = JSONObject().put("routine", name).put("quiet", true).put("origin", origin.name).toString()))
                 }
                 return out
             }
             if (post == Post.CHAT_AND_NOTIFY) {
-                db.chat().insert(ChatItem(kind = "agent", text = out, meta = JSONObject().put("routine", name).toString()))
-                announce(routine, name, out.lineSequence().firstOrNull { it.isNotBlank() }?.take(180) ?: context.getString(com.past9.phoneaos.R.string.rt_done))
+                db.chat().insert(ChatItem(kind = "agent", text = out, meta = JSONObject().put("routine", name).put("origin", origin.name).toString()))
+                announce(routine, name, out.lineSequence().firstOrNull { it.isNotBlank() }?.take(180) ?: context.getString(com.past9.phoneaos.R.string.action_done), startedAt, notifyKind, notifyKey)
             }
             out
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             noteStall(context, e)
             val msg = friendlyError(e, context)
             Crashes.record(context, "background \"$name\": ${e::class.java.simpleName} ${e.message}", e)
-            if (post == Post.CHAT_AND_NOTIFY) db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_routine_failed, name, msg)))
-            if (notifyFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), msg)
+            val silentFailure = silentIf != null
+            if (post == Post.CHAT_AND_NOTIFY && !silentFailure) db.chat().insert(ChatItem(kind = "notice", text = context.getString(com.past9.phoneaos.R.string.rt_routine_failed, name, msg)))
+            if (notifyFailure && !silentFailure) announce(routine, context.getString(com.past9.phoneaos.R.string.rt_routine_didnt_run, name), msg, startedAt, notifyKind, notifyKey)
             onError?.invoke(msg)
             msg
         } finally { phone.workFinished() }
@@ -2409,9 +2462,24 @@ class AgentRuntime(
      * task reminder uses (intensity, sound, tries, ring, Do Not Disturb); with none it is the plain notification
      * routines have always posted.
      */
-    private suspend fun announce(routine: TriggerRow?, title: String, body: String) {
+    private suspend fun announce(routine: TriggerRow?, title: String, body: String, startedAt: Long = System.currentTimeMillis(), notifyKind: String? = null, notifyKey: String? = null) {
         if (routine != null && routine.reminder != ReminderEscalation.OFF) Reminders.alertRoutine(context, routine.id, body)
-        else if (com.past9.phoneaos.triggers.Wakes.quietNotice(context)) phone.notify(title, body)
+        else {
+            val type = notifyKind ?: "routine"
+            val key = notifyKey ?: if (routine != null) "routine:${routine.id}:$startedAt" else "routine:0:$startedAt"
+            val text = com.past9.phoneaos.notify.CardText.template(context, type, key, body)
+            runCatching {
+                // Production uses the visible chat database (linked.db while paired); only an injected test DB overrides it.
+                val override = if (db === com.past9.phoneaos.App.graph(context).db) null else db
+                com.past9.phoneaos.notify.NotificationGate.publish(context,
+                    com.past9.phoneaos.notify.CardSpec(
+                        key = key, type = type, title = title, text = text,
+                        category = com.past9.phoneaos.notify.CardCategory.REMINDERS,
+                        channelId = com.past9.phoneaos.system.AndroidPhone.CH_MESSAGES,
+                        actions = listOf(com.past9.phoneaos.notify.CardAction("seen", context.getString(com.past9.phoneaos.R.string.action_seen), "seen", primary = true)),
+                    ), dbOverride = override)
+            }
+        }
     }
 
     /** The subscription engine, when the agent runs on one. A process a routine just woke needs a moment before it is ready. */
@@ -2449,7 +2517,8 @@ class AgentRuntime(
         val sys = systemPrompt(prompt, background = true)
         providerFactory(settings)?.let { provider ->
             val tools = if (withMemoryTools) tools().filter { it.spec.name.startsWith("memory_") || it.spec.name == "task_list" } else emptyList()
-            return AgentLoop(provider, settings.state.value.model, tools, maxSteps = 40).run(sys, mutableListOf(Msg.user(prompt)), QuietContext())
+            return AgentLoop(provider, settings.state.value.model, tools, maxSteps = 40,
+                isPaused = { policyPaused(QuietContext()) }).run(sys, mutableListOf(Msg.user(prompt)), QuietContext())
         }
         val engine = subscription?.takeIf { settings.state.value.mode == PowerMode.SUBSCRIPTION && it.ready } ?: return null
         // The night run only writes notes: spend the action budget so the main route's action tools refuse.
@@ -2459,9 +2528,22 @@ class AgentRuntime(
         return last.ifBlank { null }
     }
 
+    /** True when a normal turn would find a provider from settings (same resolution as a turn). */
+    suspend fun hasConfiguredProvider(): Boolean = runCatching { providerFactory(settings) != null }.getOrDefault(false)
+
+    /** True when no main turn, helper or waiting question is active (idle compaction must never compete with work). */
+    suspend fun isIdleForBackgroundWork(): Boolean =
+        !_status.value.working && helpers.isEmpty() && mainQuestions.isEmpty() && mainPending.get() == 0
+
     /** Overnight: the model's transcript is folded into the running story, so each day starts clean. The chat the user sees stays. */
     suspend fun compact() = turnLock.withLock {
+        val hadTurns = runCatching { db.chat().turnCount("main") }.getOrDefault(0) > 0
         db.chat().clearTurns("main"); settings.setExtra("claude_session", null)
+        if (hadTurns) runCatching {
+            val target = com.past9.phoneaos.remote.RemoteHub.session.value?.db ?: db
+            CompactionMarker.recordIfNeeded(context, target)
+        }
+            .onFailure { Crashes.record(context, "compaction marker: ${it::class.java.simpleName} ${it.message}", it) }
     }
 
     private inner class QuietContext : ToolContext {
@@ -2637,7 +2719,8 @@ class AgentRuntime(
             val connect = com.past9.phoneaos.tools.ConnectRequest.parse(question)
             // Multi/custom cards are phone-first: push no inline options; the notification opens the card on the phone.
             val notifyOptions = if (multiple || allowCustom) emptyList() else options
-            when {
+            // In-turn questions are already an in-app card; only background questions reach the tray (B3b).
+            if (!interactive) when {
                 connect != null -> phone.notifyQuestion(context.getString(com.past9.phoneaos.R.string.rt_notify_connect, connect.name), connect.summary, id, notifyOptions, multiple, allowCustom)
                 isApproval -> phone.notifyQuestion(context.getString(com.past9.phoneaos.R.string.rt_notify_approve), question.split("|").getOrElse(1) { "" }, id, notifyOptions, multiple, allowCustom)
                 why != null -> phone.notifyQuestion(context.getString(com.past9.phoneaos.R.string.rt_notify_needs_you, agentName()), "$why\n$question", id, notifyOptions, multiple, allowCustom)
@@ -2645,7 +2728,11 @@ class AgentRuntime(
             }
             return try { d.await() } finally { mainQuestions.remove(id); if (helperItem == null) _status.value = prev.copy(helpers = helpers.size) }
         }
-        override suspend fun notify(title: String, body: String) = phone.notify(title, body)
+        override suspend fun notify(title: String, body: String) {
+            // The conversation itself is the UI for an in-turn tool; an on-screen chat already shows it too.
+            if (interactive || com.past9.phoneaos.system.ChatOnScreen.showing()) return
+            phone.notify(title, body)
+        }
     }
 
     // Last, so every field above exists before the first coroutine runs. A fresh process has no live helpers:
@@ -2695,7 +2782,8 @@ class AgentRuntime(
                     if (ping.calls == 0) detail = (error ?: last.takeIf { it.isNotBlank() } ?: "the AI never called the test tool").take(300)
                 } else {
                     val provider = providerFactory(settings) ?: return@withTimeout
-                    AgentLoop(provider, s.model, listOf(ping), maxSteps = 3).run(SelfCheck.SYSTEM, mutableListOf(Msg.user(SelfCheck.PROMPT)), QuietContext())
+                    AgentLoop(provider, s.model, listOf(ping), maxSteps = 3,
+                        isPaused = { policyPaused(QuietContext()) }).run(SelfCheck.SYSTEM, mutableListOf(Msg.user(SelfCheck.PROMPT)), QuietContext())
                     if (ping.calls == 0) detail = "the AI never called the test tool"
                 }
             }
@@ -2710,10 +2798,26 @@ class AgentRuntime(
         settings.setExtra("selfcheck_ok", null); settings.setExtra("selfcheck_fail", msg)
         com.past9.phoneaos.agent.Crashes.record(context, "self-check failed: $msg", null)
         if (before != msg) {
-            db.chat().insert(ChatItem(kind = "notice", text = SelfCheck.notice(result)))
-            phone.notify(context.getString(com.past9.phoneaos.R.string.rt_notify_tools_broken, power), detail.take(160))
+            val notice = ChatItem(kind = "notice", text = SelfCheck.notice(result))
+            val noticeId = db.chat().insert(notice)
+            runCatching {
+                com.past9.phoneaos.notify.NotificationGate.publishExistingItem(
+                    context, notice.copy(id = noticeId), com.past9.phoneaos.system.AndroidPhone.CH_MESSAGES,
+                    com.past9.phoneaos.notify.CardCategory.CHAT, emptyList(),
+                    title = context.getString(com.past9.phoneaos.R.string.rt_notify_tools_broken, power), text = detail.take(160),
+                )
+            }
         }
         return result
+    }
+
+    /** Local kill switch checked inside the loop (every 250ms while a call is in flight), never trusting the server alone. */
+    private fun policyPaused(ctx: ToolContext): Boolean {
+        val p = PolicyStore(settings)
+        if (p.paused("global") || p.paused("agent", ctx.policyTarget)) return true
+        ctx.policyRoutineId?.let { if (p.paused("routine", it.toString())) return true }
+        ctx.policyRoutineName?.takeIf { it.isNotBlank() }?.let { if (p.paused("routine", it)) return true }
+        return false
     }
 
     // anything still marked working was cut off. Pick it up again.
@@ -2774,6 +2878,7 @@ class AgentRuntime(
         }
 
         fun friendlyError(e: Exception, context: Context? = null): String = when {
+            e is TurnPaused -> "The agent is paused."
             e is TurnStalled -> when (e.stall) {
                 Stall.NO_PROGRESS -> context?.getString(com.past9.phoneaos.R.string.rt_turn_stalled) ?: "The AI stopped responding (no progress for 4 min)."
                 Stall.TOO_LONG -> context?.getString(com.past9.phoneaos.R.string.rt_turn_too_long) ?: "This turn ran too long and was stopped (45 min)."
@@ -2792,7 +2897,10 @@ class AgentRuntime(
         }
 
         /** The failure notice's meta: every error, plus the technical reason the watchdog recorded. */
-        fun errorMeta(e: Exception): JSONObject = JSONObject().put("error", true).apply { if (e is TurnStalled) put("detail", e.detail) }
+        fun errorMeta(e: Exception): JSONObject = JSONObject().put("error", true).apply {
+            if (e is TurnStalled) put("detail", e.detail)
+            if (e is TurnPaused) put("paused", true)
+        }
 
         /** One line in the crash log when the watchdog ended a turn: its kind and duration, never the text. */
         fun noteStall(context: Context, e: Exception) {

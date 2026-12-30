@@ -31,7 +31,10 @@ class InboxRearmTest {
     private val am = ctx.getSystemService(AlarmManager::class.java)
     private val nm = ctx.getSystemService(NotificationManager::class.java)
 
-    @Before fun setUp() = runBlocking { db.inbox().prune(Long.MAX_VALUE) }
+    @Before fun setUp() = runBlocking {
+        db.inbox().prune(Long.MAX_VALUE)
+        App.graph(ctx).settings.setExtraNow("quiet_hours", "off")
+    }
 
     @After fun tearDown() = runBlocking { db.inbox().prune(Long.MAX_VALUE) }
 

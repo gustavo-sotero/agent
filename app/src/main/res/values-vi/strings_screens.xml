@@ -407,7 +407,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Ngày của bạn đã thay đổi. Áp dụng kế hoạch mới?</string>
     <string name="plan_not_fit">%1$s cần %2$d phút và khoảng trống lớn nhất là %3$d phút.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">ngày của bạn</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -653,4 +653,10 @@
     <string name="places_action_help_remind">Chỉ gửi thông báo khi bạn đến hoặc rời đi. Nó không tạo ra một nhiệm vụ hoặc đánh thức.</string>
     <string name="places_action_help_task">Tạo một nhiệm vụ đến hạn ngay lúc đó, tối đa một lần một ngày.</string>
     <string name="places_action_help_wake">Lên lịch thức dậy vào thời điểm đó.</string>
+    <string name="lists_rename">Đổi tên danh sách</string>
+    <string name="lists_edit_item">Chỉnh sửa văn bản</string>
+    <string name="lists_name_taken">Tên đó đã được sử dụng.</string>
+    <string name="lists_item_taken">Mục đó đã có trong danh sách.</string>
+    <string name="settings_ux_helpers">Người trợ giúp UX</string>
+    <string name="settings_ux_helpers_sub">Tiếp tục dải, dọn dẹp im lặng, nén không tải và dọn dẹp nháp/nhiệt độ. Việc tắt tính năng này sẽ không chạm đến thông báo, lời nhắc, Qua đêm, Tóm tắt buổi sáng, phân loại hộp thư đến hoặc kế hoạch trong ngày.</string>
 </resources>

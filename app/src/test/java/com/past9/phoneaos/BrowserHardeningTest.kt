@@ -5,6 +5,7 @@ import com.past9.phoneaos.browser.BrowserDialog
 import com.past9.phoneaos.browser.BrowserScript
 import com.past9.phoneaos.browser.BrowserSnapshot
 import com.past9.phoneaos.browser.Consent
+import com.past9.phoneaos.browser.DialogQueue
 import com.past9.phoneaos.browser.PageRef
 import com.past9.phoneaos.browser.PageSnapshot
 import com.past9.phoneaos.browser.PendingJsDialog
@@ -127,6 +128,7 @@ class BrowserHardeningTest {
             "Function('return 1')", "eval('1')", "document.cookie", "localStorage.x", "sessionStorage.x", "e=>e",
             "window.open('x')", "document.body.constructor", "document.__proto__", "document['body']",
             "`document.title`", "document.title;fetch('/x')", "document.querySelector('#x')",
+            "document.activeElement.value", "document.body.value",
         )
         for (expr in attacks) {
             val res = BrowserScript.validate(JSONObject().put("steps", JSONArray().put(JSONObject().put("op", "evaluate").put("expr", expr))))
@@ -135,6 +137,21 @@ class BrowserHardeningTest {
         val long = "document." + "body" + ".".repeat(1) + "x".repeat(400)
         val res = BrowserScript.validate(JSONObject().put("steps", JSONArray().put(JSONObject().put("op", "evaluate").put("expr", long))))
         assertEquals("invalid_input", (res as BrowserScript.Check.Invalid).code)
+    }
+
+    @Test fun scriptStepRejectsUnknownFields() {
+        val extra = BrowserScript.validate(JSONObject().put("steps", JSONArray().put(
+            JSONObject().put("op", "click").put("ref", "1").put("evil", true)
+        )))
+        assertEquals("invalid_input", (extra as BrowserScript.Check.Invalid).code)
+        val extraType = BrowserScript.validate(JSONObject().put("steps", JSONArray().put(
+            JSONObject().put("op", "type").put("ref", "1").put("text", "hi").put("value2", "x")
+        )))
+        assertEquals("invalid_input", (extraType as BrowserScript.Check.Invalid).code)
+        val ok = BrowserScript.validate(JSONObject().put("steps", JSONArray().put(
+            JSONObject().put("op", "type").put("ref", "1").put("text", "hi")
+        )))
+        assertTrue(ok is BrowserScript.Check.Ok)
     }
 
     @Test fun consentShimIsOffForHandoffAndDialogsAreSummarized() {
@@ -148,5 +165,79 @@ class BrowserHardeningTest {
         assertEquals("confirm", BrowserDialog.json(pending)!!.getString("kind"))
         assertNull(BrowserDialog.summaryBlock(null))
         assertEquals("no_dialog", BrowserDialog.check("dismiss", null, null).getString("error"))
+    }
+
+    @Test fun dialogQueueTimesOutAfter30sReplacesOldAndClearsOnNavigation() {
+        assertEquals(30_000L, BrowserDialog.AUTO_DISMISS_MS)
+        class FakeClock {
+            var now = 0L
+            val tasks = mutableListOf<Pair<Long, () -> Unit>>()
+            fun schedule(delay: Long, run: () -> Unit) { tasks += (now + delay) to run }
+            fun advanceTo(t: Long) {
+                now = t
+                val due = tasks.filter { it.first <= now }.sortedBy { it.first }
+                tasks.removeAll(due.toSet())
+                due.forEach { it.second() }
+            }
+        }
+        val clock = FakeClock()
+        val queue = DialogQueue<String>()
+        val answers = mutableListOf<Triple<String, Boolean, String>>()
+        fun enqueue(key: String, pending: PendingJsDialog, label: String) {
+            val (token, replaced) = queue.put(key, pending) { ok, text -> answers += Triple(label, ok, text) }
+            // The engine dismisses a replaced dialog with false, never accepts it.
+            replaced?.let { it.answer(false, "") }
+            clock.schedule(BrowserDialog.AUTO_DISMISS_MS) {
+                queue.timeout(key, token)?.let { it.answer(false, "") }
+            }
+        }
+
+        enqueue("main", PendingJsDialog("confirm", "Continue?"), "first")
+        assertEquals("Continue?", queue.current("main")?.pending?.message)
+        enqueue("main", PendingJsDialog("prompt", "Name?", "Sam"), "second")
+        assertEquals(Triple("first", false, ""), answers.last())
+        assertEquals("Name?", queue.current("main")?.pending?.message)
+
+        // At 29.999 s the old (replaced) timer must NOT dismiss the newer dialog; at 30 s it dismisses with false.
+        clock.advanceTo(29_999)
+        assertEquals("Name?", queue.current("main")?.pending?.message)
+        clock.advanceTo(30_000)
+        assertNull(queue.current("main"))
+        assertEquals(Triple("second", false, ""), answers.last())
+
+        // Navigation removes the pending dialog immediately (dismissed, never accepted).
+        enqueue("main", PendingJsDialog("alert", "Saved"), "nav")
+        val removed = queue.remove("main")!!
+        removed.answer(false, "")
+        assertNull(queue.current("main"))
+        assertEquals(Triple("nav", false, ""), answers.last())
+        // Another tab's dialog is independent.
+        enqueue("popup", PendingJsDialog("alert", "Hi"), "popup")
+        assertNotNull(queue.current("popup"))
+        queue.clear()
+        assertNull(queue.current("popup"))
+    }
+
+    @Test fun perCmpFixturesAcceptOnlyKnownRejectControlsNeverAcceptAndMaxWait15s() {
+        assertEquals(15_000L, Consent.WAIT_MS)
+        assertEquals(Consent.CONTAINERS.keys, Consent.FIXTURES.map { it.id }.toSet())
+        for (fixture in Consent.FIXTURES) {
+            for (label in fixture.rejectLabels) assertTrue("${fixture.id} reject '$label'", Consent.isRejectLabel(label))
+            for (label in fixture.acceptOnlyLabels) {
+                assertFalse("${fixture.id} must never reject accept-style '$label'", Consent.isRejectLabel(label))
+                assertTrue("${fixture.id} accept-style '$label'", Consent.isAcceptLabel(label))
+            }
+            assertTrue("${fixture.id} container is in the shim", Consent.SHIM.contains(fixture.container))
+        }
+        for (label in listOf("Save and continue", "Manage preferences", "Reject marketing and improve ads", "Accept all cookies", "Allow all")) {
+            assertFalse(label, Consent.isRejectLabel(label))
+        }
+        // Shim enforces accept guard, known CMP containers, disabled check, disabled on handoff, and 15 s max wait.
+        val shim = Consent.SHIM
+        assertTrue(shim.contains("acceptRe.test(t)||!re.test(t)"))
+        assertTrue(shim.contains("e.disabled||e.getAttribute('aria-disabled')==='true'"))
+        assertTrue(shim.contains("window.__agentConsentDisabled===true"))
+        assertTrue(shim.contains("Date.now()-started>15000"))
+        assertTrue(shim.contains("clearInterval(timer)"))
     }
 }

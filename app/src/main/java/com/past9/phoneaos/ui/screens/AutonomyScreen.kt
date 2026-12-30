@@ -51,6 +51,7 @@ import com.past9.phoneaos.policy.PolicyModel
 import com.past9.phoneaos.policy.PolicyRule
 import com.past9.phoneaos.policy.PolicyStore
 import com.past9.phoneaos.policy.QuietHours
+import com.past9.phoneaos.policy.ServerApprovals
 import com.past9.phoneaos.server.ServerClient
 import com.past9.phoneaos.server.ServerLink
 import com.past9.phoneaos.ui.AgentSheet
@@ -174,7 +175,7 @@ fun AutonomyScreen(state: AutonomyState, actions: AutonomyActions) {
                     state.approvals.forEachIndexed { index, approval ->
                         if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).testTag("approval-row-${approval.id}")) {
-                            Text("${approval.tool} · ${approval.id}", style = MaterialTheme.typography.titleSmall)
+                            Text("${approval.tool} · ${approval.id} · ${approval.source}", style = MaterialTheme.typography.titleSmall)
                             Text(approval.action, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(stringResource(R.string.autonomy_approval_state, approval.state), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (approval.state == "pending") {
@@ -340,8 +341,16 @@ fun AutonomyRoute(onBack: () -> Unit) {
     val loaded = rememberLoaded(bump) {
         val settings = App.graph(ctx).settings
         val store = PolicyStore(settings)
+        var serverError: String? = null
+        val localApprovals = ApprovalStore(settings).list()
+        val link = ServerLink(settings)
+        val serverApprovals = if (link.configured) runCatching { ServerApprovals.list(link) }.getOrElse {
+            serverError = it.message ?: "server_approvals_unavailable"
+            emptyList()
+        } else emptyList()
         AutonomyState(
-            store.document(), store.paused("global"), ApprovalStore(settings).list(),
+            store.document(), store.paused("global"), localApprovals + serverApprovals,
+            error = serverError,
             p2Flags = P2FlagState(
                 mcp = settings.mcpClientEnabled(),
                 webhooks = settings.webhooksEnabled(),
@@ -354,7 +363,7 @@ fun AutonomyRoute(onBack: () -> Unit) {
             ),
         )
     }
-    val state = loaded?.copy(error = error) ?: AutonomyState(loading = true)
+    val state = loaded?.copy(error = error ?: loaded.error) ?: AutonomyState(loading = true)
     AutonomyScreen(state, AutonomyActions(
         onBack = onBack,
         onSetPaused = { on ->
@@ -381,8 +390,20 @@ fun AutonomyRoute(onBack: () -> Unit) {
             scope.launch {
                 error = null
                 val failure = withContext(Dispatchers.IO) {
-                    try { ApprovalStore(App.graph(ctx).settings).respond(id, decision).exceptionOrNull()?.message }
-                    catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+                    try {
+                        val settings = App.graph(ctx).settings
+                        val local = ApprovalStore(settings).respond(id, decision)
+                        val localError = local.exceptionOrNull()?.message
+                        if (local.isSuccess) {
+                            null
+                        } else if (localError?.startsWith("not_found") == true) {
+                            val link = ServerLink(settings)
+                            if (link.configured) {
+                                ServerApprovals.respond(link, id, decision)
+                                null
+                            } else localError
+                        } else localError
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                 }
                 if (failure != null) error = failure
                 bump++

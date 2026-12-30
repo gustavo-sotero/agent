@@ -1,9 +1,13 @@
 package com.past9.phoneaos
 
+import com.past9.phoneaos.library.LibraryUploadKind
+import com.past9.phoneaos.library.LibraryUploadQueue
 import com.past9.phoneaos.share.*
 import com.past9.phoneaos.tools.MediaTranscribeTool
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 
 class ShareTest {
     // ---- text and links ----
@@ -150,6 +154,34 @@ class ShareTest {
             ShareLogic.holdNotice(listOf(video()), true).orEmpty(), MediaTranscribeTool.HOLD, MediaTranscribeTool.machineScript("/h/x.ogg"),
         )
         all.forEach { s -> assertFalse(s.contains('—')); assertFalse(s.any { Character.isSurrogate(it) }) }
+    }
+
+    // ---- library share bridge ----
+    @Test fun `share library queues text and urls as json entries and keeps files as owned=false`() {
+        val dir = Files.createTempDirectory("share-library-test").toFile()
+        try {
+            val queue = LibraryUploadQueue(File(dir, "outbox.json")) { 1_000L }
+            assertEquals(1, ShareLibrary.enqueue(queue, emptyList(), "Note", "plain shared text", "share://1"))
+            assertEquals(LibraryUploadKind.JSON, queue.list().single().kind)
+            assertEquals("plain shared text", queue.list().single().body!!.getString("text"))
+            assertEquals("text/plain", queue.list().single().mime)
+            assertEquals("share", queue.list().single().origin)
+            assertEquals("share://1", queue.list().single().sourceRef)
+
+            assertEquals(1, ShareLibrary.enqueue(queue, emptyList(), "Link", "https://example.test/a", "share://2"))
+            val url = queue.list().last()
+            assertEquals(LibraryUploadKind.JSON, url.kind)
+            assertEquals("https://example.test/a", url.body!!.getString("url"))
+            assertEquals("text/uri-list", url.mime)
+
+            val shared = File(dir, "voice.m4a").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            assertEquals(1, ShareLibrary.enqueue(queue, listOf(shared), "Voice", "", "share://3"))
+            val file = queue.list().last()
+            assertEquals(LibraryUploadKind.FILE, file.kind)
+            assertFalse("shared file stays owned by the chat flow", file.owned)
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     // ---- transcription helpers ----

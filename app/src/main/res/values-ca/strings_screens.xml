@@ -441,7 +441,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">El teu dia ha canviat. Vols aplicar el pla nou?</string>
     <string name="plan_not_fit">%1$s necessita %2$d min i el buit més gran és de %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">El teu dia</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -690,4 +690,10 @@
     <string name="places_action_help_remind">Només envia una notificació quan arribeu o marxeu. No crea una tasca ni desperta.</string>
     <string name="places_action_help_task">Crea una tasca prevista en aquest moment, com a màxim una vegada al dia.</string>
     <string name="places_action_help_wake">Programa un despertar en aquest moment.</string>
+    <string name="lists_rename">Canvia el nom de la llista</string>
+    <string name="lists_edit_item">Edita el text</string>
+    <string name="lists_name_taken">Aquest nom ja s\'utilitza.</string>
+    <string name="lists_item_taken">Aquest element ja està a la llista.</string>
+    <string name="settings_ux_helpers">Ajudants d\'UX</string>
+    <string name="settings_ux_helpers_sub">Reprèn la tira, la neteja silenciosa, la compactació inactiva i la neteja d\'esborrany/temp. Desactivar-lo no toquen les notificacions, els recordatoris, el resum nocturn, el resum del matí, el triatge de la safata d\'entrada o el planificador del dia.</string>
 </resources>

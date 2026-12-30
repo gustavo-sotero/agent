@@ -407,7 +407,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">วันของคุณเปลี่ยนไป ใช้แผนใหม่หรือไม่?</string>
     <string name="plan_not_fit">%1$s ต้องใช้ %2$d นาที แต่ช่องว่างที่กว้างที่สุดคือ %3$d นาที</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">วันของคุณ</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -653,4 +653,10 @@
     <string name="places_action_help_remind">จะส่งการแจ้งเตือนเมื่อคุณมาถึงหรือออกเท่านั้น มันไม่ได้สร้างงานหรือการปลุก</string>
     <string name="places_action_help_task">สร้างงานที่ครบกำหนดในขณะนั้น มากที่สุดวันละครั้ง</string>
     <string name="places_action_help_wake">กำหนดการปลุกในขณะนั้น</string>
+    <string name="lists_rename">เปลี่ยนชื่อรายการ</string>
+    <string name="lists_edit_item">แก้ไขข้อความ</string>
+    <string name="lists_name_taken">ชื่อนั้นถูกใช้ไปแล้ว</string>
+    <string name="lists_item_taken">รายการนั้นอยู่ในรายการแล้ว</string>
+    <string name="settings_ux_helpers">ตัวช่วย UX</string>
+    <string name="settings_ux_helpers_sub">แถบประวัติการทำงาน การล้างข้อมูลแบบเงียบ การบดอัดที่ไม่ได้ใช้งาน และการล้างข้อมูลแบบร่าง/อุณหภูมิ การปิดจะไม่แตะการแจ้งเตือน การเตือนความจำ ข้ามคืน สรุปช่วงเช้า การคัดแยกกล่องจดหมาย หรือเครื่องมือวางแผนวัน</string>
 </resources>

@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">உங்கள் நாள் மாறியது. புதிய திட்டத்தைப் பயன்படுத்தவா?</string>
     <string name="plan_not_fit">%1$s க்கு %2$d நிமிடம் தேவை, மிகப்பெரிய இடைவெளி %3$d நிமிடம்.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">உங்கள் நாள்</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">நீங்கள் வரும்போது அல்லது வெளியேறும்போது மட்டுமே அறிவிப்பை அனுப்பும். இது ஒரு பணியை அல்லது விழிப்புணர்வை உருவாக்காது.</string>
     <string name="places_action_help_task">ஒரு நாளைக்கு ஒரு முறையாவது, சரியான நேரத்தில் ஒரு பணியை உருவாக்குகிறது.</string>
     <string name="places_action_help_wake">அந்த நேரத்தில் எழுந்திருக்க திட்டமிடுகிறது.</string>
+    <string name="lists_rename">பட்டியலை மறுபெயரிடவும்</string>
+    <string name="lists_edit_item">உரையைத் திருத்து</string>
+    <string name="lists_name_taken">அந்த பெயர் ஏற்கனவே பயன்படுத்தப்பட்டது.</string>
+    <string name="lists_item_taken">அந்த உருப்படி ஏற்கனவே பட்டியலில் உள்ளது.</string>
+    <string name="settings_ux_helpers">UX உதவியாளர்கள்</string>
+    <string name="settings_ux_helpers_sub">ரெஸ்யூம் ஸ்ட்ரிப், சைலண்ட் கிளீனப், ஐடில் கம்பாக்ஷன் மற்றும் டிராஃப்ட்/டெம்ப் கிளீனப். இதை முடக்குவது அறிவிப்புகள், நினைவூட்டல்கள், இரவு, காலை சுருக்கம், இன்பாக்ஸ் சோதனை அல்லது நாள் திட்டமிடல் ஆகியவற்றைத் தொடாது.</string>
 </resources>

@@ -245,4 +245,23 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">Konuşma sıkıştırıldı: temsilci bağlamın bir özetini kaydetti; önceki mesajlar burada kalır.</string>
+    <string name="resume_line_hours">%1$s önce durdurdunuz · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">%1$d görev</item>
+    <item quantity="other">%1$d görev</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">%1$d alışkanlık</item>
+    <item quantity="other">%1$d alışkanlık</item>
+  </plurals>
+    <string name="resume_resume_item">\"%1$s\" işlemini devam ettir</string>
+    <string name="resume_phrase_task">\"%1$s\" görevine devam etmeme yardım et.</string>
+    <string name="resume_phrase_habit">\"%1$s\" alışkanlığını kontrol etmek istiyorum.</string>
+    <string name="resume_phrase_plan">Bana bugünkü planımı göster.</string>
+    <string name="resume_phrase_lists">Bana listelerimi göster.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">İşte günün.</string>
 </resources>

@@ -244,4 +244,23 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">Samtale komprimert: agenten lagret et sammendrag av konteksten; tidligere meldinger forblir her.</string>
+    <string name="resume_line_hours">Du stoppet for %1$s siden · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">%1$d oppgave</item>
+    <item quantity="other">%1$d oppgaver</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">%1$d vane</item>
+    <item quantity="other">%1$d vaner</item>
+  </plurals>
+    <string name="resume_resume_item">Fortsett «%1$s»</string>
+    <string name="resume_phrase_task">Hjelp meg med å gjenoppta oppgaven \"%1$s\".</string>
+    <string name="resume_phrase_habit">Jeg vil sjekke inn vanen \"%1$s\".</string>
+    <string name="resume_phrase_plan">Vis meg planen min for i dag.</string>
+    <string name="resume_phrase_lists">Vis meg listene mine.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">Her er dagen din.</string>
 </resources>

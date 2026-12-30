@@ -48,6 +48,7 @@ class Graph(context: Context) {
     }
     init {
         com.past9.phoneaos.triggers.Routines.appContext = app
+        runCatching { com.past9.phoneaos.system.Channels.ensureAll(app) }
         // Firebase must be initialized (or marked failed) before the fallback decision; a failed init keeps fallback on.
         runCatching { com.past9.phoneaos.server.FirebaseConfig.initialize(app) }
         scope.launch { runCatching { com.past9.phoneaos.server.PushWakeHandler.ensureFallback(app) } }
@@ -74,6 +75,11 @@ class Graph(context: Context) {
         }
         // Anything scheduled that was missed while the app was dead runs once now.
         scope.launch { runCatching { Routines.catchUp(app) } }
+        // B6 quiet maintenance: the unique daily WorkManager job is scheduled here; the app-open pass runs in
+        // MainActivity.onStart so headless/test processes do not race alarms and cards at graph creation.
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.past9.phoneaos.maintenance.QuietCleanup.schedule(app) }
+        }
         // Reminders follow the to-do list: any open to-do with a due time rings then, by itself.
         scope.launch { db.tasks().tasks().debounce(1500).collect { runCatching { com.past9.phoneaos.triggers.Reminders.syncAll(app) } } }
         // Wakes (reasoned, self-scheduled follow-ups and the calendar's meeting wakes): armed again on every start, so a

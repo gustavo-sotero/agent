@@ -64,6 +64,7 @@ object SettingsCatalog {
         "background-week-start" -> R.string.settings_habit_week_start
         "background-spoken" -> R.string.settings_spoken_alerts
         "background-morning" -> R.string.settings_morning_summary
+        "background-ux-helpers" -> R.string.settings_ux_helpers
         "background-battery" -> R.string.settings_battery
         "inbox-open" -> R.string.inbox_title
         "places-open" -> R.string.places_title
@@ -73,6 +74,7 @@ object SettingsCatalog {
         "screen-open" -> R.string.settings_bg_screen
         "screen-runs" -> R.string.settings_bg_screen_runs
         "browser-open" -> R.string.settings_browser_sites
+        "checkout-contact" -> R.string.settings_checkout_contact_title
         "linked-open" -> R.string.settings_linked
         "server-open" -> R.string.settings_server_open_title
         "server-mail" -> R.string.settings_server_mail_title

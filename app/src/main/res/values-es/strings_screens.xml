@@ -441,7 +441,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Tu día cambió. ¿Aplicar el plan nuevo?</string>
     <string name="plan_not_fit">%1$s necesita %2$d min y el hueco más amplio es de %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">tu dia</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -690,4 +690,10 @@
     <string name="places_action_help_remind">Solo envía una notificación cuando llegas o te vas. No crea una tarea ni un despertador.</string>
     <string name="places_action_help_task">Crea una tarea que debe entregarse en ese momento, como máximo una vez al día.</string>
     <string name="places_action_help_wake">Programa un despertar en ese momento.</string>
+    <string name="lists_rename">Cambiar nombre de lista</string>
+    <string name="lists_edit_item">Editar texto</string>
+    <string name="lists_name_taken">Ese nombre ya se usa.</string>
+    <string name="lists_item_taken">Ese artículo ya está en la lista.</string>
+    <string name="settings_ux_helpers">Ayudantes de UX</string>
+    <string name="settings_ux_helpers_sub">Reanudar la tira, limpieza silenciosa, compactación inactiva y limpieza de borradores/archivos temporales. Al desactivarlo no se afectan las notificaciones, los recordatorios, el resumen nocturno, el matutino, la clasificación de la bandeja de entrada ni la agenda.</string>
 </resources>

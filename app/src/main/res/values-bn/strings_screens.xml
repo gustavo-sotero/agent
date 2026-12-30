@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">আপনার দিন বদলেছে। নতুন পরিকল্পনা প্রয়োগ করবেন?</string>
     <string name="plan_not_fit">%1$s এর জন্য %2$d মিনিট দরকার এবং সবচেয়ে বড় ফাঁক %3$d মিনিট।</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">তোমার দিন</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">আপনি পৌঁছান বা চলে গেলে শুধুমাত্র একটি বিজ্ঞপ্তি পাঠায়। এটি একটি টাস্ক বা জেগে আপ তৈরি করে না।</string>
     <string name="places_action_help_task">ঠিক তখনই, দিনে অন্তত একবার একটি টাস্ক তৈরি করে।</string>
     <string name="places_action_help_wake">সেই মুহূর্তে একটি জেগে ওঠার সময়সূচী।</string>
+    <string name="lists_rename">তালিকা পুনঃনামকরণ করুন</string>
+    <string name="lists_edit_item">পাঠ্য সম্পাদনা করুন</string>
+    <string name="lists_name_taken">এই নামটি ইতিমধ্যেই ব্যবহৃত হয়েছে।</string>
+    <string name="lists_item_taken">সেই আইটেমটি ইতিমধ্যেই তালিকায় রয়েছে।</string>
+    <string name="settings_ux_helpers">UX সাহায্যকারী</string>
+    <string name="settings_ux_helpers_sub">রিজিউম স্ট্রিপ, সাইলেন্ট ক্লিনআপ, নিষ্ক্রিয় কমপ্যাকশন এবং ড্রাফ্ট/টেম্প ক্লিনআপ। এটি বন্ধ করলে বিজ্ঞপ্তি, অনুস্মারক, রাতারাতি, সকালের সারাংশ, ইনবক্স ট্রাইজ বা দিনের পরিকল্পনাকারীকে স্পর্শ করে না।</string>
 </resources>

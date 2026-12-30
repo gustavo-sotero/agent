@@ -181,8 +181,12 @@ interface WakeProbes { suspend fun check(w: Wake, now: Long): Probe }
 interface WakeAgent {
     /** One AI run for every wake that fired together. Returns what it said. */
     suspend fun run(title: String, prompt: String): String
+    suspend fun run(title: String, prompt: String, key: String): String = run(title, prompt)
 }
-interface WakeNotifier { fun tell(title: String, body: String) }
+interface WakeNotifier {
+    fun tell(title: String, body: String)
+    fun tell(title: String, body: String, key: String) = tell(title, body)
+}
 interface WakeAlarm {
     /** Arm the next wake-up, or clear it (null): with nothing to do, the phone is never woken. */
     fun arm(at: Long?)
@@ -404,7 +408,7 @@ object WakePlan {
     const val MAX_FOLLOW_UPS = 24
 
     const val QUIET = "QUIET"
-    fun isQuiet(reply: String) = reply.trim().trim('.', '"', '*').equals(QUIET, true)
+    fun isQuiet(reply: String) = com.past9.phoneaos.agent.SilentMarker.isSilent(reply)
 }
 
 /** Runs wakes. Everything that touches the phone comes in through the interfaces. */
@@ -454,7 +458,7 @@ class WakeEngine(
             when (val p = runCatching { probes.check(w, n) }.getOrElse { Probe.Nothing }) {
                 // Kept until the AI has really been woken: a failed run must not lose the reason.
                 is Probe.Found -> found += w to p.detail
-                is Probe.Tell -> { notifier.tell(p.title, p.body); told++; finish(w) }
+                is Probe.Tell -> { notifier.tell(p.title, p.body, "wake:${w.key.ifBlank { w.id.toString() }}:${w.at}"); told++; finish(w) }
                 Probe.Gone -> { finish(w); dropped++ }
                 Probe.Nothing -> {
                     val tries = w.tries + 1
@@ -471,7 +475,8 @@ class WakeEngine(
             val title = found.joinToString(", ") { it.first.reason }.take(80)
             calls++
             // The agent's reply is posted by the runtime (or not, when it says QUIET).
-            val ok = runCatching { agent.run(title, WakePlan.prompt(found, q, now)) }.isSuccess
+            val wakeKey = "wake:${found.first().first.key.ifBlank { found.first().first.id.toString() }}:${found.first().first.at}"
+            val ok = runCatching { agent.run(title, WakePlan.prompt(found, q, now), wakeKey) }.isSuccess
             if (ok) found.forEach { finish(it.first) }
             else found.forEach { (w, _) ->
                 // The AI couldn't be reached (no network, no key): ask again in 15 minutes, three times at most, then let it go.

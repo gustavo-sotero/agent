@@ -99,6 +99,12 @@ data class HomeState(
     val quiet: com.past9.phoneaos.triggers.QuietState = com.past9.phoneaos.triggers.QuietState(),
     /** Today's persisted "Precisa de você" audit items (max 3). */
     val needsYou: List<com.past9.phoneaos.data.NeedsYouRow> = emptyList(),
+    /** Local encrypted guardian entries: open obligations and subscriptions feed the Home cards. */
+    val guardianLocal: List<com.past9.phoneaos.guardian.LocalGuardian.Entry> = emptyList(),
+    /** Server-detected subscriptions with price history and raw renewalAt, for the renewals card. */
+    val guardianSubscriptions: List<GuardianSubscriptionView> = emptyList(),
+    /** Server-detected obligations for the needs-you cards. */
+    val guardianObligations: List<GuardianObligationView> = emptyList(),
 )
 
 /**
@@ -145,6 +151,8 @@ data class HomeActions(
     val onNeedsYouOpen: (com.past9.phoneaos.data.NeedsYouRow) -> Unit = {},
     val onNeedsYouSnooze: (com.past9.phoneaos.data.NeedsYouRow) -> Unit = {},
     val onNeedsYouResolve: (com.past9.phoneaos.data.NeedsYouRow) -> Unit = {},
+    /** Opens Guardian from the renewals/obligations Home cards. */
+    val onGuardian: () -> Unit = {},
 )
 
 /** What the agent is doing right now, in one human line. */
@@ -214,6 +222,14 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
     val headerDate = DateText.weekdayShort(context, s.now) + " " + DateText.shortDate(context, s.now)
     val day = remember(s.tasks, s.habits, s.habitMarks, s.now, today) {
         com.past9.phoneaos.ui.digest(s, s.habits, s.habitMarks, today)
+    }
+    val homeZone = ZoneId.systemDefault()
+    val homeMonth = java.time.YearMonth.from(Instant.ofEpochMilli(s.now).atZone(homeZone))
+    val renewals = remember(s.guardianLocal, s.guardianSubscriptions, homeMonth) {
+        GuardianHome.renewalsForMonth(s.guardianLocal, s.guardianSubscriptions, homeMonth, homeZone)
+    }
+    val guardianObligations = remember(s.guardianLocal, s.guardianObligations) {
+        GuardianHome.obligations(s.guardianLocal, s.guardianObligations)
     }
     // Four blocks, in this order: what needs you, the next commitment, three to-dos, the last answer. The greeting,
     // the agent's line and your pinned live cards are the header above them.
@@ -287,7 +303,7 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
             item { SectionHeader(stringResource(R.string.home_next_commitment), stringResource(R.string.home_next_commitment_sub), Modifier.padding(start = 4.dp, top = 6.dp)) }
             item(key = "commitment") { CommitmentBlock(s.nextCommitment, actions.onNextCommitment, actions.onPlanMyDay, failed = s.commitmentFailed, loading = s.commitmentLoading, onRetry = actions.onReloadCommitment) }
         }
-        if (needs.isNotEmpty() || s.needsYou.isNotEmpty()) {
+        if (needs.isNotEmpty() || s.needsYou.isNotEmpty() || guardianObligations.isNotEmpty()) {
             item {
                 SectionHeader(stringResource(R.string.home_needs_you), stringResource(R.string.home_needs_you_hint), Modifier.padding(start = 4.dp, top = 6.dp)) {
                     // The inbox is one of the two ways in (V14); the block only shows three of its items.
@@ -332,7 +348,14 @@ fun HomeScreen(s: HomeState, actions: HomeActions, bottomPadding: Dp = 120.dp,
             items(s.needsYou, key = { "ny-${it.id}" }) { row ->
                 NeedsYouAuditCard(row, onOpen = { actions.onNeedsYouOpen(row) }, onSnooze = { actions.onNeedsYouSnooze(row) }, onResolve = { actions.onNeedsYouResolve(row) })
             }
+            items(guardianObligations, key = { "go-${it.id}" }) { obligation ->
+                GuardianObligationHomeCard(obligation, actions.onGuardian)
+            }
         } else item(key = "needs-none") { NothingNeedsYou(Modifier.padding(top = 2.dp)) }
+        if (renewals.isNotEmpty()) {
+            item { SectionHeader(stringResource(R.string.home_renewals_this_month), null, Modifier.padding(start = 4.dp, top = 6.dp)) }
+            items(renewals, key = { "gr-${it.id}" }) { renewal -> GuardianRenewalHomeCard(renewal, actions.onGuardian) }
+        }
     }
     val secondary: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
         if (s.focusNextOnly) item(key = "focus-banner") {
@@ -688,6 +711,92 @@ fun TodoLine(t: TaskRow, today: LocalDate, onToggle: (TaskRow) -> Unit,
         }
         if (t.status == "blocked") StatusPill(stringResource(R.string.home_task_blocked), cs.surfaceContainerHighest, cs.onSurfaceVariant, Modifier.padding(end = 8.dp))
         IconButton(onClick = onMore) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.home_more_label), tint = cs.onSurfaceVariant) }
+    }
+}
+
+/**
+ * Pure derivation for the Guardian Home cards: renewals due in a calendar month and open obligations, both from
+ * local encrypted entries and server-extracted lists, keeping source and price history visible.
+ */
+object GuardianHome {
+    data class Renewal(val id: String, val name: String, val amount: String, val next: String, val source: String, val history: List<String>)
+    data class Obligation(val id: String, val title: String, val kind: String, val detail: String, val due: String, val source: String)
+
+    fun renewalsForMonth(
+        local: List<com.past9.phoneaos.guardian.LocalGuardian.Entry>,
+        server: List<GuardianSubscriptionView>,
+        month: java.time.YearMonth,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): List<Renewal> {
+        val out = mutableListOf<Renewal>()
+        for (s in server) {
+            val due = com.past9.phoneaos.guardian.LocalGuardian.parseDueAt(s.renewalAt.ifBlank { s.next }, zone) ?: continue
+            if (java.time.YearMonth.from(Instant.ofEpochMilli(due).atZone(zone)) != month) continue
+            out += Renewal(
+                id = "s:${s.id}", name = s.name.ifBlank { s.id }, amount = s.amount,
+                next = s.renewalAt.ifBlank { s.next }.take(16).replace('T', ' '),
+                source = "server", history = s.priceHistory,
+            )
+        }
+        for (e in local) {
+            if (e.kind != "subscription" || e.state == "acknowledged") continue
+            val due = com.past9.phoneaos.guardian.LocalGuardian.parseDueAt(e.dueAt, zone) ?: continue
+            if (java.time.YearMonth.from(Instant.ofEpochMilli(due).atZone(zone)) != month) continue
+            val amount = e.amountCents?.let { "%.2f %s".format(it / 100.0, e.currency) }.orEmpty()
+            out += Renewal(
+                id = "l:${e.id}", name = e.name, amount = amount, next = e.dueAt.orEmpty(),
+                source = "phone", history = if (amount.isNotBlank()) listOf(amount) else emptyList(),
+            )
+        }
+        return out
+    }
+
+    fun obligations(
+        local: List<com.past9.phoneaos.guardian.LocalGuardian.Entry>,
+        server: List<GuardianObligationView>,
+    ): List<Obligation> {
+        val out = mutableListOf<Obligation>()
+        for (e in local) {
+            if (e.kind != "obligation" || (e.state != "open" && e.state != "snoozed")) continue
+            val detail = buildString {
+                e.amountCents?.let { append("%.2f %s".format(it / 100.0, e.currency)) }
+                if (e.note.isNotBlank()) { if (isNotEmpty()) append(" · "); append(e.note) }
+            }
+            out += Obligation("l:${e.id}", e.name, e.kind, detail, e.dueAt.orEmpty(), "phone")
+        }
+        for (o in server) {
+            if (o.status != "open" && o.status != "snoozed") continue
+            out += Obligation("s:${o.id}", o.title.ifBlank { o.id }, o.kind, "", o.due, o.source.ifBlank { "server" })
+        }
+        return out
+    }
+}
+
+@Composable
+private fun GuardianRenewalHomeCard(r: GuardianHome.Renewal, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Surface(onClick = onClick, shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("home-guardian-renewal-${r.id}")) {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+            Text(r.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (r.amount.isNotBlank()) Text(stringResource(R.string.guardian_price, r.amount), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            if (r.history.isNotEmpty()) Text(stringResource(R.string.guardian_price_history, r.history.joinToString(" -> ")), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.testTag("home-guardian-renewal-history-${r.id}"))
+            if (r.next.isNotBlank()) Text(stringResource(R.string.guardian_next_charge, r.next), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+            if (r.source.isNotBlank()) Text(stringResource(R.string.guardian_source, r.source), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun GuardianObligationHomeCard(o: GuardianHome.Obligation, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Surface(onClick = onClick, shape = MaterialTheme.shapes.extraLarge, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth().testTag("home-guardian-obligation-${o.id}")) {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+            Text(o.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val line = listOfNotNull(o.kind.takeIf { it.isNotBlank() }, o.detail.takeIf { it.isNotBlank() }).joinToString(" · ")
+            if (line.isNotBlank()) Text(line, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            if (o.due.isNotBlank()) Text(stringResource(R.string.guardian_due, o.due), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+            if (o.source.isNotBlank()) Text(stringResource(R.string.guardian_source, o.source), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+        }
     }
 }
 

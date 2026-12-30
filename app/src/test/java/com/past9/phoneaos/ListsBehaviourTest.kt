@@ -11,7 +11,10 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -21,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import com.past9.phoneaos.data.ListItemRow
 import com.past9.phoneaos.data.ListRow
 import com.past9.phoneaos.ui.LocalSheetPreview
@@ -85,14 +89,61 @@ class ListsBehaviourTest {
     }
 
     @Test
-    fun deletingAListTakesOneTapAndOffersUndo() {
+    fun deletingAListIsInTheOverflowMenuAndOffersUndo() {
         val deleted = mutableListOf<ListRow>()
         show(ListsActions()) {
             ListsScreen(listOf(groceries), mapOf(1L to 0), ListsActions(onDeleteList = { deleted += it }))
         }
-        // Decision 7: a list can be put back by its Undo, so the tap deletes and no sheet stands in front of it.
-        rule.onAllNodesWithContentDescription(str(R.string.routines_delete)).onFirst().performClick()
+        rule.onAllNodesWithContentDescription(str(R.string.ui_more)).onFirst().performClick()
+        rule.onNodeWithText(str(R.string.lists_rename)).assertIsDisplayed()
+        rule.onNodeWithText(str(R.string.routines_delete)).performClick()
         assertEquals(listOf(groceries), deleted)
+    }
+
+    @Test
+    fun renamingAListOpensAPrefilledSheetAndAClashingNameKeepsItOpen() {
+        val renamed = mutableListOf<Pair<String, String>>()
+        show(ListsActions()) {
+            ListsScreen(listOf(groceries, laundry), mapOf(1L to 0, 2L to 0), ListsActions(onRenameList = { row, title -> renamed += row.title to title }))
+        }
+        rule.onAllNodesWithContentDescription(str(R.string.ui_more)).onFirst().performClick()
+        rule.onNodeWithText(str(R.string.lists_rename)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.assertTextContains("Groceries")
+        field.performTextReplacement("   ")
+        rule.onNodeWithText(str(R.string.machines_save)).assertIsNotEnabled()
+        field.performTextReplacement("Laundry")
+        rule.onNodeWithText(str(R.string.machines_save)).performClick()
+        rule.onNodeWithText(str(R.string.lists_name_taken)).assertIsDisplayed()
+        assertTrue("a clashing rename changes nothing", renamed.isEmpty())
+        field.performTextReplacement("Shopping")
+        rule.onNodeWithText(str(R.string.machines_save)).performClick()
+        assertEquals(listOf("Groceries" to "Shopping"), renamed)
+    }
+
+    @Test
+    fun anItemTextCanBeEditedFromItsMenu() {
+        val edited = mutableListOf<Pair<String, String>>()
+        val items = listOf(
+            ListItemRow(id = 1, listId = 1, text = "Milk", position = 0, createdAt = 0, updatedAt = 0),
+            ListItemRow(id = 2, listId = 1, text = "Bread", position = 1, createdAt = 0, updatedAt = 0),
+        )
+        show(ListsActions()) {
+            ListDetailScreen(groceries, items, ListsActions(onEditItem = { item, text -> edited += item.text to text }))
+        }
+        rule.onAllNodesWithContentDescription(str(R.string.ui_more)).onFirst().performClick()
+        rule.onNodeWithText(str(R.string.lists_edit_item)).performClick()
+        val field = rule.onAllNodes(hasSetTextAction()).onLast()
+        field.assertTextContains("Milk")
+        field.performTextReplacement("   ")
+        rule.onNodeWithText(str(R.string.machines_save)).assertIsNotEnabled()
+        field.performTextReplacement("Bread")
+        rule.onNodeWithText(str(R.string.machines_save)).performClick()
+        rule.onNodeWithText(str(R.string.lists_item_taken)).assertIsDisplayed()
+        assertTrue("a duplicate item keeps the sheet open and changes nothing", edited.isEmpty())
+        field.performTextReplacement("Oat milk")
+        rule.onNodeWithText(str(R.string.machines_save)).performClick()
+        assertEquals(listOf("Milk" to "Oat milk"), edited)
     }
 
     @Test

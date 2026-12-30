@@ -209,7 +209,7 @@ object Screens {
         if (com.past9.phoneaos.system.ChatOnScreen.resumed) { ScreenUi.show.value = ScreenUi.SETUP; return }
         // Not looking at the app: a quiet notification that opens the steps. Never a pop-up.
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        nm.createNotificationChannel(NotificationChannel(ScreenService.CHANNEL, context.getString(R.string.screen_channel_name), NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(ScreenService.CHANNEL, context.getString(R.string.screen_channel_name), NotificationManager.IMPORTANCE_LOW).apply { lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE })
         val open = PendingIntent.getActivity(context, 4472, Intent(context, MainActivity::class.java).putExtra("open", "screen_setup").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val st = App.graph(context).settings.state.value
         val agentName = st.agentName.ifBlank { context.getString(R.string.screen_default_agent) }
@@ -270,7 +270,7 @@ class ScreenService : Service() {
     override fun onCreate() {
         super.onCreate()
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.screen_channel_name), NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.screen_channel_name), NotificationManager.IMPORTANCE_LOW).apply { lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE })
         if (!ForegroundGuard.enter(this, ID, if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0) { build() }) return
         val session = Screens.session(this)
         jobs = CoroutineScope(Dispatchers.Main).launch {

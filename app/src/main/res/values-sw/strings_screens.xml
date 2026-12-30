@@ -423,7 +423,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Siku yako imebadilika. Tumia mpango mpya?</string>
     <string name="plan_not_fit">%1$s inahitaji dakika %2$d na pengo kubwa ni dakika %3$d.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Siku yako</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -671,4 +671,10 @@
     <string name="places_action_help_remind">Inatuma arifa tu unapofika au kuondoka. Haifanyi kazi au kuamka.</string>
     <string name="places_action_help_task">Huunda jukumu wakati huo huo, mara moja kwa siku.</string>
     <string name="places_action_help_wake">Inapanga kuamka wakati huo.</string>
+    <string name="lists_rename">Ipe orodha jina upya</string>
+    <string name="lists_edit_item">Hariri maandishi</string>
+    <string name="lists_name_taken">Jina hilo tayari limetumika.</string>
+    <string name="lists_item_taken">Kipengee hicho tayari kiko kwenye orodha.</string>
+    <string name="settings_ux_helpers">Wasaidizi wa UX</string>
+    <string name="settings_ux_helpers_sub">Rejesha ukanda, kusafisha kimya, kubana bila kufanya kitu na kusafisha rasimu/joto. Kukizima hakugusi arifa, vikumbusho, Usiku wa Kulala, Muhtasari wa Asubuhi, utatuzi wa kikasha au kipanga siku.</string>
 </resources>

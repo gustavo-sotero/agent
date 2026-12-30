@@ -766,6 +766,7 @@
         <receiver android:name=".wakeup.WakeAlarmReceiver" android:exported="false" />
         <receiver android:name=".wakeup.WakeActionReceiver" android:exported="false" />
         <receiver android:name=".system.AnswerReceiver" android:exported="false" />
+        <receiver android:name=".notify.CardActionReceiver" android:exported="false" />
         <receiver android:name=".system.ReplyReceiver" android:exported="false" />
         <receiver android:name=".remote.RemoteAnswerReceiver" android:exported="false" />
         <receiver android:name=".system.AlarmReceiver" android:exported="false" />
@@ -823,9 +824,6 @@
                 <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/agent/call/mic" />
             </intent-filter>
-        </service>
-        <service android:name=".server.PushWakeService" android:exported="false">
-            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
         </service>
     </application>
 </manifest>

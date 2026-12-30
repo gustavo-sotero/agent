@@ -54,13 +54,15 @@ class LibraryUploadWorkerTest {
         assertTrue(File(entry.localPath!!).exists())
         assertTrue(File(context.filesDir, "server-library-outbox.json").exists())
         val raw = File(context.filesDir, "server-library-outbox.json").readText()
-        assertTrue(raw.contains("\"version\":1"))
+        assertTrue(raw.contains("\"version\":2"))
+        assertTrue(raw.contains("\"kind\":\"file\""))
         assertTrue(raw.contains("share-key"))
         assertFalse(raw.contains("Bearer"))
 
         val reloaded = LibraryUploadQueue(context)
         assertEquals(entry.id, reloaded.list().single().id)
         assertTrue(reloaded.list().single().sourceKind == "file")
+        assertEquals(LibraryUploadKind.FILE, reloaded.list().single().kind)
     }
 
     @Test fun flushUploadsOldestFirstOncePerIdempotencyKeyAndMapsRetryFailedUnauthorized() = runBlocking {
@@ -114,7 +116,7 @@ class LibraryUploadWorkerTest {
         assertEquals(LibraryUploadOutcome.RETRY, LibraryUploadResponse.outcome(""))
     }
 
-    @Test fun planDrainUploadsAllDueItemsThenSchedulesEarliestBackoffWake() = runBlocking {
+    @Test fun planDrainProcessesOneItemPerRunThenSchedulesNextDueItem() = runBlocking {
         var now = 10_000L
         val queue = LibraryUploadQueue(File(dir, "drain.json")) { now }
         val a = File(dir, "one.txt").apply { writeText("one") }
@@ -123,9 +125,15 @@ class LibraryUploadWorkerTest {
         queue.enqueue(b, "Two", "share", "text/plain", owned = true, idempotencyKey = "two").getOrThrow()
         val uploaded = mutableListOf<String>()
         val first = planDrain(queue) { e -> uploaded += e.idempotencyKey; LibraryUploadOutcome.UPLOADED }
+        assertEquals("one item per run", listOf("one"), uploaded)
+        assertTrue("another due item schedules the next run", first.retry)
+        assertEquals(0L, first.nextDelayMs)
+        assertEquals("two", queue.list().single().idempotencyKey)
+
+        val second = planDrain(queue) { e -> uploaded += e.idempotencyKey; LibraryUploadOutcome.UPLOADED }
         assertEquals(listOf("one", "two"), uploaded)
-        assertFalse(first.retry)
-        assertNull(first.nextDelayMs)
+        assertFalse(second.retry)
+        assertNull(second.nextDelayMs)
         assertTrue(queue.list().isEmpty())
 
         val c = File(dir, "three.txt").apply { writeText("three") }
@@ -133,17 +141,68 @@ class LibraryUploadWorkerTest {
         queue.enqueue(c, "Three", "share", "text/plain", owned = true, idempotencyKey = "three").getOrThrow()
         queue.enqueue(d, "Four", "share", "text/plain", owned = true, idempotencyKey = "four").getOrThrow()
         val outcomes = mutableMapOf("three" to LibraryUploadOutcome.RETRY, "four" to LibraryUploadOutcome.UPLOADED)
-        val second = planDrain(queue) { e -> outcomes[e.idempotencyKey] ?: LibraryUploadOutcome.UPLOADED }
-        assertFalse("future backoff is scheduled, not retried early", second.retry)
-        assertEquals(5_000L, second.nextDelayMs)
+        val retrying = planDrain(queue) { e -> outcomes[e.idempotencyKey] ?: LibraryUploadOutcome.UPLOADED }
+        assertTrue("another due item remains for the next run", retrying.retry)
+        assertEquals("three", queue.list().first().idempotencyKey)
+        assertEquals(now + 5_000L, queue.list().first().nextAttemptAt)
+
+        val afterRetry = planDrain(queue) { e -> outcomes[e.idempotencyKey] ?: LibraryUploadOutcome.UPLOADED }
+        assertEquals("second run uploads four and leaves the backoff entry", "three", queue.list().single().idempotencyKey)
+        assertFalse(afterRetry.retry)
+        assertEquals(5_000L, afterRetry.nextDelayMs)
         assertEquals("three", queue.list().single().idempotencyKey)
-        assertEquals(now + 5_000L, queue.list().single().nextAttemptAt)
 
         now += 5_000L
         val third = planDrain(queue) { LibraryUploadOutcome.UPLOADED }
         assertFalse(third.retry)
         assertNull(third.nextDelayMs)
         assertTrue(queue.list().isEmpty())
+    }
+
+    @Test fun uploadJsonPostsJsonWithStableIdempotencyKeyAndNoAsyncQuery() = runBlocking {
+        val settings = com.past9.phoneaos.data.SettingsStore(context).apply { resetAll() }
+        val server = okhttp3.mockwebserver.MockWebServer().also { it.start() }
+        try {
+            com.past9.phoneaos.handoff.HandoffStore(settings).save(server.url("/").toString().trimEnd('/'), "me@example.test", "tok")
+            val queue = LibraryUploadQueue(File(dir, "json-worker.json")) { 10_000L }
+            val entry = queue.enqueueJson(
+                org.json.JSONObject().put("text", "offline note"),
+                "Offline note", origin = "upload", sensitive = true, idempotencyKey = "json-key-1",
+            ).getOrThrow()
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(201).setBody("""{"item":{"id":"li-json"}}"""))
+            val route = com.past9.phoneaos.tools.ServerRoute(com.past9.phoneaos.server.ServerLink(settings))
+            val outcome = uploadJson(route, entry)
+            assertEquals(LibraryUploadOutcome.UPLOADED, outcome)
+            val req = server.takeRequest()
+            assertEquals("POST", req.method)
+            assertEquals("/v1/library/items", req.path)
+            assertEquals("Bearer tok", req.getHeader("Authorization"))
+            assertEquals("json-key-1", req.getHeader("Idempotency-Key"))
+            val body = org.json.JSONObject(req.body.readUtf8())
+            assertEquals("offline note", body.getString("text"))
+            assertEquals("offline note", body.getString("content"))
+            assertEquals("Offline note", body.getString("title"))
+            assertEquals("upload", body.getString("origin"))
+            assertEquals("text/plain", body.getString("mime"))
+            assertTrue(body.getBoolean("sensitive"))
+
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(503).setBody("""{"error":{"code":"http_503","message":"busy"}}"""))
+            assertEquals(LibraryUploadOutcome.RETRY, uploadJson(route, entry))
+            server.takeRequest()
+
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(401).setBody("""{"error":{"code":"unauthorized","message":"no"}}"""))
+            assertEquals(LibraryUploadOutcome.UNAUTHORIZED, uploadJson(route, entry))
+            server.takeRequest()
+            // A 401 clears the stale link for re-pairing; sign in again before checking the next error mapping.
+            com.past9.phoneaos.handoff.HandoffStore(settings).save(server.url("/").toString().trimEnd('/'), "me@example.test", "tok")
+
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(422).setBody("""{"error":{"code":"validation_error","message":"bad"}}"""))
+            val failure = runCatching { uploadJson(route, entry) }.exceptionOrNull() as LibraryUploadException
+            assertEquals("validation_error", failure.code)
+        } finally {
+            server.shutdown()
+            com.past9.phoneaos.data.SettingsStore(context).resetAll()
+        }
     }
 
     @Test fun planDrainPausesOnUnauthorizedWithoutRetryOrWake() = runBlocking {

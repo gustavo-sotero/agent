@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Megváltozott a napod. Alkalmazza az új tervet?</string>
     <string name="plan_not_fit">A(z) %1$s %2$d percet igényel, a legnagyobb rés pedig %3$d perc.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">A te napod</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">Csak érkezéskor vagy távozáskor küld értesítést. Nem hoz létre feladatot vagy ébresztést.</string>
     <string name="places_action_help_task">Létrehoz egy feladatot éppen akkor, de legfeljebb naponta egyszer.</string>
     <string name="places_action_help_wake">Ébredést ütemez abban a pillanatban.</string>
+    <string name="lists_rename">Lista átnevezése</string>
+    <string name="lists_edit_item">Szöveg szerkesztése</string>
+    <string name="lists_name_taken">Ez a név már használatban van.</string>
+    <string name="lists_item_taken">Ez az elem már szerepel a listán.</string>
+    <string name="settings_ux_helpers">UX segítők</string>
+    <string name="settings_ux_helpers_sub">Folytatás szalag, csendes tisztítás, üresjárati tömörítés és huzat/hőmérséklet tisztítás. A kikapcsolása nem érinti az értesítéseket, emlékeztetőket, az éjszakai összefoglalót, a reggeli összefoglalót, a beérkező levelek osztályozását vagy a naptervezőt.</string>
 </resources>

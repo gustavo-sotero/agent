@@ -441,7 +441,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Ta journée a changé. Appliquer le nouveau plan ?</string>
     <string name="plan_not_fit">%1$s a besoin de %2$d min et le plus grand créneau fait %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Ta journée</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -690,4 +690,10 @@
     <string name="places_action_help_remind">Envoie uniquement une notification lorsque vous arrivez ou partez. Cela ne crée pas de tâche ni de réveil.</string>
     <string name="places_action_help_task">Crée une tâche à accomplir immédiatement, au maximum une fois par jour.</string>
     <string name="places_action_help_wake">Programme un réveil à ce moment-là.</string>
+    <string name="lists_rename">Renommer la liste</string>
+    <string name="lists_edit_item">Modifier le texte</string>
+    <string name="lists_name_taken">Ce nom est déjà utilisé.</string>
+    <string name="lists_item_taken">Cet élément est déjà sur la liste.</string>
+    <string name="settings_ux_helpers">Aides UX</string>
+    <string name="settings_ux_helpers_sub">Reprendre la bande, le nettoyage silencieux, le compactage au ralenti et le nettoyage des brouillons/fichiers temporaires. Le désactiver ne touche pas aux notifications, aux rappels, au résumé de la nuit, du matin, au tri de la boîte de réception ou à l\'agenda quotidien.</string>
 </resources>

@@ -80,7 +80,7 @@ object GeofencePlan {
         lat !in -90.0..90.0 || lng !in -180.0..180.0 -> "location is invalid"
         radiusM !in MIN_RADIUS_M..MAX_RADIUS_M -> "radius is $MIN_RADIUS_M to $MAX_RADIUS_M m"
         !editing && placeCount >= MAX_PLACES -> "$MAX_PLACES places at most"
-        triggerCount >= MAX_TRIGGERS -> "$MAX_TRIGGERS triggers at most"
+        !editing && triggerCount >= MAX_TRIGGERS -> "$MAX_TRIGGERS triggers at most"
         else -> null
     }
 

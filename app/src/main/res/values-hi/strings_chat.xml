@@ -245,4 +245,23 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">बातचीत संक्षिप्त की गई: एजेंट ने संदर्भ का सारांश सहेजा; पहले के संदेश यहीं रहते हैं.</string>
+    <string name="resume_line_hours">आपने %1$s पहले · %2$s बंद कर दिया था</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">%1$d कार्य</item>
+    <item quantity="other">%1$d कार्य</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">%1$d आदत</item>
+    <item quantity="other">%1$d आदतें</item>
+  </plurals>
+    <string name="resume_resume_item">\"%1$s\" फिर से शुरू करें</string>
+    <string name="resume_phrase_task">\"%1$s\" कार्य को फिर से शुरू करने में मेरी सहायता करें।</string>
+    <string name="resume_phrase_habit">मैं \"%1$s\" आदत की जाँच करना चाहता हूँ।</string>
+    <string name="resume_phrase_plan">मुझे आज के लिए मेरी योजना दिखाओ.</string>
+    <string name="resume_phrase_lists">मुझे मेरी सूचियाँ दिखाओ.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">यह आपका दिन है।</string>
 </resources>

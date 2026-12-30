@@ -32,7 +32,7 @@ fun parseWhen(s: String): Long? {
 }
 
 private val PRIORITIES = listOf("low", "normal", "high")
-private val TASK_SOURCES = listOf("you", "agent", "routine", "capture", "geofence", "inbox")
+private val TASK_SOURCES = listOf("you", "agent", "routine", "capture", "geofence", "inbox", "meeting")
 
 /** Rules the model sent that mean nothing; said once each so a chatty model cannot flood the log. */
 private val warnedRepeatRules = ConcurrentHashMap.newKeySet<String>()
@@ -307,16 +307,73 @@ private fun dueText(ms: Long): String = java.time.Instant.ofEpochMilli(ms).atZon
 }
 
 class TaskListTool(private val dao: TaskDao) : Tool {
-    override val spec = ToolSpec("task_list", "List open goals and tasks.", schema())
+    override val spec = ToolSpec("task_list",
+        "List goals and tasks. By default only open ones, in screen order; status done or all lists finished work newest first. query filters by task title/notes or goal title/why; limit caps the total lines (default 50, max 200).",
+        schema(emptyList(), "status" to str("open (default), done or all"),
+            "query" to str("Only tasks/goals containing this text"), "limit" to int("Total entities listed, 1-200, default 50")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-        val goals = dao.openGoals(); val tasks = dao.openTasks()
-        if (goals.isEmpty() && tasks.isEmpty()) return "No open goals or tasks."
-        return buildString {
-            val now = System.currentTimeMillis()
-            fun line(t: TaskRow) = "#${t.id} [${t.status}${if (t.owner == "user") ", user's" else ""}] ${t.title}" +
-                (t.dueAt?.let { " (due ${dueText(it)}${if (it < now) ", overdue" else ""})" } ?: "") + (if (t.blocker.isNotBlank()) " (blocked: ${t.blocker})" else "")
-            goals.forEach { g -> appendLine("Goal #${g.id}: ${g.title}"); tasks.filter { it.goalId == g.id }.forEach { appendLine("  " + line(it)) } }
-            tasks.filter { t -> t.goalId == null || goals.none { it.id == t.goalId } }.forEach { appendLine(line(it)) }
+        val status = if (input.has("status")) input.optString("status").trim().lowercase() else "open"
+        if (status !in setOf("open", "done", "all")) return JSONObject().put("error", "status must be open, done or all").toString()
+        val limit = if (input.has("limit") && !input.isNull("limit")) {
+            val raw = input.opt("limit")
+            val n = when (raw) {
+                is Int -> raw
+                is Long -> if (raw in Int.MIN_VALUE..Int.MAX_VALUE) raw.toInt() else null
+                else -> null
+            } ?: return JSONObject().put("error", "limit must be an integer").toString()
+            n.coerceIn(1, 200)
+        } else 50
+        val query = input.optString("query").trim().lowercase()
+        val allGoals: List<GoalRow>
+        val allTasks: List<TaskRow>
+        when (status) {
+            "open" -> { allGoals = dao.openGoals(); allTasks = dao.openTasks() }
+            "done" -> {
+                allGoals = dao.allGoalsOnce().filter { it.status == "achieved" }.sortedWith(compareByDescending<GoalRow> { it.createdAt }.thenByDescending { it.id })
+                allTasks = dao.allTasksOnce().filter { it.status == "done" }.sortedWith(compareByDescending<TaskRow> { it.createdAt }.thenByDescending { it.id })
+            }
+            else -> {
+                allGoals = dao.allGoalsOnce().sortedWith(compareByDescending<GoalRow> { it.createdAt }.thenByDescending { it.id })
+                allTasks = dao.allTasksOnce().sortedWith(compareByDescending<TaskRow> { it.createdAt }.thenByDescending { it.id })
+            }
         }
+        val tasks = if (query.isEmpty()) allTasks else allTasks.filter { it.title.lowercase().contains(query) || it.notes.lowercase().contains(query) }
+        val goals = if (query.isEmpty()) allGoals else allGoals.filter { g ->
+            g.title.lowercase().contains(query) || g.why.lowercase().contains(query) ||
+                tasks.any { it.goalId == g.id }
+        }
+        if (goals.isEmpty() && tasks.isEmpty()) {
+            return if (status == "open" && query.isEmpty()) "No open goals or tasks." else "No goals or tasks match."
+        }
+        val now = System.currentTimeMillis()
+        fun line(t: TaskRow): String = if (t.status == "done") {
+            "#${t.id} [done] ${t.title}" +
+                (t.dueAt?.let { " (due ${dueText(it)}${if (it < now) ", overdue" else ""})" } ?: "") +
+                (if (t.blocker.isNotBlank()) " (blocked: ${t.blocker})" else "")
+        } else {
+            "#${t.id} [${t.status}${if (t.owner == "user") ", user's" else ""}] ${t.title}" +
+                (t.dueAt?.let { " (due ${dueText(it)}${if (it < now) ", overdue" else ""})" } ?: "") +
+                (if (t.blocker.isNotBlank()) " (blocked: ${t.blocker})" else "")
+        }
+        val lines = mutableListOf<String>()
+        var remaining = limit
+        for (g in goals) {
+            if (remaining <= 0) break
+            lines += "Goal #${g.id}: ${g.title}"
+            remaining--
+            for (t in tasks.filter { it.goalId == g.id }) {
+                if (remaining <= 0) break
+                lines += "  " + line(t)
+                remaining--
+            }
+        }
+        if (remaining > 0) {
+            for (t in tasks.filter { t -> t.goalId == null || goals.none { it.id == t.goalId } }) {
+                if (remaining <= 0) break
+                lines += line(t)
+                remaining--
+            }
+        }
+        return lines.joinToString("\n", postfix = "\n")
     }
 }

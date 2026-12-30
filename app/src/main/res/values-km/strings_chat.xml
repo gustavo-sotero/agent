@@ -237,4 +237,21 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">បង្រួមការសន្ទនា៖ ភ្នាក់ងារបានរក្សាទុកសេចក្តីសង្ខេបនៃបរិបទ។ សារពីមុននៅតែមាននៅទីនេះ។</string>
+    <string name="resume_line_hours">អ្នកបានឈប់ %1$s មុន · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="other">កិច្ចការ %1$d</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="other">ទម្លាប់ %1$d</item>
+  </plurals>
+    <string name="resume_resume_item">បន្ត \"%1$s\"</string>
+    <string name="resume_phrase_task">ជួយខ្ញុំបន្តកិច្ចការ \"%1$s\" ។</string>
+    <string name="resume_phrase_habit">ខ្ញុំចង់ពិនិត្យមើលទម្លាប់ \"%1$s\"។</string>
+    <string name="resume_phrase_plan">បង្ហាញផែនការរបស់ខ្ញុំសម្រាប់ថ្ងៃនេះ។</string>
+    <string name="resume_phrase_lists">បង្ហាញបញ្ជីរបស់ខ្ញុំ។</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">នេះជាថ្ងៃរបស់អ្នក។</string>
 </resources>

@@ -75,7 +75,7 @@ fun WakeupsSheet(onDismiss: () -> Unit) {
     }
 
     AppSheet(Icons.Rounded.Alarm, stringResource(R.string.wake_up_title), if (firstBad == null) stringResource(R.string.wake_up_ready) else stringResource(R.string.wake_up_one_thing),
-        onDismiss = onDismiss, primary = if (firstBad == null) stringResource(R.string.rt_done) else stringResource(R.string.rel_fix_it), primaryEnabled = true,
+        onDismiss = onDismiss, primary = if (firstBad == null) stringResource(R.string.action_done) else stringResource(R.string.rel_fix_it), primaryEnabled = true,
         onPrimary = { if (firstBad == null) onDismiss() else WakePermissions.fix(context, firstBad) },
         secondary = { TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_close)) } }) {
         Text(stringResource(R.string.wake_up_intro),

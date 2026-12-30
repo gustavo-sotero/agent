@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">آپ کا دن بدل گیا۔ نئی منصوبہ بندی لاگو کریں؟</string>
     <string name="plan_not_fit">%1$s کو %2$d منٹ درکار ہیں اور سب سے بڑا وقفہ %3$d منٹ ہے۔</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">آپ کا دن</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">صرف آپ کے پہنچنے یا جانے پر اطلاع بھیجتا ہے۔ اس سے کوئی کام یا بیدار نہیں ہوتا۔</string>
     <string name="places_action_help_task">دن میں کم از کم ایک بار اسی وقت ایک ٹاسک بناتا ہے۔</string>
     <string name="places_action_help_wake">اس وقت جاگنے کا شیڈول بنائیں۔</string>
+    <string name="lists_rename">فہرست کا نام تبدیل کریں۔</string>
+    <string name="lists_edit_item">متن میں ترمیم کریں۔</string>
+    <string name="lists_name_taken">یہ نام پہلے ہی استعمال ہو چکا ہے۔</string>
+    <string name="lists_item_taken">وہ آئٹم پہلے ہی فہرست میں ہے۔</string>
+    <string name="settings_ux_helpers">UX مددگار</string>
+    <string name="settings_ux_helpers_sub">پٹی دوبارہ شروع کریں، خاموش صفائی، بیکار کمپیکشن اور ڈرافٹ/ٹیمپ کلین اپ۔ اسے آف کرنے سے اطلاعات، یاد دہانیوں، راتوں رات، صبح کا خلاصہ، ان باکس ٹرائیج یا دن کے منصوبہ ساز کو ہاتھ نہیں لگتا۔</string>
 </resources>

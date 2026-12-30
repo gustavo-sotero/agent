@@ -246,4 +246,23 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">Motlotlo o ne wa pitlaganngwa: moemedi o ne a boloka tshoboko ya bokao; melaetsa ya pele e sala mona.</string>
+    <string name="resume_line_hours">O emisitse %1$s e e fetileng · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">Tiro ya %1$d</item>
+    <item quantity="other">Ditiro tsa %1$d</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">%1$d tlwaelo</item>
+    <item quantity="other">%1$d mekgwa</item>
+  </plurals>
+    <string name="resume_resume_item">Tswelela gape \"%1$s\"</string>
+    <string name="resume_phrase_task">Nthuse go simolola tiro ya \"%1$s\".</string>
+    <string name="resume_phrase_habit">Ke batla go tlhola mo mokgweng wa \"%1$s\".</string>
+    <string name="resume_phrase_plan">Mpontshe leano la me la gompieno.</string>
+    <string name="resume_phrase_lists">Mpontshe manaane a me.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">Ke bona letsatsi la gago.</string>
 </resources>

@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">તમારો દિવસ બદલાયો છે. નવી યોજના લાગુ કરવી?</string>
     <string name="plan_not_fit">%1$s ને %2$d મિનિટ જોઈએ અને સૌથી મોટું અંતર %3$d મિનિટ છે.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">તમારો દિવસ</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">જ્યારે તમે આવો અથવા બહાર નીકળો ત્યારે જ સૂચના મોકલે છે. તે કોઈ કાર્ય અથવા જાગૃત બનાવતું નથી.</string>
     <string name="places_action_help_task">તે સમયે, દિવસમાં વધુમાં વધુ એક વખત નિયત કાર્ય બનાવે છે.</string>
     <string name="places_action_help_wake">તે ક્ષણે જાગવાનું શેડ્યૂલ કરે છે.</string>
+    <string name="lists_rename">સૂચિનું નામ બદલો</string>
+    <string name="lists_edit_item">ટેક્સ્ટ સંપાદિત કરો</string>
+    <string name="lists_name_taken">તે નામ પહેલેથી વપરાયેલ છે.</string>
+    <string name="lists_item_taken">તે આઇટમ પહેલેથી જ સૂચિમાં છે.</string>
+    <string name="settings_ux_helpers">UX સહાયકો</string>
+    <string name="settings_ux_helpers_sub">ફરી શરૂ કરો સ્ટ્રીપ, સાયલન્ટ ક્લિનઅપ, નિષ્ક્રિય કોમ્પેક્શન અને ડ્રાફ્ટ/ટેમ્પ ક્લિનઅપ. તેને બંધ કરવાથી સૂચનાઓ, રીમાઇન્ડર્સ, રાતોરાત, સવારનો સારાંશ, ઇનબૉક્સ ટ્રાયજ અથવા ડે પ્લાનરને સ્પર્શતું નથી.</string>
 </resources>

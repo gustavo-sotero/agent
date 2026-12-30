@@ -15,11 +15,16 @@ import androidx.work.WorkerParameters
 import com.past9.phoneaos.data.SettingsStore
 import com.past9.phoneaos.server.ServerLink
 import com.past9.phoneaos.tools.ServerRoute
+import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-/** Drains all due library outbox entries through the configured server link with their idempotency keys. */
+/**
+ * Processes exactly one due library outbox entry per WorkManager run, oldest first, and schedules the next
+ * due item. File entries upload as multipart; JSON entries (text/url/file_id/raw) upload as JSON to
+ * `POST /v1/library/items` with their stable Idempotency-Key.
+ */
 class LibraryUploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): androidx.work.ListenableWorker.Result {
         val settings = SettingsStore(applicationContext)
@@ -27,55 +32,128 @@ class LibraryUploadWorker(context: Context, params: WorkerParameters) : Coroutin
         if (!link.configured) return androidx.work.ListenableWorker.Result.success()
         val route = ServerRoute(link)
         val queue = LibraryUploadQueue(applicationContext)
-        val plan = planDrain(queue) { entry ->
-            val file = entry.materializeForUpload(applicationContext.filesDir)
-                ?: throw LibraryUploadException("uri_unavailable")
-            val raw = route.uploadMultipart(
-                "/library/items?async=1",
-                file,
-                entry.mime,
-                mapOf(
-                    "title" to entry.title,
-                    "origin" to entry.origin,
-                    "sensitive" to entry.sensitive.toString(),
-                    "mime" to entry.mime,
-                ),
-                entry.idempotencyKey,
-            )
-            val outcome = LibraryUploadResponse.outcome(raw)
-            if (outcome == LibraryUploadOutcome.FAILED) {
-                // Keep the concrete 4xx code (e.g. too_large, validation_error) instead of collapsing it.
-                throw LibraryUploadException(LibraryUploadResponse.errorCode(raw) ?: "upload_failed")
+        val fromNext = inputData.getBoolean(LibraryUploads.KEY_FROM_NEXT, false)
+
+        val outcome = queue.flushOnce(force = false) { entry ->
+            when (entry.kind) {
+                LibraryUploadKind.FILE -> uploadFile(route, entry, applicationContext.filesDir)
+                LibraryUploadKind.JSON -> uploadJson(route, entry)
             }
-            outcome
         }
-        if (plan.retry) return androidx.work.ListenableWorker.Result.retry()
-        if (plan.nextDelayMs != null) {
-            val fromNext = inputData.getBoolean(LibraryUploads.KEY_FROM_NEXT, false)
-            runCatching { LibraryUploads.scheduleAt(applicationContext, plan.nextDelayMs, appendToNext = fromNext) }
-        }
+        if (outcome.paused) return androidx.work.ListenableWorker.Result.success()
+        // A successful, failed or retryable run never drains another item in this run; schedule the next item.
+        LibraryUploads.scheduleNext(applicationContext, queue, fromNext = fromNext)
         return androidx.work.ListenableWorker.Result.success()
     }
+
+    companion object {
+        internal suspend fun uploadJson(route: ServerRoute, entry: LibraryOutboxEntry): LibraryUploadOutcome =
+            com.past9.phoneaos.library.uploadJson(route, entry)
+
+        fun scheduleNext(context: Context, queue: LibraryUploadQueue = LibraryUploads.queue(context), fromNext: Boolean = false) =
+            LibraryUploads.scheduleNext(context, queue, fromNext)
+    }
 }
+
+/** Multipart upload for file-kind entries. Throws a typed non-secret code for terminal 4xx failures. */
+internal suspend fun uploadFile(route: ServerRoute, entry: LibraryOutboxEntry, filesDir: File): LibraryUploadOutcome {
+    val file = entry.materializeForUpload(filesDir) ?: throw LibraryUploadException("uri_unavailable")
+    val raw = route.uploadMultipart(
+        "/library/items?async=1",
+        file,
+        entry.mime,
+        mapOf(
+            "title" to entry.title,
+            "origin" to entry.origin,
+            "sensitive" to entry.sensitive.toString(),
+            "mime" to entry.mime,
+        ),
+        entry.idempotencyKey,
+    )
+    val outcome = LibraryUploadResponse.outcome(raw)
+    if (outcome == LibraryUploadOutcome.FAILED) {
+        // Keep the concrete 4xx code (e.g. too_large, validation_error) instead of collapsing it.
+        throw LibraryUploadException(LibraryUploadResponse.errorCode(raw) ?: "upload_failed")
+    }
+    return outcome
+}
+
+/**
+ * Builds the JSON body for a JSON-kind entry. The queued body is preserved; missing metadata is filled
+ * from the entry and text/url payloads also carry the UTF-8 `content` field the JSON route accepts.
+ */
+internal fun libraryJsonUploadBody(entry: LibraryOutboxEntry): JSONObject {
+    val body = entry.body?.let { JSONObject(it.toString()) } ?: JSONObject()
+    if (!body.has("title") && entry.title.isNotBlank()) body.put("title", entry.title)
+    if (!body.has("origin") && entry.origin.isNotBlank()) body.put("origin", entry.origin)
+    if (!body.has("mime") && entry.mime.isNotBlank()) body.put("mime", entry.mime)
+    if (!body.has("sensitive")) body.put("sensitive", entry.sensitive)
+    if (entry.contentBase64 != null && !body.has("contentBase64") && !body.has("content") && !body.has("fileId") && !body.has("data")) {
+        body.put("contentBase64", entry.contentBase64)
+    }
+    if (!body.has("fileId") && !body.has("content") && !body.has("contentBase64") && !body.has("data")) {
+        val text = body.optString("text")
+        val url = body.optString("url")
+        val raw = body.opt("raw")
+        when {
+            text.isNotBlank() -> {
+                body.put("content", text)
+                if (!body.has("mime")) body.put("mime", "text/plain")
+            }
+            url.isNotBlank() -> {
+                body.put("content", url)
+                if (!body.has("mime")) body.put("mime", "text/uri-list")
+            }
+            raw is String && raw.isNotBlank() -> {
+                body.put("content", raw)
+                if (!body.has("mime")) body.put("mime", "text/plain")
+            }
+        }
+    }
+    return body
+}
+
+/** JSON upload for JSON-kind entries to `POST /v1/library/items` (no `?async=1` query mismatch). */
+internal suspend fun uploadJson(route: ServerRoute, entry: LibraryOutboxEntry): LibraryUploadOutcome {
+    val raw = route.call(
+        "POST",
+        "/library/items",
+        libraryJsonUploadBody(entry),
+        key = entry.idempotencyKey,
+    )
+    val outcome = LibraryUploadResponse.outcome(raw)
+    if (outcome == LibraryUploadOutcome.FAILED) {
+        throw LibraryUploadException(LibraryUploadResponse.errorCode(raw) ?: "upload_failed")
+    }
+    return outcome
+}
+
+/** Parameter-order alias used by callers/tests that pass the entry first. */
+internal suspend fun uploadJson(entry: LibraryOutboxEntry, route: ServerRoute): LibraryUploadOutcome = uploadJson(route, entry)
+
+/** Top-level alias for callers/tests that schedule the next due item directly. */
+internal fun scheduleNext(context: Context, queue: LibraryUploadQueue, fromNext: Boolean = false) =
+    LibraryUploads.scheduleNext(context, queue, fromNext)
 
 internal data class DrainPlan(val retry: Boolean = false, val nextDelayMs: Long? = null, val paused: Boolean = false)
 
 /**
- * Drains due entries and decides the next WorkManager step: immediate retry only when due work remains,
- * otherwise a delayed wake at the earliest entry `nextAttemptAt` (never an early no-op success).
+ * Single-item scheduling plan: attempts at most one due entry and returns the delay until the next pending
+ * item should run (0 when another item is due now). Kept as [planDrain] for existing worker tests.
  */
 internal suspend fun planDrain(
     queue: LibraryUploadQueue,
     upload: suspend (LibraryOutboxEntry) -> LibraryUploadOutcome,
 ): DrainPlan {
-    val drained = queue.drainDue(upload)
-    if (drained.paused) return DrainPlan(paused = true)
+    val res = queue.flushOnce(force = false, upload = upload)
+    if (res.paused) return DrainPlan(paused = true)
     val now = queue.now()
     val entries = queue.list()
-    val dueNow = entries.any { it.state == "pending" && it.nextAttemptAt <= now }
-    if (dueNow) return DrainPlan(retry = true)
-    val nextAt = entries.filter { it.state == "pending" }.minOfOrNull { it.nextAttemptAt }
-    return DrainPlan(nextDelayMs = nextAt?.let { (it - now).coerceAtLeast(1_000L) })
+    val pending = entries.filter { it.state == "pending" }
+    if (pending.isEmpty()) return DrainPlan()
+    val nextAt = pending.minOfOrNull { it.nextAttemptAt } ?: return DrainPlan()
+    if (nextAt <= now) return DrainPlan(retry = true, nextDelayMs = 0L)
+    return DrainPlan(nextDelayMs = (nextAt - now).coerceAtLeast(1_000L))
 }
 
 object LibraryUploads {
@@ -123,6 +201,20 @@ object LibraryUploads {
                 req,
             )
         }
+    }
+
+    /**
+     * Schedules the next pending item: immediately when one is due now, delayed until the earliest
+     * nextAttemptAt otherwise, and does nothing when paused or empty.
+     */
+    fun scheduleNext(context: Context, queue: LibraryUploadQueue = queue(context), fromNext: Boolean = false) {
+        if (queue.isPaused()) return
+        val now = queue.now()
+        val pending = queue.list().filter { it.state == "pending" }
+        if (pending.isEmpty()) return
+        val nextAt = pending.minOf { it.nextAttemptAt }
+        if (nextAt <= now) schedule(context, replace = false)
+        else scheduleAt(context, (nextAt - now).coerceAtLeast(1_000L), appendToNext = fromNext)
     }
 
     fun discard(context: Context, id: String): Boolean = queue(context).remove(id)
@@ -223,6 +315,19 @@ object LibraryUploads {
             entry
         }
     }
+
+    /** Enqueues a structured JSON content payload (text/url/file_id/raw) and schedules the worker. */
+    fun enqueueJson(
+        context: Context,
+        body: JSONObject,
+        title: String = "",
+        origin: String = "upload",
+        mime: String = "",
+        sensitive: Boolean = false,
+        sourceRef: String? = null,
+        idempotencyKey: String? = null,
+    ): Result<LibraryOutboxEntry> = queue(context).enqueueJson(body, title, origin, mime, sensitive, idempotencyKey, sourceRef)
+        .onSuccess { schedule(context) }
 
     /** Enqueues text/URL bytes directly into the outbox without creating a share-time temp file. */
     fun enqueueContent(

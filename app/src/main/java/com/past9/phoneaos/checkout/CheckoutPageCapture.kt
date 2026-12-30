@@ -15,15 +15,23 @@ interface CheckoutPageBridge {
 
     /** Attempts only allowlisted non-secret fields; never card/OTP/password fields and never submits. */
     suspend fun fillNonSecret(contact: CheckoutContact): CheckoutFillResult = CheckoutFillResult.notAttempted(contact)
+
+    /** Navigates the active assisted-checkout page to a same-origin/captured URL already validated by CheckoutFlow. */
+    suspend fun navigate(url: String): Boolean = true
 }
 
 /** Production bridge over the agent's own WebView: fills only allowlisted contact fields, never submits. */
 class BrowserCheckoutPageBridge(
     private val context: Context,
     private val owner: String = "main",
-    private val contactProvider: (Context) -> CheckoutContact = { CheckoutContact.fromSettings(SettingsStore(it)) },
+    private val contactProvider: (Context) -> CheckoutContact = { CheckoutContacts.load(SettingsStore(it)) },
 ) : CheckoutPageBridge {
     override fun contact(): CheckoutContact = runCatching { contactProvider(context) }.getOrDefault(CheckoutContact())
+
+    override suspend fun navigate(url: String): Boolean = runCatching {
+        val engine = BrowserService.await(context, owner)
+        engine.goto(url).url.isNotBlank()
+    }.getOrDefault(false)
 
     override suspend fun fillNonSecret(contact: CheckoutContact): CheckoutFillResult {
         if (contact.safeValues().isEmpty()) return CheckoutFillResult.notAttempted(contact)

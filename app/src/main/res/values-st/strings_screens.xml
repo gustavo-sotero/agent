@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Letsatsi la hao le fetohile. Kenya moralo o mocha?</string>
     <string name="plan_not_fit">%1$s e hloka %2$d min mme sebaka se seholo ke %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Letsatsi la hao</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">E romella feela tsebiso ha u fihla kapa u tsamaea. Ha e hlahise mosebetsi kapa ho tsoha.</string>
     <string name="places_action_help_task">E etsa mosebetsi o loketseng ka nako eo, hangata hang ka letsatsi.</string>
     <string name="places_action_help_wake">E rera ho tsoha ka nako eo.</string>
+    <string name="lists_rename">Reha lenane bocha</string>
+    <string name="lists_edit_item">Fetola mongolo</string>
+    <string name="lists_name_taken">Lebitso leo le se le ntse le sebelisoa.</string>
+    <string name="lists_item_taken">Ntho eo e se e le lethathamong.</string>
+    <string name="settings_ux_helpers">Bathusi ba UX</string>
+    <string name="settings_ux_helpers_sub">Tsoela pele ho hlobolisa, ho hloekisa ka khutso, ho kopanya ho sa sebetse le ho hloekisa / ho hloekisa mocheso. Ho e tima ha ho ame litsebiso, likhopotso, Bosiu, Kakaretso ea hoseng, tlhahlobo ea inbox kapa moralo oa letsatsi.</string>
 </resources>

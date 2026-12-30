@@ -53,7 +53,7 @@ internal class NoteMediaControls(context: Context, private val pause: () -> Unit
             .setActions(PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_STOP)
             .setState(PlaybackState.STATE_PLAYING, position.toLong(), 1f).build())
         manager.createNotificationChannel(NotificationChannel(CHANNEL, app.getString(R.string.app_name),
-            NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) })
+            NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null); lockscreenVisibility = Notification.VISIBILITY_PRIVATE })
         val pauseIntent = PendingIntent.getBroadcast(app, 0, Intent(action).setPackage(app.packageName),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val openIntent = PendingIntent.getActivity(app, 0,
@@ -64,7 +64,8 @@ internal class NoteMediaControls(context: Context, private val pause: () -> Unit
             .setContentTitle(app.getString(R.string.app_name))
             .setContentText(app.getString(R.string.note_pause))
             .setContentIntent(openIntent)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(com.past9.phoneaos.notify.CardText.publicNotification(app, CHANNEL))
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_TRANSPORT)

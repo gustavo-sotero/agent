@@ -38,7 +38,10 @@ class GeofencesTest {
             GeofenceTriggerRow(placeId = placeId, event = event, action = action, text = "Levar o guarda-chuva", cooldownMin = cooldown)
         )
 
-    @Before fun setUp() = runBlocking { clear() }
+    @Before fun setUp() = runBlocking {
+        clear()
+        App.graph(ctx).settings.setExtraNow("quiet_hours", "off")
+    }
 
     @After fun tearDown() = runBlocking { clear() }
 
@@ -75,7 +78,7 @@ class GeofencesTest {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         Geofences.handle(ctx, placeId, "enter", at = 1_000_000)
         Geofences.handle(ctx, placeId, "enter", at = 1_000_000 + 29 * 60_000)
-        assertEquals(1, shadowOf(nm).allNotifications.size)
+        assertEquals(1, shadowOf(nm).allNotifications.count { it.flags and android.app.Notification.FLAG_GROUP_SUMMARY == 0 })
     }
 }
 

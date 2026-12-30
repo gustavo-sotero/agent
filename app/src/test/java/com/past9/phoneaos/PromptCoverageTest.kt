@@ -187,6 +187,16 @@ class PromptCoverageTest {
         assertTrue(SettingsSectionId.entries.size == 15)
     }
 
+    @Test fun experimentalFeaturesTogglesAreInTheMainPromptAndGuide() = runBlocking {
+        val p = runtime().systemPrompt("x")
+        assertTrue("main prompt names experimental toggles", p.contains("Experimental: 8 UI-only toggles."))
+        assertTrue("main prompt says the toggles are off by default and UI-only", p.contains("off by default") && p.contains("UI-only"))
+        assertTrue("knowledge lists eight experimental toggles", AppKnowledge.experimentalFlags.size == 8)
+        AppKnowledge.experimentalFlags.forEach { (_, label) ->
+            assertTrue("main prompt misses experimental toggle label $label", p.contains(label))
+        }
+    }
+
     @Test fun urgentToolParametersStateTheQuietModeAndDndLimit() {
         val lines = File("src/main/java").walkTopDown().filter { it.extension == "kt" }
             .flatMap { f -> f.readLines().filter { it.contains("\"urgent\" to bool(") }.map { f.path to it } }

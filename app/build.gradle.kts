@@ -4,9 +4,15 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
 }
 
-// Optional FCM wake: firebase-messaging is compiled in, but Firebase is only initialized at runtime when all four
-// -PfirebaseApplicationId/-PfirebaseProjectId/-PfirebaseGcmSenderId/-PfirebaseApiKey properties are nonblank.
-// No google-services.json or google-services plugin is needed; with Firebase disabled the 15-minute fallback stays on.
+// Optional FCM wake: firebase-messaging, the src/firebase source set (FirebaseMessagingService + provider) and its
+// manifest entry are compiled only when all four -PfirebaseApplicationId/-PfirebaseProjectId/-PfirebaseGcmSenderId/
+// -PfirebaseApiKey properties are nonblank. Otherwise the app compiles NoopPushProvider and keeps the 15-minute fallback.
+// No google-services.json or google-services plugin is needed.
+val firebaseApplicationId = providers.gradleProperty("firebaseApplicationId").orNull.orEmpty()
+val firebaseProjectId = providers.gradleProperty("firebaseProjectId").orNull.orEmpty()
+val firebaseGcmSenderId = providers.gradleProperty("firebaseGcmSenderId").orNull.orEmpty()
+val firebaseApiKey = providers.gradleProperty("firebaseApiKey").orNull.orEmpty()
+val firebaseEnabled = listOf(firebaseApplicationId, firebaseProjectId, firebaseGcmSenderId, firebaseApiKey).all { it.isNotBlank() }
 
 // Release signing lives OUTSIDE the repo (never commit a key): ~/phone-aos/keys/signing.properties, or -PsigningProps=<file>.
 val releaseSigning: Map<String, String> = file((project.findProperty("signingProps") as String?) ?: "${System.getProperty("user.home")}/phone-aos/keys/signing.properties")
@@ -32,10 +38,7 @@ android {
     (project.findProperty("appIdSuffix") as String?)?.let { applicationIdSuffix = it }
     // Tests that need a real WebView (app/src/androidTest) run on a phone or an emulator: ./gradlew :app:connectedDebugAndroidTest
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    val firebaseApplicationId = providers.gradleProperty("firebaseApplicationId").orNull.orEmpty()
-    val firebaseProjectId = providers.gradleProperty("firebaseProjectId").orNull.orEmpty()
-    val firebaseGcmSenderId = providers.gradleProperty("firebaseGcmSenderId").orNull.orEmpty()
-    val firebaseApiKey = providers.gradleProperty("firebaseApiKey").orNull.orEmpty()
+    buildConfigField("boolean", "FIREBASE_ENABLED", firebaseEnabled.toString())
     buildConfigField("String", "FIREBASE_APPLICATION_ID", "\"${firebaseApplicationId.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
     buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${firebaseProjectId.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
     buildConfigField("String", "FIREBASE_GCM_SENDER_ID", "\"${firebaseGcmSenderId.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
@@ -184,8 +187,8 @@ dependencies {
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
   implementation(libs.googleid)
-  // Firebase messaging is compiled in; runtime use is gated by all four FIREBASE_* BuildConfig fields.
-  implementation(libs.firebase.messaging)
+  // Firebase messaging is compiled only with all four -Pfirebase* properties; main sees PushProvider/Noop.
+  if (firebaseEnabled) implementation(libs.firebase.messaging)
   "ksp"(libs.androidx.room.compiler)
 
   testImplementation(libs.junit)
@@ -209,3 +212,13 @@ dependencies {
 
 // The SFTP server side for MachinesTest, minus META-INF/services (see testImplementation above).
 dependencies { sftpJarFiles("org.apache.sshd:sshd-sftp:2.14.0") }
+
+// Firebase sources and the manifest service/action join the variant only when the optional build is enabled.
+androidComponents {
+  onVariants { variant ->
+    if (firebaseEnabled) {
+      variant.sources.java?.addStaticSourceDirectory("src/firebase/java")
+      variant.sources.manifests?.addStaticManifestFile("src/firebase/AndroidManifest.xml")
+    }
+  }
+}

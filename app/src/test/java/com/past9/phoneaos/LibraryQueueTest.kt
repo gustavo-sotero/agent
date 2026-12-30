@@ -6,6 +6,7 @@ import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.data.SettingsStore
 import com.past9.phoneaos.handoff.HandoffStore
 import com.past9.phoneaos.library.LibraryApi
+import com.past9.phoneaos.library.LibraryUploadKind
 import com.past9.phoneaos.library.LibraryUploadQueue
 import com.past9.phoneaos.library.LibraryUploads
 import com.past9.phoneaos.server.ServerException
@@ -247,13 +248,15 @@ class LibraryQueueTest {
         assertEquals(1, com.past9.phoneaos.share.ShareLibrary.enqueue(textQueue, emptyList(), "Link", "https://example.test/page", "share://2"))
         assertEquals("text/uri-list", textQueue.list().single().mime)
         assertEquals("share", textQueue.list().single().origin)
-        assertEquals("https://example.test/page", java.util.Base64.getDecoder().decode(textQueue.list().single().contentBase64).toString(Charsets.UTF_8))
+        assertEquals(LibraryUploadKind.JSON, textQueue.list().single().kind)
+        assertEquals("https://example.test/page", textQueue.list().single().body!!.getString("url"))
 
         val qFile3 = File(ctx.cacheDir, "share-bridge-note-${System.nanoTime()}.json")
         val noteQueue = LibraryUploadQueue(qFile3) { now }
         assertEquals(1, com.past9.phoneaos.share.ShareLibrary.enqueue(noteQueue, emptyList(), null, "plain shared note\nline two", "share://3"))
         assertEquals("text/plain", noteQueue.list().single().mime)
-        assertEquals("plain shared note\nline two", java.util.Base64.getDecoder().decode(noteQueue.list().single().contentBase64).toString(Charsets.UTF_8))
+        assertEquals(LibraryUploadKind.JSON, noteQueue.list().single().kind)
+        assertEquals("plain shared note\nline two", noteQueue.list().single().body!!.getString("text"))
         qFile.delete(); qFile2.delete(); qFile3.delete(); audio.delete(); pdf.delete()
     }
 

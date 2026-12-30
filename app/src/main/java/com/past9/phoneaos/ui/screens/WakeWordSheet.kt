@@ -214,7 +214,7 @@ fun WakeWordSheetContent(v: WakeWordView, a: WakeWordActions, onDismiss: () -> U
             onDismiss = { confirmForget = false }, destructive = true)
         return
     }
-    AppSheet(Icons.Rounded.RecordVoiceOver, stringResource(R.string.settings_title), stringResource(R.string.wake_title), onDismiss = onDismiss, primary = stringResource(R.string.rt_done), primaryEnabled = true, onPrimary = onDismiss) {
+    AppSheet(Icons.Rounded.RecordVoiceOver, stringResource(R.string.settings_title), stringResource(R.string.wake_title), onDismiss = onDismiss, primary = stringResource(R.string.action_done), primaryEnabled = true, onPrimary = onDismiss) {
         Text(stringResource(R.string.wake_intro, v.phrase),
             style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
         Text(stringResource(R.string.wake_early), style = MaterialTheme.typography.bodySmall, color = cs.tertiary, modifier = Modifier.padding(top = 6.dp))

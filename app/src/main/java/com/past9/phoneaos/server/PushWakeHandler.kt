@@ -60,6 +60,19 @@ class PushWakeHandler(
     }
 
     companion object {
+        @Volatile private var appContext: Context? = null
+
+        /** Application context remembered from the last handler call, for context-free sign-out cleanup. */
+        @JvmStatic
+        fun lastAppContext(): Context? = appContext ?: CommandWakeWork.lastAppContext()
+
+        private fun remember(context: Context): Context {
+            val app = context.applicationContext
+            appContext = app
+            PushProviderHolder.recordContext(app)
+            return app
+        }
+
         /** Typed scheduling seam: the caller supplies a plain configured check (no reflection). */
         fun handleData(data: Map<String, String>?, scheduler: WakeScheduler, configured: () -> Boolean): Boolean {
             if (!PushWake.isSyncHint(data) || !configured()) return false
@@ -79,21 +92,31 @@ class PushWakeHandler(
         /** Called by the FCM service after accepting a data-only sync hint. */
         @JvmStatic
         fun onWake(context: Context) {
-            val settings = SettingsStore(context.applicationContext)
+            val app = remember(context)
+            val settings = SettingsStore(app)
             val signedIn = HandoffStore(settings).signedIn
             if (!signedIn) return
-            CommandWakeWork.schedule(context.applicationContext)
+            runCatching { PushProviderHolder.provider.onSyncWake(app) }
+            CommandWakeWork.schedule(app)
         }
 
         /** Schedules the 15-minute fallback only while signed in and FCM is not configured. */
         @JvmStatic
         fun ensureFallback(context: Context) {
+            remember(context)
             CommandWakeWork.ensureFallback(context.applicationContext)
         }
 
         @JvmStatic
         fun cancelFallback(context: Context) {
+            remember(context)
             CommandWakeWork.cancelFallback(context.applicationContext)
+        }
+
+        /** Context-free cancellation used by no-arg sign-out; safe when no context was ever seen. */
+        @JvmStatic
+        fun cancelFallback() {
+            CommandWakeWork.cancelFallback()
         }
     }
 }

@@ -407,7 +407,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Ọjọ́ rẹ ti yí padà. Lo ètò tuntun?</string>
     <string name="plan_not_fit">%1$s nílò %2$d min àti ààyè tó tóbi jùlọ jẹ́ %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Ọjọ rẹ</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -653,4 +653,10 @@
     <string name="places_action_help_remind">Nikan fi iwifunni ranṣẹ nigbati o ba de tabi lọ kuro. Ko ṣẹda iṣẹ-ṣiṣe tabi ji dide.</string>
     <string name="places_action_help_task">Ṣẹda iṣẹ-ṣiṣe ti o yẹ lẹhinna, ni pupọ julọ lẹẹkan ni ọjọ kan.</string>
     <string name="places_action_help_wake">Ṣeto ji dide ni akoko yẹn.</string>
+    <string name="lists_rename">Fun lorukọ mii akojọ</string>
+    <string name="lists_edit_item">Ṣatunkọ ọrọ</string>
+    <string name="lists_name_taken">Orukọ yẹn ti lo tẹlẹ.</string>
+    <string name="lists_item_taken">Nkan yẹn ti wa tẹlẹ lori atokọ naa.</string>
+    <string name="settings_ux_helpers">Awọn oluranlọwọ UX</string>
+    <string name="settings_ux_helpers_sub">Pada rinhoho, ipalọlọ afọmọ, ipalọlọ iwapọ ati igbasọ/mimọ iwọn otutu. Pipa a ko fi ọwọ kan awọn ifitonileti, awọn olurannileti, oru alẹ, akopọ owurọ, ipin-iwọle apo-iwọle tabi oluṣeto ọjọ.</string>
 </resources>

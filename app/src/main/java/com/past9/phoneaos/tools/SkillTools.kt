@@ -19,14 +19,22 @@ import org.json.JSONObject
 const val SKILL = "skill"
 const val SKILL_READ_CAP = 8_000
 
+/** Alias for callers that treat the embedded skill metadata as part of the tool layer. */
+typealias SkillMeta = com.past9.phoneaos.screen.SkillMeta
+
 /** Shared save path for skill_save and approved overnight skill drafts: same name updates, never duplicates. */
 object SkillStore {
     /** Returns the skill row id and whether an existing skill was updated. */
-    suspend fun save(dao: MemoryDao, name: String, description: String, body: String, topics: List<String> = emptyList(), stage: MemoryStaging? = null): Pair<Long, Boolean> {
+    suspend fun save(
+        dao: MemoryDao, name: String, description: String, body: String,
+        topics: List<String> = emptyList(), stage: MemoryStaging? = null,
+        meta: com.past9.phoneaos.screen.SkillMeta? = null,
+    ): Pair<Long, Boolean> {
         val title = name.trim().take(120)
         val use = description.trim().take(200)
-        val steps = body.trim().take(12_000)
-        val text = "**Use when:** $use\n\n$steps"
+        val steps = com.past9.phoneaos.screen.SkillMeta.strip(body).trim().take(12_000)
+        val metaComment = meta?.let { "\n\n${it.toComment()}" }.orEmpty()
+        val text = "**Use when:** $use\n\n$steps$metaComment"
         val tags = (listOf("skill") + topics.map { it.trim() }.filter { it.isNotEmpty() }).distinct().joinToString(", ")
         val old = (stage?.byTitle(dao, title) ?: dao.byTitle(title))?.takeIf { it.kind == SKILL }
         return if (old != null) {

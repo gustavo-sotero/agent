@@ -2,6 +2,7 @@ package com.past9.phoneaos
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import org.json.JSONObject
 import com.past9.phoneaos.agent.AgentRuntime
 import com.past9.phoneaos.data.AppDb
 import com.past9.phoneaos.data.InboxItemRow
@@ -91,6 +92,11 @@ class QuietNoticeTest {
             val rows = db.chat().all().first()
             assertTrue("the run's chat row is still written", rows.any { it.kind == "notice" && it.text.contains("Morning check") })
             assertTrue("no plain notification is posted inside quiet hours", phone.notes.isEmpty())
+            val card = db.chat().items().firstOrNull {
+                it.kind == com.past9.phoneaos.notify.CardMeta.KIND &&
+                    JSONObject(it.meta).optString("type") == "routine"
+            }
+            assertNotNull("the routine card is still written silently in quiet hours", card)
         } finally { scope.cancel() }
     }
 
@@ -101,7 +107,12 @@ class QuietNoticeTest {
         val (rt, scope) = runtime(db, phone)
         try {
             rt.runBackground("Morning check", "Check the thing")
-            assertEquals("outside quiet hours the plain notification is posted", 1, phone.notes.size)
+            val cards = db.chat().items().filter {
+                it.kind == com.past9.phoneaos.notify.CardMeta.KIND &&
+                    JSONObject(it.meta).optString("type") == "routine"
+            }
+            assertEquals("outside quiet hours a routine card is written", 1, cards.size)
+            assertTrue(phone.notes.isEmpty())
         } finally { scope.cancel() }
     }
 
@@ -131,14 +142,13 @@ class QuietNoticeTest {
             .replace(Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL), "")
             .replace(Regex("""//.*"""), "")
         val triage = source("inbox/InboxTriage.kt")
-        assertTrue("InboxTriage.run posts its notice only through Wakes.quietNotice",
-            Regex("""Wakes\.quietNotice\(context\)[\s\S]{0,160}notice\(items, advice\)[\s\S]{0,200}g\.phone\.notify""").containsMatchIn(triage))
+        assertTrue("InboxTriage posts its notice through the central gate",
+            Regex("""notice\(items, advice\)[\s\S]{0,300}NotificationGate\.publish""").containsMatchIn(triage))
+        assertTrue("InboxTriage no longer posts raw phone notifications", !triage.contains("g.phone.notify"))
         val watchers = source("triggers/Watchers.kt")
-        assertTrue("broken watcher repair notice is gated",
-            Regex("""if \(Wakes\.quietNotice\(context\)\) humanLine\(out\)\?\.let \{ g\.phone\.notify\(""").containsMatchIn(watchers))
+        assertTrue("watcher notices go through the central gate", watchers.contains("NotificationGate.publish"))
+        assertTrue("watcher no longer posts raw phone notifications", !watchers.contains("g.phone.notify"))
         assertTrue("watcher fire with a reminder keeps alertRoutine",
             Regex("""if \(t\.reminder != ReminderEscalation\.OFF\) Reminders\.alertRoutine\(context, t\.id, o\.message\)""").containsMatchIn(watchers))
-        assertTrue("watcher fire without a reminder is gated",
-            Regex("""else if \(Wakes\.quietNotice\(context\)\) g\.phone\.notify\(t\.name, o\.message\)""").containsMatchIn(watchers))
     }
 }

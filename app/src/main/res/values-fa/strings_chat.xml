@@ -245,4 +245,23 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">مکالمه فشرده شد: عامل خلاصه ای از زمینه را ذخیره کرد. پیام های قبلی در اینجا باقی می مانند.</string>
+    <string name="resume_line_hours">%1$s قبل متوقف شدید · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">%1$d کار</item>
+    <item quantity="other">%1$d کار</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">%1$d عادت</item>
+    <item quantity="other">%1$d عادت</item>
+  </plurals>
+    <string name="resume_resume_item">از سرگیری \"%1$s\"</string>
+    <string name="resume_phrase_task">به من کمک کنید تا کار \"%1$s\" را از سر بگیرم.</string>
+    <string name="resume_phrase_habit">من می خواهم عادت \"%1$s\" را بررسی کنم.</string>
+    <string name="resume_phrase_plan">برنامه امروزم را به من نشان بده</string>
+    <string name="resume_phrase_lists">لیست هایم را به من نشان بده</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">روزت اینجاست.</string>
 </resources>

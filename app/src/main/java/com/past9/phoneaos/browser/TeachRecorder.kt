@@ -82,6 +82,14 @@ object TeachRecorder {
         fun start(userInitiated: Boolean, consent: Boolean): String? = inner.start(userInitiated, consent)
         fun record(raw: String?): Boolean = parseClick(raw)?.let { inner.record(it) } ?: false
         fun record(step: TeachStep): Boolean = inner.record(step)
+        /** Records a page-open step (current/navigated URL, stripped to scheme/host/port/path). */
+        fun recordOpen(rawUrl: String): Boolean {
+            val url = pageUrl(rawUrl)
+            if (url.isBlank()) return false
+            val last = inner.steps.lastOrNull()
+            if (last?.kind == "open" && last.url == url) return false
+            return inner.record(TeachStep(kind = "open", url = url))
+        }
         fun stop(): TeachDraft? = inner.stop()
         fun cancel() { inner.cancel() }
         fun permissionLost() { inner.permissionLost() }

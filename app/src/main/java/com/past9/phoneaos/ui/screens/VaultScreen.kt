@@ -49,6 +49,8 @@ import com.past9.phoneaos.ui.SheetHead
 import com.past9.phoneaos.ui.SubScreen
 import com.past9.phoneaos.ui.rememberLoaded
 import com.past9.phoneaos.vault.LocalVault
+import com.past9.phoneaos.vaultgate.AndroidBiometricGate
+import com.past9.phoneaos.vaultgate.BiometricGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -73,7 +75,9 @@ data class VaultActions(
 )
 
 @Composable
-fun VaultScreen(state: VaultState, actions: VaultActions) {
+fun VaultScreen(state: VaultState, actions: VaultActions, gate: BiometricGate? = null) {
+    val context = LocalContext.current
+    val activeGate = remember(gate) { gate ?: AndroidBiometricGate(context) }
     var adding by remember { mutableStateOf(false) }
     SubScreen(stringResource(R.string.vault_title), stringResource(R.string.vault_sub), actions.onBack) { pad ->
         DetailColumn(pad) {
@@ -139,7 +143,7 @@ fun VaultScreen(state: VaultState, actions: VaultActions) {
         }
     }
     if (adding) {
-        SecureInputSheet(onDismiss = { adding = false }, onSave = { label, origin, kind, secret ->
+        SecureInputSheet(onDismiss = { adding = false }, gate = activeGate, onSave = { label, origin, kind, secret ->
             actions.onAdd(label, origin, kind, secret); adding = false
         })
     }
@@ -189,8 +193,7 @@ fun VaultRoute(onBack: () -> Unit) {
                 busy = true; error = null
                 val failure = withContext(Dispatchers.IO) {
                     try {
-                        val link = ServerLink(App.graph(ctx).settings)
-                        ServerClient().request(link.url!!, link.token!!, "DELETE", "/vault/items/${java.net.URLEncoder.encode(id, "UTF-8")}")
+                        deleteVaultServerItem(ServerLink(App.graph(ctx).settings), id)
                         null
                     } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                 }
@@ -199,6 +202,11 @@ fun VaultRoute(onBack: () -> Unit) {
         },
         onRefresh = { bump++ },
     ))
+}
+
+internal fun deleteVaultServerItem(link: ServerLink, id: String) {
+    val encoded = java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20")
+    ServerClient().request(link.url!!, link.token!!, "DELETE", "/vault/items/$encoded")
 }
 
 object VaultParse {

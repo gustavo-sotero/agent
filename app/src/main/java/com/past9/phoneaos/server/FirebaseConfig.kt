@@ -1,13 +1,12 @@
 package com.past9.phoneaos.server
 
 import android.content.Context
-import com.google.firebase.FirebaseApp
-import com.google.firebase.FirebaseOptions
 import com.past9.phoneaos.BuildConfig
 
 /**
- * Optional Firebase delivery: compiled in, enabled only when all four -Pfirebase* properties are set and
- * initialization succeeds. A failed initialization is remembered as disabled so the periodic fallback stays on.
+ * Optional Firebase delivery: compiled in only when all four -Pfirebase* properties are set, and enabled only
+ * when initialization succeeds. A failed initialization is remembered as disabled so the periodic fallback stays on.
+ * This file has no Firebase compile dependency; the transport lives behind [PushProvider].
  */
 object FirebaseConfig {
     private enum class InitState { UNKNOWN, READY, FAILED }
@@ -30,7 +29,8 @@ object FirebaseConfig {
     @Volatile var testInitialize: (() -> Boolean)? = null
 
     private val buildConfigured: Boolean
-        get() = applicationId.isNotBlank() && projectId.isNotBlank() && gcmSenderId.isNotBlank() && apiKey.isNotBlank()
+        get() = BuildConfig.FIREBASE_ENABLED && applicationId.isNotBlank() && projectId.isNotBlank() &&
+            gcmSenderId.isNotBlank() && apiKey.isNotBlank()
 
     /** Configured only while initialization has not failed; a failed init leaves the fallback polling in charge. */
     val configured: Boolean
@@ -57,22 +57,17 @@ object FirebaseConfig {
         }
         val ok = runCatching {
             if (seam != null) seam()
-            else {
-                val app = context.applicationContext
-                if (FirebaseApp.getApps(app).isEmpty()) {
-                    FirebaseApp.initializeApp(
-                        app,
-                        FirebaseOptions.Builder()
-                            .setApplicationId(applicationId)
-                            .setProjectId(projectId)
-                            .setGcmSenderId(gcmSenderId)
-                            .setApiKey(apiKey)
-                            .build(),
-                    ) != null
-                } else true
-            }
+            else if (BuildConfig.FIREBASE_ENABLED) PushProviderHolder.provider.initialize(context)
+            else false
         }.getOrDefault(false)
         initState = if (ok) InitState.READY else InitState.FAILED
         return ok
+    }
+
+    /** Clears the remembered initialization outcome (used by tests). */
+    fun reset() {
+        testOverride = null
+        testInitialize = null
+        initState = InitState.UNKNOWN
     }
 }

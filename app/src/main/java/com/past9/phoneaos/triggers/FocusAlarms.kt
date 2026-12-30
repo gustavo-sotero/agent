@@ -22,6 +22,7 @@ import com.past9.phoneaos.system.Identity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.ZonedDateTime
@@ -32,7 +33,7 @@ import java.time.ZonedDateTime
  * no persistent countdown (V16): the screen recomputes what is left from `startedAt`.
  */
 object FocusAlarms {
-    const val BASE_ID = 400_000
+    const val BASE_ID = 450_000
 
     fun notificationId(sessionId: Long): Int = BASE_ID + sessionId.toInt()
 
@@ -74,12 +75,11 @@ object FocusAlarms {
         val done = FocusPlan.expire(row, System.currentTimeMillis())
         g.db.focus().update(done)
         NotificationManagerCompat.from(context).cancel(notificationId(sessionId))
-        finishNotification(context, done)
         val options = JSONArray()
             .put(context.getString(R.string.focus_advanced))
             .put(context.getString(R.string.focus_stuck))
             .put(context.getString(R.string.focus_partial))
-        g.db.chat().insert(
+        val questionId = g.db.chat().insert(
             ChatItem(
                 kind = "question",
                 text = context.getString(R.string.focus_outcome),
@@ -90,6 +90,7 @@ object FocusAlarms {
                     .toString(),
             ),
         )
+        finishNotification(context, done, questionId)
         if (g.settings.extra("speak_focus") == "true" && !Wakes.quiet(context).isQuiet(ZonedDateTime.now())) {
             g.speakSystem("${done.label}. ${context.getString(R.string.focus_outcome)}")
         }
@@ -126,20 +127,28 @@ object FocusAlarms {
         runCatching { NotificationManagerCompat.from(context).notify(notificationId(row.id), n) }
     }
 
-    private fun finishNotification(context: Context, row: FocusSessionRow) {
-        val channel = Channels.focus(context)
-        val st = App.graph(context).settings.state.value
-        val n = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(Identity.statIcon(context, st.mascot))
-            .setContentTitle(row.label.ifBlank { context.getString(R.string.focus_title) })
-            .setContentText(context.getString(R.string.focus_of, row.completedMin, row.plannedMin))
-            .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setAutoCancel(true)
-            .setContentIntent(open(context))
-            .build()
-        runCatching { NotificationManagerCompat.from(context).notify(notificationId(row.id), n) }
+    private fun finishNotification(context: Context, row: FocusSessionRow, questionId: Long) {
+        runBlocking {
+            runCatching {
+                val item = App.graph(context).db.chat().get(questionId)
+                    ?: ChatItem(id = questionId, kind = "question", text = context.getString(R.string.focus_outcome))
+                val opts = runCatching { JSONObject(item.meta).optJSONArray("options") }.getOrNull()
+                val outcomeActions = if (opts != null) (0 until opts.length()).map { i ->
+                    val option = opts.optString(i)
+                    com.past9.phoneaos.notify.CardAction(
+                        "answer_$i", option, "answer", primary = i == 0,
+                        payload = JSONObject().put("option", option),
+                    )
+                } else emptyList()
+                com.past9.phoneaos.notify.NotificationGate.publishExistingItem(
+                    context, item = item, channelId = Channels.focus(context),
+                    category = com.past9.phoneaos.notify.CardCategory.CHAT,
+                    actions = outcomeActions, urgency = com.past9.phoneaos.notify.Urgency.FOCUS_URGENT,
+                    title = row.label.ifBlank { context.getString(R.string.focus_title) },
+                    text = context.getString(R.string.focus_of, row.completedMin, row.plannedMin),
+                )
+            }
+        }
     }
 
     private fun build(context: Context, row: FocusSessionRow): Notification {
@@ -161,6 +170,7 @@ object FocusAlarms {
             .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(com.past9.phoneaos.notify.CardText.publicNotification(context, Channels.focus(context)))
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setAutoCancel(false)
@@ -181,6 +191,18 @@ object FocusAlarms {
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE,
     )
+
+    /** QuietCleanup: close a stale running/paused block past its end + grace directly, without current()'s expiry path. */
+    suspend fun closeIfStale(context: Context, now: Long): Boolean {
+        val g = App.graph(context)
+        val row = g.db.focus().running() ?: return false
+        val endAt = row.endedAt ?: (row.startedAt + row.plannedMin * 60_000L)
+        if (now <= endAt + 5 * 60_000L) return false
+        g.db.focus().update(FocusPlan.stop(row, now, outcome = null))
+        ExactAlarms.cancel(context, ExactAlarms.ACTION_FOCUS, row.id)
+        NotificationManagerCompat.from(context).cancel(notificationId(row.id))
+        return true
+    }
 }
 
 /** Pause, resume, +5 and stop from the notification; no activity, no ToolContext. */
@@ -282,6 +304,7 @@ class FocusActions(private val context: Context) {
             .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(com.past9.phoneaos.notify.CardText.publicNotification(context, Channels.focus(context)))
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setAutoCancel(false)

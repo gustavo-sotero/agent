@@ -238,4 +238,21 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">Ibaraẹnisọrọ compacted: aṣoju ti fipamọ akopọ ti ọrọ-ọrọ naa; sẹyìn awọn ifiranṣẹ wa nibi.</string>
+    <string name="resume_line_hours">O duro %1$s seyin · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="other">%1$d awọn iṣẹ-ṣiṣe</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="other">%1$d isesi</item>
+  </plurals>
+    <string name="resume_resume_item">Bẹrẹ \"%1$s\"</string>
+    <string name="resume_phrase_task">Ran mi lọwọ lati bẹrẹ iṣẹ naa \"%1$s\".</string>
+    <string name="resume_phrase_habit">Mo fẹ lati ṣayẹwo ni isesi \"%1$s\".</string>
+    <string name="resume_phrase_plan">Fi eto mi han fun mi loni.</string>
+    <string name="resume_phrase_lists">Fi awọn akojọ mi han mi.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">Eyi ni ọjọ rẹ.</string>
 </resources>

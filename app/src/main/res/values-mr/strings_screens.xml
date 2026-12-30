@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">तुमचा दिवस बदलला. नवीन योजना लागू करायची?</string>
     <string name="plan_not_fit">%1$s ला %2$d मिनिटे लागतात आणि सर्वात मोठी जागा %3$d मिनिटे आहे.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">तुमचा दिवस</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">तुम्ही पोहोचता किंवा निघता तेव्हाच सूचना पाठवते. हे एखादे कार्य तयार करत नाही किंवा जागृत होत नाही.</string>
     <string name="places_action_help_task">दिवसातून कमीत कमी एकदा, योग्य वेळी एखादे कार्य तयार करते.</string>
     <string name="places_action_help_wake">त्या क्षणी वेक अप शेड्यूल.</string>
+    <string name="lists_rename">सूची पुनर्नामित करा</string>
+    <string name="lists_edit_item">मजकूर संपादित करा</string>
+    <string name="lists_name_taken">ते नाव आधीच वापरले गेले आहे.</string>
+    <string name="lists_item_taken">तो आयटम आधीच यादीत आहे.</string>
+    <string name="settings_ux_helpers">UX मदतनीस</string>
+    <string name="settings_ux_helpers_sub">रिझ्युम स्ट्रिप, सायलेंट क्लीनअप, निष्क्रिय कॉम्पॅक्शन आणि ड्राफ्ट/टेम्प क्लीनअप. ते बंद केल्याने सूचना, स्मरणपत्रे, रात्रभर, सकाळचा सारांश, इनबॉक्स ट्रायज किंवा डे प्लॅनरला स्पर्श होत नाही.</string>
 </resources>

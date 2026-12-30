@@ -1,5 +1,7 @@
 package com.past9.phoneaos.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Link
@@ -104,11 +107,17 @@ fun ServerConnectionsScreen(state: ServerConnectionsState, actions: ServerConnec
                 return@DetailColumn
             }
             ServerLine(state.error, isError = true)
+            val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
             state.newToken?.let { token ->
                 AppCard(modifier = Modifier.testTag("mcp-new-token")) {
                     Text(stringResource(R.string.connections_mcp_token_once), style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(4.dp))
-                    Text(token, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(token, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                        IconButton(onClick = {
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("MCP token", token))
+                        }, modifier = Modifier.heightIn(min = MinTarget).testTag("mcp-new-token-copy")) { Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.connections_mcp_token_create)) }
+                    }
                     TextButton(onClick = actions.onDismissToken, modifier = Modifier.heightIn(min = MinTarget).testTag("mcp-new-token-dismiss")) { Text(stringResource(R.string.ui_cancel)) }
                 }
             }

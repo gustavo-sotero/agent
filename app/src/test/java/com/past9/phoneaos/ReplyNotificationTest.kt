@@ -67,12 +67,14 @@ class ReplyNotificationTest {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         db = AppDb.inMemory(app); settings = SettingsStore(app)
         settings.setMode(PowerMode.API_KEY); settings.setProvider(Provider.ANTHROPIC); settings.setApiKey(Provider.ANTHROPIC, "sk-test"); settings.setUserName("Sam")
+        settings.setExtraNow("quiet_hours", "off")
     }
 
     private fun runtime(provider: LlmProvider) =
         AgentRuntime(app, db, settings, CoroutineScope(SupervisorJob() + Dispatchers.IO), phone, { provider })
 
     private fun posted(): List<Notification> = shadowOf(nm).allNotifications.toList()
+        .filter { it.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
     private fun reply() = shadowOf(nm).getNotification(AndroidPhone.NID_REPLY)
 
     /** Everything one notification says on screen: the MessagingStyle words and the plain title and text. */
@@ -109,16 +111,17 @@ class ReplyNotificationTest {
         assertTrue(words, words.contains("notes.md"))
     }
 
-    @Test fun aQuestionOpensTheApprovalsQueue() {
+    @Test fun aQuestionOpensItsChatCard() {
         phone.notify("Approve this?", "Send the report to Ana", 42L, listOf("Approve", "Decline"))
 
-        val n = shadowOf(nm).getNotification(42)
-        assertNotNull("a question is announced under its own id", n)
-        val opened = shadowOf(n!!.contentIntent).savedIntent
-        assertEquals("tapping it lands on the queue", "approvals", opened.getStringExtra("open"))
+        val n = shadowOf(nm).allNotifications.single { it.extras.getString("card_key") == "item:42" && it.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
+        assertEquals("a question is announced at a private generic public version", Notification.VISIBILITY_PRIVATE, n.visibility)
+        val opened = shadowOf(n.contentIntent).savedIntent
+        assertEquals("tapping it lands on the chat card", "chat", opened.getStringExtra("open"))
+        assertEquals(42L, opened.getLongExtra("chat_item", -1L))
 
         AndroidPhone.clear(app, 42L)
-        assertNull("deciding it takes the shade's copy away", shadowOf(nm).getNotification(42))
+        assertNull("deciding it takes the shade's copy away", shadowOf(nm).allNotifications.firstOrNull { it.extras.getString("card_key") == "item:42" })
     }
 
     @Test fun aFinishedTurnLeavesOneNotificationCarryingTheReply() = runBlocking {

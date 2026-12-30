@@ -423,7 +423,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Ranarku ya canza. A yi sabon shiri?</string>
     <string name="plan_not_fit">%1$s na bukatar %2$d min kuma babban rata shine %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Ranar ku</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -671,4 +671,10 @@
     <string name="places_action_help_remind">Kawai aika sanarwa lokacin da kuka isa ko tashi. Ba ya haifar da aiki ko farkawa.</string>
     <string name="places_action_help_task">Yana ƙirƙira ɗawainiya daidai lokacin, aƙalla sau ɗaya a rana.</string>
     <string name="places_action_help_wake">Tsara jadawalin farkawa a lokacin.</string>
+    <string name="lists_rename">Sake suna jerin sunayen</string>
+    <string name="lists_edit_item">Gyara rubutu</string>
+    <string name="lists_name_taken">An riga an yi amfani da wannan sunan.</string>
+    <string name="lists_item_taken">Wannan abu ya riga ya kasance a jerin.</string>
+    <string name="settings_ux_helpers">Mataimakan UX</string>
+    <string name="settings_ux_helpers_sub">Ci gaba da tsiri, tsaftar shiru, ƙwanƙwasa mara aiki da tsaftar yanayi/tsaftar yanayi. Kashe shi baya taɓa sanarwa, masu tuni, dare ɗaya, taƙaitawar safiya, saƙon saƙon saƙo ko mai tsara rana.</string>
 </resources>

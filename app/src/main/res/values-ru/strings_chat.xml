@@ -261,4 +261,27 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">Разговор сжат: агент сохраняет краткую информацию о контексте; предыдущие сообщения остаются здесь.</string>
+    <string name="resume_line_hours">Вы остановили %1$s назад · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">%1$d задача</item>
+    <item quantity="few">%1$d задач</item>
+    <item quantity="many">%1$d задач</item>
+    <item quantity="other">%1$d задач</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">%1$d привычка</item>
+    <item quantity="few">%1$d привычек</item>
+    <item quantity="many">%1$d привычек</item>
+    <item quantity="other">%1$d привычек</item>
+  </plurals>
+    <string name="resume_resume_item">Возобновить \"%1$s\"</string>
+    <string name="resume_phrase_task">Помогите мне возобновить задачу \"%1$s\".</string>
+    <string name="resume_phrase_habit">Я хочу проверить привычку \"%1$s\".</string>
+    <string name="resume_phrase_plan">Покажи мне мой план на сегодня.</string>
+    <string name="resume_phrase_lists">Покажите мне мои списки.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">Вот ваш день.</string>
 </resources>

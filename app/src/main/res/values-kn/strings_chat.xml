@@ -246,4 +246,23 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">ಸಂವಾದವನ್ನು ಸಂಕ್ಷೇಪಿಸಲಾಗಿದೆ: ಏಜೆಂಟ್ ಸಂದರ್ಭದ ಸಾರಾಂಶವನ್ನು ಉಳಿಸಿದ್ದಾರೆ; ಹಿಂದಿನ ಸಂದೇಶಗಳು ಇಲ್ಲಿ ಉಳಿಯುತ್ತವೆ.</string>
+    <string name="resume_line_hours">ನೀವು %1$s ಹಿಂದೆ ನಿಲ್ಲಿಸಿದ್ದೀರಿ · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">%1$d ಕಾರ್ಯ</item>
+    <item quantity="other">%1$d ಕಾರ್ಯಗಳು</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">%1$d ಅಭ್ಯಾಸ</item>
+    <item quantity="other">%1$d ಅಭ್ಯಾಸಗಳು</item>
+  </plurals>
+    <string name="resume_resume_item">\"%1$s\" ಪುನರಾರಂಭಿಸಿ</string>
+    <string name="resume_phrase_task">\"%1$s\" ಕಾರ್ಯವನ್ನು ಪುನರಾರಂಭಿಸಲು ನನಗೆ ಸಹಾಯ ಮಾಡಿ.</string>
+    <string name="resume_phrase_habit">ನಾನು \"%1$s\" ಅಭ್ಯಾಸವನ್ನು ಪರಿಶೀಲಿಸಲು ಬಯಸುತ್ತೇನೆ.</string>
+    <string name="resume_phrase_plan">ಇಂದಿನ ನನ್ನ ಯೋಜನೆಯನ್ನು ನನಗೆ ತೋರಿಸಿ.</string>
+    <string name="resume_phrase_lists">ನನ್ನ ಪಟ್ಟಿಗಳನ್ನು ನನಗೆ ತೋರಿಸಿ.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">ಇದು ನಿಮ್ಮ ದಿನ.</string>
 </resources>

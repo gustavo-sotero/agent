@@ -46,6 +46,7 @@ fun HandoffSheet(onDone: () -> Unit) {
     var url by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var invite by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     fun go(create: Boolean) {
@@ -53,13 +54,13 @@ fun HandoffSheet(onDone: () -> Unit) {
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    val token = HandoffClient().signIn(url, email, password, create)
+                    val token = HandoffClient().signIn(url, email, password, create, inviteToken = invite.takeIf { create && it.isNotBlank() })
                     HandoffStore(App.graph(ctx).settings).save(url.trim().trimEnd('/'), email.trim(), token)
                     runCatching { com.past9.phoneaos.library.LibraryUploads.resume(ctx) }
                     runCatching { com.past9.phoneaos.server.PushRegistration.refresh(ctx) }
                     runCatching { com.past9.phoneaos.server.PushWakeHandler.ensureFallback(ctx) }
                 }
-                signedOut = false; signedInEdit = email.trim(); password = ""; Handoffs.onScreen(ctx)
+                signedOut = false; signedInEdit = email.trim(); password = ""; invite = ""; Handoffs.onScreen(ctx)
             } catch (e: HandoffException) { error = e.message } catch (e: Exception) { error = e.message ?: ctx.getString(R.string.handoff_failed) }
             busy = false
         }
@@ -95,6 +96,8 @@ fun HandoffSheet(onDone: () -> Unit) {
                 com.past9.phoneaos.ui.AppTextField(email, { email = it }, label = { Text(stringResource(R.string.handoff_email)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium)
                 Spacer(Modifier.height(8.dp))
                 com.past9.phoneaos.ui.AppTextField(password, { password = it }, label = { Text(stringResource(R.string.handoff_field_login)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium)
+                Spacer(Modifier.height(8.dp))
+                com.past9.phoneaos.ui.AppTextField(invite, { invite = it }, label = { Text(stringResource(R.string.server_invite)) }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = { go(false) }, enabled = !busy && url.isNotBlank() && email.isNotBlank() && password.length >= 6, modifier = Modifier.fillMaxWidth().height(56.dp), shapes = ButtonDefaults.shapes()) { Text(if (busy) stringResource(R.string.handoff_signing_in) else stringResource(R.string.handoff_sign_in)) }

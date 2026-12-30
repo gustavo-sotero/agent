@@ -92,8 +92,17 @@ object InboxTriage {
             }
             done++
         }
-        if (com.past9.phoneaos.triggers.Wakes.quietNotice(context)) {
-            notice(items, advice)?.let { (title, body) -> g.phone.notify(title, body) }
+        notice(items, advice)?.let { (title, body) ->
+            runCatching {
+                com.past9.phoneaos.notify.NotificationGate.publish(context,
+                    com.past9.phoneaos.notify.CardSpec(
+                        key = "inbox_triage:${java.time.LocalDate.now()}",
+                        type = "inbox", title = title, text = body,
+                        category = com.past9.phoneaos.notify.CardCategory.INBOX,
+                        channelId = com.past9.phoneaos.system.Channels.inbox(context),
+                        route = com.past9.phoneaos.ui.Routes.Inbox,
+                    ))
+            }
         }
         AgentLog.record(db, "triage", 0, "Inbox triage", "$done triaged, $tasks tasks", if (done > 0) "ok" else "info", g.app)
         return done

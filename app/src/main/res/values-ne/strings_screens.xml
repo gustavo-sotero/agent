@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">तपाईंको दिन परिवर्तन भयो। नयाँ योजना लागू गर्ने?</string>
     <string name="plan_not_fit">%1$s लाई %2$d मिनेट चाहिन्छ र सबैभन्दा ठूलो खाली ठाउँ %3$d मिनेट छ।</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">तपाईंको दिन</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">तपाईं आइपुग्दा वा छोड्दा मात्र सूचना पठाउँछ। यसले कार्य वा जागरण सिर्जना गर्दैन।</string>
     <string name="places_action_help_task">दिनको कम्तीमा एक पटक ठीक समयमा कार्य सिर्जना गर्दछ।</string>
     <string name="places_action_help_wake">त्यो क्षणमा उठ्ने तालिका बनाउँछ।</string>
+    <string name="lists_rename">सूची पुन: नामाकरण गर्नुहोस्</string>
+    <string name="lists_edit_item">पाठ सम्पादन गर्नुहोस्</string>
+    <string name="lists_name_taken">त्यो नाम पहिले नै प्रयोग गरिएको छ।</string>
+    <string name="lists_item_taken">त्यो वस्तु पहिले नै सूचीमा छ।</string>
+    <string name="settings_ux_helpers">UX सहयोगीहरू</string>
+    <string name="settings_ux_helpers_sub">स्ट्रिप, साइलेन्ट क्लिनअप, निष्क्रिय कम्प्याक्सन र ड्राफ्ट/टेम्प क्लिनअप पुनःसुरु गर्नुहोस्। यसलाई बन्द गर्दा सूचनाहरू, रिमाइन्डरहरू, रातभर, बिहानको सारांश, इनबक्स ट्राइज वा दिन योजनाकारलाई छुँदैन।</string>
 </resources>

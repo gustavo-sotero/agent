@@ -423,7 +423,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Dagen din har endret seg. Bruke den nye planen?</string>
     <string name="plan_not_fit">%1$s trenger %2$d min, og den største luka er %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Din dag</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -671,4 +671,10 @@
     <string name="places_action_help_remind">Sender kun et varsel når du ankommer eller drar. Det skaper ikke en oppgave eller vekking.</string>
     <string name="places_action_help_task">Oppretter en oppgave som skal betales akkurat da, maksimalt én gang om dagen.</string>
     <string name="places_action_help_wake">Planlegger en oppvåkning i det øyeblikket.</string>
+    <string name="lists_rename">Gi nytt navn til listen</string>
+    <string name="lists_edit_item">Rediger tekst</string>
+    <string name="lists_name_taken">Det navnet er allerede brukt.</string>
+    <string name="lists_item_taken">Det elementet er allerede på listen.</string>
+    <string name="settings_ux_helpers">UX hjelpere</string>
+    <string name="settings_ux_helpers_sub">Fortsett stripe, stille opprydding, tomgangskomprimering og trekk/temp opprydding. Hvis du slår den av, berøres ikke varsler, påminnelser, Overnatt, Morgenoppsummering, innbokstriage eller dagsplanleggeren.</string>
 </resources>

@@ -58,8 +58,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 data class GuardianReceiptView(val id: String, val merchant: String, val amount: String, val confidence: Double, val source: String, val status: String, val needsConfirmation: Boolean)
-data class GuardianSubscriptionView(val id: String, val name: String, val amount: String, val cycle: String, val next: String, val status: String)
-data class GuardianObligationView(val id: String, val title: String, val kind: String, val due: String, val status: String)
+data class GuardianSubscriptionView(val id: String, val name: String, val amount: String, val cycle: String, val next: String, val status: String, val priceHistory: List<String> = emptyList(), val renewalAt: String = "")
+data class GuardianObligationView(val id: String, val title: String, val kind: String, val due: String, val status: String, val source: String = "")
 
 data class GuardianState(
     val local: List<LocalGuardian.Entry> = emptyList(),
@@ -165,6 +165,11 @@ fun GuardianScreen(state: GuardianState, actions: GuardianActions) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("guardian-subscription-${s.id}")) {
                             Text(s.name.ifBlank { s.id }, style = MaterialTheme.typography.titleSmall)
                             Text(stringResource(R.string.guardian_price, s.amount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (s.priceHistory.isNotEmpty()) Text(
+                                stringResource(R.string.guardian_price_history, s.priceHistory.joinToString(" -> ")),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("guardian-subscription-history-${s.id}"),
+                            )
                             if (s.next.isNotBlank()) Text(stringResource(R.string.guardian_next_charge, s.next), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("${s.status} · ${s.cycle}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -263,6 +268,12 @@ object GuardianParse {
                     id = o.optString("id"), name = o.optString("name"),
                     amount = money(o.optLong("amountCents"), o.optString("currency", "EUR")),
                     cycle = o.optString("billingCycle"), next = shortStamp(o.optString("renewalAt")), status = o.optString("status"),
+                    priceHistory = o.optJSONArray("priceHistory")?.let { arr ->
+                        (0 until arr.length()).mapNotNull { j ->
+                            arr.optJSONObject(j)?.let { h -> money(h.optLong("amountCents"), h.optString("currency", o.optString("currency", "EUR"))) }
+                        }
+                    }.orEmpty(),
+                    renewalAt = o.optString("renewalAt"),
                 )
             }
         }
@@ -271,7 +282,9 @@ object GuardianParse {
         val arr = root.optJSONArray("obligations") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             arr.optJSONObject(i)?.let { o ->
-                GuardianObligationView(o.optString("id"), o.optString("title"), o.optString("kind"), shortStamp(o.optString("dueAt")), o.optString("status"))
+                val src = o.optJSONObject("source")
+                val source = listOfNotNull(src?.optString("kind")?.takeIf { it.isNotBlank() }, src?.optString("id")?.takeIf { it.isNotBlank() }).joinToString(":")
+                GuardianObligationView(o.optString("id"), o.optString("title"), o.optString("kind"), shortStamp(o.optString("dueAt")), o.optString("status"), source)
             }
         }
     }
@@ -318,22 +331,37 @@ fun GuardianRoute(onBack: () -> Unit) {
             scope.launch {
                 error = null
                 val failure = withContext(Dispatchers.IO) {
-                    LocalGuardian(App.graph(ctx).settings).add(kind, name, amount, currency, due, note).exceptionOrNull()?.message
+                    val res = LocalGuardian(App.graph(ctx).settings).add(kind, name, amount, currency, due, note).exceptionOrNull()?.message
+                    if (res == null) runCatching { com.past9.phoneaos.triggers.Reminders.syncAll(ctx) }
+                    res
                 }
                 if (failure != null) error = failure
                 bump++
             }
         },
         onRemoveLocal = { id ->
-            scope.launch { withContext(Dispatchers.IO) { LocalGuardian(App.graph(ctx).settings).remove(id) }; bump++ }
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    LocalGuardian(App.graph(ctx).settings).remove(id)
+                    runCatching { com.past9.phoneaos.triggers.Reminders.syncAll(ctx) }
+                }
+                bump++
+            }
         },
         onAckLocal = { id ->
-            scope.launch { withContext(Dispatchers.IO) { LocalGuardian(App.graph(ctx).settings).acknowledge(id) }; bump++ }
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    LocalGuardian(App.graph(ctx).settings).acknowledge(id)
+                    runCatching { com.past9.phoneaos.triggers.Reminders.syncAll(ctx) }
+                }
+                bump++
+            }
         },
         onSnoozeLocal = { id, until ->
             scope.launch {
                 withContext(Dispatchers.IO) {
                     LocalGuardian(App.graph(ctx).settings).snooze(id, if (until == "1d") java.time.LocalDate.now().plusDays(1).toString() else until)
+                    runCatching { com.past9.phoneaos.triggers.Reminders.syncAll(ctx) }
                 }
                 bump++
             }

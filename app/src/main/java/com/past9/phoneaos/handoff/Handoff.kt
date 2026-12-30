@@ -34,11 +34,24 @@ class HandoffStore(private val settings: SettingsStore) {
         get() = settings.extra("handoff_cursor")?.toLongOrNull() ?: 0L
         set(v) = settings.setExtra("handoff_cursor", v.toString())
 
-    fun save(url: String, email: String, token: String) { settings.setExtra("sync_url", url); settings.setExtra("sync_email", email); settings.setSecret("sync_token", token) }
-    fun signOut() {
-        settings.setSecret("sync_token", null); settings.setExtra("sync_url", null); settings.setExtra("sync_email", null)
+    fun save(url: String, email: String, token: String, deviceId: String? = null) {
+        // Switching server/account must never replay the previous account's cursors or command results.
+        val previousUrl = this.url
+        val previousEmail = this.email
+        if (previousUrl != null && (previousUrl != url || previousEmail != email)) clearSyncState()
+        settings.setExtra("sync_url", url); settings.setExtra("sync_email", email); settings.setSecret("sync_token", token)
+        // The server owns device ids; never keep a locally invented id once the server has issued one.
+        deviceId?.trim()?.takeIf { it.isNotBlank() }?.let { settings.setExtra("sync_device", it) }
+    }
+    private fun clearSyncState() {
         settings.setExtra("handoff_cursor", null); settings.setExtra("handoff_seen", null)
         settings.setExtra("command_cursor", null); settings.setExtra("command_seen", null)
+        settings.setExtra("command_ledger", null)
+    }
+    fun signOut() {
+        settings.setSecret("sync_token", null); settings.setExtra("sync_url", null); settings.setExtra("sync_email", null)
+        settings.setExtra("sync_device", null)
+        clearSyncState()
         com.past9.phoneaos.server.PushTokenStore(settings).clear()
     }
 
@@ -51,16 +64,45 @@ class HandoffStore(private val settings: SettingsStore) {
     }
 }
 
-class HandoffException(message: String) : Exception(message)
+class HandoffException(message: String, val status: Int? = null) : Exception(message)
 
 class HandoffClient(private val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(75, TimeUnit.SECONDS).build()) {
     private val json = "application/json; charset=utf-8".toMediaType()
 
-    /** Sign in (or create the account) and get this phone's token. */
-    fun signIn(url: String, email: String, password: String, create: Boolean): String {
+    /**
+     * Sign in (or create the account) and get this phone's token. When registration is closed after the
+     * first account, [inviteToken] is sent as `inviteToken`; [deviceName] names this phone on the server.
+     */
+    data class SignedIn(val token: String, val deviceId: String)
+
+    fun signIn(
+        url: String,
+        email: String,
+        password: String,
+        create: Boolean,
+        inviteToken: String? = null,
+        deviceName: String? = null,
+    ): String = signInDevice(url, email, password, create, inviteToken, deviceName).token
+
+    /** Signs in and returns both the bearer token and the server-issued device id used for revoke/self routes. */
+    fun signInDevice(
+        url: String,
+        email: String,
+        password: String,
+        create: Boolean,
+        inviteToken: String? = null,
+        deviceName: String? = null,
+    ): SignedIn {
         val base = clean(url)
-        val body = JSONObject().put("email", email.trim()).put("password", password).toString().toRequestBody(json)
-        call(Request.Builder().url("$base/v1/auth/${if (create) "register" else "login"}").post(body).build()).let { return it.optString("token").ifBlank { throw HandoffException("The service did not give a sign-in token.") } }
+        val payload = JSONObject().put("email", email.trim()).put("password", password)
+        if (create) {
+            inviteToken?.trim()?.takeIf { it.isNotBlank() }?.let { payload.put("inviteToken", it) }
+        }
+        deviceName?.trim()?.takeIf { it.isNotBlank() }?.let { payload.put("deviceName", it.take(120)) }
+        val body = payload.toString().toRequestBody(json)
+        val response = call(Request.Builder().url("$base/v1/auth/${if (create) "register" else "login"}").post(body).build())
+        val token = response.optString("token").ifBlank { throw HandoffException("The service did not give a sign-in token.") }
+        return SignedIn(token, response.optString("deviceId").trim())
     }
 
     data class Pull(val handoffs: List<Handoff>, val cursor: Long)
@@ -106,7 +148,7 @@ class HandoffClient(private val http: OkHttpClient = OkHttpClient.Builder().conn
         http.newCall(req).execute().use { r ->
             val text = r.body?.string().orEmpty()
             val o = runCatching { JSONObject(text) }.getOrElse { JSONObject() }
-            if (!r.isSuccessful) throw HandoffException(o.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() } ?: "The sync service said ${r.code}.")
+            if (!r.isSuccessful) throw HandoffException(o.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() } ?: "The sync service said ${r.code}.", r.code)
             o
         }
     } catch (e: HandoffException) { throw e } catch (e: java.io.IOException) { throw HandoffException("Couldn't reach the sync service: ${e.message ?: e.javaClass.simpleName}") }

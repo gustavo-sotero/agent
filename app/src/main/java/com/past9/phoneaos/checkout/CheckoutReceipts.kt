@@ -25,6 +25,8 @@ class CheckoutReceipts(
         val libraryIndexed: Boolean = false,
         val receipt: JSONObject? = null,
         val error: String? = null,
+        /** Explicit non-secret tracking record shown on the order tracking card. */
+        val tracking: JSONObject? = null,
     ) {
         val ok: Boolean get() = localId != null && receipt != null && error == null
     }
@@ -57,6 +59,7 @@ class CheckoutReceipts(
             note = note,
         ).getOrElse { return Saved(error = it.message ?: "guardian_save_failed") }
         var indexed = false
+        var libraryItemId: String? = null
         val server = link
         if (server != null && server.configured) {
             val body = libraryBody(clean, items)
@@ -65,8 +68,30 @@ class CheckoutReceipts(
             }.getOrNull()
             val parsed = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
             indexed = parsed != null && !parsed.has("error") && parsed.optBoolean("ok", true)
+            if (indexed) {
+                libraryItemId = parsed?.optJSONObject("item")?.optString("id")?.takeIf { it.isNotBlank() }
+                    ?: parsed?.optString("id")?.takeIf { it.isNotBlank() }
+            }
         }
-        return Saved(localId = entry.id, libraryIndexed = indexed, receipt = clean, error = null)
+        val receiptId = libraryKey(clean)
+        val tracking = trackingRecord(clean, receiptId, entry.id, libraryItemId)
+        clean.put("receiptId", receiptId)
+        clean.put("tracking", tracking)
+        return Saved(localId = entry.id, libraryIndexed = indexed, receipt = clean, error = null, tracking = tracking)
+    }
+
+    /** Explicit tracking card record; only non-secret quote/provenance metadata and local/server ids. */
+    fun trackingRecord(clean: JSONObject, receiptId: String, guardianId: String?, libraryItemId: String?): JSONObject {
+        val out = JSONObject()
+            .put("source", clean.optString("source"))
+            .put("merchant", clean.optString("merchant"))
+            .put("totalMinor", clean.optInt("totalCents"))
+            .put("currency", clean.optString("currency"))
+            .put("capturedOrigin", clean.optString("origin"))
+            .put("receiptId", receiptId)
+        if (!libraryItemId.isNullOrBlank()) out.put("libraryItemId", libraryItemId)
+        if (!guardianId.isNullOrBlank()) out.put("guardianId", guardianId)
+        return out
     }
 
     /** Allowlisted receipt fields only; refuses secret/card arguments and card-like values. */
@@ -82,19 +107,15 @@ class CheckoutReceipts(
         val source = receipt.optString("source").trim()
         if (source != SOURCE) return null
         val origin = receipt.optString("origin").trim().take(300)
-        if (origin.isNotEmpty()) {
-            val normalized = normalizeOrigin(origin) ?: return null
-            if (normalized != origin.lowercase(Locale.US)) return null
-        }
+        val normalizedOrigin = normalizeOrigin(origin) ?: return null
+        if (normalizedOrigin != origin.lowercase(Locale.US)) return null
         val pageUrl = receipt.optString("pageUrl").trim().take(2000)
-        if (pageUrl.isNotEmpty()) {
-            val pageOrigin = originOf(pageUrl) ?: return null
-            if (origin.isNotEmpty() && pageOrigin != origin.lowercase(Locale.US)) return null
-        }
+        val pageOrigin = originOf(pageUrl) ?: return null
+        if (pageOrigin != origin.lowercase(Locale.US)) return null
         val capturedAtRaw = receipt.optLong("capturedAt", 0L)
-        if (capturedAtRaw < 0L || (capturedAtRaw > 0L && capturedAtRaw > clock() + 5 * 60_000L)) return null
+        if (capturedAtRaw <= 0L || capturedAtRaw > clock() + 5 * 60_000L) return null
         val domHashRaw = receipt.optString("domHash").trim().lowercase(Locale.US)
-        if (domHashRaw.isNotEmpty() && !Regex("^[0-9a-f]{64}$").matches(domHashRaw)) return null
+        if (!Regex("^[0-9a-f]{64}$").matches(domHashRaw)) return null
         val values = listOf(merchant, currency, source, origin, pageUrl, domHashRaw) + items
         if (values.any { CheckoutContact.looksLikeCardNumber(it) }) return null
         val quote = CheckoutFlow.Quote(merchant, cents, currency, items, origin, pageUrl, capturedAtRaw, domHashRaw)
@@ -107,10 +128,10 @@ class CheckoutReceipts(
             .put("source", source)
             .put("manual", true)
             .put("cardDataStored", false)
-        if (origin.isNotEmpty()) out.put("origin", origin)
-        if (pageUrl.isNotEmpty()) out.put("pageUrl", pageUrl)
-        if (capturedAtRaw > 0L) out.put("capturedAt", capturedAtRaw)
-        if (domHashRaw.isNotEmpty()) out.put("domHash", domHashRaw)
+        out.put("origin", origin)
+        out.put("pageUrl", pageUrl)
+        out.put("capturedAt", capturedAtRaw)
+        out.put("domHash", domHashRaw)
         return out
     }
 
@@ -141,6 +162,14 @@ class CheckoutReceipts(
 
     companion object {
         const val SOURCE = "user_confirmed_manual_purchase"
+
+        /** Builds the plain receipt payload for a captured quote; caller still persists it via [save]. */
+        fun receiptFor(quote: CheckoutFlow.Quote): JSONObject = JSONObject()
+            .put("merchant", quote.merchant).put("total", CheckoutQuotes.totalLine(quote))
+            .put("totalCents", quote.totalCents).put("currency", quote.currency)
+            .put("items", JSONArray(quote.items)).put("source", SOURCE)
+            .put("origin", quote.origin).put("pageUrl", quote.pageUrl)
+            .put("capturedAt", quote.capturedAt).put("domHash", quote.domHash)
 
         private fun originOf(url: String): String? = runCatching {
             if (!url.startsWith("http://") && !url.startsWith("https://")) return@runCatching null

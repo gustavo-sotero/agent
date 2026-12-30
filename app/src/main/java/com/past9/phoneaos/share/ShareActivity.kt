@@ -98,16 +98,46 @@ internal object ShareLibrary {
         }
         if (text.isBlank()) error("nothing to save")
         val title = subject?.takeIf { it.isNotBlank() } ?: text.take(60)
-        val looksUrl = runCatching { java.net.URI(text.trim()).scheme in setOf("http", "https") }.getOrDefault(false)
-        queue.enqueueContent(
-            text.toByteArray(Charsets.UTF_8), title, origin = origin,
-            mime = if (looksUrl) "text/uri-list" else "text/plain", sourceRef = sourceRef,
-        ).getOrThrow()
+        val trimmed = text.trim()
+        val looksUrl = runCatching { java.net.URI(trimmed).scheme in setOf("http", "https") }.getOrDefault(false)
+        if (looksUrl) {
+            queue.enqueueJson(
+                JSONObject().put("url", trimmed), title, origin = origin,
+                mime = "text/uri-list", sourceRef = sourceRef,
+            ).getOrThrow()
+        } else {
+            queue.enqueueJson(
+                JSONObject().put("text", text), title, origin = origin,
+                mime = "text/plain", sourceRef = sourceRef,
+            ).getOrThrow()
+        }
         return 1
     }
 }
 
+/**
+ * Pure share-sheet bridge for a meeting draft handoff. It never uploads anything: it only reads the optional
+ * preselected meeting id, builds the MeetingScreen navigation Intent, and tells the sheet to skip the automatic
+ * library enqueue when the share is bound for a meeting (consent must happen visibly in MeetingScreen first).
+ */
+internal object ShareMeetingHandoff {
+    fun meetingId(intent: Intent?): String? =
+        intent?.getStringExtra(com.past9.phoneaos.meetings.MeetingShare.EXTRA_MEETING_ID)?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** A meeting-bound share is held for MeetingScreen consent instead of the background library upload queue. */
+    fun autoEnqueueLibrary(meetingHandoff: Boolean): Boolean = !meetingHandoff
+
+    /** Opens the Meetings screen with the pending draft; no network call happens here. */
+    fun openIntent(context: android.content.Context): Intent =
+        Intent(context, MainActivity::class.java).apply {
+            putExtra("open", "meetings")
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+}
+
 class ShareActivity : ComponentActivity() {
+    companion object { const val EXTRA_MEETING_ID = com.past9.phoneaos.meetings.MeetingShare.EXTRA_MEETING_ID }
+
     private val items = mutableStateListOf<Prepared>()
     private var copying by mutableStateOf(true)
     private var failed by mutableStateOf(0)
@@ -122,6 +152,7 @@ class ShareActivity : ComponentActivity() {
     private var canSaveLibrary by mutableStateOf(false)
     private var savedToLibrary by mutableStateOf(false)
     private var canMeetingNotes by mutableStateOf(false)
+    private var meetingHandoffId: String? = null
 
     private enum class Phase { EDIT, SENDING, SENT }
 
@@ -129,6 +160,7 @@ class ShareActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         input = ShareStore.parse(intent)
+        meetingHandoffId = ShareMeetingHandoff.meetingId(intent)
         // Theme and name straight from the plain settings file: no database, no secrets, nothing slow.
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
         val accent = prefs.getString("accent", "iris") ?: "iris"
@@ -150,14 +182,20 @@ class ShareActivity : ComponentActivity() {
                 val link = com.past9.phoneaos.server.ServerLink(g.settings)
                 val linked = link.configured
                 val meetings = linked && link.flag("meetings")
-                withContext(Dispatchers.Main) { canSaveLibrary = linked; canMeetingNotes = meetings }
+                val handoffMeeting = meetingHandoffId
+                withContext(Dispatchers.Main) { canSaveLibrary = linked; canMeetingNotes = meetings || handoffMeeting != null }
+                // Meeting-bound shares hand the draft to MeetingScreen for visible consent; nothing is uploaded here.
+                if (handoffMeeting != null) {
+                    withContext(Dispatchers.Main) { deliverMeetingDraft("", handoffMeeting) }
+                    return@launch
+                }
                 // Audio/PDF shares import into the personal library when linked; the same files can still be
                 // sent to the agent. Text/URL/image shares stay manual through the "library" button.
                 if (linked) {
                     val audioOrPdf = withContext(Dispatchers.Main) {
                         items.filter { it.kind == ShareKind.AUDIO || it.kind == ShareKind.PDF }.map { File(it.path) }
                     }
-                    if (audioOrPdf.isNotEmpty()) {
+                    if (audioOrPdf.isNotEmpty() && ShareMeetingHandoff.autoEnqueueLibrary(handoffMeeting != null)) {
                         val queue = com.past9.phoneaos.library.LibraryUploadQueue(g.settings)
                         ShareLibrary.enqueue(queue, audioOrPdf, input.subject, input.text.orEmpty(), "share://$stamp")
                         com.past9.phoneaos.library.LibraryUploads.schedule(this@ShareActivity)
@@ -181,6 +219,8 @@ class ShareActivity : ComponentActivity() {
         setIntent(intent)
         val more = ShareStore.parse(intent)
         input = ShareInput(input.multiple || more.multiple, more.type ?: input.type, more.text ?: input.text, more.subject ?: input.subject, input.streams + more.streams)
+        val handoffMeeting = ShareMeetingHandoff.meetingId(intent)
+        meetingHandoffId = handoffMeeting
         failed = 0; failedNames.clear()
         copying = true
         val stamp = System.currentTimeMillis()
@@ -192,6 +232,12 @@ class ShareActivity : ComponentActivity() {
                 }
             }
             withContext(Dispatchers.Main) { copying = false }
+            if (handoffMeeting != null) {
+                withContext(Dispatchers.Main) {
+                    deliverMeetingDraft("", handoffMeeting)
+                    canMeetingNotes = true
+                }
+            }
         }
     }
 
@@ -241,18 +287,19 @@ class ShareActivity : ComponentActivity() {
     }
 
     /** Forwards the shared audio/file/text to Meetings; the user still picks the meeting and checks consent there. */
+    private fun deliverMeetingDraft(note: String, targetMeetingId: String?) {
+        val draft = com.past9.phoneaos.meetings.MeetingShare.draftFrom(items, input.text, input.subject, note, targetMeetingId)
+        if (draft == null) { problem = getString(R.string.share_nothing_read); return }
+        com.past9.phoneaos.meetings.MeetingShare.put(draft)
+        startActivity(ShareMeetingHandoff.openIntent(this))
+        finish()
+    }
+
     private fun openMeetingNotes(note: String) {
         if (phase != Phase.EDIT) return
         lifecycleScope.launch {
             runCatching { prep?.join() }
-            val draft = com.past9.phoneaos.meetings.MeetingShare.draftFrom(items, input.text, input.subject, note)
-            if (draft == null) { problem = getString(R.string.share_nothing_read); return@launch }
-            com.past9.phoneaos.meetings.MeetingShare.put(draft)
-            startActivity(Intent(this@ShareActivity, MainActivity::class.java).apply {
-                putExtra("open", "meetings")
-                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            })
-            finish()
+            deliverMeetingDraft(note, meetingHandoffId)
         }
     }
 

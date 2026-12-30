@@ -3,15 +3,19 @@ package com.past9.phoneaos
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.past9.phoneaos.agent.ToolContext
+import com.past9.phoneaos.data.GoalRow
 import com.past9.phoneaos.data.TaskRow
 import com.past9.phoneaos.tools.ReminderSetTool
 import com.past9.phoneaos.tools.TaskAddTool
+import com.past9.phoneaos.tools.TaskListTool
 import com.past9.phoneaos.tools.TaskUpdateTool
 import com.past9.phoneaos.triggers.ReminderEscalation
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -80,6 +84,82 @@ class TaskToolsTest {
         assertNull(t.difficulty)
         assertEquals("", t.prereq)
         assertEquals(3, t.order)
+    }
+
+    @Test fun taskListFiltersStatusQueryAndLimit() = runBlocking {
+        val list = TaskListTool(db.tasks())
+        val gOld = db.tasks().insertGoal(GoalRow(title = "Move house", why = "More space", createdAt = 100))
+        val gNew = db.tasks().insertGoal(GoalRow(title = "Old goal", why = "Done", status = "achieved", createdAt = 200))
+        val t1 = db.tasks().insertTask(TaskRow(goalId = gOld, title = "Pack boxes", status = "done", createdAt = 100))
+        val t2 = db.tasks().insertTask(TaskRow(goalId = gOld, title = "Hire movers", notes = "ask Sam for a quote", status = "todo", createdAt = 200))
+        val t3 = db.tasks().insertTask(TaskRow(goalId = gNew, title = "Book van", status = "done", createdAt = 300))
+
+        val open = list.run(JSONObject(), toolCtx)
+        assertTrue(open, open.contains("Goal #$gOld: Move house"))
+        assertTrue(open.contains("Hire movers"))
+        assertFalse(open.contains("Pack boxes"))
+        assertFalse(open.contains("Book van"))
+        assertFalse(open.contains("Old goal"))
+
+        val done = list.run(JSONObject().put("status", "done"), toolCtx)
+        assertTrue(done, done.contains("Goal #$gNew: Old goal"))
+        assertTrue(done, done.contains("#$t3 [done] Book van"))
+        assertTrue("newest done first", done.indexOf("Book van") < done.indexOf("Pack boxes"))
+        assertTrue(done.contains("#$t1 [done] Pack boxes"))
+        assertFalse(done.contains("Hire movers"))
+        assertFalse(done.contains("Move house"))
+
+        val all = list.run(JSONObject().put("status", "all"), toolCtx)
+        assertTrue(all, all.contains("Hire movers"))
+        assertTrue(all.contains("[done] Book van"))
+        assertTrue(all.contains("Goal #$gOld: Move house"))
+
+        val byNotes = list.run(JSONObject().put("query", "ASK SAM"), toolCtx)
+        assertTrue(byNotes, byNotes.contains("Hire movers"))
+        assertTrue("goal kept because a matching task belongs to it", byNotes.contains("Goal #$gOld: Move house"))
+        assertFalse(byNotes.contains("Pack boxes"))
+        assertFalse(byNotes.contains("Book van"))
+
+        val byGoalWhy = list.run(JSONObject().put("query", "more space"), toolCtx)
+        assertTrue(byGoalWhy, byGoalWhy.contains("Goal #$gOld: Move house"))
+        assertFalse(byGoalWhy.contains("Old goal"))
+
+        val byTaskTitle = list.run(JSONObject().put("query", "BOOK VAN").put("status", "all"), toolCtx)
+        assertTrue(byTaskTitle, byTaskTitle.contains("Book van"))
+        assertFalse(byTaskTitle.contains("Hire movers"))
+
+        val byGoalTitle = list.run(JSONObject().put("query", "move house"), toolCtx)
+        assertTrue(byGoalTitle, byGoalTitle.contains("Goal #$gOld: Move house"))
+        assertFalse(byGoalTitle.contains("Pack boxes"))
+
+        assertTrue("all goals newest first", all.indexOf("Old goal") < all.indexOf("Move house"))
+        assertTrue("all tasks newest first inside a goal", all.indexOf("Hire movers") < all.indexOf("Pack boxes"))
+
+        val nothing = list.run(JSONObject().put("status", "done").put("query", "zzz"), toolCtx)
+        assertEquals("No goals or tasks match.", nothing)
+
+        val badStatus = JSONObject(list.run(JSONObject().put("status", "finished"), toolCtx))
+        assertEquals("status must be open, done or all", badStatus.getString("error"))
+        assertTrue(JSONObject(list.run(JSONObject().put("limit", "ten"), toolCtx)).has("error"))
+    }
+
+    @Test fun taskListLimitCountsGoalsAndTasksAndClampsTo200() = runBlocking {
+        val g = db.tasks().insertGoal(GoalRow(title = "Big goal"))
+        (1..205).forEach { i -> db.tasks().insertTask(TaskRow(goalId = g, title = "T$i", createdAt = i.toLong())) }
+        val list = TaskListTool(db.tasks())
+        val one = list.run(JSONObject().put("limit", 1), toolCtx).trim().lines()
+        assertEquals(1, one.size)
+        assertTrue(one.single().startsWith("Goal #$g:"))
+        val two = list.run(JSONObject().put("limit", 2), toolCtx).trim().lines()
+        assertEquals(2, two.size)
+        val zero = list.run(JSONObject().put("limit", 0), toolCtx).trim().lines()
+        assertEquals("limit below 1 clamps to 1", 1, zero.size)
+        val negative = list.run(JSONObject().put("limit", -10), toolCtx).trim().lines()
+        assertEquals(1, negative.size)
+        val fallback = list.run(JSONObject(), toolCtx).trim().lines()
+        assertEquals("default limit 50", 50, fallback.size)
+        val capped = list.run(JSONObject().put("limit", 9999), toolCtx).trim().lines()
+        assertEquals(200, capped.size)
     }
 
     @Test fun taskUpdateNoneKeepsDueAt() {

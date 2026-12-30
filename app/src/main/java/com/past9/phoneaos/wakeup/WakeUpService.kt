@@ -207,7 +207,7 @@ class WakeUpService : Service() {
                 setSound(null, null) // the service plays the alarm itself, on the alarm stream
                 enableVibration(false)
                 setBypassDnd(true)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             })
         }
 
@@ -220,7 +220,8 @@ class WakeUpService : Service() {
                 .setContentTitle(if (w == null) context.getString(R.string.wake_notification_title) else context.getString(R.string.wake_notification_titled, wakeSeverityLabel(context, w.severity), wakeShownTitle(context, w)))
                 .setContentText(w?.whatToDo ?: "").setStyle(NotificationCompat.BigTextStyle().bigText(w?.whatToDo ?: ""))
                 .setCategory(NotificationCompat.CATEGORY_ALARM).setPriority(NotificationCompat.PRIORITY_MAX)
-                .setOngoing(true).setAutoCancel(false).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOngoing(true).setAutoCancel(false).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(com.past9.phoneaos.notify.CardText.publicNotification(context, CHANNEL))
                 .setFullScreenIntent(full, true).setContentIntent(full)
             if (w != null) {
                 b.setColor(WakeRules.colour(w.severity).toInt()).setColorized(true)

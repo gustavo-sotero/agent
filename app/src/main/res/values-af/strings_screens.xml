@@ -423,7 +423,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Jou dag het verander. Pas die nuwe plan toe?</string>
     <string name="plan_not_fit">%1$s benodig %2$d min en die grootste gaping is %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Jou dag</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -671,4 +671,10 @@
     <string name="places_action_help_remind">Stuur slegs \'n kennisgewing wanneer jy aankom of vertrek. Dit skep nie \'n taak of wakker word nie.</string>
     <string name="places_action_help_task">Skep \'n taak op die oomblik, hoogstens een keer per dag.</string>
     <string name="places_action_help_wake">Beplan \'n wakkerword op daardie oomblik.</string>
+    <string name="lists_rename">Hernoem lys</string>
+    <string name="lists_edit_item">Wysig teks</string>
+    <string name="lists_name_taken">Daardie naam is reeds gebruik.</string>
+    <string name="lists_item_taken">Daardie item is reeds op die lys.</string>
+    <string name="settings_ux_helpers">UX helpers</string>
+    <string name="settings_ux_helpers_sub">Hervat strook, stille opruiming, ledige verdigting en konsep/temp opruiming. Deur dit af te skakel, raak nie kennisgewings, onthounotas, Oornag, Oggendopsomming, inkassie triage of die dagbeplanner nie.</string>
 </resources>

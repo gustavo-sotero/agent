@@ -70,6 +70,7 @@ data class LibraryQueueView(
     val attempts: Int,
     val failed: Boolean,
     val lastError: String,
+    val kind: String = "file",
 )
 
 data class LibraryOriginUsageView(val origin: String, val items: Int, val bytes: Long)
@@ -509,7 +510,7 @@ fun LibraryRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
         val g = App.graph(ctx)
         val link = ServerLink(g.settings)
         val queue = LibraryUploadQueue(g.settings).list().map { e ->
-            LibraryQueueView(e.id, e.title.ifBlank { e.name ?: e.id }, e.origin, e.mime, e.attempts, e.failed, e.lastError.orEmpty())
+            LibraryQueueView(e.id, e.title.ifBlank { e.name ?: e.id }, e.origin, e.mime, e.attempts, e.failed, e.lastError.orEmpty(), e.kind.wire)
         }
         if (!link.configured) {
             return@rememberLoaded LibraryState(configured = false, loading = false, query = query, queue = queue)

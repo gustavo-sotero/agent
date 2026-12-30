@@ -17,12 +17,15 @@ fun workflowNodeRunner(
     settings: SettingsStore,
     runPrompt: suspend (name: String, prompt: String) -> Pair<String, String?>,
     paused: () -> Boolean,
+    runPromptWithOrigin: (suspend (name: String, prompt: String, origin: RoutineOrigin) -> Pair<String, String?>)? = null,
 ): suspend (WorkflowPlan.Node, String, String) -> WorkflowPlan.NodeResult = { node, rendered, workflowName ->
+    suspend fun prompt(name: String, text: String): Pair<String, String?> =
+        runPromptWithOrigin?.invoke(name, text, RoutineOrigin.WORKFLOW) ?: runPrompt(name, text)
     if (paused()) {
         WorkflowPlan.NodeResult(ok = false, error = "kill_switch: the agent is paused.", retryable = false)
     } else when (node.type) {
         "prompt" -> {
-            val (out, err) = runPrompt("Workflow $workflowName: ${node.id}", rendered)
+            val (out, err) = prompt("Workflow $workflowName: ${node.id}", rendered)
             if (err != null) WorkflowPlan.NodeResult(ok = false, error = err, retryable = true)
             else WorkflowPlan.NodeResult(ok = true, output = out)
         }
@@ -39,15 +42,15 @@ fun workflowNodeRunner(
                     val run = RoutineFlow.execute(
                         rawFlow = routine.flowJson,
                         lookup = { rid -> db.triggers().get(rid)?.prompt },
-                        runStep = { index, prompt ->
-                            val (out, err) = runPrompt("Workflow $workflowName: ${node.id} routine ${routine.name} step ${index + 1}", prompt)
+                        runStep = { index, promptText ->
+                            val (out, err) = prompt("Workflow $workflowName: ${node.id} routine ${routine.name} step ${index + 1}", promptText)
                             if (err != null) RoutineFlow.StepResult(failure = err) else RoutineFlow.StepResult(output = out)
                         },
                     )
                     if (run.ok) WorkflowPlan.NodeResult(ok = true, output = run.output)
                     else WorkflowPlan.NodeResult(ok = false, error = run.output, retryable = true)
                 } else {
-                    val (out, err) = runPrompt("Workflow $workflowName: ${node.id} routine ${routine.name}", routine.prompt)
+                    val (out, err) = prompt("Workflow $workflowName: ${node.id} routine ${routine.name}", routine.prompt)
                     if (err != null) WorkflowPlan.NodeResult(ok = false, error = err, retryable = true)
                     else WorkflowPlan.NodeResult(ok = true, output = out)
                 }

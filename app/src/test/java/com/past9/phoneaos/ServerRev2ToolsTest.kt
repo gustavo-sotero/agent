@@ -12,6 +12,8 @@ import com.past9.phoneaos.tools.ServerRev2Tools
 import com.past9.phoneaos.tools.ServerRoute
 import com.past9.phoneaos.tools.VaultFillTool
 import com.past9.phoneaos.vault.LocalVault
+import com.past9.phoneaos.vaultgate.BiometricOutcome
+import com.past9.phoneaos.vaultgate.FakeBiometricGate
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -42,7 +44,16 @@ class ServerRev2ToolsTest {
         val route = ServerRoute(link)
         val r = LibrarySearchTool(route).run(JSONObject().put("query", "x"), Ctx(null))
         assertTrue(r.startsWith("server_not_configured"))
-        assertEquals(26, ServerRev2Tools.names.size)
+        assertEquals(30, ServerRev2Tools.names.size)
+        assertEquals(listOf(
+            "mail_identity_get", "mail_identity_set", "mail_thread_list", "mail_thread_get", "mail_reply_draft", "mail_inbox", "mail_send",
+            "mail_draft_list", "mail_draft_cancel",
+            "library_save", "library_search", "library_get", "library_share", "library_delete", "library_share_list", "library_share_revoke",
+            "watch_topic_create", "watch_topic_list", "watch_topic_pause", "watch_topic_delete", "watch_topic_evidence",
+            "receipt_list", "receipt_get", "subscription_list", "subscription_update", "subscription_cancel", "subscription_dispute",
+            "obligation_list", "obligation_ack", "obligation_snooze",
+        ), ServerRev2Tools.names)
+        assertEquals(30, ServerRev2Tools.names.toSet().size)
     }
 
     @Test fun advancedFamiliesStayOffUntilTheirFlagIsEnabled() {
@@ -65,7 +76,7 @@ class ServerRev2ToolsTest {
 
     @Test fun libraryDeleteNeedsExplicitApproval() = runBlocking {
         HandoffStore(settings).save("http://127.0.0.1:9", "a@b.c", "tok")
-        val tool = com.past9.phoneaos.tools.LibraryDeleteTool(ServerRoute(ServerLink(settings)))
+        val tool = com.past9.phoneaos.tools.LibraryDeleteTool(ServerRoute(ServerLink(settings)), FakeBiometricGate(BiometricOutcome.APPROVED))
         assertTrue(tool.run(JSONObject().put("id", "i1"), Ctx(null)).startsWith("approval_required"))
         assertTrue(tool.run(JSONObject().put("id", "i1"), Ctx("Decline")).startsWith("policy_denied"))
     }

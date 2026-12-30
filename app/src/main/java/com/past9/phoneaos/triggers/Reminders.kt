@@ -29,6 +29,7 @@ import com.past9.phoneaos.tasks.planCompletion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -43,9 +44,6 @@ import java.time.ZoneId
 object Reminders {
     /** The legacy single channel. Kept so an installed device does not lose what is posted in it. */
     const val CHANNEL = "reminders"
-
-    /** End-of-escalation record: low importance, no sound. */
-    const val CHANNEL_STATUS = "reminders_status"
 
     private val lock = Mutex()
     private fun prefs(context: Context) = context.getSharedPreferences("reminders", Context.MODE_PRIVATE)
@@ -68,8 +66,19 @@ object Reminders {
 
     fun routineKey(triggerId: Long): Long = ROUTINE_KEY_BASE + triggerId
 
-    /** The routine behind a key, or null when the key belongs to a task. */
-    fun routineIdOf(key: Long): Long? = (key - ROUTINE_KEY_BASE).takeIf { key >= ROUTINE_KEY_BASE }
+    /** The routine behind a key, or null when the key belongs to a task or guardian obligation. */
+    fun routineIdOf(key: Long): Long? = (key - ROUTINE_KEY_BASE).takeIf { key >= ROUTINE_KEY_BASE && key < GUARDIAN_KEY_BASE }
+
+    /**
+     * Local guardian obligations share the same reminder_state table and alarm engine, keyed above routines.
+     * The key is derived from the encrypted local entry id; [guardianEntryOf] resolves it back from the list.
+     */
+    const val GUARDIAN_KEY_BASE = 50_000_000L
+
+    fun guardianKey(entryId: String): Long = GUARDIAN_KEY_BASE + (entryId.hashCode().toLong() and 0xFFFFFFL)
+
+    fun guardianEntryOf(entries: List<com.past9.phoneaos.guardian.LocalGuardian.Entry>, key: Long): com.past9.phoneaos.guardian.LocalGuardian.Entry? =
+        if (key < GUARDIAN_KEY_BASE) null else entries.firstOrNull { guardianKey(it.id) == key }
 
     /**
      * The in-app test button schedules a real reminder while the app is on screen by definition, and a
@@ -210,6 +219,7 @@ object Reminders {
         val nowZ = Instant.ofEpochMilli(now).atZone(zone())
         val quietState = Wakes.state(context)
         val all = g.db.tasks().allTasks().associateBy { it.id }
+        val guardianEntries = com.past9.phoneaos.guardian.LocalGuardian(g.settings).list()
         val openTasks = g.db.tasks().openTasks()
             .filter { it.owner == "user" && it.dueAt != null && it.reminder != ReminderEscalation.OFF }
         val open = openTasks.map { ReminderPlan.Due(it.id, it.title, it.dueAt!!) }
@@ -220,6 +230,23 @@ object Reminders {
         val dao = g.db.reminders()
 
         for (row in dao.all()) {
+            if (row.taskId >= GUARDIAN_KEY_BASE) {
+                val entry = guardianEntryOf(guardianEntries, row.taskId)
+                val due = entry?.let { com.past9.phoneaos.guardian.LocalGuardian.parseDueAt(it.dueAt, zone()) }
+                val stillOpen = entry != null && entry.kind == "obligation" &&
+                    (entry.state == "open" || entry.state == "snoozed") && due != null && due == row.dueAt
+                if (!stillOpen) {
+                    dao.delete(row.taskId)
+                    NotificationManagerCompat.from(context).cancel(notificationId(row.taskId))
+                    endReminderCard(context, row.taskId, com.past9.phoneaos.R.string.notification_state_ended)
+                    ExactAlarms.cancel(context, ExactAlarms.ACTION_REMINDER, row.taskId)
+                    armed.remove(row.taskId)
+                } else if (ReminderEscalation.active(row) && row.nextAt != null) {
+                    live += row
+                }
+                handled += row.taskId
+                continue
+            }
             val routineId = routineIdOf(row.taskId)
             if (routineId != null) {
                 // A routine's escalation is armed by its run, not by a deadline in the tasks table. It only needs
@@ -230,6 +257,8 @@ object Reminders {
                 ) {
                     dao.delete(row.taskId)
                     NotificationManagerCompat.from(context).cancel(notificationId(row.taskId))
+                    endReminderCard(context, row.taskId, com.past9.phoneaos.R.string.notification_state_ended)
+                    prefs(context).edit().remove("cardkey_${row.taskId}").apply()
                     armed.remove(row.taskId)
                 } else {
                     live += row
@@ -242,6 +271,8 @@ object Reminders {
             if (t == null || t.status == "done" || t.owner != "user" || t.reminder == ReminderEscalation.OFF || t.dueAt != row.dueAt) {
                 dao.delete(row.taskId)
                 NotificationManagerCompat.from(context).cancel(notificationId(row.taskId))
+                endReminderCard(context, row.taskId, com.past9.phoneaos.R.string.notification_state_ended)
+                prefs(context).edit().remove("cardkey_${row.taskId}").apply()
                 armed.remove(row.taskId)
                 continue
             }
@@ -250,14 +281,16 @@ object Reminders {
                 continue
             }
             if (row.nextAt == null) {
-                // A pending row with nothing armed is stale; never resurrect it.
+                // A pending row with nothing armed is stale; never resurrect it, and end any visible card discreetly.
                 dao.put(ReminderEscalation.expire(row, now))
+                NotificationManagerCompat.from(context).cancel(notificationId(row.taskId))
+                endReminderCard(context, row.taskId, com.past9.phoneaos.R.string.notification_state_ended)
                 handled += row.taskId
                 continue
             }
             if (row.nextAt < now - ReminderPlan.MISSED_WINDOW) {
                 dao.put(ReminderEscalation.expire(row, now))
-                notice(context, row.taskId, t.title, row.tries)
+                endReminderCard(context, row.taskId, com.past9.phoneaos.R.string.notification_state_ended)
                 handled += row.taskId
                 continue
             }
@@ -269,21 +302,29 @@ object Reminders {
         p.cancel.forEach { ExactAlarms.cancel(context, ExactAlarms.ACTION_REMINDER, it); armed.remove(it) }
         p.arm.forEach { (id, at) -> ExactAlarms.set(context, ExactAlarms.ACTION_REMINDER, id, at, clock = true); armed[id] = at }
         p.missed.forEach {
-            val t = all[it.id]
-            if (t != null) {
-                val rule = ruleOf(t)
-                val missedBody = context.getString(com.past9.phoneaos.R.string.svc_reminder_missed, WakeClock.label(it.dueAt, context))
-                // The insistent channel is silent, so the ring is what makes a missed insistent reminder
-                // audible; quiet hours still keep a non-urgent one to its vibration, and an app already
-                // on screen means the user is looking at the reminder, so it does not ring at all unless
-                // the test button asked for that one ring.
-                val asked = tookRingRequest(context, it.id)
-                val ring = (!ChatOnScreen.resumed || asked) && ReminderDnd.shouldRing(rule) &&
-                    quietState.allows(rule.urgent, nowZ) &&
-                    ReminderRingService.ring(context, it.id, 1, rule.maxTries, it.title, missedBody, rule.sound, rule.urgent, it.dueAt, rule.ringMs)
-                show(context, it.id, it.title, missedBody, rule, 1, rule.maxTries, ringing = ring)
-                said += ReminderPlan.key(it.id, it.dueAt)
+            // B4: a missed window never starts a new card or push; an existing card is marked ended discreetly.
+            endReminderCard(context, it.id, com.past9.phoneaos.R.string.notification_state_ended)
+            said += ReminderPlan.key(it.id, it.dueAt)
+        }
+
+        // Local guardian obligations due in the future get one reminder entry keyed above routines; due or snoozed
+        // dates re-arm the same entry. Acknowledged entries are cleaned by the loop above on the next sync.
+        val liveIds = live.map { it.taskId }.toSet()
+        for (entry in guardianEntries) {
+            if (entry.kind != "obligation" || (entry.state != "open" && entry.state != "snoozed")) continue
+            val due = com.past9.phoneaos.guardian.LocalGuardian.parseDueAt(entry.dueAt, zone()) ?: continue
+            val key = guardianKey(entry.id)
+            if (key in liveIds) continue
+            val existing = dao.state(key)
+            if (existing != null && existing.dueAt == due) continue
+            if (existing == null && due < now - ReminderPlan.MISSED_WINDOW) continue
+            if (existing != null && due < now - ReminderPlan.MISSED_WINDOW) {
+                dao.delete(key); ExactAlarms.cancel(context, ExactAlarms.ACTION_REMINDER, key); armed.remove(key); continue
             }
+            val at = maxOf(due, now + 2_000)
+            dao.put(ReminderStateRow(taskId = key, dueAt = due, nextAt = at, updatedAt = now))
+            ExactAlarms.set(context, ExactAlarms.ACTION_REMINDER, key, at, clock = true)
+            armed[key] = at
         }
 
         // One pending attempt per live escalation, even after a reboot lost the arming.
@@ -303,6 +344,10 @@ object Reminders {
 
     /** The alarm for task [id] went off at [at]. */
     suspend fun fire(context: Context, id: Long, at: Long) = lock.withLock {
+        if (id >= GUARDIAN_KEY_BASE) {
+            fireGuardian(context, id, at)
+            return@withLock
+        }
         routineIdOf(id)?.let { triggerId ->
             fireRoutine(context, triggerId, id, at)
             return@withLock
@@ -318,6 +363,7 @@ object Reminders {
         if (t == null || t.status == "done" || t.reminder == ReminderEscalation.OFF) {
             rows.delete(id)
             NotificationManagerCompat.from(context).cancel(notificationId(id))
+            endReminderCard(context, id, com.past9.phoneaos.R.string.notification_state_ended)
             ExactAlarms.cancel(context, ExactAlarms.ACTION_REMINDER, id)
             armed.remove(id)
             save(context, armed, said)
@@ -330,6 +376,7 @@ object Reminders {
         if (row == null) {
             if (t.dueAt != at || ReminderPlan.key(id, at) in said) return@withLock
             row = ReminderStateRow(taskId = id, dueAt = t.dueAt, phase = ReminderEscalation.PHASE_ESCALATION, nextAt = at, updatedAt = now)
+            prefs(context).edit().remove("cardkey_$id").apply()
         }
         // A moved deadline is a new occurrence; the row is dropped and the new time gets its own budget.
         if (row.dueAt != t.dueAt) {
@@ -351,9 +398,8 @@ object Reminders {
         val nowZ = Instant.ofEpochMilli(now).atZone(zone())
         val quietState = Wakes.state(context)
 
-        // Quiet hours: the user never saw this attempt, so it must not spend a try. In Silence everything mode
-        // even an urgent reminder waits for the window to end.
-        if (!checkin && quietState.hours.isQuiet(nowZ) && !quietState.allows(rule.urgent, nowZ)) {
+        // Quiet hours (B-G3): every scheduled reminder, check-ins included, waits for the window to end.
+        if (quietState.hours.isQuiet(nowZ) && (checkin || !quietState.allows(rule.urgent, nowZ))) {
             val next = quietState.hours.nextLoud(nowZ).toInstant().toEpochMilli()
             rows.put(row.copy(nextAt = next, updatedAt = now))
             ExactAlarms.set(context, ExactAlarms.ACTION_REMINDER, id, next, clock = true)
@@ -387,7 +433,7 @@ object Reminders {
         val next = if (checkin) null else ReminderEscalation.afterFire(rule, fired, now, quietState, zone())
         if (next == null) {
             rows.put(ReminderEscalation.expire(fired, now))
-            if (!checkin) notice(context, id, t.title, tries)
+            if (!checkin) endReminderCard(context, id, com.past9.phoneaos.R.string.notification_state_ended)
         } else {
             rows.put(fired.copy(nextAt = next, updatedAt = now))
             ExactAlarms.set(context, ExactAlarms.ACTION_REMINDER, id, next, clock = true)
@@ -411,6 +457,7 @@ object Reminders {
         if (t == null || t.reminder == ReminderEscalation.OFF) {
             rows.delete(id)
             NotificationManagerCompat.from(context).cancel(notificationId(id))
+            endReminderCard(context, id, com.past9.phoneaos.R.string.notification_state_ended)
             ExactAlarms.cancel(context, ExactAlarms.ACTION_REMINDER, id)
             armed.remove(id)
             save(context, armed, said)
@@ -439,7 +486,7 @@ object Reminders {
         armed.remove(id)
         val tries = row.tries + 1
         val fired = row.copy(tries = tries, lastFiredAt = now, nextAt = null, updatedAt = now)
-        val body = row.body.ifBlank { t.lastResult.take(500) }.ifBlank { context.getString(R.string.svc_reminder_time) }
+        val body = row.body.ifBlank { t.lastResult.take(500) }.ifBlank { com.past9.phoneaos.notify.CardText.template(context, "routine", "routine", t.name) }
         val asked = tookRingRequest(context, id)
         val onScreen = ChatOnScreen.resumed && !asked
         val ring = !onScreen && ReminderDnd.shouldRing(rule) &&
@@ -449,12 +496,65 @@ object Reminders {
         val next = ReminderEscalation.afterFire(rule, fired, now, quietState, zone())
         if (next == null) {
             rows.put(ReminderEscalation.expire(fired, now))
-            notice(context, id, t.name, tries)
+            endReminderCard(context, id, com.past9.phoneaos.R.string.notification_state_ended)
         } else {
             rows.put(fired.copy(nextAt = next, updatedAt = now))
             ExactAlarms.set(context, ExactAlarms.ACTION_REMINDER, id, next, clock = true)
             armed[id] = next
         }
+        save(context, armed, said)
+    }
+
+    /**
+     * One attempt for a local guardian obligation due reminder. It posts a normal-intensity notification with the
+     * obligation's name/amount and does not change the entry; acknowledging/snoozing stays in Guardian, and the next
+     * sync drops the reminder row when the entry is closed.
+     */
+    private suspend fun fireGuardian(context: Context, id: Long, at: Long) {
+        val g = App.graph(context) ?: return
+        val entries = com.past9.phoneaos.guardian.LocalGuardian(g.settings).list()
+        val entry = guardianEntryOf(entries, id)
+        val rows = g.db.reminders()
+        val armed = armed(context)
+        val said = said(context)
+        if (entry == null || entry.kind != "obligation" || (entry.state != "open" && entry.state != "snoozed")) {
+            rows.delete(id)
+            NotificationManagerCompat.from(context).cancel(notificationId(id))
+            endReminderCard(context, id, com.past9.phoneaos.R.string.notification_state_ended)
+            ExactAlarms.cancel(context, ExactAlarms.ACTION_REMINDER, id)
+            armed.remove(id)
+            save(context, armed, said)
+            return
+        }
+        val row = rows.state(id) ?: return
+        if (row.nextAt != at) return
+        if (!ReminderEscalation.active(row)) {
+            NotificationManagerCompat.from(context).cancel(notificationId(id))
+            armed.remove(id)
+            save(context, armed, said)
+            return
+        }
+        val now = System.currentTimeMillis()
+        val rule = ReminderEscalation.Rule()
+        val quietState = Wakes.state(context)
+        val nowZ = Instant.ofEpochMilli(now).atZone(zone())
+        if (quietState.hours.isQuiet(nowZ) && !quietState.allows(rule.urgent, nowZ)) {
+            val next = quietState.hours.nextLoud(nowZ).toInstant().toEpochMilli()
+            rows.put(row.copy(nextAt = next, updatedAt = now))
+            ExactAlarms.set(context, ExactAlarms.ACTION_REMINDER, id, next, clock = true)
+            armed[id] = next
+            save(context, armed, said)
+            return
+        }
+        val body = buildString {
+            entry.amountCents?.let { append("%.2f %s".format(it / 100.0, entry.currency)) }
+            if (entry.note.isNotBlank()) { if (isNotEmpty()) append(" · "); append(entry.note) }
+            if (isEmpty()) append(entry.dueAt.orEmpty())
+        }
+        armed.remove(id)
+        val fired = row.copy(tries = row.tries + 1, lastFiredAt = now, nextAt = null, updatedAt = now)
+        show(context, id, entry.name, body, rule, 1, 1, ringing = false)
+        rows.put(ReminderEscalation.expire(fired, now))
         save(context, armed, said)
     }
 
@@ -469,6 +569,7 @@ object Reminders {
             val armed = armed(context); armed.remove(id)
             ExactAlarms.cancel(context, ExactAlarms.ACTION_REMINDER, id)
             NotificationManagerCompat.from(context).cancel(notificationId(id))
+            endReminderCard(context, id, com.past9.phoneaos.R.string.notification_state_seen)
             save(context, armed, said(context))
             return@withLock
         }
@@ -479,6 +580,7 @@ object Reminders {
         val armed = armed(context); armed.remove(id)
         ExactAlarms.cancel(context, ExactAlarms.ACTION_REMINDER, id)
         NotificationManagerCompat.from(context).cancel(notificationId(id))
+        endReminderCard(context, id, com.past9.phoneaos.R.string.notification_state_seen)
         save(context, armed, said(context))
     }
 
@@ -500,6 +602,19 @@ object Reminders {
         save(context, armed, said(context))
     }
 
+    /** Schedule a gentle check-in for a task already marked doing; repeats with the same card slot. */
+    suspend fun scheduleCheckIn(context: Context, id: Long, at: Long) = lock.withLock {
+        val g = App.graph(context) ?: return@withLock
+        val rows = g.db.reminders()
+        val now = System.currentTimeMillis()
+        val taskDue = g.db.tasks().task(id)?.dueAt ?: at
+        val row = rows.state(id) ?: ReminderStateRow(taskId = id, dueAt = taskDue, nextAt = at, updatedAt = now)
+        rows.put(row.copy(phase = ReminderEscalation.PHASE_CHECKIN, nextAt = at, ack = "started", updatedAt = now))
+        ExactAlarms.set(context, ExactAlarms.ACTION_REMINDER, id, at, clock = true)
+        val armed = armed(context); armed[id] = at
+        save(context, armed, said(context))
+    }
+
     /** Done: completes the task and clears the whole reminder. Idempotent. */
     suspend fun finish(context: Context, id: Long) {
         val inserted = lock.withLock {
@@ -514,6 +629,7 @@ object Reminders {
             val armed = armed(context); armed.remove(id)
             ExactAlarms.cancel(context, ExactAlarms.ACTION_REMINDER, id)
             NotificationManagerCompat.from(context).cancel(notificationId(id))
+            endReminderCard(context, id, com.past9.phoneaos.R.string.notification_state_done_at)
             save(context, armed, said(context))
             plan?.next != null
         }
@@ -532,6 +648,7 @@ object Reminders {
             val armed = armed(context); armed.remove(id)
             dao.updateTask(t.copy(dueAt = now + ReminderEscalation.SNOOZE_MIN * ReminderEscalation.MIN, updatedAt = now))
             NotificationManagerCompat.from(context).cancel(notificationId(id))
+            endReminderCard(context, id, com.past9.phoneaos.R.string.notification_state_ended)
             save(context, armed, said(context))
         }
         // Outside the lock: syncAll takes it too, and a Mutex is not reentrant.
@@ -549,6 +666,7 @@ object Reminders {
         val armed = armed(context); armed.remove(id)
         ExactAlarms.cancel(context, ExactAlarms.ACTION_REMINDER, id)
         NotificationManagerCompat.from(context).cancel(notificationId(id))
+        endReminderCard(context, id, com.past9.phoneaos.R.string.notification_state_ended)
         save(context, armed, said(context))
     }
 
@@ -568,7 +686,7 @@ object Reminders {
                 NotificationManagerCompat.from(context).cancel(notificationId(id))
                 return@withLock
             }
-            val body = row!!.body.ifBlank { t!!.lastResult.take(500) }.ifBlank { context.getString(R.string.svc_reminder_time) }
+            val body = row!!.body.ifBlank { t!!.lastResult.take(500) }.ifBlank { com.past9.phoneaos.notify.CardText.template(context, "routine", "routine", t!!.name) }
             show(context, id, t!!.name, body, ruleOf(t), row.tries.coerceAtLeast(1), ruleOf(t).maxTries, silent = true)
             return@withLock
         }
@@ -604,7 +722,7 @@ object Reminders {
     }
 
     private fun body(context: Context, task: TaskRow): String =
-        task.notes.take(200).ifBlank { context.getString(R.string.svc_reminder_time) }
+        task.notes.take(200).ifBlank { com.past9.phoneaos.notify.CardText.template(context, "task", "task", task.title) }
 
     private fun intensityLabel(context: Context, intensity: String): String = context.getString(
         when (intensity) {
@@ -733,10 +851,10 @@ object Reminders {
         val b = NotificationCompat.Builder(context, channel)
             .setSmallIcon(Identity.statIcon(context, st?.mascot ?: "agent"))
             .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setSubText(context.getString(R.string.svc_reminder_try, attempt.coerceAtLeast(1), maxTries.coerceAtLeast(1)))
             .setCategory(if (insistent) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
             .setPriority(if (rule.intensity == ReminderEscalation.GENTLE) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(com.past9.phoneaos.notify.CardText.publicNotification(context, channel))
             // A ringing insistent reminder is already making the sound the service plays; reposting it
             // must not alert a second time.
             .setOnlyAlertOnce(ringing)
@@ -748,16 +866,15 @@ object Reminders {
             .setDeleteIntent(delete)
         // The shape is restored after the ring ends; that repost must not be a second alarm.
         if (silent) b.setSilent(true)
-        // While it rings, Stop is the first action so it is reachable in the collapsed shade.
-        if (ringing) b.addAction(0, context.getString(R.string.svc_reminder_ring_stop), stopRing)
-        if (routineIdOf(id) != null) {
-            // A routine has nothing to do, complete or snooze: only the answer that ends the escalation is true.
-            b.addAction(0, context.getString(R.string.svc_reminder_saw), action(ReminderActionReceiver.ACK, 2))
+        val routineLike = routineIdOf(id) != null || id >= GUARDIAN_KEY_BASE
+        // At most three non-secondary actions, unified labels; while ringing Stop is first.
+        if (ringing) b.addAction(0, context.getString(R.string.action_stop), stopRing)
+        if (routineLike) {
+            b.addAction(0, context.getString(R.string.action_seen), action(ReminderActionReceiver.ACK, 2))
         } else {
-            b.addAction(0, context.getString(R.string.svc_reminder_doing), action(ReminderActionReceiver.START, 3))
-                .addAction(0, context.getString(R.string.svc_reminder_saw), action(ReminderActionReceiver.ACK, 2))
-                .addAction(0, context.getString(R.string.rt_done), action(ReminderActionReceiver.DONE, 0))
-                .addAction(0, context.getString(R.string.svc_reminder_later), action(ReminderActionReceiver.LATER, 1))
+            if (!ringing) b.addAction(0, context.getString(R.string.action_start), action(ReminderActionReceiver.START, 3))
+            b.addAction(0, context.getString(R.string.action_done), action(ReminderActionReceiver.DONE, 0))
+            b.addAction(0, context.getString(R.string.action_later), action(ReminderActionReceiver.LATER, 1))
         }
         if (insistent && fullAllowed) b.setFullScreenIntent(fsi, true)
         return b.build()
@@ -774,28 +891,80 @@ object Reminders {
         ringing: Boolean = false,
         silent: Boolean = false,
     ) {
-        val n = runCatching { buildNotification(context, id, title, body, rule, attempt, maxTries, ringing, silent) }.getOrNull() ?: return
-        runCatching { NotificationManagerCompat.from(context).notify(notificationId(id), n) }
+        val g = App.graph(context) ?: return
+        runBlocking {
+            val prefs = prefs(context)
+            val routineId = routineIdOf(id)
+            val guardian = id >= GUARDIAN_KEY_BASE && routineId == null
+            val stored = prefs.getString("cardkey_$id", null)
+            val row = g.db.reminders().state(id)
+            val occurrenceStart = row?.dueAt ?: g.db.tasks().task(id)?.dueAt ?: System.currentTimeMillis()
+            val key = stored ?: if (guardian) {
+                val entryId = guardianEntryOf(com.past9.phoneaos.guardian.LocalGuardian(g.settings).list(), id)?.id
+                "guardian:${entryId ?: id}"
+            } else "reminder:$id:$occurrenceStart"
+            if (stored == null) prefs.edit().putString("cardkey_$id", key).apply()
+            val checkin = row?.phase == ReminderEscalation.PHASE_CHECKIN && routineId == null && !guardian
+            val type = when { guardian -> "guardian"; routineId != null -> "routine"; else -> "task" }
+            val acts = when {
+                checkin -> listOf(
+                    com.past9.phoneaos.notify.CardAction("done", context.getString(R.string.action_checkin_done), "checkin_done", primary = true),
+                    com.past9.phoneaos.notify.CardAction("stay", context.getString(R.string.action_stay), "stay"),
+                    com.past9.phoneaos.notify.CardAction("later", context.getString(R.string.action_later), "later"),
+                )
+                guardian || routineId != null -> listOf(
+                    com.past9.phoneaos.notify.CardAction("seen", context.getString(R.string.action_seen), "seen", primary = true),
+                )
+                ringing -> listOf(
+                    com.past9.phoneaos.notify.CardAction("stop", context.getString(R.string.action_stop), "stop", primary = true),
+                    com.past9.phoneaos.notify.CardAction("done", context.getString(R.string.action_done), "done"),
+                    com.past9.phoneaos.notify.CardAction("later", context.getString(R.string.action_later), "later"),
+                )
+                else -> listOf(
+                    com.past9.phoneaos.notify.CardAction("start", context.getString(R.string.action_start), "start", primary = true),
+                    com.past9.phoneaos.notify.CardAction("done", context.getString(R.string.action_done), "done"),
+                    com.past9.phoneaos.notify.CardAction("later", context.getString(R.string.action_later), "later"),
+                )
+            }
+            val text = if (checkin) com.past9.phoneaos.notify.CardText.template(context, "checkin", key, title) else body
+            val chId = channelId(context, rule)
+            val spec = com.past9.phoneaos.notify.CardSpec(
+                key = key, type = type, title = title, text = text,
+                category = com.past9.phoneaos.notify.CardCategory.REMINDERS,
+                channelId = chId,
+                urgency = if (!checkin && rule.urgent) com.past9.phoneaos.notify.Urgency.URGENT_RING else com.past9.phoneaos.notify.Urgency.NORMAL,
+                actions = acts,
+                ref = org.json.JSONObject().put("taskId", id).put("reminderId", id).put("checkin", checkin)
+                    .put("triggerId", routineId ?: -1L).put("guardian", guardian).put("adHoc", row == null),
+                route = if (type == "task") com.past9.phoneaos.ui.Routes.Tasks else null,
+                inPlace = silent,
+            )
+            com.past9.phoneaos.notify.NotificationGate.publish(context, spec)
+        }
     }
 
-    /** The one visible record that an escalation ended without an answer. */
-    private fun notice(context: Context, id: Long, title: String, tries: Int) {
-        val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        if (nm.getNotificationChannel(CHANNEL_STATUS) == null) {
-            val ch = NotificationChannel(CHANNEL_STATUS, context.getString(R.string.svc_reminders_channel), NotificationManager.IMPORTANCE_LOW)
-            ch.setSound(null, null)
-            ch.enableVibration(false)
-            nm.createNotificationChannel(ch)
+    /** Marks the existing card for reminder [id] ended/closed and cancels its tray notification; does nothing if none exists. */
+    fun endReminderCard(context: Context, id: Long, labelRes: Int = com.past9.phoneaos.R.string.notification_state_ended) {
+        val p = context.getSharedPreferences("reminders", Context.MODE_PRIVATE)
+        val key = p.getString("cardkey_$id", null) ?: return
+        runBlocking {
+            runCatching {
+                val card = com.past9.phoneaos.notify.CardStore.findByKey(context, key) ?: return@runBlocking
+                val label = if (labelRes == com.past9.phoneaos.R.string.notification_state_done_at)
+                    context.getString(labelRes, java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(java.time.LocalTime.now()))
+                else context.getString(labelRes)
+                var category = "reminders"
+                com.past9.phoneaos.notify.CardStore.updateMeta(context, card.id) { m ->
+                    category = m.optString("category", "reminders")
+                    m.put("state", "ended").put("stateLabel", label)
+                }
+                com.past9.phoneaos.notify.NotificationGate.cancelNotification(context, key)
+                com.past9.phoneaos.notify.CardStore.cancelNotification(context, card.id, key)
+                com.past9.phoneaos.notify.NotificationGate.syncGroup(context, com.past9.phoneaos.notify.CardMeta.categoryOf(category))
+            }
         }
-        val st = App.graph(context)?.settings?.state?.value
-        val n = NotificationCompat.Builder(context, CHANNEL_STATUS)
-            .setSmallIcon(Identity.statIcon(context, st?.mascot ?: "agent"))
-            .setContentTitle(title)
-            .setContentText(context.getString(R.string.svc_reminder_gave_up, tries))
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setAutoCancel(true)
-            .build()
-        runCatching { NotificationManagerCompat.from(context).notify(300_000 + id.toInt(), n) }
+        // Keep cardkey_<id>: a guardian obligation can close later and must still end the same card; a new
+        // occurrence resets it when it fires.
     }
 }
 

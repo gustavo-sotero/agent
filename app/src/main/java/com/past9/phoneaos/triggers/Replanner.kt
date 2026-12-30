@@ -112,24 +112,35 @@ object MorningSummary {
     }
 
     private suspend fun post(context: Context) {
-        val db = App.graph(context).db
-        val row = db.plans().plan(LocalDate.now().toString()) ?: return
-        val blocks = PlanTools.decode(row.json).take(3)
-        if (blocks.isEmpty()) return
-        val body = blocks.joinToString("\n") { "${Replanner.blockLine(context, it.start)}  ${it.title}" }
-        val open = android.app.PendingIntent.getActivity(
-            context, NOTIFICATION,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            android.app.PendingIntent.FLAG_IMMUTABLE,
+        val today = LocalDate.now().toString()
+        val g = App.graph(context)
+        runCatching { Overnight.load(g) }
+        val brief = Overnight.brief.value?.takeIf { it.day == today }
+        val row = g.db.plans().plan(today)
+        val blocks = row?.let { runCatching { PlanTools.decode(it.json).take(3) }.getOrDefault(emptyList()) }.orEmpty()
+        val hasBrief = brief != null && (brief.greeting.isNotBlank() || brief.line.isNotBlank() || brief.body.isNotBlank() || brief.ideas.isNotEmpty())
+        if (!hasBrief && blocks.isEmpty()) return
+        val briefIdeas = brief?.ideas?.map { it.text }?.filter { it.isNotBlank() } ?: emptyList()
+        val ideas = if (briefIdeas.isNotEmpty()) briefIdeas else blocks.map { it.title }.filter { it.isNotBlank() }.take(3)
+        val briefText = brief?.let { b ->
+            when {
+                b.line.isNotBlank() || b.greeting.isNotBlank() -> listOf(b.greeting, b.line).filter { it.isNotBlank() }.joinToString(" ")
+                else -> b.body
+            }
+        }.orEmpty().trim()
+        val body = briefText.ifBlank { context.getString(R.string.morning_generic_line) }
+        val morningKey = "morning:$today"
+        val text = com.past9.phoneaos.notify.CardText.template(context, "morning", morningKey, body)
+        val spec = com.past9.phoneaos.notify.CardSpec(
+            key = morningKey, type = "morning", title = context.getString(R.string.morning_title), text = text,
+            category = com.past9.phoneaos.notify.CardCategory.CHAT,
+            channelId = com.past9.phoneaos.system.Channels.morning(context),
+            ideas = ideas,
+            ref = org.json.JSONObject().put("date", today)
+                .put("greeting", brief?.greeting.orEmpty()).put("line", brief?.line.orEmpty()).put("body", brief?.body.orEmpty()),
         )
-        val notification = NotificationCompat.Builder(context, com.past9.phoneaos.system.Channels.morning(context))
-            .setSmallIcon(com.past9.phoneaos.system.Identity.statIcon(context, App.graph(context).settings.state.value.mascot))
-            .setContentTitle(context.getString(R.string.morning_title))
-            .setContentText(blocks.first().title)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setAutoCancel(true)
-            .setContentIntent(open)
-            .build()
-        context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification)
+        com.past9.phoneaos.notify.NotificationGate.publish(context, spec)
+        // Legacy notification id is no longer used by new posts.
+        runCatching { context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION) }
     }
 }

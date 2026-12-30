@@ -71,12 +71,12 @@ class RoutineReminderFlowTest {
         assertEquals("no attempt has been shown yet", 0, state.tries)
 
         runBlocking { Reminders.fire(ctx, key, state.nextAt!!) }
-        val posted = shadowOf(nm).getNotification(Reminders.notificationId(key))!!
+        val posted = shadowOf(nm).allNotifications.filter { it.extras.getString("card_key")?.startsWith("reminder:$key:") == true }.maxByOrNull { it.extras.getString("card_key").orEmpty() }!!
         assertEquals("Bank watch", posted.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertTrue(posted.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("Rate changed"))
         // A routine has nothing to do or complete: only the answer that ends the escalation is offered.
         assertEquals(1, posted.actions.size)
-        assertEquals(ctx.getString(R.string.svc_reminder_saw), posted.actions[0].title.toString())
+        assertEquals(ctx.getString(R.string.action_seen), posted.actions[0].title.toString())
 
         val after = runBlocking { db.reminders().state(key) }!!
         assertEquals(1, after.tries)
@@ -107,7 +107,8 @@ class RoutineReminderFlowTest {
         runBlocking { db.triggers().get(id)?.let { db.triggers().upsert(it.copy(enabled = false)) } }
         val key = Reminders.routineKey(id)
         runBlocking { Reminders.fire(ctx, key, runBlocking { db.reminders().state(key) }!!.nextAt!!) }
-        assertNotNull("the alert of a finished one-off still reaches the user", shadowOf(nm).getNotification(Reminders.notificationId(key)))
+        assertNotNull("the alert of a finished one-off still reaches the user",
+            shadowOf(nm).allNotifications.firstOrNull { it.extras.getString("card_key")?.startsWith("reminder:$key:") == true })
     }
 
     @Test fun aRestartKeepsTheAttemptAndTurningTheReminderOffDropsIt() {

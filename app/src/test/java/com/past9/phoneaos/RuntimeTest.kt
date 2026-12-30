@@ -79,6 +79,7 @@ class RuntimeTest {
         db = AppDb.inMemory(ctx); settings = SettingsStore(ctx)
         com.past9.phoneaos.App.graph(ctx).settings.setExtraNow("quiet_hours", "off")
         settings.setMode(PowerMode.API_KEY); settings.setProvider(Provider.ANTHROPIC); settings.setApiKey(Provider.ANTHROPIC, "sk-test"); settings.setUserName("Sam")
+        com.past9.phoneaos.policy.PolicyStore(settings).save("""{"version":1,"rules":[{"id":"test-allow","scope":"global","decision":"allow"}]}""")
     }
 
     private fun runtime(p: ScriptedProvider) = AgentRuntime(ApplicationProvider.getApplicationContext(), db, settings, CoroutineScope(SupervisorJob() + Dispatchers.IO), phone, { p })
@@ -227,7 +228,7 @@ class RuntimeTest {
         val rt = runtime(p)
         rt.send("Email Lerato that I'll see her at 6")
         withTimeout(5000) { while (db.chat().all().first().none { it.kind == "question" }) delay(50) }
-        withTimeout(2000) { while (phone.notes.none { it.startsWith("Approve?|Send email to Lerato") }) delay(20) }
+        assertTrue("in-turn interactive questions stay in the app without a tray push", phone.notes.isEmpty())
         val q = db.chat().all().first().first { it.kind == "question" }
         assertTrue(q.text.startsWith("APPROVAL|Send email to Lerato|"))
         assertTrue("the question belongs to the helper", JSONObject(q.meta).has("helper"))
@@ -400,8 +401,10 @@ class RuntimeTest {
         assertEquals("Nothing new today.", out)
         val res = (p.seen.last().second.last().blocks.single() as Block.ToolResult).content
         assertTrue(res.contains("background run"))
-        assertEquals("Morning brief", JSONObject(db.chat().all().first().last().meta).getString("routine"))
-        assertTrue(phone.notes.any { it.startsWith("Morning brief|Nothing new today.") })
+        assertEquals("Morning brief", JSONObject(db.chat().all().first().first { it.kind == "agent" }.meta).getString("routine"))
+        val card = db.chat().items().single { it.kind == com.past9.phoneaos.notify.CardMeta.KIND }
+        assertEquals("routine", JSONObject(card.meta).getString("type"))
+        assertTrue(JSONObject(card.meta).getString("text").contains("Nothing new today"))
     }
 
     @Test fun aQuietBackgroundRunDoesItsWorkWithoutShowingOrTelling() = runBlocking {

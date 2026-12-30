@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">మీ రోజు మారింది. కొత్త ప్రణాళికను వర్తించాలా?</string>
     <string name="plan_not_fit">%1$s కి %2$d నిమిషాలు కావాలి మరియు అతిపెద్ద ఖాళీ %3$d నిమిషాలు.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">మీ రోజు</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">మీరు వచ్చినప్పుడు లేదా బయలుదేరినప్పుడు మాత్రమే నోటిఫికేషన్‌ను పంపుతుంది. ఇది టాస్క్ లేదా మేల్కొలుపును సృష్టించదు.</string>
     <string name="places_action_help_task">ఒక రోజులో గరిష్టంగా ఒక పనిని అప్పుడే సృష్టిస్తుంది.</string>
     <string name="places_action_help_wake">ఆ సమయంలో మేల్కొలుపును షెడ్యూల్ చేస్తుంది.</string>
+    <string name="lists_rename">జాబితా పేరు మార్చండి</string>
+    <string name="lists_edit_item">వచనాన్ని సవరించండి</string>
+    <string name="lists_name_taken">ఆ పేరు ఇప్పటికే వాడుకలో ఉంది.</string>
+    <string name="lists_item_taken">ఆ అంశం ఇప్పటికే జాబితాలో ఉంది.</string>
+    <string name="settings_ux_helpers">UX సహాయకులు</string>
+    <string name="settings_ux_helpers_sub">రెస్యూమ్ స్ట్రిప్, సైలెంట్ క్లీనప్, ఐడిల్ కాంపాక్షన్ మరియు డ్రాఫ్ట్/టెంప్ క్లీనప్. దీన్ని ఆఫ్ చేయడం వలన నోటిఫికేషన్‌లు, రిమైండర్‌లు, ఓవర్‌నైట్, మార్నింగ్ సారాంశం, ఇన్‌బాక్స్ ట్రయాజ్ లేదా డే ప్లానర్‌ను తాకదు.</string>
 </resources>

@@ -244,4 +244,23 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">Keskustelu tiivistetty: agentti tallensi yhteenvedon kontekstista; aiemmat viestit jäävät tänne.</string>
+    <string name="resume_line_hours">Lopetit %1$s sitten · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">%1$d tehtävä</item>
+    <item quantity="other">%1$d tehtävää</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">%1$d tapa</item>
+    <item quantity="other">%1$d tapaa</item>
+  </plurals>
+    <string name="resume_resume_item">Jatka \"%1$s\"</string>
+    <string name="resume_phrase_task">Auta minua jatkamaan tehtävää \"%1$s\".</string>
+    <string name="resume_phrase_habit">Haluan tarkistaa tavan \"%1$s\".</string>
+    <string name="resume_phrase_plan">Näytä minulle tämän päivän suunnitelmani.</string>
+    <string name="resume_phrase_lists">Näytä minulle listani.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">Tässä päiväsi.</string>
 </resources>

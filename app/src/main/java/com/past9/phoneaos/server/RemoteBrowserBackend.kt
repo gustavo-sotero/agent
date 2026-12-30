@@ -8,6 +8,57 @@ import org.json.JSONObject
 import java.net.URLEncoder
 
 /**
+ * Provenance reported by a remote browser job: the page URL and capture timestamps the server observed.
+ * Fields come from the server result when present; local fallbacks are used only when the server omitted them,
+ * so snapshots and checkout captures never present a locally computed URL or clock as server-reported truth.
+ */
+data class RemoteBrowserProvenance(
+    val nativeUrl: String? = null,
+    val capturedAt: String? = null,
+    val capturedAtMs: Long? = null,
+    val nativeCapturedAt: Long = 0L,
+) {
+    /** Adds the server-reported fields (fallback included when the server omitted them) to a JSON result. */
+    fun applyTo(target: JSONObject): JSONObject = target.apply {
+        nativeUrl?.let { put("nativeUrl", it) }
+        capturedAt?.let { put("capturedAt", it) }
+        if (nativeCapturedAt > 0L) put("nativeCapturedAt", nativeCapturedAt)
+    }
+
+    companion object {
+        fun timestampMs(value: Any?): Long? = when (value) {
+            null, JSONObject.NULL -> null
+            is Number -> value.toLong().takeIf { it > 0L }
+            is String -> {
+                val text = value.trim()
+                if (text.isEmpty()) null
+                else text.toLongOrNull()?.takeIf { it > 0L }
+                    ?: runCatching { java.time.Instant.parse(text).toEpochMilli() }.getOrNull()?.takeIf { it > 0L }
+            }
+            else -> null
+        }
+
+        /** Server result fields win; [fallbackUrl]/[fallbackAtMs] are used only for fields the server left out. */
+        fun from(result: JSONObject, fallbackUrl: String?, fallbackAtMs: Long): RemoteBrowserProvenance {
+            val serverUrl = result.optString("nativeUrl").trim().takeIf { it.isNotEmpty() }
+            val capturedRaw = when (val raw = result.opt("capturedAt")) {
+                null, JSONObject.NULL -> null
+                is String -> raw.trim().takeIf { it.isNotEmpty() }
+                else -> raw.toString().takeIf { it.isNotBlank() }
+            }
+            val capturedAtMs = timestampMs(result.opt("capturedAt"))
+            val serverNativeAt = timestampMs(result.opt("nativeCapturedAt")) ?: capturedAtMs
+            return RemoteBrowserProvenance(
+                nativeUrl = serverUrl ?: fallbackUrl?.trim()?.takeIf { it.isNotEmpty() },
+                capturedAt = capturedRaw,
+                capturedAtMs = capturedAtMs,
+                nativeCapturedAt = serverNativeAt ?: fallbackAtMs.takeIf { it > 0L } ?: 0L,
+            )
+        }
+    }
+}
+
+/**
  * Active human-takeover input grants for remote browser sessions. Grants are bound to one session and expire;
  * the token itself stays in this process and is never returned to the model. Stopping/forgetting a session clears it.
  */
@@ -31,12 +82,13 @@ object RemoteTakeoverGrants {
  * is visible to checkout capture, and forgetting a session clears it everywhere.
  */
 object RemoteBrowserSessions {
-    private data class Active(val sessionId: String, val origin: String?)
+    private data class Active(val sessionId: String, val origin: String?, val url: String?)
     private val sessions = java.util.concurrent.ConcurrentHashMap<String, Active>()
 
     fun sessionId(key: String): String? = sessions[key]?.sessionId
     fun origin(key: String): String? = sessions[key]?.origin
-    fun set(key: String, sessionId: String, origin: String?) { sessions[key] = Active(sessionId, origin) }
+    fun url(key: String): String? = sessions[key]?.url
+    fun set(key: String, sessionId: String, origin: String?, url: String? = null) { sessions[key] = Active(sessionId, origin, url) }
     fun clearIf(key: String, sessionId: String) { sessions.computeIfPresent(key) { _, v -> if (v.sessionId == sessionId) null else v } }
     fun clear() { sessions.clear() }
 }
@@ -63,7 +115,8 @@ class RemoteBrowserBackend(
     private val sessionKey: String = (link.url?.trimEnd('/').orEmpty() + "|" + (link.token?.hashCode() ?: 0))
     val cachedSessionId: String? get() = RemoteBrowserSessions.sessionId(sessionKey)
     val cachedOrigin: String? get() = RemoteBrowserSessions.origin(sessionKey)
-    private fun setSession(sessionId: String, origin: String?) { RemoteBrowserSessions.set(sessionKey, sessionId, origin) }
+    val cachedUrl: String? get() = RemoteBrowserSessions.url(sessionKey)
+    private fun setSession(sessionId: String, origin: String?, url: String? = null) { RemoteBrowserSessions.set(sessionKey, sessionId, origin, url) }
     private val ownedStreams = java.util.concurrent.ConcurrentHashMap<String, RemoteBrowserStream>()
 
     val configured: Boolean get() = link.configured
@@ -89,7 +142,11 @@ class RemoteBrowserBackend(
     private fun token(): String = link.token ?: throw ServerException("server_not_configured", "No personal server is configured.")
     private suspend fun request(method: String, path: String, body: JSONObject? = null): JSONObject {
         if (!link.configured) throw ServerException("server_not_configured", "No personal server is configured. Set one up in Settings > Server.")
-        return client.request(base(), token(), method, path, body)
+        return try { client.request(base(), token(), method, path, body) }
+        catch (e: ServerException) {
+            if (e.code == "unauthorized") link.handleUnauthorized()
+            throw e
+        }
     }
 
     fun inputSenderForTest(sender: suspend (String, String, JSONObject) -> JSONObject): RemoteBrowserBackend =
@@ -125,14 +182,14 @@ class RemoteBrowserBackend(
     private suspend fun ensureSession(url: String, profile: String?): String {
         val origin = originOf(url)
         val current = cachedSessionId
-        if (current != null && cachedOrigin == origin) return current
+        if (current != null && cachedOrigin == origin) { setSession(current, origin, url); return current }
         val existing = listSessions().optJSONArray("sessions")
         if (existing != null && origin != null) {
             for (i in 0 until existing.length()) {
                 val o = existing.optJSONObject(i) ?: continue
                 if (o.optString("status") == "active" && (o.optString("origin") == origin || o.optString("site") == origin)) {
                     val existingId = o.optString("id")
-                    setSession(existingId, origin)
+                    setSession(existingId, origin, url)
                     return existingId
                 }
             }
@@ -140,7 +197,7 @@ class RemoteBrowserBackend(
         val created = request("POST", "/browser/sessions", JSONObject().put("site", url).put("profile", profile?.ifBlank { "default" } ?: "default"))
         val sid = created.optJSONObject("session")?.optString("id")?.takeIf { it.isNotBlank() }
             ?: throw ServerException("invalid_response", "The server did not return a browser session id.")
-        setSession(sid, origin)
+        setSession(sid, origin, url)
         return sid
     }
 
@@ -188,11 +245,17 @@ class RemoteBrowserBackend(
         out.put("url", parsed?.optString("url")?.takeIf { it.isNotBlank() } ?: url)
         out.put("title", parsed?.optString("title").orEmpty())
         out.put("text", parsed?.optString("text")?.takeIf { it.isNotBlank() } ?: lastText)
-        out.put("refs", JSONArray())
+        out.put("refs", parsed?.optJSONArray("refs") ?: JSONArray())
         out.put("els", parsed?.optString("els").orEmpty())
+        for (key in listOf("diff", "staleRefs", "dialog", "consent", "truncated", "refsTruncated", "error")) {
+            if (parsed?.has(key) == true) out.put(key, parsed.opt(key))
+        }
+        if (parsed != null) out.put("ok", parsed.optBoolean("ok", !parsed.has("error")))
         out.put("where", "server")
         result.optJSONArray("texts")?.let { out.put("texts", it) }
         result.optJSONArray("screenshots")?.let { out.put("screenshots", it) }
+        val fallbackUrl = cachedUrl?.takeIf { it.isNotBlank() } ?: cachedOrigin?.takeIf { it.isNotBlank() } ?: url
+        RemoteBrowserProvenance.from(result, fallbackUrl, clock()).applyTo(out)
         return out
     }
 
@@ -200,12 +263,12 @@ class RemoteBrowserBackend(
         if (mode !in setOf("auto", "diff", "full")) return JSONObject().put("error", JSONObject().put("code", "invalid_input").put("message", "mode must be auto, diff or full")).toString()
         val sid = currentSessionId()
         val limit = maxChars.coerceIn(500, 30_000)
-        val script = "JSON.stringify({url:location.href,title:document.title,text:((document.body&&document.body.innerText)||'').slice(0,$limit)})"
-        val job = runJob(sid, listOf(JSONObject().put("type", "script").put("script", script)))
+        val job = runJob(sid, listOf(JSONObject().put("type", "snapshot").put("mode", mode)))
         jobError(job)?.let { return it.toString() }
         val result = job.optJSONObject("result") ?: JSONObject()
         val lastText = result.optString("lastText").ifBlank { result.optJSONArray("texts")?.optString(0).orEmpty() }
-        return snapshotJson(lastText, cachedOrigin ?: "", result).toString()
+        val out = snapshotJson(lastText, cachedOrigin ?: "", result)
+        return com.past9.phoneaos.browser.BrowserSnapshot.encodeWithin(out, limit)
     }
 
     /** Fixed-script checkout capture on the active remote session; never model script or quote arguments. */
@@ -217,11 +280,24 @@ class RemoteBrowserBackend(
         val text = result.optString("lastText").ifBlank { result.optJSONArray("texts")?.optString(0).orEmpty() }.trim()
         if (text.isEmpty() || text == "null") return null
         val decoded = runCatching { org.json.JSONTokener(text).nextValue() }.getOrNull()
-        return when (decoded) {
+        val page = when (decoded) {
             is JSONObject -> decoded
             is String -> runCatching { JSONObject(decoded) }.getOrNull()
             else -> runCatching { JSONObject(text) }.getOrNull()
+        } ?: return null
+        // Native provenance parity with LocalCheckoutCapture: the server's native URL/time win over local cache/clock;
+        // cached URL and local clock are fallbacks only when the server result omitted them.
+        val provenance = RemoteBrowserProvenance.from(
+            result,
+            fallbackUrl = cachedUrl?.takeIf { it.isNotBlank() } ?: cachedOrigin?.takeIf { it.isNotBlank() },
+            fallbackAtMs = clock(),
+        )
+        provenance.nativeUrl?.let { page.put("nativeUrl", it) }
+        if (provenance.nativeCapturedAt > 0L) page.put("nativeCapturedAt", provenance.nativeCapturedAt)
+        if (page.optLong("capturedAt", 0L) <= 0L) {
+            (provenance.capturedAtMs ?: provenance.nativeCapturedAt.takeIf { it > 0L })?.let { page.put("capturedAt", it) }
         }
+        return page
     }
 
     /** Shared safety rules: bounded, never submits and refuses password/OTP/payment selectors. */
@@ -282,6 +358,9 @@ class RemoteBrowserBackend(
         val sid = currentSessionId()
         val job = runJob(sid, actions)
         jobError(job)?.let { return JSONObject().put("ok", false).put("completedSteps", 0).put("error", it.opt("error")).toString() }
+        actions.lastOrNull { it.optString("type") == "goto" }?.optString("url")?.takeIf { it.isNotBlank() }?.let { navigated ->
+            setSession(sid, originOf(navigated), navigated)
+        }
         val result = job.optJSONObject("result") ?: JSONObject()
         val lastText = result.optString("lastText").ifBlank { result.optJSONArray("texts")?.optString(0).orEmpty() }
         val snap = snapshotJson(lastText, cachedOrigin ?: "", result)
@@ -318,9 +397,21 @@ class RemoteBrowserBackend(
         return JSONObject().put("ok", true).put("where", "server").put("checked", checked)
     }
 
-    override suspend fun dialog(action: String, promptText: String?): JSONObject =
-        JSONObject().put("ok", false).put("where", "server").put("error", "unsupported_remote_action")
-            .put("message", "Page dialogs are handled by the phone browser; the remote backend has no dialog action.")
+    override suspend fun dialog(action: String, promptText: String?): JSONObject {
+        if (action !in setOf("accept", "dismiss")) return JSONObject().put("ok", false).put("where", "server")
+            .put("error", "invalid_input").put("message", "action must be accept or dismiss")
+        val sid = currentSessionId()
+        val request = JSONObject().put("type", "dialog").put("action", action)
+        if (promptText != null) request.put("promptText", promptText)
+        val job = runJob(sid, listOf(request))
+        jobError(job)?.let { return it }
+        val result = job.optJSONObject("result") ?: JSONObject()
+        val lastText = result.optString("lastText").ifBlank { result.optJSONArray("texts")?.optString(0).orEmpty() }
+        val parsed = runCatching { JSONObject(lastText) }.getOrNull()
+            ?: return JSONObject().put("ok", false).put("where", "server").put("error", "invalid_response")
+                .put("message", "The server returned no dialog result.")
+        return parsed.put("where", "server")
+    }
 
     // ---- sessions and takeover ----------------------------------------------------------------
 
@@ -371,12 +462,25 @@ class RemoteBrowserBackend(
         return res.put("forgotten", true).put("sessionId", id)
     }
 
-    suspend fun startTakeover(sessionId: String, ttlSeconds: Int = 60, approvalId: String? = null): JSONObject {
+    suspend fun respondApproval(approvalId: String): Boolean {
+        val id = approvalId.trim()
+        if (id.isEmpty() || !link.configured) return false
+        return try {
+            client.respondApproval(base(), token(), id, "approve", "approved on the phone after biometric confirmation")
+            true
+        } catch (e: ServerException) {
+            if (e.code == "unauthorized") link.handleUnauthorized()
+            false
+        }
+    }
+
+    suspend fun startTakeover(sessionId: String, ttlSeconds: Int = 60, approvalId: String? = null, approvedActionHash: String? = null): JSONObject {
         val id = sessionId.trim()
         if (id.isEmpty()) throw ServerException("invalid_input", "session_id is required.")
         val ttl = ttlSeconds.coerceIn(1, 300)
         val body = JSONObject().put("ttlSeconds", ttl)
         if (!approvalId.isNullOrBlank()) body.put("grantId", approvalId.trim())
+        if (!approvedActionHash.isNullOrBlank()) body.put("approvedActionHash", approvedActionHash.trim())
         val res = request("POST", "/browser/sessions/${URLEncoder.encode(id, "UTF-8")}/takeover", body)
         if (res.optBoolean("ok", false)) {
             val grant = res.optJSONObject("grant")
@@ -431,7 +535,7 @@ class RemoteBrowserBackend(
             code.startsWith("input_grant_") -> "input_grant_required"
             code == "input_binding_mismatch" || code == "binding_mismatch" -> "binding_mismatch"
             code == "input_paused" || code == "paused" -> "paused"
-            code == "forbidden_action" -> "forbidden_action"
+            code == "forbidden_action" -> "input_rejected"
             code == "input_action_forbidden" || code == "input_rejected" || code == "invalid_input" ||
                 code == "input_text_too_large" || code.startsWith("invalid_") || code.endsWith("_too_large") -> "input_rejected"
             code == "input_stream_unavailable" -> "input_stream_unavailable"

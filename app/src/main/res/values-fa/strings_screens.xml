@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">روز شما تغییر کرد. برنامه جدید اعمال شود؟</string>
     <string name="plan_not_fit">%1$s به %2$d دقیقه نیاز دارد و بزرگ‌ترین فاصله %3$d دقیقه است.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">روز تو</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">فقط هنگام ورود یا خروج شما اعلان ارسال می کند. کار یا بیداری ایجاد نمی کند.</string>
     <string name="places_action_help_task">در همان زمان، حداکثر یک بار در روز، وظیفه ای را ایجاد می کند.</string>
     <string name="places_action_help_wake">در آن لحظه بیدار شدن را برنامه ریزی می کند.</string>
+    <string name="lists_rename">تغییر نام لیست</string>
+    <string name="lists_edit_item">ویرایش متن</string>
+    <string name="lists_name_taken">این نام قبلاً استفاده شده است.</string>
+    <string name="lists_item_taken">آن مورد قبلاً در لیست است.</string>
+    <string name="settings_ux_helpers">کمک کنندگان UX</string>
+    <string name="settings_ux_helpers_sub">نوار از سرگیری، پاکسازی بی صدا، تراکم بیکار و پاکسازی پیش نویس/دمای. خاموش کردن آن به اعلان‌ها، یادآوری‌ها، شبانه، خلاصه صبح، تریاژ صندوق ورودی یا برنامه‌ریزی روز دست نمی‌زند.</string>
 </resources>

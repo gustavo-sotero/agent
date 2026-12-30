@@ -7,9 +7,9 @@ import org.json.JSONObject
 import java.util.Locale
 
 /**
- * Non-secret contact/address data used to assist checkout. Values come only from plain local settings/profile
- * fields; secrets and card data are never read here. Values that look like a payment card number are refused
- * before they can reach the page, tool result or logs.
+ * Non-secret contact/address data used to assist checkout. Values come only from the encrypted CheckoutContacts
+ * settings document (or legacy plain profile extras); card data is never read here. Values that look like a
+ * payment card number are refused before they can reach the page, tool result or logs.
  */
 data class CheckoutContact(
     val name: String = "",
@@ -70,25 +70,8 @@ data class CheckoutContact(
 
         val FIELDS = listOf(NAME, EMAIL, PHONE, ADDRESS_LINE1, ADDRESS_LINE2, CITY, STATE, POSTAL_CODE, COUNTRY)
 
-        /** Reads plain local settings/profile fields; never touches the encrypted secret store. */
-        fun fromSettings(settings: SettingsStore): CheckoutContact {
-            fun first(vararg keys: String): String = keys.firstNotNullOfOrNull { key ->
-                settings.extra(key)?.trim()?.takeIf { it.isNotEmpty() }
-            }.orEmpty()
-            val name = first("checkout_contact_name", "checkout_name", "contact_name", "profile_name")
-                .ifBlank { settings.state.value.userName }
-            return CheckoutContact(
-                name = name,
-                email = first("checkout_contact_email", "checkout_email", "contact_email", "profile_email"),
-                phone = first("checkout_contact_phone", "checkout_phone", "contact_phone", "profile_phone"),
-                addressLine1 = first("checkout_address_line1", "checkout_contact_address_line1", "contact_address_line1", "profile_address_line1", "address_line1"),
-                addressLine2 = first("checkout_address_line2", "checkout_contact_address_line2", "contact_address_line2", "profile_address_line2", "address_line2"),
-                city = first("checkout_city", "checkout_contact_city", "contact_city", "profile_city", "city"),
-                state = first("checkout_state", "checkout_contact_state", "contact_state", "profile_state", "state"),
-                postalCode = first("checkout_postal_code", "checkout_contact_postal_code", "contact_postal_code", "profile_postal_code", "postal_code"),
-                country = first("checkout_country", "checkout_contact_country", "contact_country", "profile_country", "country"),
-            )
-        }
+        /** Reads the saved contact through the encrypted CheckoutContacts API (with legacy plain fallback). */
+        fun fromSettings(settings: SettingsStore): CheckoutContact = CheckoutContacts.load(settings)
 
         fun clean(raw: String, max: Int): String = raw.replace(Regex("[\\p{Cntrl}]+"), " ")
             .replace(Regex("\\s+"), " ").trim().take(max)

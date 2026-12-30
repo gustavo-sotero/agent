@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">നിങ്ങളുടെ ദിവസം മാറി. പുതിയ പദ്ധതി പ്രയോഗിക്കണോ?</string>
     <string name="plan_not_fit">%1$s ന് %2$d മിനിറ്റ് വേണം, ഏറ്റവും വലിയ ഇടവേള %3$d മിനിറ്റാണ്.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">നിങ്ങളുടെ ദിവസം</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">നിങ്ങൾ എത്തുമ്പോഴോ പോകുമ്പോഴോ മാത്രമേ അറിയിപ്പ് അയയ്‌ക്കൂ. ഇത് ഒരു ടാസ്‌ക് അല്ലെങ്കിൽ ഉണർവ് സൃഷ്ടിക്കുന്നില്ല.</string>
     <string name="places_action_help_task">ദിവസത്തിൽ ഒരിക്കലെങ്കിലും ചെയ്യേണ്ട ഒരു ടാസ്ക് സൃഷ്ടിക്കുന്നു.</string>
     <string name="places_action_help_wake">ആ നിമിഷത്തിൽ ഒരു ഉണർവ് ഷെഡ്യൂൾ ചെയ്യുന്നു.</string>
+    <string name="lists_rename">പട്ടിക പുനർനാമകരണം ചെയ്യുക</string>
+    <string name="lists_edit_item">ടെക്സ്റ്റ് എഡിറ്റ് ചെയ്യുക</string>
+    <string name="lists_name_taken">ആ പേര് ഇതിനകം ഉപയോഗിച്ചിട്ടുണ്ട്.</string>
+    <string name="lists_item_taken">ആ ഇനം ഇതിനകം പട്ടികയിൽ ഉണ്ട്.</string>
+    <string name="settings_ux_helpers">UX സഹായികൾ</string>
+    <string name="settings_ux_helpers_sub">റെസ്യൂം സ്ട്രിപ്പ്, സൈലൻ്റ് ക്ലീനപ്പ്, ഐഡിൽ കോംപാക്ഷൻ, ഡ്രാഫ്റ്റ്/ടെമ്പ് ക്ലീനപ്പ്. ഇത് ഓഫാക്കുന്നത് അറിയിപ്പുകൾ, റിമൈൻഡറുകൾ, ഓവർനൈറ്റ്, മോണിംഗ് സംഗ്രഹം, ഇൻബോക്സ് ട്രയേജ് അല്ലെങ്കിൽ ഡേ പ്ലാനർ എന്നിവയെ സ്പർശിക്കില്ല.</string>
 </resources>

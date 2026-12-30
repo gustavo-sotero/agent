@@ -78,7 +78,7 @@ class SettingsTruthTest {
         val api = AgentSettings(mode = PowerMode.API_KEY)
         val sub = AgentSettings(mode = PowerMode.SUBSCRIPTION)
         assertEquals(15, SettingsSectionId.entries.size)
-        assertEquals(56, allKeys.size)
+        assertEquals(58, allKeys.size)
         val unreachable = allKeys.filter { key ->
             !SettingsCatalog.rowVisible(key, api, 100, true) && !SettingsCatalog.rowVisible(key, sub, 100, true)
         }

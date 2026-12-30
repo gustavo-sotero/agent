@@ -101,7 +101,7 @@ class GateAndPinsTest {
         assertTrue(p.mainResults().any { it.startsWith("Not forwarded") && it.contains("pushed back 0 times") })
         val q = questions().single()
         assertEquals("It tried everything I suggested.", JSONObject(q.meta).getString("why"))
-        assertTrue(phone.notes.single().contains("needs you|It tried everything I suggested."))
+        assertTrue("in-turn interactive questions stay in the app", phone.notes.isEmpty())
         rt.answer(q.id, "OK"); waitIdle(rt)
         assertEquals(listOf("pushed_back", "pushed_back", "forwarded"), rt.escalationLog.recent().map { it.getString("decision") })
     }
@@ -131,7 +131,7 @@ class GateAndPinsTest {
         val q = questions().single()
         assertTrue(q.text.startsWith("APPROVAL|Send email to Lerato|"))
         assertEquals("It sends an email in your name.", JSONObject(q.meta).getString("why"))
-        assertTrue(phone.notes.single().startsWith("Approve?|Send email to Lerato"))
+        assertTrue("in-turn interactive approvals stay in the app", phone.notes.isEmpty())
         rt.answer(q.id, "Approve"); waitIdle(rt)
         assertTrue(p.helperResults().any { it.startsWith("APPROVED") })
     }
@@ -224,7 +224,19 @@ class GateAndPinsTest {
         val p = ScriptedProvider(call("delegate", JSONObject().put("tasks", JSONArray(listOf("Make a second X account"))).put("agents", JSONArray(listOf("Nobody")))), say("ok"))
         val rt2 = runtime(p); rt2.send("go"); waitIdle(rt2)
         assertTrue(p.mainResults().any { it.contains("No pinned agent called \"Nobody\"") })
-        assertEquals("Let X sign-ups go.", rt2.tools().first { it.spec.name == "agent_unpin" }.run(JSONObject().put("name", "x sign-ups"), quiet))
+        val unpin = rt2.tools().first { it.spec.name == "agent_unpin" }
+        val refused = unpin.run(JSONObject().put("name", "x sign-ups"), quiet)
+        assertTrue("expected background refusal, got: $refused", refused.contains("background") && refused.contains("kept"))
+        assertEquals(listOf("X sign-ups"), rt2.pins.agents.value.map { it.name })
+        val declined = unpin.run(JSONObject().put("name", "x sign-ups"), object : ToolContext by quiet {
+            override suspend fun ask(question: String, options: List<String>): String = "Keep"
+        })
+        assertTrue("expected declined, got: $declined", declined.contains("Declined"))
+        assertEquals(listOf("X sign-ups"), rt2.pins.agents.value.map { it.name })
+        val confirmed = object : ToolContext by quiet {
+            override suspend fun ask(question: String, options: List<String>): String = "Unpin"
+        }
+        assertEquals("Let X sign-ups go.", unpin.run(JSONObject().put("name", "x sign-ups"), confirmed))
         assertTrue(rt2.pins.agents.value.isEmpty())
     }
 

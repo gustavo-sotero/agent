@@ -407,7 +407,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">你的日程有变化。应用新计划？</string>
     <string name="plan_not_fit">%1$s 需要 %2$d 分钟，而最大的空档是 %3$d 分钟。</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">你的一天</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -653,4 +653,10 @@
     <string name="places_action_help_remind">仅在您到达或离开时发送通知。它不会创建任务或唤醒。</string>
     <string name="places_action_help_task">创建立即到期的任务，每天最多一次。</string>
     <string name="places_action_help_wake">安排在那一刻叫醒。</string>
+    <string name="lists_rename">重命名列表</string>
+    <string name="lists_edit_item">编辑文字</string>
+    <string name="lists_name_taken">该名称已被使用。</string>
+    <string name="lists_item_taken">该项目已在列表中。</string>
+    <string name="settings_ux_helpers">用户体验助手</string>
+    <string name="settings_ux_helpers_sub">恢复剥离、静默清理、闲置压实和通风/临时清理。关闭它不会影响通知、提醒、隔夜、早晨摘要、收件箱分类或日程计划。</string>
 </resources>

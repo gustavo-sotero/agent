@@ -37,6 +37,7 @@ class ReminderChannelTest {
         show(1, ReminderEscalation.GENTLE)
         show(2, ReminderEscalation.NORMAL)
         show(3, ReminderEscalation.INSISTENT)
+        assertNotNull("gentle=${nm.notificationChannels.map { it.id }} all=${shadowOf(nm).allNotifications.map { it.channelId }}", nm.getNotificationChannel("reminders_gentle_soft"))
         assertEquals(NotificationManager.IMPORTANCE_DEFAULT, nm.getNotificationChannel("reminders_gentle_soft")!!.importance)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, nm.getNotificationChannel("reminders_normal_default")!!.importance)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, nm.getNotificationChannel("reminders_insistent_default_r2")!!.importance)
@@ -80,8 +81,8 @@ class ReminderChannelTest {
     @Test fun ringingNotificationOffersStopFirstAndDoesNotAlertAgain() {
         val rule = ReminderEscalation.rule(ReminderEscalation.INSISTENT)
         val n = Reminders.buildNotification(ctx, 7, "Pills", "Take them", rule, 1, rule.maxTries, ringing = true)
-        assertEquals(5, n.actions.size)
-        assertEquals(ctx.getString(R.string.svc_reminder_ring_stop), n.actions.first().title.toString())
+        assertEquals(3, n.actions.size)
+        assertEquals(ctx.getString(R.string.action_stop), n.actions.first().title.toString())
         assertTrue(n.flags and android.app.Notification.FLAG_ONLY_ALERT_ONCE != 0)
     }
 }

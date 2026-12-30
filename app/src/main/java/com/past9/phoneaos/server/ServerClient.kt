@@ -21,6 +21,17 @@ class ServerClient(private val handoff: HandoffClient = HandoffClient(), private
     .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()) {
     private val json = "application/json; charset=utf-8".toMediaType()
 
+    /** Creates a single-use 10-minute invite owned by the signed-in account; the token is returned only once. */
+    fun createInvite(base: String, token: String): JSONObject =
+        call(base, token, Request.Builder().url("${clean(base)}/v1/auth/invite").post(JSONObject().toString().toRequestBody(json)))
+
+    /** Server health/status summary (no secrets, booleans/counters only). */
+    fun status(base: String, token: String): JSONObject = request(base, token, "GET", "/status")
+
+    fun meetings(base: String, token: String): JSONObject = request(base, token, "GET", "/meetings")
+
+    fun rooms(base: String, token: String): JSONObject = request(base, token, "GET", "/rooms")
+
     fun devices(base: String, token: String): List<DeviceInfo> = ServerClient(handoff, http).let {
         val arr = call(base, token, Request.Builder().url("${base.trimEnd('/')}/v1/devices").get()).optJSONArray("devices") ?: JSONArray()
         (0 until arr.length()).map { i ->
@@ -83,7 +94,7 @@ class ServerClient(private val handoff: HandoffClient = HandoffClient(), private
         if (idempotencyKey != null) b.header("Idempotency-Key", idempotencyKey)
         when (method.uppercase()) {
             "GET" -> b.get()
-            "DELETE" -> b.delete()
+            "DELETE" -> if (body == null) b.delete() else b.method("DELETE", body.toString().toRequestBody(json))
             "PUT" -> b.put((body ?: JSONObject()).toString().toRequestBody(json))
             "PATCH" -> b.patch((body ?: JSONObject()).toString().toRequestBody(json))
             else -> b.post((body ?: JSONObject()).toString().toRequestBody(json))

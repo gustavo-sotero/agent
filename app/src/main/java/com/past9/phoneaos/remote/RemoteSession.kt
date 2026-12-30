@@ -848,7 +848,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
         val multiple = meta.optBoolean("multiple", false)
         val allowCustom = meta.optBoolean("allowCustom", false)
         val actions = if (approval) listOf("Approve", "Decline") else if (multiple || allowCustom) emptyList() else opts
-        runCatching { App.graph(app).phone.notifyQuestion(title, body, lid, actions, multiple, allowCustom) }
+        runCatching { App.graph(app).phone.notifyQuestionLegacy(title, body, lid, actions, multiple, allowCustom) }
     }
 
     private fun isYes(o: String): Boolean = RemoteRows.isYes(o)
@@ -939,7 +939,7 @@ class RemoteSession(private val app: Context, link: Link, val db: AppDb) : Remot
             val keep = chat.map { RemoteRows.chat(it, ids, notes) }.onEach { putChat(it) }.map { it.id }.toMutableSet()
             projectRows.keys.forEach { c -> projectRow(c)?.let { putChat(it); keep += it.id } }
             // Questions from lent tools stay; notices the phone wrote itself go at the next full read.
-            replace("chat_items", (keep + RemoteAsk.itemIds()).toList())
+            replace("chat_items", (keep + RemoteAsk.itemIds() + com.past9.phoneaos.notify.CardStore.localNotificationIds(db.chat())).toList())
         }
         publishStatus()
         chat.forEach { fetchMedia(it) }

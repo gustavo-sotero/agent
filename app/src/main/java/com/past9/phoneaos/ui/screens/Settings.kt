@@ -237,6 +237,7 @@ fun SettingsScreen(
     var macroSheet by remember { mutableStateOf(false) }
     var mediaSheet by remember { mutableStateOf(false) }
     var browserSheet by remember { mutableStateOf(false) }
+    var checkoutContactSheet by remember { mutableStateOf(false) }
     var routeSheet by remember { mutableStateOf<com.past9.phoneaos.data.ModelRoute?>(null) }
     // The sheet keeps what it shows; null = the route's value has not landed yet.
     var automationAllowedNow by remember { mutableStateOf<Boolean?>(null) }
@@ -436,6 +437,16 @@ fun SettingsScreen(
                     }, enabled = morningReady, modifier = Modifier.semantics { contentDescription = morningDesc })
                 }
             }, rowClickable = false, onClick = {}))
+        var uxHelpersNow by remember { mutableStateOf<Boolean?>(null) }
+        val uxOn = uxHelpersNow ?: App.graph(ctx).settings.uxHelpers()
+        val uxDesc = stringResource(R.string.settings_ux_helpers)
+        add(SettingsEntry("background-ux-helpers", SettingsSectionId.BACKGROUND, uxDesc, stringResource(R.string.settings_ux_helpers_sub), Icons.Rounded.AutoAwesome,
+            trailing = {
+                Switch(uxOn, { on ->
+                    uxHelpersNow = on; App.graph(ctx).settings.setUxHelpers(on)
+                    runCatching { com.past9.phoneaos.maintenance.QuietCleanup.schedule(ctx) }
+                }, modifier = Modifier.semantics { contentDescription = uxDesc })
+            }, rowClickable = false, onClick = {}))
         add(SettingsEntry("background-battery", SettingsSectionId.BACKGROUND, stringResource(R.string.settings_battery), stringResource(R.string.settings_battery_sub), Icons.Rounded.BatteryChargingFull) { actions.onBattery() })
 
         add(SettingsEntry("inbox-open", SettingsSectionId.INBOX, stringResource(R.string.inbox_title), stringResource(R.string.settings_inbox_sub), Icons.Rounded.Inbox) { inboxSheet = true })
@@ -466,6 +477,7 @@ fun SettingsScreen(
         })
 
         add(SettingsEntry("browser-open", SettingsSectionId.BROWSER, stringResource(R.string.settings_browser_sites), browserLine, Icons.Rounded.Public) { browserSheet = true })
+        add(SettingsEntry("checkout-contact", SettingsSectionId.BROWSER, stringResource(R.string.settings_checkout_contact_title), stringResource(R.string.settings_checkout_contact_sub), Icons.Rounded.Edit) { checkoutContactSheet = true })
         add(SettingsEntry("linked-open", SettingsSectionId.LINKED, stringResource(R.string.settings_linked), actions.linkedLine.ifBlank { stringResource(R.string.settings_linked_sub) }, Icons.Rounded.Devices) { actions.onLinked() })
 
         val serverReady = lines.serverConfigured == true
@@ -685,6 +697,7 @@ fun SettingsScreen(
     if (macroSheet) MacroSheet(actions.macro) { macroSheet = false; macroBump++ }
     if (mediaSheet) MediaAppsSheet(actions.media) { mediaSheet = false; mediaBump++ }
     if (browserSheet) BrowserSheet(actions.browser) { browserSheet = false; browserBump++ }
+    if (checkoutContactSheet) CheckoutContactSheet { checkoutContactSheet = false }
     routeSheet?.let { r -> ModelRoutingSheet(r, s.routes[r], actions.routing) { routeSheet = null } }
     if (confirmReset) com.past9.phoneaos.ui.ConfirmSheet(androidx.compose.material.icons.Icons.Rounded.DeleteForever, stringResource(R.string.settings_this_phone), stringResource(R.string.settings_reset_confirm),
         stringResource(R.string.settings_reset_confirm_body),
@@ -960,6 +973,103 @@ private fun AutomationSheet(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp))
         }
     }
+}
+
+/**
+ * Settings > Browser > Checkout contact: optional non-secret name/address/contact fields stored encrypted on this
+ * phone through CheckoutContacts. No card fields exist here; checkout fills only allowlisted non-secret fields.
+ */
+@Composable
+private fun CheckoutContactSheet(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val settings = remember {
+        runCatching { App.graph(ctx).settings }.getOrElse { com.past9.phoneaos.data.SettingsStore(ctx) }
+    }
+    val snapshot = rememberLoaded(Unit) { com.past9.phoneaos.checkout.CheckoutContacts.load(settings) }
+    com.past9.phoneaos.ui.AgentSheet(onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding(),
+        ) {
+            com.past9.phoneaos.ui.SheetHead(
+                Icons.Rounded.Edit,
+                stringResource(R.string.settings_title),
+                stringResource(R.string.settings_checkout_contact_title),
+                stringResource(R.string.settings_checkout_contact_sub),
+            )
+            Spacer(Modifier.height(16.dp))
+            if (snapshot == null) {
+                Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+                    LoadingIndicator(Modifier.size(28.dp))
+                }
+            } else {
+                CheckoutContactForm(snapshot, settings, onDismiss)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CheckoutContactForm(
+    initial: com.past9.phoneaos.checkout.CheckoutContact,
+    settings: com.past9.phoneaos.data.SettingsStore,
+    onDismiss: () -> Unit,
+) {
+    var name by remember(initial) { mutableStateOf(initial.name) }
+    var email by remember(initial) { mutableStateOf(initial.email) }
+    var phone by remember(initial) { mutableStateOf(initial.phone) }
+    var address1 by remember(initial) { mutableStateOf(initial.addressLine1) }
+    var address2 by remember(initial) { mutableStateOf(initial.addressLine2) }
+    var city by remember(initial) { mutableStateOf(initial.city) }
+    var state by remember(initial) { mutableStateOf(initial.state) }
+    var postal by remember(initial) { mutableStateOf(initial.postalCode) }
+    var country by remember(initial) { mutableStateOf(initial.country) }
+    CheckoutContactField(name, { name = it }, R.string.checkout_contact_name, "checkout-contact-name")
+    CheckoutContactField(email, { email = it }, R.string.checkout_contact_email, "checkout-contact-email")
+    CheckoutContactField(phone, { phone = it }, R.string.checkout_contact_phone, "checkout-contact-phone")
+    CheckoutContactField(address1, { address1 = it }, R.string.checkout_contact_address1, "checkout-contact-address1")
+    CheckoutContactField(address2, { address2 = it }, R.string.checkout_contact_address2, "checkout-contact-address2")
+    CheckoutContactField(city, { city = it }, R.string.checkout_contact_city, "checkout-contact-city")
+    CheckoutContactField(state, { state = it }, R.string.checkout_contact_state, "checkout-contact-state")
+    CheckoutContactField(postal, { postal = it }, R.string.checkout_contact_postal, "checkout-contact-postal")
+    CheckoutContactField(country, { country = it }, R.string.checkout_contact_country, "checkout-contact-country")
+    Text(
+        stringResource(R.string.checkout_no_card_storage),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(vertical = 8.dp).testTag("checkout-contact-no-card"),
+    )
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = {
+                com.past9.phoneaos.checkout.CheckoutContacts.clear(settings)
+                onDismiss()
+            },
+            modifier = Modifier.heightIn(min = com.past9.phoneaos.ui.MinTarget).testTag("checkout-contact-clear"),
+        ) { Text(stringResource(R.string.home_need_clear)) }
+        Button(
+            onClick = {
+                val contact = com.past9.phoneaos.checkout.CheckoutContact(
+                    name = name, email = email, phone = phone,
+                    addressLine1 = address1, addressLine2 = address2,
+                    city = city, state = state, postalCode = postal, country = country,
+                )
+                com.past9.phoneaos.checkout.CheckoutContacts.save(settings, contact)
+                onDismiss()
+            },
+            modifier = Modifier.weight(1f).heightIn(min = com.past9.phoneaos.ui.MinTarget).testTag("checkout-contact-save"),
+        ) { Text(stringResource(R.string.settings_save)) }
+    }
+}
+
+@Composable
+private fun CheckoutContactField(value: String, onChange: (String) -> Unit, label: Int, tag: String) {
+    com.past9.phoneaos.ui.AppTextField(
+        value = value, onValueChange = onChange,
+        modifier = Modifier.fillMaxWidth().testTag(tag),
+        label = { Text(stringResource(label)) },
+        singleLine = true,
+    )
+    Spacer(Modifier.height(4.dp))
 }
 
 private fun weekdayMillis(day: java.time.DayOfWeek): Long =

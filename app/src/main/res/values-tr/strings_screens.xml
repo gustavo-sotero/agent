@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Günün değişti. Yeni plan uygulansın mı?</string>
     <string name="plan_not_fit">%1$s için %2$d dk gerekiyor ve en geniş boşluk %3$d dk.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Günün</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">Yalnızca vardığınızda veya ayrıldığınızda bildirim gönderir. Bir görev veya uyandırma yaratmaz.</string>
     <string name="places_action_help_task">En fazla günde bir kez, süresi dolması gereken bir görev oluşturur.</string>
     <string name="places_action_help_wake">O anda bir uyandırma planlar.</string>
+    <string name="lists_rename">Listeyi yeniden adlandır</string>
+    <string name="lists_edit_item">Metni düzenle</string>
+    <string name="lists_name_taken">Bu isim zaten kullanılıyor.</string>
+    <string name="lists_item_taken">Bu öğe zaten listede.</string>
+    <string name="settings_ux_helpers">Kullanıcı deneyimi yardımcıları</string>
+    <string name="settings_ux_helpers_sub">Şeritleme, sessiz temizleme, boşta sıkıştırma ve taslak/geçici temizlemeye devam edin. Kapatıldığında bildirimler, hatırlatıcılar, Gecelik, Sabah özeti, gelen kutusu önceliklendirmesi veya günlük planlayıcı etkilenmez.</string>
 </resources>

@@ -131,4 +131,4 @@ Before finishing, walk your output and verify:
 
 ## Text input and questions
 
-OpenUI has no text inputs, forms or free-text fields. Never fake an input field with text or buttons. Use buttons for one-tap actions. If you need a free-text answer, call ask_user with allow_custom: true and give 2-4 short options.
+OpenUI has no text inputs, forms or free-text fields. Never fake an input field with text or buttons. Use buttons for one-tap actions. Whenever you need a free-text answer, a date, or a secret, call ask_user: use allow_custom: true with 2-4 short options when buttons cannot cover the answer, or fields (text/secret/date) when forms are enabled.

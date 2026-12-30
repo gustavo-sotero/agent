@@ -423,7 +423,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Din dag har ændret sig. Vil du anvende den nye plan?</string>
     <string name="plan_not_fit">%1$s kræver %2$d min, og det største hul er %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Din dag</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -671,4 +671,10 @@
     <string name="places_action_help_remind">Sender kun en notifikation, når du ankommer eller går. Det skaber ikke en opgave eller opvågning.</string>
     <string name="places_action_help_task">Opretter en opgave, der skal betales lige da, højst én gang om dagen.</string>
     <string name="places_action_help_wake">Planlægger en opvågning i det øjeblik.</string>
+    <string name="lists_rename">Omdøb liste</string>
+    <string name="lists_edit_item">Rediger tekst</string>
+    <string name="lists_name_taken">Det navn er allerede brugt.</string>
+    <string name="lists_item_taken">Det punkt er allerede på listen.</string>
+    <string name="settings_ux_helpers">UX hjælpere</string>
+    <string name="settings_ux_helpers_sub">Genoptag strimmel, lydløs oprydning, tomgangskomprimering og træk/temp oprensning. Deaktivering berører ikke notifikationer, påmindelser, Overnight, Morgenresumé, indbakketriage eller dagsplanlæggeren.</string>
 </resources>

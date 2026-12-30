@@ -284,7 +284,7 @@ fun RoomsRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
         if (!link.configured) return@rememberLoaded RoomsState(configured = false, loading = false)
         val client = ServerClient(); val base = link.url!!; val token = link.token!!
         try {
-            val list = RoomsParse.rooms(client.request(base, token, "GET", "/rooms"))
+            val list = RoomsParse.rooms(link.rooms())
             val selected = selectedId?.let { id ->
                 val root = client.request(base, token, "GET", "/rooms/${java.net.URLEncoder.encode(id, "UTF-8")}")
                 RoomsParse.detail(root) ?: list.firstOrNull { it.id == id }?.let { RoomDetailView(it, emptyList(), emptyList(), emptyList(), emptyList()) }
@@ -302,6 +302,7 @@ fun RoomsRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
                 try {
                     val link = ServerLink(App.graph(ctx).settings)
                     ServerClient().request(link.url!!, link.token!!, "POST", "/rooms/${java.net.URLEncoder.encode(id, "UTF-8")}/$verb")
+                    link.invalidateCache(com.past9.phoneaos.server.ServerCacheKeys.ROOMS, com.past9.phoneaos.server.ServerCacheKeys.DASHBOARD)
                     null
                 } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
             }

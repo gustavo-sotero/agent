@@ -245,4 +245,23 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">Η συνομιλία συμπυκνώθηκε: ο πράκτορας αποθήκευσε μια περίληψη του περιβάλλοντος. Τα προηγούμενα μηνύματα παραμένουν εδώ.</string>
+    <string name="resume_line_hours">Σταματήσατε πριν από %1$s · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">%1$d εργασία</item>
+    <item quantity="other">%1$d εργασίες</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">%1$d συνήθεια</item>
+    <item quantity="other">%1$d συνήθειες</item>
+  </plurals>
+    <string name="resume_resume_item">Συνέχιση \"%1$s\"</string>
+    <string name="resume_phrase_task">Βοηθήστε με να συνεχίσω την εργασία \"%1$s\".</string>
+    <string name="resume_phrase_habit">Θέλω να ελέγξω τη συνήθεια \"%1$s\".</string>
+    <string name="resume_phrase_plan">Δείξε μου το σχέδιό μου για σήμερα.</string>
+    <string name="resume_phrase_lists">Δείξε μου τις λίστες μου.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">Η μέρα σου εδώ.</string>
 </resources>

@@ -246,4 +246,23 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">సంభాషణ కుదించబడింది: ఏజెంట్ సందర్భం యొక్క సారాంశాన్ని సేవ్ చేసారు; మునుపటి సందేశాలు ఇక్కడ ఉంటాయి.</string>
+    <string name="resume_line_hours">మీరు %1$s క్రితం ఆపివేశారు · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">%1$d టాస్క్</item>
+    <item quantity="other">%1$d టాస్క్‌లు</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">%1$d అలవాటు</item>
+    <item quantity="other">%1$d అలవాట్లు</item>
+  </plurals>
+    <string name="resume_resume_item">\"%1$s\"ని పునఃప్రారంభించండి</string>
+    <string name="resume_phrase_task">\"%1$s\" టాస్క్‌ని మళ్లీ ప్రారంభించడంలో నాకు సహాయపడండి.</string>
+    <string name="resume_phrase_habit">నేను \"%1$s\" అలవాటును తనిఖీ చేయాలనుకుంటున్నాను.</string>
+    <string name="resume_phrase_plan">ఈరోజు నా ప్రణాళికను నాకు చూపించు.</string>
+    <string name="resume_phrase_lists">నా జాబితాలను నాకు చూపించు.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">ఇది మీ రోజు.</string>
 </resources>

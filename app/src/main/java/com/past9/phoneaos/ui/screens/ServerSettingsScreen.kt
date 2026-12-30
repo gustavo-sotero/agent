@@ -50,6 +50,7 @@ import com.past9.phoneaos.ui.MinTarget
 import com.past9.phoneaos.ui.SectionHeader
 import com.past9.phoneaos.ui.SubScreen
 import com.past9.phoneaos.ui.rememberLoaded
+import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -65,7 +66,23 @@ data class ServerSettingsState(
     val busy: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
+    val invite: String? = null,
+    val serverStatus: String = "",
+    val serverDashboard: String = "",
 )
+
+internal fun serverStatusLine(status: JSONObject?): String =
+    status?.optString("status").orEmpty().takeIf { it.isNotBlank() }?.let { "status: $it" }.orEmpty()
+
+internal fun serverDashboardLine(dashboard: JSONObject?): String {
+    val status = dashboard?.optJSONObject("status")?.optString("status").orEmpty()
+    val activity = dashboard?.optJSONObject("activity")
+    val changeCount = activity?.optJSONArray("changes")?.length()
+    return listOfNotNull(
+        status.takeIf { it.isNotBlank() }?.let { "server: $it" },
+        changeCount?.let { "changes: $it" },
+    ).joinToString(" · ")
+}
 
 data class ServerSettingsActions(
     val onBack: () -> Unit = {},
@@ -74,6 +91,8 @@ data class ServerSettingsActions(
     val onRevokeDevice: (String) -> Unit = {},
     val onFlag: (String, Boolean) -> Unit = { _, _ -> },
     val onRefresh: () -> Unit = {},
+    val onCreateInvite: () -> Unit = {},
+    val onRegister: ((url: String, email: String, password: String, invite: String) -> Unit)? = null,
 )
 
 object ServerFlags {
@@ -106,7 +125,7 @@ fun ServerSettingsScreen(state: ServerSettingsState, actions: ServerSettingsActi
                     Spacer(Modifier.height(4.dp))
                     Text(stringResource(R.string.server_off_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                SignInForm(state.busy, actions.onSignIn)
+                SignInForm(state, actions)
                 onOpenServer?.let { open ->
                     TextButton(onClick = open, modifier = Modifier.heightIn(min = MinTarget)) { Text(stringResource(R.string.server_open_settings)) }
                 }
@@ -118,26 +137,33 @@ fun ServerSettingsScreen(state: ServerSettingsState, actions: ServerSettingsActi
 }
 
 @Composable
-private fun SignInForm(busy: Boolean, onSignIn: (String, String, String, Boolean) -> Unit) {
+private fun SignInForm(state: ServerSettingsState, actions: ServerSettingsActions) {
+    val busy = state.busy
     var url by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var invite by remember { mutableStateOf("") }
     val ready = url.trim().isNotBlank() && email.trim().isNotBlank() && password.isNotBlank() && !busy
     Spacer(Modifier.height(4.dp))
     AppTextField(url, { url = it }, Modifier.fillMaxWidth().testTag("server-url"), label = { Text(stringResource(R.string.server_url)) }, placeholder = { Text(stringResource(R.string.server_url_hint)) }, singleLine = true)
     AppTextField(email, { email = it }, Modifier.fillMaxWidth().testTag("server-email"), label = { Text(stringResource(R.string.server_email)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
     AppTextField(password, { password = it }, Modifier.fillMaxWidth().testTag("server-password"), label = { Text(stringResource(R.string.server_password)) }, singleLine = true,
         visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+    AppTextField(invite, { invite = it }, Modifier.fillMaxWidth().testTag("server-invite"), label = { Text(stringResource(R.string.server_invite)) }, singleLine = true)
     if (busy) {
         Text(stringResource(R.string.server_signing_in), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Button(
-            onClick = { onSignIn(url.trim(), email.trim(), password, false) },
+            onClick = { actions.onSignIn(url.trim(), email.trim(), password, false) },
             enabled = ready, modifier = Modifier.weight(1f).heightIn(min = MinTarget).testTag("server-sign-in"),
         ) { Text(stringResource(R.string.server_sign_in)) }
         TextButton(
-            onClick = { onSignIn(url.trim(), email.trim(), password, true) },
+            onClick = {
+                val register = actions.onRegister
+                if (register != null) register(url.trim(), email.trim(), password, invite.trim())
+                else actions.onSignIn(url.trim(), email.trim(), password, true)
+            },
             enabled = ready, modifier = Modifier.weight(1f).heightIn(min = MinTarget).testTag("server-create-account"),
         ) { Text(stringResource(R.string.server_create_account)) }
     }
@@ -155,16 +181,30 @@ private fun ConnectedPanel(state: ServerSettingsState, actions: ServerSettingsAc
                 Text(stringResource(R.string.server_signed_in), style = MaterialTheme.typography.titleSmall)
                 Text(state.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(stringResource(R.string.server_signed_in_as, state.email), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (state.serverStatus.isNotBlank()) {
+                    Text(state.serverStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("server-status"))
+                }
+                if (state.serverDashboard.isNotBlank()) {
+                    Text(state.serverDashboard, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("server-dashboard"))
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = actions.onRefresh, enabled = !state.busy, modifier = Modifier.heightIn(min = MinTarget).testTag("server-refresh")) { Text(stringResource(R.string.server_refresh)) }
+            TextButton(onClick = actions.onCreateInvite, enabled = !state.busy, modifier = Modifier.heightIn(min = MinTarget).testTag("server-create-invite")) { Text(stringResource(R.string.server_invite_create)) }
             TextButton(
                 onClick = { confirmSignOut = true }, enabled = !state.busy,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.heightIn(min = MinTarget).testTag("server-sign-out"),
             ) { Text(stringResource(R.string.server_sign_out)) }
+        }
+        state.invite?.takeIf { it.isNotBlank() }?.let { code ->
+            Text(
+                stringResource(R.string.server_invite_created, code),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("server-invite-result"),
+            )
         }
     }
     SectionHeader(stringResource(R.string.server_devices), stringResource(R.string.server_devices_sub), Modifier.padding(start = 4.dp, top = 6.dp))
@@ -226,25 +266,30 @@ fun ServerSettingsRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) 
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var invited by remember { mutableStateOf<String?>(null) }
     val loaded = rememberLoaded(bump) {
         val settings = App.graph(ctx).settings
         val link = ServerLink(settings)
         val configured = link.configured
         var devicesError: String? = null
         val devices = if (configured) runCatching { link.devices() }.onFailure { devicesError = it.message }.getOrDefault(emptyList()) else emptyList()
+        val refresh = bump > 0
+        val status = if (configured) runCatching { link.status(refresh = refresh) }.getOrNull() else null
+        val dashboard = if (configured) runCatching { link.dashboard(refresh = refresh) }.getOrNull() else null
         ServerSettingsState(
             loading = false, configured = configured, url = link.url.orEmpty(), email = link.email.orEmpty(),
             devices = devices, flags = ServerFlags.names.associateWith { link.flag(it) }, error = devicesError,
+            serverStatus = serverStatusLine(status), serverDashboard = serverDashboardLine(dashboard),
         )
     }
-    val state = loaded?.copy(busy = busy, error = error ?: loaded.error, notice = notice ?: loaded.notice)
+    val state = loaded?.copy(busy = busy, error = error ?: loaded.error, notice = notice ?: loaded.notice, invite = invited)
         ?: ServerSettingsState(loading = true)
     val signedIn = stringResource(R.string.server_signed_in)
     ServerSettingsScreen(state, ServerSettingsActions(
         onBack = onBack,
         onSignIn = { url, email, password, create ->
             scope.launch {
-                busy = true; error = null; notice = null
+                busy = true; error = null; notice = null; invited = null
                 val failure = withContext(Dispatchers.IO) {
                     try {
                         ServerLink(App.graph(ctx).settings).signIn(url, email, password, create)
@@ -258,9 +303,39 @@ fun ServerSettingsRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) 
                 if (failure == null) { notice = signedIn; bump++ } else error = failure
             }
         },
-        onSignOut = {
+        onRegister = { url, email, password, invite ->
+            scope.launch {
+                busy = true; error = null; notice = null; invited = null
+                val failure = withContext(Dispatchers.IO) {
+                    try {
+                        ServerLink(App.graph(ctx).settings).register(url, email, password, invite.takeIf { it.isNotBlank() })
+                        runCatching { com.past9.phoneaos.server.PushRegistration.refresh(ctx) }
+                        runCatching { com.past9.phoneaos.server.PushWakeHandler.ensureFallback(ctx) }
+                        com.past9.phoneaos.library.LibraryUploads.resume(ctx)
+                        null
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+                }
+                busy = false
+                if (failure == null) { notice = signedIn; bump++ } else error = failure
+            }
+        },
+        onCreateInvite = {
             scope.launch {
                 busy = true; error = null; notice = null
+                val result = withContext(Dispatchers.IO) {
+                    val link = ServerLink(App.graph(ctx).settings)
+                    link.createInvite().getOrThrow()
+                }
+                busy = false
+                runCatching { result }.fold(
+                    { code -> invited = code; notice = signedIn },
+                    { e -> error = e.message ?: e.javaClass.simpleName },
+                )
+            }
+        },
+        onSignOut = {
+            scope.launch {
+                busy = true; error = null; notice = null; invited = null
                 withContext(Dispatchers.IO) {
                     try {
                         val link = ServerLink(App.graph(ctx).settings)

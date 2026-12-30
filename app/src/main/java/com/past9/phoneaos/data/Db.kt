@@ -349,6 +349,18 @@ interface ChatDao {
     @Query("SELECT * FROM chat_items WHERE id = :id") suspend fun get(id: Long): ChatItem?
     /** The newest user message whose meta matches [like] (an instant-send take's message, found by its recording id). */
     @Query("SELECT * FROM chat_items WHERE kind = 'user' AND meta LIKE :like ORDER BY id DESC LIMIT 1") suspend fun byMeta(like: String): ChatItem?
+    @Query("SELECT * FROM chat_items WHERE kind = 'notification' ORDER BY id DESC LIMIT 500") suspend fun notificationCards(): List<ChatItem>
+    @Query("SELECT * FROM chat_items WHERE kind = 'notification' AND meta LIKE :like ORDER BY id DESC LIMIT 1") suspend fun notificationByKey(like: String): ChatItem?
+    @Query("SELECT id FROM chat_items WHERE kind = 'notification' AND meta LIKE '%\"local\":true%'") suspend fun localNotificationIds(): List<Long>
+    @Query("SELECT * FROM chat_items WHERE kind = 'user' ORDER BY id DESC LIMIT 1") suspend fun latestUserItem(): ChatItem?
+    @Query("SELECT * FROM chat_items WHERE id <= :anchor ORDER BY id DESC LIMIT :limit") suspend fun rowsUpTo(anchor: Long, limit: Int): List<ChatItem>
+    @Query("SELECT * FROM chat_items WHERE id > :anchor ORDER BY id ASC LIMIT :limit") suspend fun rowsAfter(anchor: Long, limit: Int): List<ChatItem>
+    @Query("SELECT * FROM chat_items WHERE kind = 'notification' AND meta LIKE '%\"type\":\"morning\"%' ORDER BY id DESC LIMIT 1") suspend fun latestMorningCard(): ChatItem?
+    @Query("SELECT * FROM chat_items WHERE kind = 'notification' AND createdAt >= :since ORDER BY id DESC LIMIT :limit") suspend fun notificationCardsSince(since: Long, limit: Int): List<ChatItem>
+    @Query("SELECT * FROM chat_items WHERE kind = 'notice' AND meta LIKE '%\"type\":\"compact_marker\"%' ORDER BY id DESC LIMIT 1") suspend fun latestCompactionMarker(): ChatItem?
+    @Query("""SELECT COUNT(*) FROM chat_items WHERE id > :afterId AND kind IN ('user','agent','report','voice_note','voice','media')
+        AND meta NOT LIKE '%"quiet":true%' AND meta NOT LIKE '%"helper"%'""") suspend fun visibleMessageCountAfter(afterId: Long): Int
+    @Query("SELECT COUNT(*) FROM turns WHERE thread = :thread") suspend fun turnCount(thread: String): Int
     @Query("DELETE FROM chat_items") suspend fun clear()
     @Query("DELETE FROM chat_items WHERE id = :id") suspend fun delete(id: Long)
     /** How many messages the user sent at or after [since] (a share waits for its message to be stored). */
@@ -507,8 +519,10 @@ interface TaskDao {
     @Query("SELECT * FROM goals ORDER BY status = 'open' DESC, createdAt DESC") fun goals(): Flow<List<GoalRow>>
     @Query("SELECT * FROM tasks ORDER BY status = 'done', createdAt DESC") fun tasks(): Flow<List<TaskRow>>
     @Query("SELECT * FROM goals WHERE status = 'open'") suspend fun openGoals(): List<GoalRow>
+    @Query("SELECT * FROM goals") suspend fun allGoalsOnce(): List<GoalRow>
     @Query("SELECT * FROM tasks WHERE status != 'done' ORDER BY createdAt") suspend fun openTasks(): List<TaskRow>
     @Query("SELECT * FROM tasks ORDER BY createdAt") suspend fun allTasks(): List<TaskRow>
+    @Query("SELECT * FROM tasks") suspend fun allTasksOnce(): List<TaskRow>
     @Query("SELECT * FROM tasks WHERE goalId = :goalId") suspend fun tasksFor(goalId: Long): List<TaskRow>
     @Query("SELECT * FROM tasks WHERE id = :id") suspend fun task(id: Long): TaskRow?
     @Query("SELECT * FROM goals WHERE id = :id") suspend fun goal(id: Long): GoalRow?

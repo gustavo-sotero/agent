@@ -40,6 +40,7 @@ import com.past9.phoneaos.server.ServerClient
 import com.past9.phoneaos.server.ServerLink
 import com.past9.phoneaos.ui.AppCard
 import com.past9.phoneaos.ui.AppTextField
+import com.past9.phoneaos.ui.ConfirmSheet
 import com.past9.phoneaos.ui.MinTarget
 import com.past9.phoneaos.ui.SectionHeader
 import com.past9.phoneaos.ui.SubScreen
@@ -58,9 +59,27 @@ data class MailIdentityView(
     val owners: String = "",
     val dailyLimit: String = "50",
     val enabled: Boolean = true,
+    val assistantDisclosure: Boolean = true,
 )
 
-data class MailMessageView(val from: String, val subject: String, val body: String, val owner: Boolean)
+data class MailAttachmentView(
+    val filename: String,
+    val contentType: String = "",
+    val sizeBytes: Long? = null,
+    val libraryItemId: String? = null,
+    val fileId: String? = null,
+    val error: String? = null,
+    val raw: JSONObject = JSONObject(),
+)
+
+data class MailMessageView(
+    val from: String,
+    val subject: String,
+    val body: String,
+    val owner: Boolean,
+    val id: String = "",
+    val attachments: List<MailAttachmentView> = emptyList(),
+)
 
 data class MailThreadView(
     val id: String,
@@ -89,6 +108,8 @@ data class MailActions(
     val onSaveIdentity: (MailIdentityView) -> Unit = {},
     val onOpenThread: (String) -> Unit = {},
     val onCloseThread: () -> Unit = {},
+    /** Called only after the user confirms the attachment->library sheet. */
+    val onSaveAttachment: (threadId: String, messageId: String, attachment: MailAttachmentView) -> Unit = { _, _, _ -> },
 )
 
 @Composable
@@ -107,7 +128,7 @@ fun MailScreen(state: MailState, actions: MailActions, onOpenServer: (() -> Unit
             ServerLine(state.notice)
             val selected = state.selected
             if (selected != null) {
-                ThreadDetail(selected, actions.onCloseThread)
+                ThreadDetail(selected, actions.onCloseThread, actions.onSaveAttachment)
                 return@DetailColumn
             }
             IdentityForm(state.identity, state.busy, actions.onSaveIdentity)
@@ -167,6 +188,7 @@ private fun IdentityForm(identity: MailIdentityView?, busy: Boolean, onSave: (Ma
     var owners by remember(identity) { mutableStateOf(identity?.owners.orEmpty()) }
     var limit by remember(identity) { mutableStateOf(identity?.dailyLimit ?: "50") }
     var enabled by remember(identity) { mutableStateOf(identity?.enabled ?: true) }
+    var disclosure by remember(identity) { mutableStateOf(identity?.assistantDisclosure ?: true) }
     SectionHeader(stringResource(R.string.mail_identity_title), stringResource(R.string.mail_form_hint), Modifier.padding(start = 4.dp, top = 6.dp))
     AppCard(modifier = Modifier.testTag("mail-identity")) {
         if (identity == null) {
@@ -182,9 +204,13 @@ private fun IdentityForm(identity: MailIdentityView?, busy: Boolean, onSave: (Ma
             Text(stringResource(R.string.mail_enabled), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             Switch(enabled, { enabled = it }, modifier = Modifier.testTag("mail-enabled"))
         }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.mail_assistant_disclosure), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Switch(disclosure, { disclosure = it }, modifier = Modifier.testTag("mail-assistant-disclosure"))
+        }
         Button(
             onClick = {
-                onSave(MailIdentityView(address.trim(), aliases.trim(), context.trim(), owners.trim(), limit.trim().ifBlank { "50" }, enabled))
+                onSave(MailIdentityView(address.trim(), aliases.trim(), context.trim(), owners.trim(), limit.trim().ifBlank { "50" }, enabled, disclosure))
             },
             enabled = !busy,
             modifier = Modifier.fillMaxWidth().heightIn(min = MinTarget).padding(top = 8.dp).testTag("mail-save"),
@@ -193,7 +219,8 @@ private fun IdentityForm(identity: MailIdentityView?, busy: Boolean, onSave: (Ma
 }
 
 @Composable
-private fun ThreadDetail(thread: MailThreadView, onClose: () -> Unit) {
+private fun ThreadDetail(thread: MailThreadView, onClose: () -> Unit, onSaveAttachment: (String, String, MailAttachmentView) -> Unit) {
+    var pending by remember { mutableStateOf<Triple<String, String, MailAttachmentView>?>(null) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = onClose, modifier = Modifier.heightIn(min = MinTarget).testTag("mail-thread-back")) { Text(stringResource(R.string.mail_threads_title)) }
     }
@@ -213,8 +240,44 @@ private fun ThreadDetail(thread: MailThreadView, onClose: () -> Unit) {
                 Text(m.from.ifBlank { "?" }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(m.subject, style = MaterialTheme.typography.titleSmall)
                 Text(m.body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (m.attachments.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(stringResource(R.string.mail_attachments), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    m.attachments.forEachIndexed { ai, att ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 2.dp).testTag("mail-attachment-$index-$ai"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(att.filename, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            if (att.libraryItemId != null) {
+                                Text(
+                                    stringResource(R.string.mail_attachment_in_library),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.testTag("mail-attachment-saved-$index-$ai"),
+                                )
+                            } else if (att.error == null && att.fileId != null) {
+                                TextButton(
+                                    onClick = { pending = Triple(thread.id, m.id, att) },
+                                    enabled = m.id.isNotBlank(),
+                                    modifier = Modifier.heightIn(min = MinTarget).testTag("mail-attachment-save-$index-$ai"),
+                                ) { Text(stringResource(R.string.mail_attachment_save)) }
+                            } else if (att.error != null) {
+                                Text(att.error, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+    pending?.let { (threadId, messageId, att) ->
+        ConfirmSheet(
+            Icons.Rounded.Email, stringResource(R.string.mail_title), stringResource(R.string.mail_save_attachment_title),
+            stringResource(R.string.mail_save_attachment_body), confirm = stringResource(R.string.mail_attachment_save),
+            onConfirm = { pending = null; onSaveAttachment(threadId, messageId, att) },
+            onDismiss = { pending = null }, cancel = stringResource(R.string.ui_cancel),
+        )
     }
 }
 
@@ -261,6 +324,7 @@ fun MailRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
                             .put("verifiedOwners", JSONArray().also { arr -> form.owners.split(',').map { it.trim() }.filter { it.isNotBlank() }.forEach { arr.put(it) } })
                             .put("dailyLimit", form.dailyLimit.toIntOrNull() ?: 50)
                             .put("enabled", form.enabled)
+                            .put("assistantDisclosure", form.assistantDisclosure)
                         ServerClient().request(link.url!!, link.token!!, "PUT", "/mail/identity", body)
                         null
                     } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
@@ -272,6 +336,32 @@ fun MailRoute(onBack: () -> Unit, onOpenServer: (() -> Unit)? = null) {
         },
         onOpenThread = { selectedId = it; bump++ },
         onCloseThread = { selectedId = null; bump++ },
+        onSaveAttachment = { threadId, messageId, att ->
+            scope.launch {
+                busy = true; error = null; notice = null
+                val raw = if (att.raw.length() > 0) att.raw else JSONObject()
+                    .put("filename", att.filename).put("contentType", att.contentType)
+                    .apply { att.fileId?.let { put("fileId", it) }; att.libraryItemId?.let { put("libraryItemId", it) } }
+                val outcome = withContext(Dispatchers.IO) {
+                    try {
+                        val settings = App.graph(ctx).settings
+                        val link = ServerLink(settings)
+                        val saved = com.past9.phoneaos.tools.MailAttachmentFlow.save(
+                            com.past9.phoneaos.tools.ServerRoute(link),
+                            com.past9.phoneaos.library.LibraryUploadQueue(settings),
+                            raw, threadId, messageId, confirmed = true,
+                            scheduleUpload = { com.past9.phoneaos.library.LibraryUploads.schedule(ctx) },
+                        )
+                        val parsed = runCatching { JSONObject(saved) }.getOrNull()
+                        if (parsed != null && (parsed.has("queued") || parsed.has("uploaded") || parsed.has("alreadyInLibrary"))) null
+                        else saved
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+                }
+                busy = false
+                if (outcome == null) notice = ctx.getString(R.string.mail_attachment_saved) else error = outcome
+                bump++
+            }
+        },
     ), onOpenServer = onOpenServer)
 }
 
@@ -297,6 +387,7 @@ object MailParse {
             owners = owners,
             dailyLimit = o.optInt("dailyLimit", 50).toString(),
             enabled = o.optBoolean("enabled", true),
+            assistantDisclosure = o.optBoolean("assistantDisclosure", true),
         )
     }
 
@@ -326,10 +417,29 @@ object MailParse {
                         subject = m.optString("subject"),
                         body = m.optString("body").take(4000),
                         owner = m.optBoolean("ownerFlag"),
+                        id = m.optString("id"),
+                        attachments = attachments(m),
                     )
                 }
             }
         }.orEmpty()
         return base.copy(subject = o.optString("subject", base.subject), messageCount = o.optInt("messageCount", base.messageCount), messages = messages)
+    }
+
+    fun attachments(message: JSONObject): List<MailAttachmentView> {
+        val arr = message.optJSONArray("attachments") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val a = arr.optJSONObject(i) ?: return@mapNotNull null
+            val filename = listOf("filename", "name").map { a.optString(it).trim() }.firstOrNull { it.isNotBlank() } ?: "attachment"
+            MailAttachmentView(
+                filename = filename,
+                contentType = listOf("contentType", "content_type", "mime").map { a.optString(it).trim() }.firstOrNull { it.isNotBlank() }.orEmpty(),
+                sizeBytes = if (a.has("sizeBytes") && !a.isNull("sizeBytes")) a.optLong("sizeBytes") else null,
+                libraryItemId = a.optString("libraryItemId").takeIf { it.isNotBlank() && !a.isNull("libraryItemId") },
+                fileId = a.optString("fileId").takeIf { it.isNotBlank() && !a.isNull("fileId") },
+                error = a.optString("error").takeIf { it.isNotBlank() && !a.isNull("error") },
+                raw = JSONObject(a.toString()),
+            )
+        }
     }
 }

@@ -234,7 +234,18 @@ object MentionReplies {
                     if (event != RemoteSession.EVT_DATA) return@collect
                     val tell = (payload as? JSONObject)?.let { toTell(it) } ?: return@collect
                     android.util.Log.i("Mentions", "answer from ${tell.first} (${tell.second.length} chars), app visible=${visible > 0}")
-                    if (visible == 0) runCatching { g.phone.notify(tell.first, tell.second) }
+                    if (visible == 0) runCatching {
+                        val row = (payload as? JSONObject)?.optJSONObject("row")
+                        val itemId = row?.optString("id").orEmpty()
+                        val key = if (itemId.isNotBlank()) "mention:$itemId" else "mention:${tell.first}:${System.currentTimeMillis()}"
+                        com.past9.phoneaos.notify.NotificationGate.publish(app,
+                            com.past9.phoneaos.notify.CardSpec(
+                                key = key, type = "mention", title = tell.first, text = tell.second,
+                                category = com.past9.phoneaos.notify.CardCategory.CHAT,
+                                channelId = com.past9.phoneaos.system.AndroidPhone.CH_MESSAGES,
+                                ref = JSONObject().put("itemId", itemId),
+                            ))
+                    }
                 }
             }
         }

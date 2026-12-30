@@ -70,7 +70,7 @@ object WakeWord {
 
     internal fun ensureChannel(context: Context) {
         context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-            NotificationChannel(CHANNEL, context.getString(com.past9.phoneaos.R.string.settings_wake_word), NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null); enableVibration(false); setShowBadge(false) })
+            NotificationChannel(CHANNEL, context.getString(com.past9.phoneaos.R.string.settings_wake_word), NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null); enableVibration(false); setShowBadge(false); lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE })
     }
 
     internal fun openApp(context: Context, code: Int): PendingIntent = PendingIntent.getActivity(context, code,
@@ -117,7 +117,7 @@ object WakeTarget {
         if (started && mayOpen) return true
         return runCatching {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return false
-            nm.createNotificationChannel(NotificationChannel("wake_word_heard", context.getString(com.past9.phoneaos.R.string.wake_heard_channel), NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
+            nm.createNotificationChannel(NotificationChannel("wake_word_heard", context.getString(com.past9.phoneaos.R.string.wake_heard_channel), NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null); lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE })
             val st = App.graph(context).settings.state.value
             val pi = PendingIntent.getActivity(context, 32, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             nm.notify(HEARD_ID, NotificationCompat.Builder(context, "wake_word_heard").setSmallIcon(Identity.statIcon(context, st.mascot))

@@ -407,7 +407,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">하루가 바뀌었습니다. 새 계획을 적용할까요?</string>
     <string name="plan_not_fit">%1$s에는 %2$d분이 필요하지만 가장 큰 빈틈은 %3$d분입니다.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">당신의 하루</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -653,4 +653,10 @@
     <string name="places_action_help_remind">도착하거나 떠날 때만 알림을 보냅니다. 작업이나 깨우기를 생성하지 않습니다.</string>
     <string name="places_action_help_task">최대 하루에 한 번, 바로 마감인 작업을 생성합니다.</string>
     <string name="places_action_help_wake">그 순간에 일어나도록 예약합니다.</string>
+    <string name="lists_rename">목록 이름 바꾸기</string>
+    <string name="lists_edit_item">텍스트 편집</string>
+    <string name="lists_name_taken">이미 사용된 이름입니다.</string>
+    <string name="lists_item_taken">해당 항목은 이미 목록에 있습니다.</string>
+    <string name="settings_ux_helpers">UX 도우미</string>
+    <string name="settings_ux_helpers_sub">이력서 스트립, 자동 정리, 유휴 압축 및 초안/온도 정리. 이 기능을 끄면 알림, 미리 알림, 야간, 아침 요약, 받은 편지함 분류 또는 일일 플래너가 영향을 받지 않습니다.</string>
 </resources>

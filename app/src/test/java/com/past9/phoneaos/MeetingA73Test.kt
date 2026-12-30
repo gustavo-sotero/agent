@@ -1,9 +1,11 @@
 package com.past9.phoneaos
 
 import android.content.Context
+import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.calendar.MeetingCalendar
+import com.past9.phoneaos.data.AppDb
 import com.past9.phoneaos.data.SettingsStore
 import com.past9.phoneaos.handoff.HandoffStore
 import com.past9.phoneaos.meetings.LocalSpeechEngine
@@ -16,9 +18,12 @@ import com.past9.phoneaos.server.ServerClient
 import com.past9.phoneaos.server.ServerLink
 import com.past9.phoneaos.share.Prepared
 import com.past9.phoneaos.share.ShareKind
+import com.past9.phoneaos.share.ShareMeetingHandoff
 import com.past9.phoneaos.tools.MeetingNotesUploadTool
 import com.past9.phoneaos.tools.ServerRoute
 import com.past9.phoneaos.triggers.EventInfo
+import com.past9.phoneaos.ui.screens.MeetingSuggestionRunner
+import com.past9.phoneaos.ui.screens.MeetingSuggestionView
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -45,10 +50,11 @@ class MeetingA73Test {
     private lateinit var server: MockWebServer
 
     private class Ctx(private val answer: String?) : ToolContext {
+        val asked = mutableListOf<String>()
         override val agentLabel = "main"
         override suspend fun activity(text: String, meta: JSONObject): Long = 0
         override suspend fun updateActivity(id: Long, text: String, meta: JSONObject) {}
-        override suspend fun ask(question: String, options: List<String>): String? = answer
+        override suspend fun ask(question: String, options: List<String>): String? { asked += question; return answer }
         override suspend fun notify(title: String, body: String) {}
     }
 
@@ -262,5 +268,87 @@ class MeetingA73Test {
         MeetingShare.put(draft)
         assertEquals(draft, MeetingShare.takePending())
         assertNull(MeetingShare.takePending())
+    }
+
+    @Test fun shareExtraMeetingIdHandsDraftToMeetingScreenAndNeverUploadsBeforeConsent() = runBlocking {
+        val intent = Intent().putExtra(MeetingShare.EXTRA_MEETING_ID, "mt-9")
+        assertEquals("mt-9", ShareMeetingHandoff.meetingId(intent))
+        assertNull(ShareMeetingHandoff.meetingId(Intent().putExtra(MeetingShare.EXTRA_MEETING_ID, "  ")))
+        assertNull(ShareMeetingHandoff.meetingId(null))
+        val audio = Prepared(ShareKind.AUDIO, "meeting.m4a", "/tmp/meeting.m4a", "audio/mp4", 1200)
+        val draft = MeetingShare.draftFrom(listOf(audio), "raw notes", "Planning", "follow-up", "mt-9")
+        assertNotNull(draft)
+        assertEquals("mt-9", draft!!.meetingId)
+        assertEquals("/tmp/meeting.m4a", draft.audioPath)
+        assertTrue(draft.text!!.contains("Planning"))
+        assertFalse("meeting-bound shares never auto-enqueue a background library upload", ShareMeetingHandoff.autoEnqueueLibrary(true))
+        assertTrue(ShareMeetingHandoff.autoEnqueueLibrary(false))
+        val target = ShareMeetingHandoff.openIntent(ctx)
+        assertEquals("meetings", target.getStringExtra("open"))
+        assertEquals(MainActivity::class.java.name, target.component?.className)
+
+        val link = connect()
+        assertEquals("no network on the handoff itself", 0, server.requestCount)
+        MeetingShare.put(draft)
+        assertEquals("mt-9", MeetingShare.takePending()?.meetingId)
+        assertEquals(0, server.requestCount)
+
+        // The consent checkbox is still required before MeetingTransfers will send anything.
+        val err = runCatching {
+            MeetingTransfers.uploadTextNotes(ServerClient(), link.url!!, link.token!!, "mt-9", "notes text", "2026-12-18T11:00:00Z", consent = false, tempDir = ctx.cacheDir)
+        }.exceptionOrNull()
+        assertEquals("consent_required", (err as? com.past9.phoneaos.server.ServerException)?.code)
+        assertEquals(0, server.requestCount)
+
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"media":{"id":"mm-shared","status":"ready"}}"""))
+        MeetingTransfers.uploadTextNotes(ServerClient(), link.url!!, link.token!!, "mt-9", "notes text", "2026-12-18T11:00:00Z", consent = true, tempDir = ctx.cacheDir)
+        assertEquals(1, server.requestCount)
+        val req = server.takeRequest()
+        assertEquals("/v1/meetings/mt-9/notes", req.path)
+        assertTrue(req.body.readUtf8().contains("notes text"))
+    }
+
+    @Test fun meetingSuggestionConfirmationGoesThroughPolicyGateBeforeWriting() = runBlocking {
+        val db = AppDb.inMemory(ctx)
+        try {
+            val task = MeetingSuggestionView("s1", "task", "Send deck", "by Friday", "pending")
+            val memory = MeetingSuggestionView("s2", "memory", "Budget decision", "Approved", "pending")
+
+            val noAnswer = Ctx(null)
+            assertTrue(MeetingSuggestionRunner.confirmTask(db, settings, task, noAnswer).contains("approval_required"))
+            assertTrue("nothing written without an interactive approval", db.tasks().allTasks().isEmpty())
+            assertTrue(noAnswer.asked.single().startsWith("APPROVAL|"))
+
+            val declined = Ctx("Decline")
+            assertTrue(MeetingSuggestionRunner.confirmTask(db, settings, task, declined).contains("policy_denied"))
+            assertTrue("nothing written after decline", db.tasks().allTasks().isEmpty())
+
+            val approved = Ctx("Approve")
+            val taskResult = MeetingSuggestionRunner.confirmTask(db, settings, task, approved)
+            assertTrue(taskResult, taskResult.startsWith("Task #"))
+            assertEquals(1, approved.asked.size)
+            assertTrue("policy card names the tool", approved.asked.single().contains("task_add"))
+            val row = db.tasks().allTasks().single()
+            assertEquals("Send deck", row.title)
+            assertEquals("by Friday", row.notes)
+            assertEquals("meeting", row.source)
+            assertEquals("s1", row.sourceRef)
+
+            val memNo = Ctx(null)
+            assertTrue(MeetingSuggestionRunner.confirmMemory(db, settings, memory, memNo).contains("approval_required"))
+            assertTrue(db.memory().list().isEmpty())
+            val memDecline = Ctx("Decline")
+            assertTrue(MeetingSuggestionRunner.confirmMemory(db, settings, memory, memDecline).contains("policy_denied"))
+            assertTrue(db.memory().list().isEmpty())
+            val memApprove = Ctx("Approve")
+            val memResult = MeetingSuggestionRunner.confirmMemory(db, settings, memory, memApprove)
+            assertTrue(memResult, memResult.startsWith("Saved page #"))
+            val saved = db.memory().list().single()
+            assertEquals("Budget decision", saved.title)
+            assertEquals("Approved", saved.body)
+            assertTrue(saved.topics.contains("meeting"))
+        } finally {
+            db.close()
+        }
     }
 }

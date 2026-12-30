@@ -1,5 +1,8 @@
 package com.past9.phoneaos.tools
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import com.past9.phoneaos.agent.Tool
 import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.agent.ToolSpec
@@ -9,8 +12,39 @@ import com.past9.phoneaos.agent.schema
 import com.past9.phoneaos.agent.str
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.security.MessageDigest
 
 private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+/**
+ * Opens a server-generated OAuth authorization URL outside the model context. Production uses the system browser
+ * via [AndroidUrlOpener]; tests inject a fake. The URL is never returned to the model or written to chat/logs.
+ */
+interface UrlOpener {
+    fun open(url: String)
+
+    companion object {
+        val Unavailable: UrlOpener = object : UrlOpener {
+            override fun open(url: String) = throw IllegalStateException("url_opener_unavailable")
+        }
+    }
+}
+
+/** Opens a validated http(s) URL with the phone's system browser. Only the OS browser sees the OAuth URL. */
+class AndroidUrlOpener(private val context: Context) : UrlOpener {
+    override fun open(url: String) {
+        val parsed = Uri.parse(url)
+        val scheme = parsed.scheme?.lowercase()
+        if (scheme != "https" && scheme != "http") throw IllegalArgumentException("invalid_oauth_url")
+        context.startActivity(Intent(Intent.ACTION_VIEW, parsed).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
+private fun pendingConnectionId(state: String, url: String): String {
+    val basis = state.ifBlank { url }
+    val digest = MessageDigest.getInstance("SHA-256").digest(basis.toByteArray(Charsets.UTF_8))
+    return "pending-" + digest.joinToString("") { "%02x".format(it) }.take(12)
+}
 
 /** Client-side room cap so the app refuses an over-cap add before touching the server. */
 object RoomLimits {
@@ -41,10 +75,36 @@ class ConnectionListTool(private val route: ServerRoute) : Tool {
     override suspend fun run(input: JSONObject, ctx: ToolContext): String = route.call("GET", "/connections")
 }
 
-class ConnectionBeginTool(private val route: ServerRoute) : Tool {
-    override val spec = ToolSpec("connection_begin", "Start connecting an OAuth provider: returns a server-generated signed single-use OAuth URL with PKCE to open in the system browser. The token exchange happens server-side and is never shown in chat.",
+class ConnectionBeginTool(private val route: ServerRoute, private val opener: UrlOpener = UrlOpener.Unavailable) : Tool {
+    override val spec = ToolSpec("connection_begin", "Start connecting an OAuth provider: the server generates a signed single-use OAuth URL with PKCE and the phone opens it in the system browser. Only a connection id and status are returned to the model; the URL and tokens are never shown in chat.",
         schema(listOf("provider"), "provider" to str("Provider name, e.g. google or github"), "scopes" to str("Comma-separated scopes")))
-    override suspend fun run(input: JSONObject, ctx: ToolContext): String = route.call("POST", "/oauth/connections/start", JSONObject().put("provider", input.optString("provider")).put("scopes", listArg(input, "scopes")))
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val raw = route.call("POST", "/oauth/connections/start",
+            JSONObject().put("provider", input.optString("provider")).put("scopes", listArg(input, "scopes")))
+        if (!raw.trimStart().startsWith("{")) return raw
+        val parsed = runCatching { JSONObject(raw) }.getOrNull()
+            ?: return JSONObject().put("status", "failed").put("error", "invalid_response").put("retryable", true).toString()
+        if (parsed.has("error")) {
+            val code = parsed.optJSONObject("error")?.optString("code")?.takeIf { it.isNotBlank() } ?: "oauth_start_failed"
+            val retryable = code in setOf("rate_limited", "network_error") || code.startsWith("http_5")
+            return JSONObject().put("status", "failed").put("error", code).put("retryable", retryable).toString()
+        }
+        val url = parsed.optString("authorizationUrl").ifBlank { parsed.optString("url") }.trim()
+        val scheme = runCatching { java.net.URI(url).scheme?.lowercase() }.getOrNull()
+        if (scheme != "https" && scheme != "http") {
+            return JSONObject().put("status", "failed").put("error", "invalid_response").put("retryable", true).toString()
+        }
+        val connectionId = parsed.optString("connectionId").trim()
+            .ifBlank { parsed.optString("id").trim() }
+            .ifBlank { pendingConnectionId(parsed.optString("state"), url) }
+        val opened = runCatching { opener.open(url) }
+        return if (opened.isSuccess) {
+            JSONObject().put("connectionId", connectionId).put("status", "opened").toString()
+        } else {
+            // Never include the opener error message: it may echo the URL.
+            JSONObject().put("connectionId", connectionId).put("status", "failed").put("retryable", true).put("error", "open_failed").toString()
+        }
+    }
 }
 
 class ConnectionRevokeTool(private val route: ServerRoute) : Tool {
@@ -79,10 +139,10 @@ class McpTokenCreateTool(private val route: ServerRoute) : Tool {
         val parsed = runCatching { JSONObject(raw) }.getOrNull() ?: return raw
         if (parsed.has("error")) return raw
         val rec = parsed.optJSONObject("tokenRecord")
+        // Hash-only storage: never return the plaintext token or a display prefix to the model.
         return JSONObject().put("created", true)
             .put("id", rec?.optString("id") ?: parsed.optString("id"))
-            .put("clientId", parsed.optString("clientId"))
-            .put("tokenPrefix", rec?.optString("tokenPrefix") ?: "")
+            .put("clientId", parsed.optString("clientId").ifBlank { rec?.optString("clientId").orEmpty() })
             .put("note", "Plaintext token is not returned to the model; reveal it once in Server > Connections.")
             .toString()
     }
@@ -162,9 +222,11 @@ class RoomGetTool(private val route: ServerRoute) : Tool {
     override suspend fun run(input: JSONObject, ctx: ToolContext): String = route.call("GET", "/rooms/${enc(input.optString("id"))}")
 }
 
-class RoomAgentAddTool(private val route: ServerRoute) : Tool {
-    override val spec = ToolSpec("room_agent_add", "Add a named specialist agent to a room; the hard cap is 4 agents and expanding scope or cost needs user approval.",
-        schema(listOf("room_id", "name", "role"), "room_id" to str("Room id"), "name" to str("Agent name"), "role" to str("Role"), "instructions" to str("Agent instructions"), "model" to str("Model"), "memory_scope" to str("Memory scope")))
+class RoomAgentAddTool(private val route: ServerRoute, private val gate: com.past9.phoneaos.vaultgate.BiometricGate = com.past9.phoneaos.vaultgate.BiometricGate.Unavailable) : Tool {
+    companion object { const val DEFAULT_MEMORY_SCOPE = "room" }
+
+    override val spec = ToolSpec("room_agent_add", "Add a named specialist agent to a room; the hard cap is 4 agents and expanding memory scope, model or budget needs the user's explicit approval and local platform confirmation before any change is sent.",
+        schema(listOf("room_id", "name", "role"), "room_id" to str("Room id"), "name" to str("Agent name"), "role" to str("Role"), "instructions" to str("Agent instructions"), "model" to str("Model"), "memory_scope" to str("Memory scope"), "budget_cents" to int("Agent budget in cents")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val roomId = input.optString("room_id")
         val current = route.call("GET", "/rooms/${enc(roomId)}")
@@ -172,28 +234,51 @@ class RoomAgentAddTool(private val route: ServerRoute) : Tool {
         if (parsed == null || parsed.has("error")) return current
         val count = RoomLimits.agentCount(current) ?: 0
         if (count >= RoomLimits.MAX_AGENTS) return "agent_cap_reached: room already has ${RoomLimits.MAX_AGENTS} agents"
+        val memoryScope = input.optString("memory_scope").trim().takeIf { it.isNotEmpty() }
+        val model = input.optString("model").trim().takeIf { it.isNotEmpty() }
+        val budgetCents = if (input.has("budget_cents")) input.optInt("budget_cents", -1) else null
+        if (budgetCents != null && budgetCents < 0) return "invalid_input: budget_cents must be a non-negative integer."
+        val expands = (memoryScope != null && memoryScope != DEFAULT_MEMORY_SCOPE) || model != null || (budgetCents != null && budgetCents > 0)
+        if (expands) {
+            val card = "APPROVAL|Expand room agent scope, model or budget|Room ${roomId.ifBlank { "(unknown)" }}. Add agent ${input.optString("name").ifBlank { "(name)" }} with memory scope ${memoryScope ?: DEFAULT_MEMORY_SCOPE}, model ${model ?: "(default)"} and budget ${budgetCents ?: 0} cents. This expands what the agent can reach or spend."
+            highRiskConfirmed(
+                gate, card, listOf("Approve", "Decline"), "Expand room agent",
+                listOf("Room ${roomId.ifBlank { "(unknown)" }}: memory scope ${memoryScope ?: DEFAULT_MEMORY_SCOPE}, model ${model ?: "(default)"}, budget ${budgetCents ?: 0} cents."), ctx,
+            )?.let { return it }
+        }
         val body = JSONObject().put("name", input.optString("name")).put("role", input.optString("role")).put("instructions", input.optString("instructions"))
-        if (input.has("model")) body.put("model", input.optString("model"))
-        if (input.has("memory_scope")) body.put("memoryScope", input.optString("memory_scope"))
+        if (model != null) body.put("model", model)
+        if (memoryScope != null) body.put("memoryScope", memoryScope)
+        if (budgetCents != null) body.put("budgetCents", budgetCents)
         return route.call("POST", "/rooms/${enc(roomId)}/agents", body)
     }
 }
 
-class RoomAgentUpdateTool(private val route: ServerRoute) : Tool {
-    override val spec = ToolSpec("room_agent_update", "Update a room agent's instructions or enabled state; scope/model/cost expansion requires the user's explicit approval.",
-        schema(listOf("room_id", "agent_id"), "room_id" to str("Room id"), "agent_id" to str("Agent id"), "instructions" to str("New instructions"), "enabled" to bool("Enabled"), "memory_scope" to str("Memory scope"), "model" to str("Model")))
+class RoomAgentUpdateTool(private val route: ServerRoute, private val gate: com.past9.phoneaos.vaultgate.BiometricGate = com.past9.phoneaos.vaultgate.BiometricGate.Unavailable) : Tool {
+    override val spec = ToolSpec("room_agent_update", "Update a room agent's instructions, role, enabled state, memory scope, model or budget; scope/model/role/instructions/budget expansion requires the user's explicit approval and local platform confirmation.",
+        schema(listOf("room_id", "agent_id"), "room_id" to str("Room id"), "agent_id" to str("Agent id"), "instructions" to str("New instructions"), "role" to str("Agent role"), "enabled" to bool("Enabled"), "memory_scope" to str("Memory scope"), "model" to str("Model"), "budget_cents" to int("Agent budget in cents")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-        val expands = input.has("memory_scope") || input.has("model")
+        val memoryScope = input.optString("memory_scope").trim().takeIf { it.isNotEmpty() }
+        val model = input.optString("model").trim().takeIf { it.isNotEmpty() }
+        val role = input.optString("role").trim().takeIf { it.isNotEmpty() }
+        val budgetCents = if (input.has("budget_cents")) input.optInt("budget_cents", -1) else null
+        if (budgetCents != null && budgetCents < 0) return "invalid_input: budget_cents must be a non-negative integer."
+        val expands = input.has("instructions") || role != null || (memoryScope != null && memoryScope != RoomAgentAddTool.DEFAULT_MEMORY_SCOPE) || model != null || budgetCents != null
         if (expands) {
-            val ok = ctx.ask("APPROVAL|Expand room agent scope or model|Agent ${input.optString("agent_id")} in room ${input.optString("room_id")}", listOf("Approve", "Decline"))
-            if (ok != "Approve") return if (ok == null) "approval_required: scope expansion needs the user." else "policy_denied: the user declined."
+            val card = "APPROVAL|Expand room agent scope or permissions|Agent ${input.optString("agent_id")} in room ${input.optString("room_id")}: instructions changed=${input.has("instructions")}, role ${role ?: "unchanged"}, memory scope ${memoryScope ?: "unchanged"}, model ${model ?: "unchanged"}, budget ${budgetCents?.let { "$it cents" } ?: "unchanged"}. This expands what the agent can reach or spend."
+            highRiskConfirmed(
+                gate, card, listOf("Approve", "Decline"), "Expand room agent",
+                listOf("Agent ${input.optString("agent_id")} in room ${input.optString("room_id")} will receive expanded instructions, role, scope or budget."), ctx,
+            )?.let { return it }
         }
         val body = JSONObject()
         if (input.has("instructions")) body.put("instructions", input.optString("instructions"))
+        if (role != null) body.put("role", role)
         if (input.has("enabled")) body.put("status", if (input.optBoolean("enabled")) "active" else "disabled")
-        if (input.has("memory_scope")) body.put("memoryScope", input.optString("memory_scope"))
-        if (input.has("model")) body.put("model", input.optString("model"))
-        return route.call("PATCH", "/rooms/${enc(input.optString("room_id"))}/agents/${enc(input.optString("agent_id"))}", body)
+        if (memoryScope != null) body.put("memoryScope", memoryScope)
+        if (model != null) body.put("model", model)
+        if (budgetCents != null) body.put("budgetCents", budgetCents)
+        return routeCallWithApproval(route, "PATCH", "/rooms/${enc(input.optString("room_id"))}/agents/${enc(input.optString("agent_id"))}", body)
     }
 }
 
@@ -223,15 +308,62 @@ class VaultItemListTool(private val route: ServerRoute, private val local: com.p
     override val spec = ToolSpec("vault_item_list", "List vault item metadata only (label, origin, kind, createdAt). Secrets never appear in prompts, cards, tool results, logs or backups; card data is never stored.",
         schema(emptyList()))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-        val arr = org.json.JSONArray()
-        local.list().forEach { m -> arr.put(JSONObject().put("id", m.id).put("label", m.label).put("origin", m.origin).put("kind", m.kind).put("createdAt", m.createdAt)) }
-        val server = route.call("GET", "/vault/items").let { if (it.startsWith("{")) it else "not_configured" }
-        return JSONObject().put("local", arr).put("server", server).toString()
+        val localArr = org.json.JSONArray()
+        local.list().forEach { m -> localArr.put(JSONObject().put("id", m.id).put("label", m.label).put("origin", m.origin).put("kind", m.kind).put("createdAt", m.createdAt)) }
+        val serverArr = org.json.JSONArray()
+        var serverError: JSONObject? = null
+        val raw = route.call("GET", "/vault/items")
+        val parsed = runCatching { JSONObject(raw) }.getOrNull()
+        if (parsed == null) {
+            serverError = JSONObject().put("code", if (raw.startsWith("server_not_configured")) "server_not_configured" else "invalid_response")
+        } else if (parsed.has("error")) {
+            val err = parsed.optJSONObject("error")
+            serverError = JSONObject().put("code", err?.optString("code")?.takeIf { it.isNotBlank() } ?: "server_error")
+        } else {
+            parsed.optJSONArray("items")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    // Whitelist metadata keys only: never relay unexpected secret fields from the server.
+                    serverArr.put(JSONObject().put("id", o.optString("id")).put("label", o.optString("label"))
+                        .put("origin", o.optString("origin")).put("kind", o.optString("kind")).put("createdAt", o.opt("createdAt") ?: ""))
+                }
+            }
+        }
+        val out = JSONObject().put("local", localArr).put("server", serverArr)
+        if (serverError != null) out.put("serverError", serverError)
+        return out.toString()
     }
 }
 
+/**
+ * Posts one ephemeral fill. If server policy asks, the phone answers the hash-bound server approval (the phone
+ * already showed its own biometric confirmation) and retries the same request presenting the approval id. Any
+ * server/engine error is reduced to a failed bool; messages are never relayed to the model.
+ */
+private suspend fun vaultFillWithServerApproval(
+    route: ServerRoute,
+    body: JSONObject,
+    approveServer: suspend (String) -> Boolean,
+): JSONObject? {
+    val raw = route.call("POST", "/vault/fill", body)
+    val parsed = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+    if (parsed.has("error")) return null
+    if (!parsed.optBoolean("approvalRequired", false)) return parsed
+    val approvalId = parsed.optString("approvalId").trim()
+    if (approvalId.isBlank()) return null
+    val approved = try { approveServer(approvalId) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
+    if (!approved) return null
+    val retryBody = JSONObject(body.toString()).put("policyApprovalId", approvalId)
+    val retryRaw = try { route.call("POST", "/vault/fill", retryBody) }
+    finally { retryBody.remove("secret"); retryBody.remove("code") }
+    val retry = runCatching { JSONObject(retryRaw) }.getOrNull() ?: return null
+    if (retry.has("error")) return null
+    return retry
+}
+
 class VaultFillTool(private val route: ServerRoute, private val local: com.past9.phoneaos.vault.LocalVault,
-                    private val gate: com.past9.phoneaos.vaultgate.BiometricGate = com.past9.phoneaos.vaultgate.BiometricGate.Unavailable) : Tool {
+                    private val gate: com.past9.phoneaos.vaultgate.BiometricGate = com.past9.phoneaos.vaultgate.BiometricGate.Unavailable,
+                    private val approveServer: suspend (String) -> Boolean = { false }) : Tool {
     override val spec = ToolSpec("vault_fill", "Request a secret fill into a browser field. The model never supplies or receives the secret: the phone requires a strong platform BiometricPrompt/Keystore confirmation (and per-origin first-use consent), then an ephemeral fill grant is bound to user/device/session/origin/selector with TTL <=120s; the result is only filled true/false.",
         schema(listOf("item_id", "browser_session_id", "origin", "selector"), "item_id" to str("Vault item id (metadata only)"), "browser_session_id" to str("Browser session id"), "origin" to str("Exact target origin"), "selector" to str("CSS selector"), "ttl_seconds" to int("TTL 1-120 seconds")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
@@ -266,10 +398,9 @@ class VaultFillTool(private val route: ServerRoute, private val local: com.past9
             .put("biometric", true).put("consent", true)
             .put("consentAt", java.time.Instant.now().toString())
             .put("secret", secret)
-        val raw = try { route.call("POST", "/vault/fill", body) } finally { body.remove("secret") }
+        val parsed = try { vaultFillWithServerApproval(route, body, approveServer) } finally { body.remove("secret") }
         // The secret is decrypted on the phone and relayed ephemerally; only the filled bool is ever returned.
-        val parsed = runCatching { JSONObject(raw) }.getOrNull()
-        val failed = parsed == null || parsed.has("error") || !parsed.optBoolean("filled", false)
+        val failed = parsed == null || !parsed.optBoolean("filled", false)
         return JSONObject().put("filled", !failed).toString()
     }
 }
@@ -356,7 +487,8 @@ class VaultPaymentRequestTool(private val route: ServerRoute,
 }
 
 class VaultTotpTool(private val route: ServerRoute, private val local: com.past9.phoneaos.vault.LocalVault,
-                    private val gate: com.past9.phoneaos.vaultgate.BiometricGate = com.past9.phoneaos.vaultgate.BiometricGate.Unavailable) : Tool {
+                    private val gate: com.past9.phoneaos.vaultgate.BiometricGate = com.past9.phoneaos.vaultgate.BiometricGate.Unavailable,
+                    private val approveServer: suspend (String) -> Boolean = { false }) : Tool {
     override val spec = ToolSpec("vault_totp", "Request a one-time code for a vault TOTP item. The model never supplies or receives the code: the phone requires strong platform BiometricPrompt/Keystore confirmation and per-origin first-use consent, generates the code from the encrypted seed and delivers it ephemerally to the bound browser session/origin/selector; the result is only filled true/false and the code is never stored on the server.",
         schema(listOf("item_id", "browser_session_id", "origin", "selector"), "item_id" to str("Vault TOTP item id (metadata only)"), "browser_session_id" to str("Browser session id"), "origin" to str("Exact target origin"), "selector" to str("CSS selector"), "ttl_seconds" to int("TTL 1-120 seconds"), "reason" to str("Why the code is needed")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
@@ -391,10 +523,9 @@ class VaultTotpTool(private val route: ServerRoute, private val local: com.past9
             .put("biometric", true).put("consent", true)
             .put("consentAt", java.time.Instant.now().toString())
             .put("code", code)
-        val raw = try { route.call("POST", "/vault/fill", body) } finally { body.remove("code") }
+        val parsed = try { vaultFillWithServerApproval(route, body, approveServer) } finally { body.remove("code") }
         // The code is generated and delivered ephemerally on the phone path; only the filled bool is returned.
-        val parsed = runCatching { JSONObject(raw) }.getOrNull()
-        val failed = parsed == null || parsed.has("error") || !parsed.optBoolean("filled", false)
+        val failed = parsed == null || !parsed.optBoolean("filled", false)
         return JSONObject().put("filled", !failed).toString()
     }
 }

@@ -458,7 +458,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Tvůj den se změnil. Použít nový plán?</string>
     <string name="plan_not_fit">%1$s potřebuje %2$d min a nejširší mezera je %3$d min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Tvůj den</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -709,4 +709,10 @@
     <string name="places_action_help_remind">Posílá upozornění pouze při příjezdu nebo odjezdu. Nevytváří úkol ani probuzení.</string>
     <string name="places_action_help_task">Vytvoří úkol splatný právě tehdy, maximálně jednou denně.</string>
     <string name="places_action_help_wake">V tu chvíli naplánuje probuzení.</string>
+    <string name="lists_rename">Přejmenovat seznam</string>
+    <string name="lists_edit_item">Upravit text</string>
+    <string name="lists_name_taken">Tento název se již používá.</string>
+    <string name="lists_item_taken">Tato položka je již na seznamu.</string>
+    <string name="settings_ux_helpers">UX pomocníci</string>
+    <string name="settings_ux_helpers_sub">Obnovit pás, tiché čištění, zhutňování při nečinnosti a čištění konceptů/dočasných souborů. Vypnutí se nedotkne oznámení, připomenutí, přes noc, ranního shrnutí, třídění doručené pošty ani plánovače dne.</string>
 </resources>

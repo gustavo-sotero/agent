@@ -35,3 +35,42 @@ object BrowserDialog {
 
     fun err(code: String, message: String): JSONObject = JSONObject().put("ok", false).put("error", code).put("message", message)
 }
+
+/**
+ * Testable per-tab queue behind [BrowserDialog]. The caller owns the timer (a main-thread postDelayed on the
+ * WebView); [timeout] ignores a stale timer token so a replaced dialog is never cancelled by its old timer.
+ * Keys are weak so a destroyed popup WebView is not kept alive by a forgotten dialog slot.
+ */
+class DialogQueue<K : Any> {
+    data class Entry<V>(val pending: PendingJsDialog, val token: Int, val answer: (Boolean, String) -> Unit)
+
+    private val slots = java.util.WeakHashMap<K, Entry<K>>()
+    private var nextToken = 0
+
+    /** Store a dialog for [key]. Returns the new token and the dialog it replaced (dismiss it with false). */
+    @Synchronized
+    fun put(key: K, pending: PendingJsDialog, answer: (Boolean, String) -> Unit): Pair<Int, Entry<K>?> {
+        val token = ++nextToken
+        val previous = slots.put(key, Entry(pending, token, answer))
+        return token to previous
+    }
+
+    @Synchronized
+    fun current(key: K): Entry<K>? = slots[key]
+
+    /** Remove the current dialog for [key], if any. */
+    @Synchronized
+    fun remove(key: K): Entry<K>? = slots.remove(key)
+
+    /** Return and remove only if [token] is still the current dialog (an old 30 s timer cannot dismiss a newer one). */
+    @Synchronized
+    fun timeout(key: K, token: Int): Entry<K>? {
+        val entry = current(key) ?: return null
+        if (entry.token != token) return null
+        slots.remove(key)
+        return entry
+    }
+
+    @Synchronized
+    fun clear() = slots.clear()
+}

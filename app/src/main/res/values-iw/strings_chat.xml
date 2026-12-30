@@ -261,4 +261,27 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">שיחה דחוסה: הסוכן שמר תקציר של ההקשר; הודעות קודמות נשארות כאן.</string>
+    <string name="resume_line_hours">הפסקת לפני %1$s · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">%1$d משימה</item>
+    <item quantity="two">%1$d משימות</item>
+    <item quantity="many">%1$d משימות</item>
+    <item quantity="other">%1$d משימות</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">הרגל %1$d</item>
+    <item quantity="two">%1$d הרגלים</item>
+    <item quantity="many">%1$d הרגלים</item>
+    <item quantity="other">%1$d הרגלים</item>
+  </plurals>
+    <string name="resume_resume_item">המשך \"%1$s\"</string>
+    <string name="resume_phrase_task">עזור לי להמשיך את המשימה \"%1$s\".</string>
+    <string name="resume_phrase_habit">אני רוצה לבדוק את ההרגל \"%1$s\".</string>
+    <string name="resume_phrase_plan">תראה לי את התוכנית שלי להיום.</string>
+    <string name="resume_phrase_lists">תראה לי את הרשימות שלי.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">הנה היום שלך.</string>
 </resources>

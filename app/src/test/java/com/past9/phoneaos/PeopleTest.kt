@@ -62,6 +62,7 @@ class PeopleTest {
         db = AppDb.inMemory(ctx)
         settings = SettingsStore(ctx)
         settings.setMode(PowerMode.API_KEY); settings.setProvider(Provider.ANTHROPIC); settings.setApiKey(Provider.ANTHROPIC, "sk-test"); settings.setUserName("Sam")
+        settings.setExtraNow("quiet_hours", "off")
         repo = PeopleRepository(db.people(), PersonCipher(TestKey()))
         ctx.getSharedPreferences("people_reminders", android.content.Context.MODE_PRIVATE).edit().clear().commit()
     }
@@ -157,7 +158,7 @@ class PeopleTest {
 
         val nm = ctx.getSystemService(NotificationManager::class.java)
         PersonReminders.show(ctx, p, ImportantDate("d1", "Birthday", LocalDate.now().plusDays(2), true, 3), missed = false)
-        val shown = shadowOf(nm).allNotifications
+        val shown = shadowOf(nm).allNotifications.filter { it.flags and android.app.Notification.FLAG_GROUP_SUMMARY == 0 && it.extras.containsKey("card_key") }
         assertEquals(1, shown.size)
         val body = (shown.first().extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT) ?: shown.first().extras.getCharSequence(android.app.Notification.EXTRA_TEXT)).toString()
         assertTrue("the reminder brings the ideas up: $body", body.contains("growing herbs"))

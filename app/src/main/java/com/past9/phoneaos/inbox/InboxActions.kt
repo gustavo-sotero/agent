@@ -58,6 +58,17 @@ class InboxActions(private val context: Context, private val db: AppDb) {
         ExactAlarms.cancel(context, ExactAlarms.ACTION_INBOX, id)
     }
 
+    /** Undo for a card's archive: put the row back as it was and re-arm its snooze alarm when it was snoozed in the future. */
+    suspend fun undoArchive(context: Context, id: Long, state: String, snoozedUntil: Long?, triagedAt: Long? = null) {
+        val item = db.inbox().byId(id) ?: return
+        db.inbox().update(item.copy(state = state, snoozedUntil = snoozedUntil, triagedAt = triagedAt ?: item.triagedAt))
+        if (state == "snoozed" && snoozedUntil != null && snoozedUntil > System.currentTimeMillis()) {
+            ExactAlarms.set(context, ExactAlarms.ACTION_INBOX, id, snoozedUntil)
+        } else {
+            ExactAlarms.cancel(context, ExactAlarms.ACTION_INBOX, id)
+        }
+    }
+
     /** The whole app goes quiet, including the next notifications that have not arrived yet. */
     suspend fun mute(id: Long) {
         val item = db.inbox().byId(id) ?: return
@@ -87,32 +98,22 @@ class InboxActions(private val context: Context, private val db: AppDb) {
             }
         }
 
-        /** The alarm's end: the row is new again, and the phone says so once. */
+        /** The alarm's end: the row is new again, and one inbox card says so (quiet gate owns the push). */
         suspend fun unsnooze(context: Context, itemId: Long, database: AppDb = App.graph(context).db) {
             val item = database.inbox().byId(itemId) ?: return
             if (item.state != "snoozed" || item.snoozedUntil == null) return
+            val scheduledAt = item.snoozedUntil
             database.inbox().update(item.copy(state = "new", snoozedUntil = null))
-            val manager = NotificationManagerCompat.from(context)
-            if (!manager.areNotificationsEnabled()) return
-            val channel = Channels.inbox(context)
-            val open = android.app.PendingIntent.getActivity(
-                context,
-                NOTIFICATION + itemId.toInt(),
-                android.content.Intent(context, com.past9.phoneaos.MainActivity::class.java)
-                    .putExtra("open", "inbox")
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            val notification = NotificationCompat.Builder(context, channel)
-                .setSmallIcon(Identity.statIcon(context, App.graph(context).settings.state.value.mascot))
-                .setContentTitle(item.title)
-                .setContentText(context.getString(R.string.inbox_back))
-                .setStyle(NotificationCompat.BigTextStyle().bigText(item.body.ifBlank { context.getString(R.string.inbox_back) }))
-                .setContentIntent(open)
-                .setAutoCancel(true)
-                .setOnlyAlertOnce(true)
-                .build()
-            runCatching { manager.notify(NOTIFICATION + itemId.toInt(), notification) }
+            runCatching {
+                com.past9.phoneaos.notify.NotificationGate.publish(context,
+                    com.past9.phoneaos.notify.CardSpec(
+                        key = "inbox:$itemId:$scheduledAt", type = "inbox", title = item.title,
+                        text = item.body.ifBlank { context.getString(R.string.inbox_back) },
+                        category = com.past9.phoneaos.notify.CardCategory.INBOX,
+                        channelId = Channels.inbox(context),
+                        ref = org.json.JSONObject().put("itemId", itemId), route = com.past9.phoneaos.ui.Routes.Inbox,
+                    ))
+            }
         }
     }
 }

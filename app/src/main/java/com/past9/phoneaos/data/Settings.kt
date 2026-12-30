@@ -581,6 +581,13 @@ class SettingsStore(
     fun extra(key: String): String? = prefs.getString("x_$key", null)
     fun setExtra(key: String, value: String?) { prefs.edit().apply { if (value == null) remove("x_$key") else putString("x_$key", value) }.apply() }
 
+    /**
+     * Last server browser session selected on the Remote Browser screen. Only the session id is kept;
+     * takeover grants, frames and tokens stay in memory and are never persisted with it.
+     */
+    fun remoteBrowserSelectedSession(): String? = extra("remote_browser_selected_session")?.trim()?.takeIf { it.isNotEmpty() }
+    fun setRemoteBrowserSelectedSession(id: String?) { setExtra("remote_browser_selected_session", id?.trim()?.takeIf { it.isNotEmpty() }) }
+
     // ---- P2 feature flags: every on-demand capability is off until the user explicitly enables it -------------------
 
     /** Outbound MCP client tools (mcp_server_*, mcp_client_call). Off by default. */
@@ -650,6 +657,18 @@ class SettingsStore(
     } catch (e: Exception) {
         false
     }
+
+    /** Ajudas de UX: default ON; UI-only, read-only through settings_status. */
+    fun uxHelpers(): Boolean = extra("ux_helpers") != "false"
+    fun setUxHelpers(on: Boolean) { setExtra("ux_helpers", if (on) "true" else "false") }
+    fun resumeSeenUserId(): Long? = extra("resume_seen_user")?.toLongOrNull()
+    fun setResumeSeenUserId(id: Long) { setExtra("resume_seen_user", id.toString()) }
+    fun idleCompactSeenUserId(): Long? = extra("idle_compact_seen")?.toLongOrNull()
+    fun setIdleCompactSeenUserId(id: Long) { setExtra("idle_compact_seen", id.toString()) }
+    fun idleCompactAttemptAt(): Long = extra("idle_compact_at")?.toLongOrNull() ?: 0L
+    fun setIdleCompactAttemptAt(at: Long) { setExtra("idle_compact_at", at.toString()) }
+    fun cleanupLastDate(): String? = extra("ux_cleanup_last")
+    fun setCleanupLastDate(date: String) { setExtra("ux_cleanup_last", date) }
 
     fun resetAll() { prefs.edit().clear().apply(); secrets.edit().clear().apply(); _state.value = read() }
 }

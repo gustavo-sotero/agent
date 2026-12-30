@@ -88,8 +88,17 @@ object LiveHost {
                 val p = LivePending.peek(app, System.currentTimeMillis()) ?: return@collect
                 LiveTruth.missed(r, p.base, p.told + notified).forEach { row ->
                     notified += row.id
-                    val name = g.settings.state.value.agentName.takeIf { it.isNotBlank() && it != "Your agent" } ?: "Your agent"
-                    runCatching { g.phone.notify("$name replied", row.text.take(300)) }
+                    val name = g.settings.state.value.agentName.takeIf { it.isNotBlank() && it != "Your agent" } ?: app.getString(com.past9.phoneaos.R.string.chat_your_agent)
+                    runCatching {
+                        com.past9.phoneaos.notify.NotificationGate.publish(app,
+                            com.past9.phoneaos.notify.CardSpec(
+                                key = "live:${row.id}:${row.createdAt}", type = "mention",
+                                title = "$name ${app.getString(com.past9.phoneaos.R.string.chat_replied)}", text = row.text.take(300),
+                                category = com.past9.phoneaos.notify.CardCategory.CHAT,
+                                channelId = com.past9.phoneaos.system.AndroidPhone.CH_MESSAGES,
+                                ref = org.json.JSONObject().put("itemId", row.id),
+                            ))
+                    }
                 }
             }
         }

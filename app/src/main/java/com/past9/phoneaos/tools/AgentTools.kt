@@ -1,5 +1,7 @@
 package com.past9.phoneaos.tools
 
+import android.content.Context
+import com.past9.phoneaos.App
 import com.past9.phoneaos.agent.Tool
 import com.past9.phoneaos.agent.ToolContext
 import com.past9.phoneaos.agent.ToolSpec
@@ -114,9 +116,17 @@ class AgentPinTool(private val pin: suspend (helper: Long?, name: String, summar
 }
 
 class AgentUnpinTool(private val unpin: suspend (String) -> String) : Tool {
-    override val spec = ToolSpec("agent_unpin", "Let a pinned agent go (stale, wrong, or its area is finished). Its context is deleted.",
+    override val spec = ToolSpec("agent_unpin", "Let a pinned agent go when the user asks (stale, wrong, or its area is finished). Asks the user explicitly before deleting its context; refuses in the background or when not confirmed.",
         schema(listOf("name"), "name" to str("The pinned agent's name")))
-    override suspend fun run(input: JSONObject, ctx: ToolContext): String = unpin(input.optString("name"))
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val name = input.optString("name")
+        val answer = ctx.ask("APPROVAL|Unpin pinned agent|Delete the pinned agent \"$name\" and its saved context? This cannot be undone.", listOf("Unpin", "Keep"))
+        return when (answer) {
+            "Unpin" -> unpin(name)
+            null -> "No answer (background or non-interactive run). The pinned agent was kept; only the user can unpin it interactively."
+            else -> "Declined. The pinned agent was kept."
+        }
+    }
 }
 
 class AgentsPinnedTool(private val list: suspend () -> String) : Tool {
@@ -238,7 +248,8 @@ class ScheduleListTool(private val dao: TriggerDao) : Tool {
     override val spec = ToolSpec("routine_list", "List the routines (scheduled and triggered runs), each with its whole prompt.", schema())
     // The whole prompt: a routine is changed with routine_update from what this shows, and a cut one would lose the rest.
     override suspend fun run(input: JSONObject, ctx: ToolContext): String =
-        dao.list().filter { it.kind != "wake" }.joinToString("\n\n") { "#${it.id} ${it.name} [${it.kind} ${it.spec}${if (it.location != "phone") " · runs ${it.location}" else ""}]${if (!it.enabled) " (paused)" else ""}:\n${it.prompt}" }.ifBlank { "No routines." }
+        dao.list().filter { it.kind != com.past9.phoneaos.triggers.Wakes.KIND && it.kind != com.past9.phoneaos.cards.CardScripts.KIND }
+            .joinToString("\n\n") { "#${it.id} ${it.name} [${it.kind} ${it.spec}${if (it.location != "phone") " · runs ${it.location}" else ""}]${if (!it.enabled) " (paused)" else ""}:\n${it.prompt}" }.ifBlank { "No routines." }
 }
 
 class ScheduleUpdateTool(private val dao: TriggerDao, private val quiet: () -> QuietState = { QuietState.OFF }, private val flowEnabled: () -> Boolean = { true }, private val serverLinked: () -> Boolean = { false }, private val onChange: suspend (TriggerRow) -> Unit) : Tool {
@@ -259,7 +270,17 @@ class ScheduleUpdateTool(private val dao: TriggerDao, private val quiet: () -> Q
             "predicate" to str("New pre-check script (empty string clears it); last stdout JSON {\"wakeAgent\":false} skips the run")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val t = dao.get(input.getLong("id")) ?: return "No such routine"
-        val kind = input.optString("kind").ifBlank { t.kind }
+        if (t.kind == com.past9.phoneaos.cards.CardScripts.KIND) {
+            return JSONObject().put("error", "this is a card script, not a routine; manage it with card_save, card_update or card_delete").toString()
+        }
+        if (t.kind == com.past9.phoneaos.triggers.Wakes.KIND) {
+            return JSONObject().put("error", "this is a wake-up, not a routine; manage it with wake_schedule or wake_cancel").toString()
+        }
+        val requestedKind = input.optString("kind")
+        if (requestedKind == com.past9.phoneaos.cards.CardScripts.KIND || requestedKind == com.past9.phoneaos.triggers.Wakes.KIND) {
+            return JSONObject().put("error", "cards and wakes are not routines; use the card_* or wake_* tools").toString()
+        }
+        val kind = requestedKind.ifBlank { t.kind }
         val spec = input.optString("spec").trim().ifBlank { t.spec }
         if (kind != t.kind || spec != t.spec) routineSpecError(kind, spec)?.let { return "Not changed: $it" }
         val (location, locationError) = routineLocation(input, t.location.takeIf { it in ROUTINE_LOCATIONS } ?: "phone", serverLinked())
@@ -285,6 +306,41 @@ class ScheduleUpdateTool(private val dao: TriggerDao, private val quiet: () -> Q
 class ScheduleDeleteTool(private val dao: TriggerDao, private val onDelete: suspend (Long) -> Unit) : Tool {
     override val spec = ToolSpec("routine_delete", "Delete a routine for good, by id. Not for changing one: that's routine_update.", schema(listOf("id"), "id" to int("Routine id")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
-        val id = input.getLong("id"); dao.delete(id); onDelete(id); ctx.activity("Removed routine #$id"); return "Deleted."
+        val id = input.getLong("id")
+        val row = dao.get(id)
+        if (row?.kind == com.past9.phoneaos.cards.CardScripts.KIND) {
+            return JSONObject().put("error", "this is a card script, not a routine; delete it with card_delete").toString()
+        }
+        if (row?.kind == com.past9.phoneaos.triggers.Wakes.KIND) {
+            return JSONObject().put("error", "this is a wake-up, not a routine; cancel it with wake_cancel").toString()
+        }
+        dao.delete(id); onDelete(id); ctx.activity("Removed routine #$id"); return "Deleted."
+    }
+}
+
+/**
+ * Run an existing routine now. Agent-triggered runs carry AGENT origin so the routine loop guard suppresses a
+ * self-caused chain (an agent-triggered routine triggering the agent and itself again) without blocking manual UI runs.
+ */
+class RoutineRunTool(private val context: Context, private val dao: TriggerDao) : Tool {
+    override val spec = ToolSpec("routine_run",
+        "Run an existing routine now by id (or exact name). The run happens in the background with the routine's usual guards and audit; agent-triggered runs are self-caused and loop-guard suppressed if repeated.",
+        schema(listOf("id"), "id" to int("Routine id"), "name" to str("Routine name when id is unknown")))
+    override suspend fun run(input: JSONObject, ctx: ToolContext): String {
+        val id = if (input.has("id")) input.optLong("id", -1L) else -1L
+        val routine = when {
+            id > 0 -> dao.get(id)
+            input.optString("name").isNotBlank() -> input.optString("name").trim().let { n -> dao.list().filter { it.name.equals(n, true) }.singleOrNull() }
+            else -> null
+        } ?: return "No such routine."
+        if (!com.past9.phoneaos.triggers.InternalHelper.isRunnableRoutineKind(routine.kind)) return "No such routine."
+        val linked = runCatching { com.past9.phoneaos.server.ServerLink(App.graph(context).settings).configured }.getOrDefault(false)
+        if (com.past9.phoneaos.triggers.Routines.runsOnServerOnly(routine, serverLinked = linked, manual = false)) {
+            return "Routine #${routine.id} \"${routine.name}\" runs on the personal server; it was not started on this phone."
+        }
+        val origin = com.past9.phoneaos.triggers.RoutineOrigin.AGENT
+        com.past9.phoneaos.triggers.Routines.runNow(context, routine.id, origin = origin, manual = false)
+        ctx.activity("Started routine: ${routine.name}", JSONObject().put("tool", "routines").put("origin", origin.name))
+        return "Routine #${routine.id} \"${routine.name}\" started."
     }
 }

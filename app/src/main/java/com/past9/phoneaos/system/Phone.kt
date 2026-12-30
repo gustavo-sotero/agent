@@ -18,7 +18,9 @@ import com.past9.phoneaos.App
 import com.past9.phoneaos.MainActivity
 import com.past9.phoneaos.R
 import com.past9.phoneaos.agent.PhoneBridge
+import com.past9.phoneaos.data.ChatItem
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import java.util.concurrent.atomic.AtomicInteger
 
 /** The runtime's hands on the phone: notifications, opening links, keeping work alive. */
@@ -26,24 +28,35 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
     private val active = AtomicInteger(0)
 
     init {
-        val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CH_MESSAGES, context.getString(R.string.svc_messages_channel), NotificationManager.IMPORTANCE_HIGH))
-        nm.createNotificationChannel(NotificationChannel(CH_WORK, context.getString(R.string.svc_work_channel), NotificationManager.IMPORTANCE_MIN))
+        runCatching { Channels.ensureAll(context) }
     }
 
-    override fun notify(title: String, body: String, questionItemId: Long?, options: List<String>) {
-        // Legacy callers that only pass an empty option list still get the phone-first treatment.
-        val multiOrCustom = questionItemId != null && options.isEmpty()
-        notifyQuestion(title, body, questionItemId, options, multiple = multiOrCustom, allowCustom = false)
-    }
-
-    override fun notifyQuestion(title: String, body: String, questionItemId: Long?, options: List<String>, multiple: Boolean, allowCustom: Boolean) {
-        // A notification can't draw cards: show what they are about instead of their code.
+    /** Debug testnotify and computer-originated notices: legacy tray notification without a chat card (B-G9). */
+    override fun notifyLegacy(title: String, body: String) {
         val shown = com.past9.phoneaos.ui.plainForCopy(body)
-        // A note the agent sent (not a question: those are asks): kept a few hours so the assistant can say what it just told him.
+        com.past9.phoneaos.assist.NotifyLog.record(context, title, shown)
+        val st = App.graph(context).settings.state.value
+        val open = PendingIntent.getActivity(
+            context, 0,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("open", "chat"),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val agent = Identity.publishAgentShortcut(context, st.agentName, st.mascot, st.accent)
+        val me = androidx.core.app.Person.Builder().setName(st.userName.ifBlank { context.getString(R.string.svc_you) }).setKey("me").build()
+        val style = NotificationCompat.MessagingStyle(me).setConversationTitle(null).addMessage("$title\n$shown", System.currentTimeMillis(), agent)
+        val nid = (System.currentTimeMillis() % 100000).toInt()
+        val b = NotificationCompat.Builder(context, CH_MESSAGES).setSmallIcon(Identity.statIcon(context, st.mascot)).setContentTitle(title)
+            .setColor(tint(st.accent)).setContentText(shown).setStyle(style).setShortcutId("agent")
+            .setLargeIcon(Identity.avatar(context, st.mascot, st.accent, 192))
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE).setAutoCancel(true).setContentIntent(open)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        b.addAction(replyAction(context, Identity.statIcon(context, st.mascot), nid))
+        runCatching { NotificationManagerCompat.from(context).notify(nid, b.build()) }
+    }
+
+    override fun notifyQuestionLegacy(title: String, body: String, questionItemId: Long?, options: List<String>, multiple: Boolean, allowCustom: Boolean) {
+        val shown = com.past9.phoneaos.ui.plainForCopy(body)
         if (questionItemId == null) com.past9.phoneaos.assist.NotifyLog.record(context, title, shown)
-        // Single-choice questions open the approvals queue; multi/custom questions carry no inline options and open
-        // their card on the phone chat instead (phone-first), with one "Open on phone" action.
         val multiOrCustom = questionItemId != null && (multiple || allowCustom)
         val open = PendingIntent.getActivity(
             context, 0,
@@ -74,7 +87,45 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
                 Intent(context, AnswerReceiver::class.java).putExtra("item", questionItemId).putExtra("option", opt).putExtra("nid", nid), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             b.addAction(0, opt, pi)
         } else b.addAction(replyAction(context, Identity.statIcon(context, st.mascot), nid))
-        runCatching { NotificationManagerCompat.from(context).notify(nid, b.build()) } // no permission yet: chat still has it
+        runCatching { NotificationManagerCompat.from(context).notify(nid, b.build()) }
+    }
+
+    override fun notify(title: String, body: String, questionItemId: Long?, options: List<String>) {
+        // Legacy callers that only pass an empty option list still get the phone-first treatment.
+        val multiOrCustom = questionItemId != null && options.isEmpty()
+        notifyQuestion(title, body, questionItemId, options, multiple = multiOrCustom, allowCustom = false)
+    }
+
+    override fun notifyQuestion(title: String, body: String, questionItemId: Long?, options: List<String>, multiple: Boolean, allowCustom: Boolean) {
+        val shown = com.past9.phoneaos.ui.plainForCopy(body)
+        if (questionItemId == null) {
+            com.past9.phoneaos.assist.NotifyLog.record(context, title, shown)
+            val key = "notify_user:" + title.trim().lowercase()
+            val text = com.past9.phoneaos.notify.CardText.template(context, "notify", key, shown)
+            runBlocking {
+                com.past9.phoneaos.notify.NotificationGate.publish(context,
+                    com.past9.phoneaos.notify.CardSpec(key = key, type = "notify", title = title, text = text,
+                        category = com.past9.phoneaos.notify.CardCategory.CHAT, channelId = CH_MESSAGES))
+            }
+            return
+        }
+        // A question in front of the user is already on screen: no tray push in an in-turn chat.
+        if (ChatOnScreen.showing()) return
+        val multiOrCustom = multiple || allowCustom
+        val actions: List<com.past9.phoneaos.notify.CardAction> = if (multiOrCustom) listOf(
+            com.past9.phoneaos.notify.CardAction("open", context.getString(R.string.share_open_app), "open"),
+        ) else com.past9.phoneaos.agent.AskOptions.fit(options, 3).mapIndexed { i, opt ->
+            com.past9.phoneaos.notify.CardAction("answer_$i", opt, "answer", primary = i == 0,
+                payload = org.json.JSONObject().put("option", opt))
+        }
+        runBlocking {
+            val item = runCatching { App.graph(context).db.chat().get(questionItemId) }.getOrNull()
+                ?: ChatItem(id = questionItemId, kind = "question", text = title)
+            com.past9.phoneaos.notify.NotificationGate.publishExistingItem(
+                context, item = item, channelId = CH_MESSAGES, category = com.past9.phoneaos.notify.CardCategory.CHAT, actions = actions,
+                urgency = com.past9.phoneaos.notify.Urgency.NORMAL, title = title, text = shown,
+            )
+        }
     }
 
     /**
@@ -102,10 +153,14 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
         val shown = short(com.past9.phoneaos.ui.plainForCopy(text))
         val b = NotificationCompat.Builder(context, CH_MESSAGES).setSmallIcon(Identity.statIcon(context, st.mascot))
             .setColor(tint(st.accent)).setContentTitle(st.agentName.ifBlank { context.getString(com.past9.phoneaos.R.string.svc_your_agent) }).setContentText(shown)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(com.past9.phoneaos.notify.CardText.publicNotification(context, CH_MESSAGES))
+            .setGroup(com.past9.phoneaos.notify.CardCategory.CHAT.groupKey)
             .setAutoCancel(true).setContentIntent(open)
         Identity.asAgent(context, b, "", shown)
         b.addAction(replyAction(context, Identity.statIcon(context, st.mascot), NID_REPLY))
         runCatching { NotificationManagerCompat.from(context).notify(NID_REPLY, b.build()) }
+        com.past9.phoneaos.notify.NotificationGate.syncGroup(context, com.past9.phoneaos.notify.CardCategory.CHAT)
     }
 
     /** Type back without opening the app: only the reply action is mutable, and only it carries the text. */
@@ -153,9 +208,16 @@ class AndroidPhone(private val context: Context) : PhoneBridge {
          *  question card's (a chat row's id) or a reminder's (200_000 + id). */
         const val NID_REPLY = 1_500_000_042
         /** The chat is open: whatever waited in the shade for it has been read. */
-        fun clearReply(context: Context) { runCatching { NotificationManagerCompat.from(context).cancel(NID_REPLY) } }
+        fun clearReply(context: Context) {
+            runCatching { NotificationManagerCompat.from(context).cancel(NID_REPLY) }
+            com.past9.phoneaos.notify.NotificationGate.syncGroup(context, com.past9.phoneaos.notify.CardCategory.CHAT)
+        }
         /** A question that was answered or cleared has nothing left to show in the shade. */
-        fun clear(context: Context, itemId: Long) { runCatching { NotificationManagerCompat.from(context).cancel(itemId.toInt()) } }
+        fun clear(context: Context, itemId: Long) {
+            runCatching { NotificationManagerCompat.from(context).cancel(itemId.toInt()) }
+            runCatching { NotificationManagerCompat.from(context).cancel(com.past9.phoneaos.notify.CardIds.notificationId("item:$itemId")) }
+            com.past9.phoneaos.notify.NotificationGate.syncGroup(context, com.past9.phoneaos.notify.CardCategory.CHAT)
+        }
         /** Work in this process right now (helpers, a chat turn, a routine) and how many of it is helpers. */
         @Volatile var activeCount = 0
         @Volatile var helperCount = 0
@@ -171,6 +233,7 @@ class AnswerReceiver : BroadcastReceiver() {
         }
         App.graph(context).runtime.answer(item, option)
         NotificationManagerCompat.from(context).cancel(intent.getIntExtra("nid", 0))
+        com.past9.phoneaos.notify.NotificationGate.syncGroup(context, com.past9.phoneaos.notify.CardCategory.CHAT)
     }
 }
 

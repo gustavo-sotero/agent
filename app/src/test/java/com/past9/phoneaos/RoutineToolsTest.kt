@@ -44,6 +44,7 @@ class RoutineToolsTest {
         ctx = ApplicationProvider.getApplicationContext()
         db = AppDb.inMemory(ctx); settings = SettingsStore(ctx)
         settings.setMode(PowerMode.API_KEY); settings.setProvider(Provider.ANTHROPIC); settings.setApiKey(Provider.ANTHROPIC, "sk-test"); settings.setUserName("Sam")
+        com.past9.phoneaos.policy.PolicyStore(settings).save("""{"version":1,"rules":[{"id":"test-allow","scope":"global","decision":"allow"}]}""")
     }
 
     private fun runtime() = AgentRuntime(ctx, db, settings, CoroutineScope(SupervisorJob() + Dispatchers.IO), phone, { provider })
@@ -90,7 +91,8 @@ class RoutineToolsTest {
         assertEquals("the routine set is the helper set plus exactly these",
             setOf("task_add", "task_delete", "memory_save", "wake_schedule", "wake_list", "wake_cancel",
                 // People (issue #13): a routine keeps the user's own people data; a helper does not.
-                "person_add", "person_log", "person_list", "person_get", "person_date_add", "gift_add"), routine - helper)
+                "person_add", "person_log", "person_list", "person_get", "person_update", "person_favorite", "person_delete",
+                "person_date_add", "person_date_update", "person_date_remove", "gift_add", "gift_update", "gift_remove", "person_log_delete"), routine - helper)
         assertEquals("and nothing is taken away from helpers", emptySet<String>(), helper - routine)
     }
 

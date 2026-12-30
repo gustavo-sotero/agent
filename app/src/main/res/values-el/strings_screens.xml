@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Η μέρα σου άλλαξε. Εφαρμογή του νέου πλάνου;</string>
     <string name="plan_not_fit">Το %1$s χρειάζεται %2$d λεπτά και το μεγαλύτερο κενό είναι %3$d λεπτά.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Η μέρα σου</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">Στέλνει ειδοποίηση μόνο όταν φτάσετε ή φύγετε. Δεν δημιουργεί εργασία ή αφύπνιση.</string>
     <string name="places_action_help_task">Δημιουργεί μια εργασία που πρέπει να γίνει αμέσως, το πολύ μία φορά την ημέρα.</string>
     <string name="places_action_help_wake">Προγραμματίζει αφύπνιση εκείνη τη στιγμή.</string>
+    <string name="lists_rename">Μετονομασία λίστας</string>
+    <string name="lists_edit_item">Επεξεργασία κειμένου</string>
+    <string name="lists_name_taken">Αυτό το όνομα χρησιμοποιείται ήδη.</string>
+    <string name="lists_item_taken">Αυτό το στοιχείο είναι ήδη στη λίστα.</string>
+    <string name="settings_ux_helpers">Βοηθοί UX</string>
+    <string name="settings_ux_helpers_sub">Συνεχίστε τη λωρίδα, τον αθόρυβο καθαρισμό, τη συμπύκνωση σε αδράνεια και τον καθαρισμό ρεύματος/θερμοκρασίας. Η απενεργοποίησή του δεν αγγίζει ειδοποιήσεις, υπενθυμίσεις, Διανυκτέρευση, Πρωινή σύνοψη, διαλογή εισερχομένων ή τον προγραμματισμό ημέρας.</string>
 </resources>

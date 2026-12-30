@@ -107,13 +107,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var idleCompactionJob: kotlinx.coroutines.Job? = null
+
+    /** B-G7: one cancellable foreground timer to lastUserAt + 2 h; recomputed after turns and on resume. */
+    private fun scheduleIdleCompaction() {
+        idleCompactionJob?.cancel()
+        val runtime = App.graph(this).runtime
+        idleCompactionJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default).launch {
+            runCatching {
+                val last = runtime.db.chat().latestUserItem() ?: return@launch
+                val wait = (last.createdAt + com.past9.phoneaos.agent.IdleCompaction.IDLE_MS - System.currentTimeMillis()).coerceAtLeast(0L)
+                if (wait > 0) kotlinx.coroutines.delay(wait)
+                com.past9.phoneaos.agent.IdleCompaction.maybeCompact(runtime, this@MainActivity)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        idleCompactionJob?.cancel(); idleCompactionJob = null
+        super.onDestroy()
+    }
+
     override fun onStart() {
         super.onStart()
+        // B-G7: idle incremental compaction runs only while the app is in front (onStart..onStop/onDestroy), never WorkManager.
+        scheduleIdleCompaction()
         // Results of jobs handed to the user's machines: caught up and awaited only while the app is on screen.
         com.past9.phoneaos.handoff.Handoffs.onScreen(this)
         runCatching { com.past9.phoneaos.server.PushWakeHandler.ensureFallback(this) }
         com.past9.phoneaos.App.graph(this).scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { com.past9.phoneaos.server.PushRegistration.refresh(this@MainActivity) }
+            runCatching { com.past9.phoneaos.maintenance.QuietCleanup.runIfDue(this@MainActivity) }
         }
         com.past9.phoneaos.App.graph(this).scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { com.past9.phoneaos.server.MeetingCalendarHook.sync(this@MainActivity) }
@@ -154,6 +178,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        idleCompactionJob?.cancel(); idleCompactionJob = null
         if (com.past9.phoneaos.voice.shouldPauseNotesOnStop(isChangingConfigurations,
                 getSystemService(android.os.PowerManager::class.java).isInteractive)) {
             App.graph(this).voiceNotes.stopAll()
@@ -206,7 +231,7 @@ class MainActivity : ComponentActivity() {
         // The focus notification opens the session screen.
         if (i.getStringExtra("open") == "focus") com.past9.phoneaos.ui.screens.FocusNav.open.value = true
         // A multi/custom question notification opens the chat at that card instead of offering impossible inline options.
-        i.getStringExtra("chat_item")?.toLongOrNull()?.let { id -> com.past9.phoneaos.ui.screens.ChatFocus.id.value = id }
+        chatItemFocus(i)?.let { id -> com.past9.phoneaos.ui.screens.ChatFocus.id.value = id }
         // A mini-app card in the chat, or the computer opening one here (miniapp_open): agent://miniapp/<id>.
         com.past9.phoneaos.miniapps.MiniAppRules.idFromLink(i.data?.toString())?.let { com.past9.phoneaos.miniapps.MiniAppsHub.pendingOpen.value = it; return }
         // adb hook for checking how notifications look: am start -n <pkg>/.MainActivity --es open testnotify
@@ -240,7 +265,7 @@ class MainActivity : ComponentActivity() {
             "screen_runs" -> { com.past9.phoneaos.screen.ScreenUi.show.value = com.past9.phoneaos.screen.ScreenUi.RUNS; return }
         }
         if (i.getStringExtra("open") == "testnotify") {
-            App.graph(this).phone.notify(getString(R.string.main_testnotify_title), getString(R.string.main_testnotify_body))
+            App.graph(this).phone.notifyLegacy(getString(R.string.main_testnotify_title), getString(R.string.main_testnotify_body))
             moveTaskToBack(true); return
         }
         // A Settings section to open (open_settings): one shot, cleared by the Settings screen once it has scrolled.
@@ -262,6 +287,7 @@ class MainActivity : ComponentActivity() {
         val settings by g.settings.state.collectAsStateWithLifecycle()
         if (!settings.onboarded) { Onboarding(g); return }
         val offer by com.past9.phoneaos.remote.RemoteHub.pendingOffer.collectAsStateWithLifecycle()
+
         // A pairing offer is a destination inside the shell, not a replacement of it: dismissing it returns to the
         // screen the user was on (#61).
         // Linked to a computer: the same screens show the computer's data, and edits and messages go there.
@@ -286,6 +312,29 @@ class MainActivity : ComponentActivity() {
         if (offerReliability) com.past9.phoneaos.ui.screens.ReliabilitySheet { offerReliability = false }
         var chatWindow by remember(dataDb) { mutableStateOf(400) }
         val items by remember(dataDb, chatWindow) { dataDb.chat().chatWindow(chatWindow) }.collectAsStateWithLifecycle(emptyList())
+        // Deep link to one card: when the target is outside the current window (or in a paired mirror), load a window
+        // around it; a missing card opens the normal chat at the end with the existing notice and no stuck focus.
+        val focusId by com.past9.phoneaos.ui.screens.ChatFocus.id.collectAsStateWithLifecycle()
+        var aroundItems by remember(dataDb) { mutableStateOf<List<com.past9.phoneaos.data.ChatItem>?>(null) }
+        LaunchedEffect(focusId, dataDb) {
+            val f = focusId ?: return@LaunchedEffect
+            val dao = dataDb.chat()
+            val target = runCatching { dao.get(f) }.getOrNull()
+            if (target == null) {
+                com.past9.phoneaos.ui.screens.ChatFocus.id.value = null
+                aroundItems = null
+                com.past9.phoneaos.ui.AppNotice.say(getString(R.string.chat_message_not_loaded))
+                return@LaunchedEffect
+            }
+            if (target.kind == "notification" && runCatching { org.json.JSONObject(target.meta).optString("type") }.getOrDefault("") == "morning") {
+                com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity)
+            }
+            aroundItems = runCatching {
+                val before = dao.rowsUpTo(f, 200).reversed()
+                val after = dao.rowsAfter(f, 200)
+                (before + after).distinctBy { it.id }
+            }.getOrNull()
+        }
         val olderHidden by remember(dataDb, chatWindow) { dataDb.chat().olderCount(chatWindow) }.collectAsStateWithLifecycle(0)
         // A local approval is decidable only while its waiting turn is alive; the set drives both the badge and the screen.
         val pendingApprovalIds by g.runtime.pendingIds.collectAsStateWithLifecycle(emptySet())
@@ -510,6 +559,13 @@ class MainActivity : ComponentActivity() {
                 runCatching { BrowserService.await(this@MainActivity, "main", req.profile ?: settings.browserProfiles.first()).goto(req.url) }
                 nav.navigate("browser") { launchSingleTop = true }
             }
+        }
+        // B-G7: after any foreground turn ends, recompute the idle compaction timer for the latest user message.
+        val mainStatusNow by g.runtime.status.collectAsStateWithLifecycle()
+        var wasWorking by remember { mutableStateOf(mainStatusNow.working) }
+        LaunchedEffect(mainStatusNow.working) {
+            if (wasWorking && !mainStatusNow.working) scheduleIdleCompaction()
+            wasWorking = mainStatusNow.working
         }
         // First open of a new day: straight to the morning screen the night shift wrote.
         val morningNow by com.past9.phoneaos.triggers.Overnight.morning.collectAsStateWithLifecycle()
@@ -811,13 +867,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        val serverGuardian = com.past9.phoneaos.ui.rememberLoaded(route == "home") {
+            com.past9.phoneaos.ui.screens.GuardianServer.load(g.settings)
+        }
         val home = HomeState(settings.agentName, settings.userName, status, items, goals, tasks, routines,
             notifRows.count { it.postedAt > System.currentTimeMillis() - 86_400_000L }, settings.notifApps.size, browserLive, cards = cards.filter { it.pinned }, miniApps = miniApps,
             people = everyPerson, inbox = inboxNeeds, nextCommitment = nextCommitment.card, commitmentFailed = nextCommitment.failed,
             commitmentLoading = !nextCommitment.loaded, timeline = planBlocks,
             habits = habits, habitMarks = habitMarks,
             quiet = com.past9.phoneaos.triggers.Wakes.state(applicationContext),
-            focusNextOnly = g.settings.focusNextOnly(), needsYou = needsYouVisible)
+            focusNextOnly = g.settings.focusNextOnly(), needsYou = needsYouVisible,
+            guardianLocal = com.past9.phoneaos.guardian.LocalGuardian(g.settings).list(),
+            guardianSubscriptions = serverGuardian?.subscriptions.orEmpty(),
+            guardianObligations = serverGuardian?.obligations.orEmpty())
         fun loadPlan(useCalendar: Boolean) {
             planState = com.past9.phoneaos.ui.cards.PlanSheetState.Loading
             scope.launch {
@@ -1069,6 +1131,7 @@ class MainActivity : ComponentActivity() {
                             } },
                             onNeedsYouSnooze = { row -> scope.launch { com.past9.phoneaos.agent.NeedsYouStore.snooze(g.db.needsYou(), row.id, System.currentTimeMillis() + com.past9.phoneaos.agent.NeedsYouStore.DEFAULT_SNOOZE_MS) } },
                             onNeedsYouResolve = { row -> scope.launch { com.past9.phoneaos.agent.NeedsYouStore.resolve(g.db.needsYou(), row.id, System.currentTimeMillis()) } },
+                            onGuardian = { nav.navigate("guardian") },
                         ), bottomPadding = listPad + navInset)
                     }
                     com.past9.phoneaos.ui.cards.PlanSheetHost(
@@ -1296,7 +1359,7 @@ class MainActivity : ComponentActivity() {
                     // the seen set, so the first-open positioning runs again instead of trusting the old baseline.
                     val conversationEpoch by g.runtime.conversationEpoch.collectAsStateWithLifecycle()
                     key(conversationEpoch) {
-                    suspend fun beforeSend() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { g.stopSpeaking(); com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity) }
+                    suspend fun beforeSend() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { g.stopSpeaking(); com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity); aroundItems = null }
                     val mainActs = com.past9.phoneaos.ui.composerActionsFor(mainBox, composerTools, status.working, g.scope, send = { text, pics, files ->
                         beforeSend()
                         g.runtime.sendAccepted(text, pics, files, dictation = kotlin.coroutines.coroutineContext[com.past9.phoneaos.voice.TakeContext]?.id)
@@ -1307,6 +1370,30 @@ class MainActivity : ComponentActivity() {
                         // He may have left the chat while the turn was running: the box cannot reach him there.
                         com.past9.phoneaos.ui.notifySendFailure(this@MainActivity, com.past9.phoneaos.system.ChatOnScreen.showing(), settings.agentName) { title, body -> g.phone.notify(title, body) }
                     })
+                    var morningCardUi by remember(dataDb) { mutableStateOf<com.past9.phoneaos.ui.screens.MorningUi?>(null) }
+                    LaunchedEffect(dataDb, morningNow) {
+                        if (!morningNow) { morningCardUi = null; return@LaunchedEffect }
+                        val today = java.time.LocalDate.now().toString()
+                        val card = runCatching { dataDb.chat().latestMorningCard() }.getOrNull()
+                        val meta = card?.let { runCatching { org.json.JSONObject(it.meta) }.getOrNull() }
+                        morningCardUi = if (card != null && meta != null && meta.optString("key") == "morning:$today") {
+                            val ideas = meta.optJSONArray("ideas")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+                            val ref = meta.optJSONObject("ref")
+                            val greeting = ref?.optString("greeting").orEmpty().ifBlank { meta.optString("title") }
+                            val line = ref?.optString("line").orEmpty()
+                            val body = ref?.optString("body").orEmpty().ifBlank { meta.optString("text") }
+                            com.past9.phoneaos.ui.screens.MorningUi(
+                                greeting, line, body,
+                                ideas.map { "" to it }, preparingBrief,
+                                { com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity) },
+                            )
+                        } else null
+                    }
+                    var resumeStrip by remember(conversationEpoch, dataDb) { mutableStateOf<com.past9.phoneaos.plan.ResumeStrip?>(null) }
+                    LaunchedEffect(conversationEpoch, dataDb, aroundItems, focusId, morningNow) {
+                        resumeStrip = if (aroundItems != null || focusId != null || morningNow) null
+                            else runCatching { com.past9.phoneaos.plan.ResumeLoader.load(this@MainActivity, dataDb) }.getOrNull()
+                    }
                     val composerFocus = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
                     val linkedNow by com.past9.phoneaos.remote.RemoteHub.link.collectAsStateWithLifecycle()
                     val remoteSession by com.past9.phoneaos.remote.RemoteHub.session.collectAsStateWithLifecycle()
@@ -1314,10 +1401,22 @@ class MainActivity : ComponentActivity() {
                         val signed = settings.mode == PowerMode.SUBSCRIPTION && com.past9.phoneaos.runtime.SubscriptionRuntime(this@MainActivity, settings.subKind).signedIn
                         com.past9.phoneaos.runtime.PowerSetup.ready(settings.mode, settings.hasKey, signed, linkedNow != null || remoteSession != null)
                     }
-                    ChatScreen(items, status, settings.agentName, settings.userName, browserLive, draft, { draft = it },
+                    ChatScreen(aroundItems ?: items, status, settings.agentName, settings.userName, browserLive, draft, { draft = it },
+                        focusPending = focusId != null || aroundItems != null,
+                        onResumeShown = { id -> runCatching { g.settings.setResumeSeenUserId(id) } },
                         listening = composerTools.listening(mainBox), live = liveUi, composerFocus = composerFocus,
                         setupReady = setupReady, onFinishSetup = { nav.navigate("finish-setup") { launchSingleTop = true } },
                         olderHidden = olderHidden > 0, onShowOlder = { chatWindow += 400 },
+                        resume = resumeStrip,
+                        onResumeChip = { chip ->
+                            resumeStrip = null
+                            aroundItems = null
+                            val phrase = com.past9.phoneaos.ui.screens.resumeChipPhrase(this@MainActivity, chip)
+                            g.scope.launch {
+                                beforeSend()
+                                g.runtime.sendAccepted(phrase)
+                            }
+                        },
                         readMark = { g.settings.extra("chatRead")?.toLongOrNull() ?: Long.MAX_VALUE },
                         onRead = { id -> if (id > (g.settings.extra("chatRead")?.toLongOrNull() ?: 0L)) g.settings.setExtra("chatRead", id.toString()) },
                         actions = ChatActions(
@@ -1332,6 +1431,12 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onCard = { openCard = it },
+                            onOpenRoute = { route ->
+                                aroundItems = null
+                                resumeStrip = null
+                                if (route.startsWith("person:")) com.past9.phoneaos.people.PeopleNav.open.value = route.removePrefix("person:").toLongOrNull()
+                                else runCatching { nav.navigate(route) { launchSingleTop = true } }
+                            },
                             onAct = { g.stopSpeaking(); com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity); g.runtime.sendQuiet(it) },
                             onActKeyed = { src -> g.stopSpeaking(); com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity); g.runtime.sendQuiet(src.text, src) },
             // Step 25: the history search says it only covers what is loaded, and this is the way to ask for the rest.
@@ -1353,11 +1458,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             },
-                            onSend = { g.stopSpeaking(); com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity)
+                            onSend = { g.stopSpeaking(); com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity); aroundItems = null; resumeStrip = null
                                 val docText = docs.entries.joinToString("") { (n, d) -> "\n\n[Attached document: $n${docPaths[n]?.let { p -> ", file saved at $p (you can upload it with browser_upload)" }.orEmpty()}]\n${d.first.take(30_000)}" }
                                 g.runtime.send(it + docText, attachments.toList() + docs.values.flatMap { d -> d.second }.take(12), docPaths.values.toList())
                                 attachments.clear(); docs.clear() },
-                            onSendVoice = { g.stopSpeaking(); com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity)
+                            onSendVoice = { g.stopSpeaking(); com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity); aroundItems = null; resumeStrip = null
                                 val docText = docs.entries.joinToString("") { (n, d) -> "\n\n[Attached document: $n${docPaths[n]?.let { p -> ", file saved at $p (you can upload it with browser_upload)" }.orEmpty()}]\n${d.first.take(30_000)}" }
                                 g.runtime.send(it + docText, attachments.toList() + docs.values.flatMap { d -> d.second }.take(12), docPaths.values.toList(), voiceReply = true)
                                 attachments.clear(); docs.clear() }, onStop = { g.runtime.stop() },
@@ -1369,7 +1474,7 @@ class MainActivity : ComponentActivity() {
                             onQuestionSubmit = questionSubmit,
                             onReport = { path -> nav.navigate("report?path=" + Uri.encode(path)) },
                             onOpenChat = { chat, name -> nav.navigate("pchat/" + Uri.encode(chat) + "?name=" + Uri.encode(name)) },
-                            onMenu = { scope.launch { drawer.open() } }, onBrowser = { nav.navigate("browser") }, onProfile = { nav.navigate("profile") },
+                            onMenu = { aroundItems = null; scope.launch { drawer.open() } }, onBrowser = { aroundItems = null; nav.navigate("browser") }, onProfile = { aroundItems = null; nav.navigate("profile") },
                             onNewConversation = { profileChatActions.onNewMainChat() },
             // The project sheet is still there, one item down (decision 12).
             onNewProjectConversation = { newChatSheet = true },
@@ -1425,7 +1530,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                         ), openCount = tasks.count { it.status != "done" }, attachments = attachments, modelLabel = modelLabel, docs = docs.keys.toList(),
-                        morning = if (!morningNow) null else (brief?.takeIf { it.ideas.isNotEmpty() }?.let { b ->
+                        morning = if (!morningNow || focusId != null || aroundItems != null) null else (morningCardUi ?: brief?.takeIf { it.greeting.isNotBlank() || it.line.isNotBlank() || it.body.isNotBlank() || it.ideas.isNotEmpty() }?.let { b ->
                             com.past9.phoneaos.ui.screens.MorningUi(b.greeting, b.line, b.body, b.ideas.map { it.icon to it.text }, preparingBrief, { com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity) })
                         } ?: com.past9.phoneaos.ui.screens.MorningUi(preparing = preparingBrief, onBackToChat = { com.past9.phoneaos.triggers.Overnight.dismissMorning(this@MainActivity) })))
                     if (newChatSheet) NewChatChoice(profileProjects, profileChatActions, onDismiss = { newChatSheet = false })
@@ -1594,6 +1699,16 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             },
+                            onRenameList = { row, title ->
+                                scope.launch {
+                                    val dao = g.db.listDao()
+                                    val clean = title.trim()
+                                    val conflict = dao.lists().first().any { it.id != row.id && it.title.trim().equals(clean, ignoreCase = true) }
+                                    if (clean.isNotBlank() && !conflict) {
+                                        dao.updateList(row.copy(title = clean, updatedAt = System.currentTimeMillis()))
+                                    }
+                                }
+                            },
                         ),
                         bottomPadding = listPad + navInset,
                     )
@@ -1642,6 +1757,18 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             },
+                            onEditItem = { item, text ->
+                                scope.launch {
+                                    val dao = g.db.listDao()
+                                    val clean = text.trim()
+                                    if (clean.isBlank()) return@launch
+                                    val duplicate = dao.itemsOnce(item.listId).any { it.id != item.id && it.text.trim().equals(clean, ignoreCase = true) }
+                                    if (duplicate) return@launch
+                                    val now = System.currentTimeMillis()
+                                    dao.updateItem(item.copy(text = clean, updatedAt = now))
+                                    dao.lists().first().firstOrNull { it.id == item.listId }?.let { dao.updateList(it.copy(updatedAt = now)) }
+                                }
+                            },
                         ),
                         bottomPadding = listPad + navInset,
                     )
@@ -1677,6 +1804,7 @@ class MainActivity : ComponentActivity() {
                                     // prior state back (3/8 stays 3/8), and only a day with no row is deleted.
                                     val prior = dao.checkins(habit.id, date.toString()).firstOrNull { it.date == date.toString() }
                                     com.past9.phoneaos.triggers.HabitReminders.ack(this@MainActivity, habit.id, state, date.toString())
+                                    com.past9.phoneaos.triggers.HabitReminders.refreshCard(this@MainActivity, habit.id, date.toString(), if (state == com.past9.phoneaos.habits.HabitPlan.DONE) "done" else null)
                                     // What the check wrote, so Undo only applies while the day still looks like this:
                                     // a second mark in those ten seconds is newer work and must not be erased.
                                     val after = dao.checkins(habit.id, date.toString()).firstOrNull { it.date == date.toString() }
@@ -1686,6 +1814,7 @@ class MainActivity : ComponentActivity() {
                                             if (now == after) {
                                                 if (prior != null) dao.upsertCheckin(prior) else dao.deleteCheckin(habit.id, date.toString())
                                                 com.past9.phoneaos.triggers.HabitReminders.syncAll(this@MainActivity, force = true)
+                                                com.past9.phoneaos.triggers.HabitReminders.refreshCard(this@MainActivity, habit.id, date.toString(), "reset")
                                             } else {
                                                 AppNotice.say(getString(R.string.ui_undo_conflict))
                                             }
@@ -1694,10 +1823,16 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onStep = { habit, date, delta ->
-                                scope.launch { com.past9.phoneaos.triggers.HabitReminders.record(this@MainActivity, habit, date, delta) }
+                                scope.launch {
+                                    com.past9.phoneaos.triggers.HabitReminders.record(this@MainActivity, habit, date, delta)
+                                    com.past9.phoneaos.triggers.HabitReminders.refreshCard(this@MainActivity, habit.id, date.toString(), null)
+                                }
                             },
                             onSilence = { habit, date ->
-                                scope.launch { com.past9.phoneaos.triggers.HabitReminders.silence(this@MainActivity, habit.id, date) }
+                                scope.launch {
+                                    com.past9.phoneaos.triggers.HabitReminders.silence(this@MainActivity, habit.id, date)
+                                    com.past9.phoneaos.triggers.HabitReminders.refreshCard(this@MainActivity, habit.id, date.toString(), "silence")
+                                }
                             },
                             onUndo = { habit, date ->
                                 scope.launch {
@@ -1706,6 +1841,7 @@ class MainActivity : ComponentActivity() {
                                     val gone = dao.checkins(habit.id, date.toString()).firstOrNull { it.date == date.toString() }
                                     dao.deleteCheckin(habit.id, date.toString())
                                     com.past9.phoneaos.triggers.HabitReminders.syncAll(this@MainActivity, force = true)
+                                    com.past9.phoneaos.triggers.HabitReminders.refreshCard(this@MainActivity, habit.id, date.toString(), "reset")
                                     AppNotice.say(getString(R.string.habit_undone), getString(R.string.ui_undo), 10_000) {
                                         scope.launch {
                                             // Only while the day still looks like what the undo captured: a re-mark in
@@ -1714,6 +1850,7 @@ class MainActivity : ComponentActivity() {
                                             if (gone == null || now == null || now == gone) {
                                                 gone?.let { dao.upsertCheckin(it) }
                                                 com.past9.phoneaos.triggers.HabitReminders.syncAll(this@MainActivity, force = true)
+                                                com.past9.phoneaos.triggers.HabitReminders.refreshCard(this@MainActivity, habit.id, date.toString(), "reset")
                                             } else {
                                                 AppNotice.say(getString(R.string.ui_undo_conflict))
                                             }
@@ -2020,6 +2157,20 @@ class MainActivity : ComponentActivity() {
                             externalRequests = recent.count { it.kind == "policy" || it.kind == "checkout" },
                         )
                     }
+                    val server = com.past9.phoneaos.ui.rememberLoadedOrNull {
+                        val link = com.past9.phoneaos.server.ServerLink(g.settings)
+                        if (!link.configured) null else runCatching {
+                            val client = com.past9.phoneaos.server.ServerClient()
+                            val end = System.currentTimeMillis()
+                            val report = link.activity(end - 7L * 24 * 60 * 60 * 1000, end)
+                            val approvals = com.past9.phoneaos.policy.ServerApprovals.list(link, client)
+                            val pending = approvals.count { it.state == "pending" }
+                            val denials = report.optJSONObject("summary")?.optInt("denialsCount", 0) ?: 0
+                            com.past9.phoneaos.ui.screens.ActivityServerSnapshot(report, pending, pending + denials, null)
+                        }.getOrElse { e ->
+                            com.past9.phoneaos.ui.screens.ActivityServerSnapshot(error = e.message ?: e.javaClass.simpleName)
+                        }
+                    }
                     ActivityScreen(
                         events = events,
                         now = now,
@@ -2028,9 +2179,11 @@ class MainActivity : ComponentActivity() {
                         policyVersion = status?.policyVersion,
                         policyRules = status?.policyRules ?: 0,
                         paused = status?.paused ?: false,
-                        pendingApprovals = status?.pendingApprovals ?: 0,
-                        externalRequests = status?.externalRequests ?: 0,
+                        pendingApprovals = (status?.pendingApprovals ?: 0) + (server?.pendingApprovals ?: 0),
+                        externalRequests = (status?.externalRequests ?: 0) + (server?.externalRequests ?: 0),
                         onOpenRooms = { nav.navigate("rooms") },
+                        serverActivity = server?.report,
+                        serverError = server?.error,
                     )
                 }
                 composable("connections") {
@@ -2805,6 +2958,10 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Put on a reminder's full-screen intent: this launch opens the app but is not the user answering. */
         const val EXTRA_FSI = "reminder_fsi"
+        /** Accepts both the Long written by gate/card intents and a legacy String extra. */
+        internal fun chatItemFocus(intent: Intent): Long? =
+            intent.getLongExtra("chat_item", -1L).takeIf { it > 0L }
+                ?: intent.getStringExtra("chat_item")?.toLongOrNull()?.takeIf { it > 0L }
     }
 }
 

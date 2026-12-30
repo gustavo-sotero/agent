@@ -783,4 +783,10 @@
     <string name="screen_reason_not_set_up">it has not been set up on this phone yet</string>
     <string name="android_intent_open_title">Tap to open %1$s</string>
     <string name="android_intent_open_fallback">it</string>
+    <string name="lists_rename">Rename list</string>
+    <string name="lists_edit_item">Edit text</string>
+    <string name="lists_name_taken">That name is already used.</string>
+    <string name="lists_item_taken">That item is already on the list.</string>
+    <string name="settings_ux_helpers">UX helpers</string>
+    <string name="settings_ux_helpers_sub">Resume strip, silent cleanup, idle compaction and draft/temp cleanup. Turning it off does not touch notifications, reminders, Overnight, Morning summary, inbox triage or the day planner.</string>
 </resources>

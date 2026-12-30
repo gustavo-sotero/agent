@@ -424,7 +424,7 @@
     <string name="plan_applied">Plan applied</string>
     <string name="plan_stale">Dein Tag hat sich geändert. Neuen Plan anwenden?</string>
     <string name="plan_not_fit">%1$s braucht %2$d Min., und die größte Lücke ist %3$d Min.</string>
-    <string name="morning_title">Your day</string>
+    <string name="morning_title">Dein Tag</string>
     <string name="tasks_scheduled">Scheduled %1$s</string>
     <string name="inbox_title">Inbox</string>
     <string name="inbox_sub">Triage</string>
@@ -672,4 +672,10 @@
     <string name="places_action_help_remind">Sendet nur eine Benachrichtigung, wenn Sie ankommen oder gehen. Es wird keine Aufgabe oder Weckfunktion erstellt.</string>
     <string name="places_action_help_task">Erstellt eine zu diesem Zeitpunkt fällige Aufgabe, höchstens einmal am Tag.</string>
     <string name="places_action_help_wake">Plant zu diesem Zeitpunkt einen Weckruf.</string>
+    <string name="lists_rename">Liste umbenennen</string>
+    <string name="lists_edit_item">Text bearbeiten</string>
+    <string name="lists_name_taken">Dieser Name wird bereits verwendet.</string>
+    <string name="lists_item_taken">Dieser Artikel ist bereits auf der Liste.</string>
+    <string name="settings_ux_helpers">UX-Helfer</string>
+    <string name="settings_ux_helpers_sub">Resume-Streifen, stille Bereinigung, Leerlaufverdichtung und Bereinigung von Entwürfen/temporären Dateien. Das Ausschalten hat keinen Einfluss auf Benachrichtigungen, Erinnerungen, Übernachtung, Morgenzusammenfassung, Posteingangs-Sortierung oder den Tagesplaner.</string>
 </resources>

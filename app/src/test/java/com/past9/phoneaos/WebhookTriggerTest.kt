@@ -70,7 +70,7 @@ class WebhookTriggerTest {
         override suspend fun notify(title: String, body: String) {}
     }
 
-    private fun start(): String {
+    private fun start(gate: ((com.past9.phoneaos.automation.WebhookRecord, String) -> String?)? = null): String {
         val s = AutomationServer(0, AutomationIdempotency(), store, webhooksOn = { flag })
         s.start(scope, { token }, {
             AutomationServer.Handlers(
@@ -79,6 +79,7 @@ class WebhookTriggerTest {
                 fire = { r, _ -> fired.incrementAndGet(); AutomationRuns.start("run").also { AutomationRuns.finish(it, "Fired ${r.name}.") } },
                 instruct = { text -> instructed += text; AutomationRuns.start("instruction").also { AutomationRuns.finish(it, "Answered.") } },
                 run = { id -> AutomationRuns.get(id) },
+                webhookGate = gate ?: { _, _ -> null },
             )
         })
         server = s
@@ -132,6 +133,17 @@ class WebhookTriggerTest {
 
     private fun headers(secret: String, deliveryId: String, body: String, timestamp: String = (System.currentTimeMillis() / 1000).toString()) =
         mapOf("webhook-id" to deliveryId, "webhook-timestamp" to timestamp, "webhook-signature" to sign(secret, timestamp, deliveryId, body))
+
+    @Test fun signedWebhookIsBlockedByPolicyPauseGateWithoutConsumingDelivery() {
+        val base = start { _, _ -> "the agent is paused." }
+        val created = createWebhook(base, name = "gated")
+        val body = "{\"type\":\"task.done\"}"
+        val (code, text) = postWebhook(base, created.record.id, body, headers(created.secret, "delivery-1", body))
+        assertEquals(403, code)
+        assertTrue(text.contains("webhook blocked"))
+        assertEquals(0, fired.get())
+        assertTrue("blocked delivery keeps receipt open", !store.recordReceipt(created.record.id, "delivery-1", System.currentTimeMillis()))
+    }
 
     @Test fun toolsCreateOnceSecretListWithoutSecretAndDeleteClearsSecret() = runBlocking {
         val base = "http://127.0.0.1:47321"

@@ -73,10 +73,13 @@ private suspend fun ToolContext.memDelete(dao: MemoryDao, id: Long) { memoryStag
 
 class MemorySearchTool(private val dao: MemoryDao) : Tool {
     override val spec = ToolSpec("memory_search", "Search everything you have remembered about the user (facts, preferences, people, decisions). Search before asking the user anything they may already have told you.",
-        schema(listOf("query"), "query" to str("What to recall, in plain words"), "limit" to int("Max results, default 8")))
+        schema(listOf("query"), "query" to str("What to recall, in plain words"), "limit" to int("Max results, default 8"),
+            "site" to str("Optional site filter (host or URL) for site facts")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val q = input.optString("query")
-        val hits = Recall.rank(q, ctx.memList(dao), input.optInt("limit", 8))
+        val siteFilter = input.optString("site").takeIf { it.isNotBlank() }?.let { com.past9.phoneaos.agent.MemoryRules.normalizeSite(it) }
+        val rows = ctx.memList(dao).let { list -> if (siteFilter == null) list else list.filter { it.site == siteFilter } }
+        val hits = Recall.rank(q, rows, input.optInt("limit", 8))
         ctx.activity("Searched memory for \"$q\" · ${hits.size} found", JSONObject().put("tool", "memory"))
         return if (hits.isEmpty()) "No memories match." else hits.joinToString("\n") { Recall.format(it) }
     }
@@ -143,16 +146,20 @@ class MemoryUpdateTool(private val dao: MemoryDao) : Tool {
     override val spec = ToolSpec("memory_update", "Correct or delete a memory by id when it turns out to be wrong or out of date.",
         schema(listOf("id"), "id" to int("Memory id"), "body" to str("New text"), "title" to str("New title"),
             "delete" to bool("Delete it instead"), "revision" to int("Expected current revision; rejects with conflict when stale"),
-            "essential" to bool("Include in the always-injected essential memory block (capped 8 KB)")))
+            "essential" to bool("Include in the always-injected essential memory block (capped 8 KB)"),
+            "site" to str("For a site fact: host or URL; normalized to host+parent domain")))
     override suspend fun run(input: JSONObject, ctx: ToolContext): String {
         val id = input.getLong("id"); val m = ctx.memGet(dao, id) ?: return "No memory #$id"
         if (m.userControlled) return JSONObject().put("error", JSONObject().put("code", "forbidden").put("message", "Memory #$id is user-controlled; the agent may not change or delete it.")).toString()
         if (input.has("revision") && input.optInt("revision") != m.revision) return JSONObject().put("error", JSONObject().put("code", "conflict").put("message", "Revision mismatch (current ${m.revision}).")).toString()
         if (input.optBoolean("delete")) { ctx.memDelete(dao, id); ctx.activity("Forgot: ${m.title}"); return "Deleted #$id" }
         if (input.optString("body").isBlank() && input.optString("title").isBlank()) return "Not changed: pass a new body or title (or delete)."
+        val nextSite = if (input.has("site")) input.optString("site").takeIf { it.isNotBlank() }
+            ?.let { com.past9.phoneaos.agent.MemoryRules.normalizeSite(it) } else m.site
         val next = m.copy(title = input.optString("title").ifBlank { m.title }, body = input.optString("body").ifBlank { m.body },
             updatedAt = maxOf(System.currentTimeMillis(), m.updatedAt + 1), revision = m.revision + 1,
-            essential = if (input.has("essential")) input.optBoolean("essential") else m.essential)
+            essential = if (input.has("essential")) input.optBoolean("essential") else m.essential,
+            site = nextSite)
         if (next.essential && !com.past9.phoneaos.agent.MemoryRules.fitsEssential(ctx.memList(dao), next)) return JSONObject().put("error", JSONObject().put("code", "budget").put("message", "The essential memory block is capped at 8 KB; not changed.")).toString()
         ctx.memUpdate(dao, next)
         ctx.activity("Updated memory: ${m.title}")

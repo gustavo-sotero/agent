@@ -246,4 +246,23 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">உரையாடல் சுருக்கப்பட்டது: முகவர் சூழலின் சுருக்கத்தை சேமித்தார்; முந்தைய செய்திகள் இங்கே இருக்கும்.</string>
+    <string name="resume_line_hours">%1$s முன்பு நிறுத்திவிட்டீர்கள் · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="one">%1$d பணி</item>
+    <item quantity="other">%1$d பணிகள்</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="one">%1$d பழக்கம்</item>
+    <item quantity="other">%1$d பழக்கம்</item>
+  </plurals>
+    <string name="resume_resume_item">\"%1$s\" ஐ மீண்டும் தொடங்கு</string>
+    <string name="resume_phrase_task">\"%1$s\" பணியை மீண்டும் தொடங்க எனக்கு உதவுங்கள்.</string>
+    <string name="resume_phrase_habit">\"%1$s\" பழக்கத்தை நான் சரிபார்க்க விரும்புகிறேன்.</string>
+    <string name="resume_phrase_plan">இன்றைய எனது திட்டத்தை எனக்குக் காட்டு.</string>
+    <string name="resume_phrase_lists">எனது பட்டியல்களைக் காட்டு.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">இது உங்கள் நாள்.</string>
 </resources>

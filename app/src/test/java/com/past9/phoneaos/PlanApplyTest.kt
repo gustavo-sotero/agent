@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,6 +23,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class PlanApplyTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
+    @Before fun setUp() { App.graph(ctx).settings.setExtraNow("quiet_hours", "off") }
     private val zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
     private val day = java.time.LocalDate.of(2026, 11, 24)
     private fun at(hour: Int, minute: Int): Long = day.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()

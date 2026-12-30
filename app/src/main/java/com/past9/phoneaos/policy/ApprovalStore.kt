@@ -11,7 +11,7 @@ import java.security.MessageDigest
  * Nothing secret is ever stored or rendered here: secret-shaped fields are rejected before the record is created.
  */
 class ApprovalStore(private val settings: SettingsStore, private val clock: () -> Long = { System.currentTimeMillis() }) {
-    data class Approval(val id: String, val tool: String, val action: String, val actionHash: String, val state: String, val nonce: String, val createdAt: Long, val expiresAt: Long, val decidedAt: Long? = null, val consumedAt: Long? = null)
+    data class Approval(val id: String, val tool: String, val action: String, val actionHash: String, val state: String, val nonce: String, val createdAt: Long, val expiresAt: Long, val decidedAt: Long? = null, val consumedAt: Long? = null, val source: String = "local")
 
     @Synchronized fun list(state: String? = null): List<Approval> {
         val now = clock()

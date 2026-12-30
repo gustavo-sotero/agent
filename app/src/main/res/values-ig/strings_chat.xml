@@ -238,4 +238,21 @@
     <string name="ui_drawer_connections_sub">Connected apps and services</string>
     <string name="ui_drawer_expand_group">Show %1$s</string>
     <string name="ui_drawer_collapse_group">Hide %1$s</string>
+    <string name="chat_compacted">Mkparịta ụka ejikọtala: onye nnọchi anya ahụ chekwara nchịkọta nke ihe gbara ya gburugburu; ozi ndị gara aga ka dị ebe a.</string>
+    <string name="resume_line_hours">Ị kwụsịrị %1$s gara aga · %2$s</string>
+    <plurals name="resume_counts_tasks">
+    <item quantity="other">%1$d ọrụ</item>
+  </plurals>
+    <plurals name="resume_counts_habits">
+    <item quantity="other">%1$d omume</item>
+  </plurals>
+    <string name="resume_resume_item">Malitegharịa \"%1$s\"</string>
+    <string name="resume_phrase_task">Nyere m aka ịmaliteghachi ọrụ ahụ \"%1$s\".</string>
+    <string name="resume_phrase_habit">Achọrọ m ịlele na omume \"%1$s\".</string>
+    <string name="resume_phrase_plan">Gosi m atụmatụ m maka taa.</string>
+    <string name="resume_phrase_lists">Gosi m ndepụta m.</string>
+    <string name="resume_ago_minutes">%1$d min</string>
+    <string name="resume_ago_hours">%1$d h</string>
+    <string name="resume_ago_days">%1$d d</string>
+    <string name="morning_generic_line">Nke a bụ ụbọchị gị.</string>
 </resources>

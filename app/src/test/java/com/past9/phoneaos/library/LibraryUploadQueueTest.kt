@@ -45,10 +45,11 @@ class LibraryUploadQueueTest {
         assertEquals(1, queue.list().size)
         assertTrue(file.exists())
         val raw = file.readText()
-        assertTrue(raw.contains("\"version\":1"))
+        assertTrue(raw.contains("\"version\":2"))
         assertTrue(raw.contains("\"idempotencyKey\":\"same-key\""))
         assertTrue(raw.contains("\"state\":\"pending\""))
         assertTrue(raw.contains("\"sourceKind\":\"file\""))
+        assertTrue(raw.contains("\"kind\":\"file\""))
         assertFalse(raw.contains("Authorization"))
         assertFalse(raw.contains("Bearer"))
         assertFalse(dir.listFiles()!!.any { it.name.contains(".tmp-") })
@@ -234,6 +235,49 @@ class LibraryUploadQueueTest {
         assertEquals(listOf(eb.id, ec.id, ea.id), uploaded)
         assertEquals(0, second.remaining)
         assertTrue(queue.list().isEmpty())
+    }
+
+    @Test fun enqueueJsonPersistsV2BodyDedupesAndEnforcesOneMiBCap() {
+        val body = org.json.JSONObject().put("text", "offline note").put("title", "Note")
+        val e1 = queue.enqueueJson(body, "Note", origin = "upload", idempotencyKey = "json-key").getOrThrow()
+        val e2 = queue.enqueueJson(org.json.JSONObject().put("text", "offline note"), "Other", origin = "upload", idempotencyKey = "json-key").getOrThrow()
+        assertEquals(e1.id, e2.id)
+        assertEquals(LibraryUploadKind.JSON, e1.kind)
+        assertEquals("json", e1.sourceKind)
+        assertEquals("offline note", queue.list().single().body!!.getString("text"))
+        val raw = file.readText()
+        assertTrue(raw.contains("\"version\":2"))
+        assertTrue(raw.contains("\"kind\":\"json\""))
+        assertTrue(raw.contains("\"body\":{"))
+        assertTrue(raw.contains("offline note"))
+        assertEquals(e1.id, LibraryUploadQueue(file) { now }.list().single().id)
+
+        val huge = org.json.JSONObject().put("text", "x".repeat((LibraryOutboxLimits.MAX_JSON_BYTES + 1).toInt()))
+        val rejected = queue.enqueueJson(huge, "Huge")
+        assertTrue(rejected.exceptionOrNull()?.message?.contains("too_large") == true)
+        assertEquals(1, queue.list().size)
+    }
+
+    @Test fun v1OutboxMigratesContentAndFileEntriesToV2OnLoad() {
+        val legacy = """
+            {"version":1,"paused":false,"entries":[
+              {"id":"up-old-file","idempotencyKey":"k-file","title":"Old file","origin":"upload","sourceKind":"file","localPath":"${File(dir, "old.txt").apply { writeText("old") }.absolutePath.replace("\\", "\\\\")}","uri":null,"contentBase64":null,"mime":"text/plain","size":3,"createdAt":1,"attempts":0,"lastError":null,"state":"pending","nextAttemptAt":0,"sensitive":false,"owned":false,"sourceRef":null},
+              {"id":"up-old-content","idempotencyKey":"k-content","title":"Old text","origin":"share","sourceKind":"content","localPath":null,"uri":null,"contentBase64":"b2xkIHRleHQ=","mime":"text/plain","size":8,"createdAt":2,"attempts":0,"lastError":null,"state":"pending","nextAttemptAt":0,"sensitive":false,"owned":true,"sourceRef":"share://1"}
+            ]}
+        """.trimIndent()
+        file.writeText(legacy)
+        val migrated = LibraryUploadQueue(file) { now }
+        val entries = migrated.list()
+        assertEquals(2, entries.size)
+        assertEquals(LibraryUploadKind.FILE, entries.first { it.id == "up-old-file" }.kind)
+        val content = entries.first { it.id == "up-old-content" }
+        assertEquals(LibraryUploadKind.JSON, content.kind)
+        assertEquals("b2xkIHRleHQ=", content.contentBase64)
+        assertEquals("share://1", content.sourceRef)
+        val persisted = org.json.JSONObject(file.readText())
+        assertEquals(2, persisted.getInt("version"))
+        assertEquals("file", persisted.getJSONArray("entries").getJSONObject(0).getString("kind"))
+        assertEquals("json", persisted.getJSONArray("entries").getJSONObject(1).getString("kind"))
     }
 
     @Test fun typedFailureCodeAndMissingUriRetainConcreteLastError() = runBlocking {
