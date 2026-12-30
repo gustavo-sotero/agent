@@ -17,7 +17,7 @@ class InternalHelpersTest {
         assertEquals("ux_helpers", InternalHelper.QUIET_CLEANUP.workName)
         assertEquals(InternalHelper.QUIET_CLEANUP, InternalHelper.byId("quiet_cleanup"))
         assertTrue(InternalHelper.isRunnableRoutineKind("routine"))
-        assertFalse(InternalHelper.isRunnableRoutineKind("wake"))
-        assertFalse(InternalHelper.isRunnableRoutineKind("card"))
+        listOf("at", "daily", "weekly", "interval", "email", "notification", "guardian", "nightly", "watch", "wake", "card")
+            .forEach { assertFalse(it, InternalHelper.isRunnableRoutineKind(it)) }
     }
 }

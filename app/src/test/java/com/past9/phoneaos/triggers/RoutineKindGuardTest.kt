@@ -38,9 +38,14 @@ class RoutineKindGuardTest {
         val cardId = dao.upsert(com.past9.phoneaos.data.TriggerRow(name = "card", kind = CardScripts.KIND, spec = "x", prompt = "p"))
         val wakeId = dao.upsert(com.past9.phoneaos.data.TriggerRow(name = "wake", kind = Wakes.KIND, spec = "2026-12-29T08:00", prompt = "p"))
         val dailyId = dao.upsert(com.past9.phoneaos.data.TriggerRow(name = "daily", kind = "daily", spec = "08:00", prompt = "p"))
+        val nightlyId = dao.upsert(com.past9.phoneaos.data.TriggerRow(name = "nightly", kind = "nightly", spec = "02:00", prompt = "p"))
+        val watchId = dao.upsert(com.past9.phoneaos.data.TriggerRow(name = "watch", kind = Watchers.KIND, spec = "x", prompt = "p"))
+        val guardianId = dao.upsert(com.past9.phoneaos.data.TriggerRow(name = "guardian", kind = "guardian", spec = "x", prompt = "p"))
         try {
             val listed = ScheduleListTool(dao).run(JSONObject(), toolCtx)
             assertTrue(listed.contains("daily"))
+            assertTrue("nightly stays listed", listed.contains("nightly"))
+            assertTrue("user watch stays listed", listed.contains("watch"))
             assertFalse(listed.contains("card"))
             assertFalse(listed.contains("wake"))
             val onChange: suspend (com.past9.phoneaos.data.TriggerRow) -> Unit = {}
@@ -49,6 +54,9 @@ class RoutineKindGuardTest {
             assertEquals("p", dao.get(cardId)!!.prompt)
             val updWake = JSONObject(ScheduleUpdateTool(dao, onChange = onChange).run(JSONObject().put("id", wakeId).put("prompt", "hacked"), toolCtx))
             assertTrue(updWake.has("error") && updWake.getString("error").contains("wake_cancel"))
+            val updNightly = ScheduleUpdateTool(dao, onChange = onChange).run(JSONObject().put("id", nightlyId).put("prompt", "night prompt"), toolCtx)
+            assertFalse(updNightly.contains("\"error\""))
+            assertEquals("night prompt", dao.get(nightlyId)!!.prompt)
             var deleted = -1L
             val delCard = JSONObject(ScheduleDeleteTool(dao) { deleted = it }.run(JSONObject().put("id", cardId), toolCtx))
             assertTrue(delCard.has("error") && delCard.getString("error").contains("card_delete"))
@@ -57,8 +65,13 @@ class RoutineKindGuardTest {
             val run = RoutineRunTool(ctx, dao)
             assertEquals("No such routine.", run.run(JSONObject().put("id", cardId), toolCtx))
             assertEquals("No such routine.", run.run(JSONObject().put("id", wakeId), toolCtx))
+            assertEquals("No such routine.", run.run(JSONObject().put("id", dailyId), toolCtx))
+            assertEquals("No such routine.", run.run(JSONObject().put("id", nightlyId), toolCtx))
+            assertEquals("No such routine.", run.run(JSONObject().put("id", watchId), toolCtx))
+            assertEquals("No such routine.", run.run(JSONObject().put("id", guardianId), toolCtx))
         } finally {
             dao.delete(cardId); dao.delete(wakeId); dao.delete(dailyId)
+            dao.delete(nightlyId); dao.delete(watchId); dao.delete(guardianId)
         }
     }
 }

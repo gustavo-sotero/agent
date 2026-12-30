@@ -20,8 +20,8 @@ enum class InternalHelper(
     DRAFT_CLEANUP("draft_cleanup", null, true);
 
     companion object {
-        val routineKinds = setOf("routine", "at", "daily", "weekly", "interval", "email", "notification")
-        fun isRunnableRoutineKind(kind: String): Boolean = kind in routineKinds
+        val routineKinds = setOf("routine")
+        fun isRunnableRoutineKind(kind: String): Boolean = kind == "routine"
         fun byId(id: String): InternalHelper? = entries.firstOrNull { it.id == id }
     }
 }

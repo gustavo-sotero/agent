@@ -230,7 +230,7 @@ class RoutineWorkerTest {
 
     @Test fun routineRunToolStartsRoutineWithAgentOrigin() = runBlocking {
         runCatching { androidx.work.WorkManager.initialize(h.ctx, androidx.work.Configuration.Builder().build()) }
-        val id = h.addRoutine("Tool triggered")
+        val id = h.addRoutine("Tool triggered", kind = "routine")
         val toolCtx = TestToolContext()
         val missing = com.past9.phoneaos.tools.RoutineRunTool(h.ctx, h.g.db.triggers()).run(JSONObject().put("id", id + 999), toolCtx)
         assertTrue(missing.contains("No such routine"))
