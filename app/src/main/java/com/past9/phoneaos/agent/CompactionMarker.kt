@@ -21,9 +21,8 @@ object CompactionMarker {
         if (last != null && runCatching { db.chat().visibleMessageCountAfter(last.id) }.getOrDefault(0) == 0) return false
         val meta = JSONObject().put("v", 1).put("type", TYPE).toString()
         val text = context.getString(R.string.chat_compacted)
-        runCatching { db.chat().insert(ChatItem(kind = "notice", text = text, meta = meta, createdAt = now)) }
+        return runCatching { db.chat().insert(ChatItem(kind = "notice", text = text, meta = meta, createdAt = now)) }
             .onFailure { Log.w(TAG, "marker not written: ${it::class.java.simpleName}") }
-            .getOrThrow()
-        return true
+            .isSuccess
     }
 }
