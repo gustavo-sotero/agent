@@ -29,19 +29,44 @@ class ChannelCleanupTest {
         }
         val active = "active_custom_channel"
         val posted = "posted_custom_channel"
+        val staleDynamic = listOf("reminders_normal_soft", "habits_insistent_alarm_dnd")
+        staleDynamic.forEach { nm.createNotificationChannel(NotificationChannel(it, it, NotificationManager.IMPORTANCE_DEFAULT)) }
+        val activeDynamic = "reminders_insistent_alarm_r2"
+        val postedDynamic = "habits_insistent_soft"
+        nm.createNotificationChannel(NotificationChannel(activeDynamic, activeDynamic, NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(postedDynamic, postedDynamic, NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(active, active, NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(posted, posted, NotificationManager.IMPORTANCE_DEFAULT))
         nm.notify(77, Notification.Builder(ctx, posted).setSmallIcon(android.R.drawable.ic_dialog_info).build())
-        Channels.cleanup(ctx, setOf(active))
+        nm.notify(78, Notification.Builder(ctx, postedDynamic).setSmallIcon(android.R.drawable.ic_dialog_info).build())
+        Channels.cleanup(ctx, setOf(active, activeDynamic))
         assertNull(nm.getNotificationChannel("reminders"))
         assertNull(nm.getNotificationChannel("reminders_status"))
         assertNull(nm.getNotificationChannel("reminders_insistent_high"))
         assertNull(nm.getNotificationChannel("habits_insistent_high"))
-        listOf("messages", "work", "focus", "inbox", "places", "morning", "people", "phoneaos_groups", active, posted).forEach {
+        staleDynamic.forEach { assertNull("removed $it", nm.getNotificationChannel(it)) }
+        listOf("messages", "work", "focus", "inbox", "places", "morning", "people", "phoneaos_groups", active, activeDynamic, posted, postedDynamic).forEach {
             assertNotNull("kept $it", nm.getNotificationChannel(it))
         }
-        assertEquals(0, Channels.cleanup(ctx, setOf(active)))
+        assertEquals(0, Channels.cleanup(ctx, setOf(active, activeDynamic)))
         nm.cancel(77)
+        nm.cancel(78)
+    }
+
+    @Test fun existingPublicChannelsGainPrivateVisibilityWithoutChangingImportance() {
+        nm.createNotificationChannel(NotificationChannel("messages", "old", NotificationManager.IMPORTANCE_MIN).apply {
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        })
+        nm.createNotificationChannel(NotificationChannel("reminders_normal_soft", "old", NotificationManager.IMPORTANCE_MIN).apply {
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        })
+        Channels.ensureAll(ctx)
+        assertEquals(Notification.VISIBILITY_PRIVATE, nm.getNotificationChannel("messages")!!.lockscreenVisibility)
+        assertEquals(NotificationManager.IMPORTANCE_MIN, nm.getNotificationChannel("messages")!!.importance)
+        val rule = com.past9.phoneaos.triggers.ReminderEscalation.rule(com.past9.phoneaos.triggers.ReminderEscalation.NORMAL, com.past9.phoneaos.triggers.ReminderEscalation.SOUND_SOFT)
+        val id = com.past9.phoneaos.triggers.Reminders.channelId(ctx, rule)
+        assertEquals(Notification.VISIBILITY_PRIVATE, nm.getNotificationChannel(id)!!.lockscreenVisibility)
+        assertEquals(NotificationManager.IMPORTANCE_MIN, nm.getNotificationChannel(id)!!.importance)
     }
 
     @Test fun dynamicChannelsArePrivateAndImmutableImportance() {

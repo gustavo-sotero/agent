@@ -772,7 +772,12 @@ object Reminders {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return CHANNEL
         val dnd = rule.intensity == ReminderEscalation.INSISTENT && nm.isNotificationPolicyAccessGranted
         val id = ReminderEscalation.channelId(rule.intensity, rule.sound, dnd)
-        if (nm.getNotificationChannel(id) == null) {
+        val existing = nm.getNotificationChannel(id)
+        if (existing != null && existing.lockscreenVisibility != Notification.VISIBILITY_PRIVATE) {
+            existing.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            runCatching { nm.createNotificationChannel(existing) }
+        }
+        if (existing == null) {
             val name = context.getString(
                 if (dnd) R.string.svc_reminder_channel_dnd else R.string.svc_reminder_channel_name,
                 intensityLabel(context, rule.intensity),

@@ -81,7 +81,11 @@ object Channels {
     fun ensureAll(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         fun ch(id: String, nameRes: Int, importance: Int) {
-            if (nm.getNotificationChannel(id) != null) return
+            val existing = nm.getNotificationChannel(id)
+            if (existing != null) {
+                ensurePrivate(nm, existing)
+                return
+            }
             val c = NotificationChannel(id, context.getString(nameRes), importance).apply {
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
                 if (importance == NotificationManager.IMPORTANCE_MIN) { setSound(null, null); enableVibration(false) }
@@ -118,9 +122,7 @@ object Channels {
         var removed = 0
         for (id in nm.notificationChannels.map { it.id }.distinct()) {
             if (id in keep) continue
-            val obsolete = id == "reminders" || id == "reminders_status" ||
-                (id.startsWith("reminders_insistent_") && !id.contains("_r2")) ||
-                (id.startsWith("habits_insistent_") && !id.contains("_r2"))
+            val obsolete = id == "reminders" || id.startsWith("reminders_") || id.startsWith("habits_insistent_")
             if (!obsolete) continue
             runCatching { nm.deleteNotificationChannel(id) }.onSuccess { removed++ }
         }
@@ -129,7 +131,22 @@ object Channels {
 
     private fun ensure(context: Context, id: String, create: () -> NotificationChannel): NotificationChannel? {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return null
-        nm.getNotificationChannel(id)?.let { return it }
-        return runCatching { create().also { nm.createNotificationChannel(it) } }.getOrNull()
+        nm.getNotificationChannel(id)?.let { existing ->
+            ensurePrivate(nm, existing)
+            return existing
+        }
+        return runCatching {
+            create().also {
+                it.lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
+                nm.createNotificationChannel(it)
+            }
+        }.getOrNull()
+    }
+
+    /** Only visibility is enforced on an existing channel; importance, sound and vibration stay immutable. */
+    private fun ensurePrivate(nm: NotificationManager, existing: NotificationChannel) {
+        if (existing.lockscreenVisibility == android.app.Notification.VISIBILITY_PRIVATE) return
+        existing.lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
+        runCatching { nm.createNotificationChannel(existing) }
     }
 }
