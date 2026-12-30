@@ -1,14 +1,11 @@
 import type { Config } from "../shared/config";
-import {
-  ApiTranscribeAdapter,
-  LocalWhisperAdapter,
-  TextNotesAdapter,
-  createTranscribeAdapter,
-  type TranscribeAdapter,
-  type TranscribeResult,
-} from "../host/workers/transcribe";
+import { hostClientForConfig, type HostJobClient } from "../jobs/internalClient";
+import { randomBytes } from "node:crypto";
 
-export type { TranscribeAdapter, TranscribeResult };
+export interface TranscribeResult {
+  text: string;
+  engine: string;
+}
 
 export function isTextNotes(mime: string | null | undefined, fileName?: string | null): boolean {
   const m = (mime ?? "").toLowerCase();
@@ -16,19 +13,39 @@ export function isTextNotes(mime: string | null | undefined, fileName?: string |
   return /\.(txt|md|markdown|json|csv)$/i.test(fileName ?? "");
 }
 
+/**
+ * Meeting transcription runs on agent-host (`meeting.transcribe`): the server never
+ * spawns ffmpeg/Whisper locally. The host receives the shared file-relative path and
+ * returns text/engine; API adapters live in the host process as before.
+ */
 export async function transcribeMeetingMedia(
-  input: { data: Uint8Array; mime?: string | null; fileName?: string | null },
-  opts: { config: Config; adapter?: TranscribeAdapter; fetchImpl?: typeof fetch },
-): Promise<{ text: string; engine: string }> {
-  if (isTextNotes(input.mime, input.fileName)) {
+  input: { data?: Uint8Array; filePath?: string; mime?: string | null; fileName?: string | null },
+  opts: { config: Config; hostClient?: HostJobClient; fetchImpl?: typeof fetch; userId?: string },
+): Promise<TranscribeResult> {
+  if (input.data && isTextNotes(input.mime, input.fileName)) {
     return { text: new TextDecoder().decode(input.data), engine: "text" };
   }
-  const adapter = opts.adapter ?? createTranscribeAdapter(opts.config);
-  const res = await adapter.transcribe(
-    { data: input.data, mime: input.mime, fileName: input.fileName },
-    { config: opts.config, fetchImpl: opts.fetchImpl },
-  );
-  return { text: res.text, engine: res.engine || adapter.name };
+  if (!input.filePath) throw new Error("meeting_media_path_required");
+  const client = opts.hostClient ?? hostClientForConfig(opts.config, { fetchImpl: opts.fetchImpl });
+  const jobId = `meeting_tr_${randomBytes(8).toString("hex")}`;
+  const res = await client.runJob({
+    id: jobId,
+    jobId,
+    workspaceId: jobId,
+    userId: opts.userId,
+    kind: "meeting.transcribe",
+    files: [input.filePath],
+    network: { mode: "none" },
+    payload: {
+      filePath: input.filePath,
+      mime: input.mime ?? undefined,
+      fileName: input.fileName ?? undefined,
+    },
+  });
+  if (res.state !== "done") throw new Error(res.error ?? "transcription_failed");
+  const result = (res.result ?? {}) as { text?: unknown; engine?: unknown };
+  return {
+    text: String(result.text ?? ""),
+    engine: String(result.engine ?? "transcribe"),
+  };
 }
-
-export { ApiTranscribeAdapter, LocalWhisperAdapter, TextNotesAdapter, createTranscribeAdapter };

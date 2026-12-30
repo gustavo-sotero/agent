@@ -60,6 +60,7 @@ test("host persistent stream endpoints: HMAC, JPEG frame, CDP input mapping, pro
     dataDir: mkdtempSync(join(tmpdir(), "host-stream-")),
     browserEngineFactory: async () => fake.engine,
     allowLoopback: true,
+    browserProfileKey: "host-stream-test-profile-key",
   });
   const client = new InternalClient({ baseUrl: host.url, secret: SECRET });
   try {
@@ -127,6 +128,7 @@ test("host stream refreshes idle timeout on frame polling and closes after polli
   let capturedLimits: any = null;
   let captureCalls = 0;
   let closed = 0;
+  let exported = 0;
   const engine: BrowserEngine = {
     async goto(url) {
       order.push(`goto:${url}`);
@@ -151,6 +153,7 @@ test("host stream refreshes idle timeout on frame polling and closes after polli
       inputs.push(action);
     },
     async exportProfile() {
+      exported += 1;
       return { cookies: [{ name: "sid", value: "v" }], storage: { k: "v" } };
     },
     async close() {
@@ -162,6 +165,7 @@ test("host stream refreshes idle timeout on frame polling and closes after polli
     secret: SECRET,
     dataDir: mkdtempSync(join(tmpdir(), "host-stream-poll-")),
     allowLoopback: true,
+    browserProfileKey: "host-stream-test-profile-key",
     streamIdleTimeoutMs: 120,
     browserEngineFactory: async (ctx) => {
       capturedLimits = ctx.limits;
@@ -195,12 +199,17 @@ test("host stream refreshes idle timeout on frame polling and closes after polli
 
     // Active server pumping (a connected viewer) keeps the host stream alive past idleTimeoutMs without input.
     const started = Date.now();
+    let sawFrame = 0;
+    let captureDelta = captureCalls;
     while (Date.now() - started < 300) {
       const frame = await client.streamFrame("stream_poll_idle", 0);
-      expect(frame.frame?.seq).toBeGreaterThan(0);
+      if (frame.frame) { sawFrame++; expect(frame.frame.seq).toBeGreaterThan(0); }
       expect(host.streams.activeCount()).toBe(1);
       await Bun.sleep(20);
     }
+    expect(sawFrame).toBeGreaterThan(0);
+    // Host frame-rate cap: at most ~2 captures per second even while polled every 20ms.
+    expect(captureCalls - captureDelta).toBeLessThanOrEqual(2);
     expect(closed).toBe(0);
 
     // Once polling stops (client left / server gone), the stream is abandoned and closes after the idle timeout.
@@ -211,9 +220,34 @@ test("host stream refreshes idle timeout on frame polling and closes after polli
     expect(captureCalls).toBeGreaterThan(0);
     expect(host.streams.activeCount()).toBe(0);
     expect(closed).toBeGreaterThanOrEqual(1);
+    // Host idle close exports the profile before discarding the ephemeral browser context.
+    expect(exported).toBeGreaterThanOrEqual(1);
     await expect(client.streamFrame("stream_poll_idle", 0)).rejects.toMatchObject({ code: "stream_not_found" });
   } finally {
     await host.stop();
+  }
+});
+
+test("host stop/closeAll exports active stream profiles before discarding contexts", async () => {
+  const fake = fakeEngine();
+  const host = createHost({
+    port: 0,
+    secret: SECRET,
+    dataDir: mkdtempSync(join(tmpdir(), "host-stream-stop-")),
+    browserEngineFactory: async () => fake.engine,
+    allowLoopback: true,
+    browserProfileKey: "host-stream-test-profile-key",
+  });
+  const client = new InternalClient({ baseUrl: host.url, secret: SECRET });
+  try {
+    await client.streamOpen({ streamId: "stream_stop", userId: "u1", sessionId: "bs1", site: "http://127.0.0.1:8080/app" });
+    expect(fake.state.profileExported).toBe(false);
+    await host.stop();
+    expect(fake.state.profileExported).toBe(true);
+    expect(fake.state.closed).toBe(true);
+    expect(host.streams.activeCount()).toBe(0);
+  } finally {
+    await host.stop().catch(() => undefined);
   }
 });
 
@@ -228,6 +262,7 @@ test("host stream rejects SSRF sites, oversized frames and closes idle sessions"
     browserEngineFactory: async () => fake.engine,
     streamIdleTimeoutMs: 80,
     allowLoopback: true,
+    browserProfileKey: "host-stream-test-profile-key",
   });
   const client = new InternalClient({ baseUrl: host.url, secret: SECRET });
   try {
@@ -260,6 +295,7 @@ test("host stream enforces max streams for concurrent opens and dedupes unchange
       return fake.engine;
     },
     allowLoopback: true,
+    browserProfileKey: "host-stream-test-profile-key",
   });
   const client = new InternalClient({ baseUrl: host.url, secret: SECRET });
   try {

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+﻿import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +16,7 @@ import { acceptWebhookDelivery } from "../src/webhooks/dispatch";
 import { createWebhook, getWebhookRow, updateWebhook } from "../src/webhooks/store";
 import { createMonitor, getMonitorRow } from "../src/monitors/state";
 import { MonitorScheduler } from "../src/monitors/scheduler";
+import { passthroughSandboxOptions } from "./helpers/sandbox";
 import { fireSentinelEvidence } from "../src/sentinels/fire";
 import { WatchScheduler } from "../src/sentinels/scheduler";
 import { createHost } from "../src/host/main";
@@ -35,6 +36,7 @@ import { handleStreamMessage, validateStreamInputAction } from "../src/browser/s
 import { createInputGrant } from "../src/browser/takeover";
 import { clientIp } from "../src/shared/http";
 import { api, allowPolicy, makeTestApp, registerUser, TEST_SECRET } from "./helpers/app";
+import { testProfileKeyFile } from "./helpers/profile";
 
 const silentLogger = createLogger({ sink: () => {}, level: "error", canaries: [TEST_SECRET] });
 
@@ -61,7 +63,7 @@ function makeRawEnv() {
 
 test("G2/G1 dispatcher always gates jobs; default ask denies execution; per-user idempotency isolated", async () => {
   let calls = 0;
-  const t = makeTestApp(undefined, {
+  const t = makeTestAppWithProfile(undefined, {
     hostClient: {
       async runJob() {
         calls += 1;
@@ -105,7 +107,7 @@ test("G2/G1 dispatcher always gates jobs; default ask denies execution; per-user
 
 test("G2/G3 job grant end-to-end: consumed once at execution; wrong hash/expired/denied never execute", async () => {
   let calls = 0;
-  const t = makeTestApp(undefined, {
+  const t = makeTestAppWithProfile(undefined, {
     hostClient: {
       async runJob() {
         calls += 1;
@@ -240,7 +242,17 @@ test("G3 commands/webhooks/monitors/sentinels grant propagation and single-use c
     const monAction = { monitorId: mon.id, name: "M", kind: "script", message: "fixed", untrusted: true };
     const monApr = createApproval(db, { userId: "u1", tool: "monitor", action: "fire", scope: "routine", actionData: monAction, key: cfg.approvalHmacKey });
     approve(db, monApr.approval.id);
-    const monScheduler = new MonitorScheduler({ db, config: cfg, grantId: monApr.approval.id, now: () => new Date("2026-12-16T10:01:00Z") });
+    const monScheduler = new MonitorScheduler({
+      db,
+      config: cfg,
+      grantId: monApr.approval.id,
+      now: () => new Date("2026-12-16T10:01:00Z"),
+      hostClient: {
+        async runJob() {
+          return { state: "done" as const, result: { ok: true, fire: true, message: "fixed", state: {} } };
+        },
+      },
+    });
     const run1 = await monScheduler.runMonitor(getMonitorRow(db, mon.id)!, new Date("2026-12-16T10:01:00Z"));
     expect(run1.decision).toBe("allow");
     db.query("UPDATE monitors SET next_run_at = ? WHERE id = ?").run("2026-12-16T09:00:00.000Z", mon.id);
@@ -327,21 +339,27 @@ test("G3 commands/webhooks/monitors/sentinels grant propagation and single-use c
 
 test("G4 script sandbox compose separation and env allowlist/memory limit", async () => {
   const compose = readFileSync(join(import.meta.dir, "..", "docker-compose.yml"), "utf8");
-  const hostBlock = compose.slice(compose.indexOf("agent-host:"), compose.indexOf("\nvolumes:"));
+  const hostStart = compose.indexOf("agent-host:");
+  const hostEnd = Math.min(
+    ...([compose.indexOf("\n  backup:", hostStart), compose.indexOf("\nvolumes:", hostStart)].filter((n) => n >= 0)),
+  );
+  const hostBlock = compose.slice(hostStart, hostEnd);
   expect(hostBlock).not.toContain("env_file");
-  // Shared /data volume: host jobs write files that agent-server serves, while only
-  // agent-server opens the SQLite DB (host gets no server secrets or env_file).
-  expect(hostBlock).toContain("agent-data:/data");
-  expect(hostBlock).not.toContain("agent-host-data");
+  // Host data volume split (Task 3): host uses private agent-host-data:/data and the
+  // shared agent-files:/data/files volume; agent-data (server DB) is never mounted on host.
+  expect(hostBlock).not.toContain("agent-data:/data");
+  expect(hostBlock).toContain("agent-host-data:/data");
+  expect(hostBlock).toContain("agent-files:/data/files");
   expect(hostBlock).toContain("no-new-privileges:true");
-  expect(compose).not.toContain("agent-host-data:");
+  expect(compose).toContain("agent-host-data:");
   const dockerfile = readFileSync(join(import.meta.dir, "..", "Dockerfile"), "utf8");
   expect(dockerfile).toContain("Sandboxing notes");
+  expect(dockerfile).toContain("bubblewrap");
 
   const dir = mkdtempSync(join(tmpdir(), "sandbox-host-"));
   const previous = process.env.HOST_INTERNAL_SECRET;
   process.env.HOST_INTERNAL_SECRET = "host-secret-should-never-leak";
-  const host = createHost({ port: 0, hostname: "127.0.0.1", dataDir: dir, secret: TEST_SECRET, logger: silentLogger });
+  const host = createHost({ port: 0, hostname: "127.0.0.1", dataDir: dir, secret: TEST_SECRET, logger: silentLogger, sandbox: passthroughSandboxOptions() });
   try {
     const client = new InternalClient({ baseUrl: host.url, secret: TEST_SECRET });
     const res = await client.runJob({
@@ -355,7 +373,7 @@ test("G4 script sandbox compose separation and env allowlist/memory limit", asyn
     expect(res.state).toBe("done");
     const out = JSON.parse((res.result as any).stdout.trim());
     expect(Number(out.ram)).toBe(256 * 1024 * 1024);
-    expect(out.ws).toContain("workspaces");
+    expect(out.ws).toBe("/workspace");
     expect(out.secret).toBeNull();
     expect(out.path).toBe("set");
   } finally {
@@ -384,7 +402,7 @@ test("G5 global pause stops watch scheduler; close/delete abort rooms and cancel
 
   // Rooms close/delete abort active run and cancel room jobs.
   const cancelled: string[] = [];
-  const t = makeTestApp(undefined, {
+  const t = makeTestAppWithProfile(undefined, {
     dispatcher: {
       async cancelJob(jobId: string) {
         cancelled.push(jobId);
@@ -394,6 +412,7 @@ test("G5 global pause stops watch scheduler; close/delete abort rooms and cancel
   });
   try {
     const owner = await registerUser(t.app, "g5-rooms@example.test");
+    await allowPolicy(t.app, owner.token);
     for (const action of ["close", "delete"] as const) {
       const room = await api(t.app, "POST", "/v1/rooms", owner.token, { title: `R-${action}`, objective: "x", maxAgents: 3 });
       const roomId = room.json.room.id;
@@ -428,7 +447,7 @@ test("G5 global pause stops watch scheduler; close/delete abort rooms and cancel
   }
 
   // Dispatcher does not emit a completed handoff if cancellation won the transition.
-  const t2 = makeTestApp(undefined, {
+  const t2 = makeTestAppWithProfile(undefined, {
     hostClient: {
       async runJob() {
         await Bun.sleep(80);
@@ -468,6 +487,7 @@ test("G5 global pause stops watch scheduler; close/delete abort rooms and cancel
     secret: TEST_SECRET,
     logger: silentLogger,
     isPaused: () => true,
+    sandbox: passthroughSandboxOptions(),
   });
   try {
     const res = await pausedHost.runner.run({ id: "paused_job", kind: "script", payload: { script: "console.log(1)" } });
@@ -557,7 +577,7 @@ test("G5 global pause stops watch scheduler; close/delete abort rooms and cancel
 });
 
 test("G6 browser session jobs enforce origin/allowlist, apply/save profile; OAuth job helper gates token", async () => {
-  const t = makeTestApp({ BROWSER_SITE_ALLOWLIST: "example.test", OAUTH_CLIENT_ID: "client", OAUTH_CLIENT_SECRET: "secret-0123456789", OAUTH_TOKEN_URL: "https://provider.example.test/oauth/token", OAUTH_AUTHORIZE_URL: "https://provider.example.test/oauth/authorize", OAUTH_REDIRECT_BASE: "https://agent.example.test/v1/oauth/callback" });
+  const t = makeTestAppWithProfile({ BROWSER_SITE_ALLOWLIST: "example.test", OAUTH_CLIENT_ID: "client", OAUTH_CLIENT_SECRET: "secret-0123456789", OAUTH_TOKEN_URL: "https://provider.example.test/oauth/token", OAUTH_AUTHORIZE_URL: "https://provider.example.test/oauth/authorize", OAUTH_REDIRECT_BASE: "https://agent.example.test/v1/oauth/callback" });
   try {
     const owner = await registerUser(t.app, "g6-owner@example.test");
     const created = await api(t.app, "POST", "/v1/browser/sessions", owner.token, { site: "https://example.test" });
@@ -652,6 +672,7 @@ test("G7 vault fill host uses ephemeral workspace and always removes it; no secr
     dataDir,
     secret: TEST_SECRET,
     logger: silentLogger,
+    sandbox: passthroughSandboxOptions(),
     browserEngineFactory: async (ctx) => {
       workspaces.push(ctx.workspace);
       writeFileSync(join(ctx.workspace, "profile-secret.tmp"), "ephemeral-profile-data");
@@ -691,7 +712,7 @@ test("G7 vault fill host uses ephemeral workspace and always removes it; no secr
 });
 
 test("G13 payment manual consumes grant; issuer validates action hash atomically; guardian cancel hashes actions", async () => {
-  const tManual = makeTestApp();
+  const tManual = makeTestAppWithProfile();
   try {
     const owner = await registerUser(tManual.app, "g13-manual@example.test");
     await allowPolicy(tManual.app, owner.token);
@@ -708,7 +729,7 @@ test("G13 payment manual consumes grant; issuer validates action hash atomically
   } finally {
     await tManual.stop();
   }
-  const t = makeTestApp({ CARD_ISSUER_PARTNER: "acme_pay" });
+  const t = makeTestAppWithProfile({ CARD_ISSUER_PARTNER: "acme_pay" });
   try {
     const owner = await registerUser(t.app, "g13-owner@example.test");
     await allowPolicy(t.app, owner.token);
@@ -763,7 +784,7 @@ test("G13 payment manual consumes grant; issuer validates action hash atomically
 });
 
 test("G15/G18/G22 SSRF destination validation, metrics/register/XFF/rate limits, stream pause and input bounds", async () => {
-  const t = makeTestApp({ METRICS_TOKEN: "metrics-token-0123456789abcdef" });
+  const t = makeTestAppWithProfile({ METRICS_TOKEN: "metrics-token-0123456789abcdef" });
   try {
     const owner = await registerUser(t.app, "g15-owner@example.test");
     for (const bad of ["http://127.0.0.1/hook", "http://169.254.169.254/latest", "http://10.0.0.1/", "file:///etc/passwd", "http://user:pass@example.com/"]) {
@@ -827,3 +848,5 @@ test("G15/G18/G22 SSRF destination validation, metrics/register/XFF/rate limits,
     await t.stop();
   }
 });
+
+function makeTestAppWithProfile(env: Record<string, string | undefined> = {}, opts: any = {}) { return makeTestApp({ BROWSER_PROFILE_KEY_FILE: testProfileKeyFile(), ...env }, opts); }

@@ -137,7 +137,7 @@ test("model routine calls fake provider, records usage/audit and masks the key e
       db,
       cfg,
       { userId: "u1", routineId: "r-model", jobId: "j-model", prompt: "Summarize my day", now: new Date("2026-12-16T10:00:00Z") },
-      { logger, metrics },
+      { logger, metrics, fetchImpl: fetch },
     );
     expect(res.state).toBe("done");
     expect(res.result).toBe("Server summary");
@@ -154,7 +154,8 @@ test("model routine calls fake provider, records usage/audit and masks the key e
     expect(captured[0].body.messages[1].content).toContain("Summarize my day");
 
     const usage = db.query("SELECT * FROM usage WHERE kind = 'server_model'").get() as any;
-    expect(usage.quantity).toBe(1);
+    // Token accounting: provider-reported tokens are the quantity, not a per-call count.
+    expect(usage.quantity).toBe(42);
     expect(usage.day).toBe("2026-12-16");
     const meta = JSON.parse(usage.meta);
     expect(meta.status).toBe("done");
@@ -193,7 +194,7 @@ test("provider error is sanitized and never leaks the key into logs or DB", asyn
       db,
       cfg,
       { userId: "u1", routineId: "r-err", jobId: "j-err", prompt: "Hi", now: new Date("2026-12-16T10:00:00Z") },
-      { logger },
+      { logger, fetchImpl: fetch },
     );
     expect(res.state).toBe("failed");
     expect(res.errorCode).toBe("provider_http_error");
@@ -222,7 +223,7 @@ test("daily limit stops over-cap atomically and refills next day", async () => {
       await Bun.sleep(10);
       return Response.json({
         choices: [{ message: { content: `answer-${calls}` } }],
-        usage: { total_tokens: 5 },
+        usage: { total_tokens: 1 },
       });
     },
   });
@@ -230,9 +231,9 @@ test("daily limit stops over-cap atomically and refills next day", async () => {
     const cfg = configWithKey(`http://127.0.0.1:${provider.port}/v1`, "2");
     const metrics = new Metrics();
     const day1 = new Date("2026-12-16T10:00:00Z");
-    const r1 = await runModelRoutine(db, cfg, { userId: "u1", routineId: "r1", prompt: "a", now: day1 }, { metrics });
-    const r2 = await runModelRoutine(db, cfg, { userId: "u1", routineId: "r1", prompt: "b", now: day1 }, { metrics });
-    const r3 = await runModelRoutine(db, cfg, { userId: "u1", routineId: "r1", prompt: "c", now: day1 }, { metrics });
+    const r1 = await runModelRoutine(db, cfg, { userId: "u1", routineId: "r1", prompt: "a", now: day1 }, { metrics, fetchImpl: fetch });
+    const r2 = await runModelRoutine(db, cfg, { userId: "u1", routineId: "r1", prompt: "b", now: day1 }, { metrics, fetchImpl: fetch });
+    const r3 = await runModelRoutine(db, cfg, { userId: "u1", routineId: "r1", prompt: "c", now: day1 }, { metrics, fetchImpl: fetch });
     expect(r1.state).toBe("done");
     expect(r2.state).toBe("done");
     expect(r3.state).toBe("failed");
@@ -246,7 +247,7 @@ test("daily limit stops over-cap atomically and refills next day", async () => {
 
     // Next day refills.
     const day2 = new Date("2026-12-17T00:00:01Z");
-    const r4 = await runModelRoutine(db, cfg, { userId: "u1", routineId: "r1", prompt: "d", now: day2 }, { metrics });
+    const r4 = await runModelRoutine(db, cfg, { userId: "u1", routineId: "r1", prompt: "d", now: day2 }, { metrics, fetchImpl: fetch });
     expect(r4.state).toBe("done");
     expect(calls).toBe(3);
     expect((db.query("SELECT COUNT(*) AS n FROM usage WHERE day = '2026-12-17'").get() as any).n).toBe(1);
@@ -256,7 +257,7 @@ test("daily limit stops over-cap atomically and refills next day", async () => {
     const day3 = new Date("2026-12-18T10:00:00Z");
     const results = await Promise.all(
       Array.from({ length: 5 }, (_, i) =>
-        runModelRoutine(db, cfg, { userId: "u1", routineId: "r1", prompt: `p${i}`, now: day3 }, { metrics }),
+        runModelRoutine(db, cfg, { userId: "u1", routineId: "r1", prompt: `p${i}`, now: day3 }, { metrics, fetchImpl: fetch }),
       ),
     );
     expect(results.filter((r) => r.state === "done").length).toBe(2);

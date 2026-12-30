@@ -7,5 +7,27 @@
     "tokens": 0,
     "cents": 0
   },
-  "denials": []
+  "denials": [],
+  "outputs": [],
+  "summary": {
+    "actionsCount": 0,
+    "denialsCount": 0,
+    "outputsCount": 0,
+    "events": {},
+    "costs": {
+      "tokens": 0,
+      "cents": 0
+    }
+  },
+  "weekly": {
+    "from": "2026-12-09T00:00:00Z",
+    "to": "2026-12-16T00:00:00Z",
+    "actions": 0,
+    "denials": 0,
+    "outputs": 0,
+    "costs": {
+      "tokens": 0,
+      "cents": 0
+    }
+  }
 }

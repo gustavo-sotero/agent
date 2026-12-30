@@ -1,10 +1,46 @@
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { api, makeTestApp, registerUser } from "./helpers/app";
+import { api, makeTestApp, registerUser, TEST_SECRET } from "./helpers/app";
 import { processLibraryItem } from "../src/library/ingest";
 import { deleteLibraryItem, retryPendingLibraryDeletes, purgeLibraryByOrigin, libraryUsage } from "../src/library/retention";
 import { loadFixture } from "./helpers/fixtures";
+import { createHost } from "../src/host/main";
+import { InternalClient } from "../src/jobs/internalClient";
+import { createLogger } from "../src/shared/log";
+import { passthroughSandboxOptions } from "./helpers/sandbox";
+
+const silentLogger = createLogger({ sink: () => {}, level: "error", service: "test" });
+
+async function hostedApp(opts: { ocrEngine?: any; transcribeAdapter?: any; deps?: any; extraEnv?: Record<string, string> } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "lib-hosted-"));
+  const host = createHost({
+    port: 0,
+    hostname: "127.0.0.1",
+    dataDir: dir,
+    filesDir: join(dir, "files"),
+    secret: TEST_SECRET,
+    logger: silentLogger,
+    ocrEngine: opts.ocrEngine,
+    transcribeAdapter: opts.transcribeAdapter,
+    sandbox: passthroughSandboxOptions(),
+  });
+  const t = makeTestApp(opts.extraEnv ?? {}, {
+    baseDir: dir,
+    hostUrl: host.url,
+    hostClient: new InternalClient({ baseUrl: host.url, secret: TEST_SECRET }),
+    deps: opts.deps,
+  });
+  return {
+    t,
+    host,
+    stop: async () => {
+      await t.stop();
+      await host.stop();
+    },
+  };
+}
 
 const fakeOcr = {
   name: "fake_ocr",
@@ -20,7 +56,7 @@ const fakeTranscribe = {
 };
 
 test("library ingest text/image/audio with fake workers, chunks ~800 tokens, embeddings recorded, metadata fixture shape", async () => {
-  const t = makeTestApp(undefined, { deps: { ocrEngine: fakeOcr, transcribeAdapter: fakeTranscribe } });
+  const { t, stop } = await hostedApp({ ocrEngine: fakeOcr, transcribeAdapter: fakeTranscribe });
   try {
     const owner = await registerUser(t.app, "lib-owner@example.test");
     // text upload through multipart route
@@ -90,12 +126,12 @@ test("library ingest text/image/audio with fake workers, chunks ~800 tokens, emb
     expect((await api(t.app, "GET", `/v1/library/items/${item.id}`, other.token)).status).toBe(404);
     expect((await api(t.app, "GET", "/v1/library/items", other.token)).json.items).toEqual([]);
   } finally {
-    await t.stop();
+    await stop();
   }
 });
 
 test("sensitive flag encrypts at rest (DB/files no plaintext canary) and sensitive search still works", async () => {
-  const t = makeTestApp();
+  const { t, stop } = await hostedApp();
   try {
     const owner = await registerUser(t.app, "lib-sensitive@example.test");
     const canary = "sensitive-canary-account-number-987654321";
@@ -131,12 +167,12 @@ test("sensitive flag encrypts at rest (DB/files no plaintext canary) and sensiti
     expect(search.json.results.length).toBeGreaterThan(0);
     expect(search.json.results[0].itemId).toBe(item.id);
   } finally {
-    await t.stop();
+    await stop();
   }
 });
 
 test("delete/purge removes original file/chunks/FTS/embeddings/derivatives/share tokens and pendingDelete retries; purge-by-origin/usage", async () => {
-  const t = makeTestApp();
+  const { t, stop } = await hostedApp();
   try {
     const owner = await registerUser(t.app, "lib-delete@example.test");
     const a = await api(t.app, "POST", "/v1/library/items", owner.token, {
@@ -198,12 +234,62 @@ test("delete/purge removes original file/chunks/FTS/embeddings/derivatives/share
     expect(directUsage.items).toBe(1);
     void purgeLibraryByOrigin;
   } finally {
-    await t.stop();
+    await stop();
+  }
+});
+
+test("sensitive multipart upload streams v3 encryption and quota is checked before encryption", async () => {
+  const { t, stop } = await hostedApp();
+  try {
+    const owner = await registerUser(t.app, "lib-streaming@example.test");
+    const canary = "streaming-secret-canary-123456789";
+    const content = `Statement ${canary} ` + "alpha ".repeat(40_000);
+    const form = new FormData();
+    form.set("file", new Blob([content], { type: "text/plain" }), "statement.txt");
+    form.set("title", "Statement");
+    form.set("origin", "upload");
+    form.set("sensitive", "true");
+    const res = await api(t.app, "POST", "/v1/library/items", owner.token, form);
+    expect(res.status).toBe(201);
+    expect(res.json.item.sensitive).toBe(true);
+    expect(res.json.item.encrypted).toBe(true);
+    expect(res.json.item.status).toBe("ready");
+    const fileRow = t.app.db.query("SELECT path FROM files WHERE id = ?").get(res.json.item.fileId) as any;
+    const disk = readFileSync(join(t.dir, "files", fileRow.path), "utf8");
+    expect(disk.startsWith("v3:")).toBe(true);
+    expect(disk).not.toContain(canary);
+    const search = await api(t.app, "GET", "/v1/library/search?q=alpha", owner.token);
+    expect(search.json.results.length).toBeGreaterThan(0);
+    // No plaintext or encrypted temp files left in the data directory.
+    expect(readdirSync(t.dir).filter((name) => name.includes("lib-enc") || name.includes("upload-"))).toEqual([]);
+
+    // Exhaust quota with a synthetic existing row; createLibraryItem must reject with 413 before encrypting.
+    const { mkdirSync, writeFileSync, readdirSync: readDir } = await import("node:fs");
+    const tmpDir = join(t.dir, "quota-tmp");
+    mkdirSync(tmpDir, { recursive: true });
+    const tempPath = join(tmpDir, "quota.txt");
+    writeFileSync(tempPath, "quota sensitive upload data");
+    t.app.db
+      .query("INSERT INTO files (id, user_id, name, mime, size_bytes, path, sha256, created_at, storage_key) VALUES ('f_huge', ?, 'huge.bin', 'application/octet-stream', ?, 'huge', 'x', ?, 'huge')")
+      .run(owner.userId, 5 * 1024 * 1024 * 1024 + 1, new Date().toISOString());
+    const { createLibraryItem } = await import("../src/library/items");
+    await expect(
+      createLibraryItem(
+        t.app.db,
+        t.cfg,
+        owner.userId,
+        { title: "quota.txt", origin: "upload", sensitive: true, tempFilePath: tempPath },
+        { hostClient: t.app.dispatcher.hostClient },
+      ),
+    ).rejects.toMatchObject({ status: 413, code: "quota_exceeded" });
+    expect(readDir(t.dir).filter((name) => name.includes("lib-enc"))).toEqual([]);
+  } finally {
+    await stop();
   }
 });
 
 test("job failure/retry state is visible and retry succeeds", async () => {
-  const t = makeTestApp();
+  const { t, stop } = await hostedApp();
   try {
     const owner = await registerUser(t.app, "lib-retry@example.test");
     const created = await api(t.app, "POST", "/v1/library/items", owner.token, {
@@ -216,6 +302,7 @@ test("job failure/retry state is visible and retry succeeds", async () => {
     let failOnce = true;
     const failed = await processLibraryItem(t.app.db, t.cfg, owner.userId, itemId, {
       now: new Date(),
+      hostClient: t.app.dispatcher.hostClient,
       jobFailure: () => {
         if (failOnce) {
           failOnce = false;
@@ -227,12 +314,15 @@ test("job failure/retry state is visible and retry succeeds", async () => {
     expect(failed.status).toBe("failed");
     expect(failed.error).toContain("ocr_engine_unavailable");
     expect(failed.retries).toBe(1);
-    const ready = await processLibraryItem(t.app.db, t.cfg, owner.userId, itemId, { now: new Date() });
+    const ready = await processLibraryItem(t.app.db, t.cfg, owner.userId, itemId, {
+      now: new Date(),
+      hostClient: t.app.dispatcher.hostClient,
+    });
     expect(ready.status).toBe("ready");
     expect(ready.chunks).toBeGreaterThanOrEqual(1);
     expect(ready.retries).toBe(1);
     expect(t.app.db.query("SELECT COUNT(*) AS n FROM jobs WHERE kind = 'index'").get() as any).toHaveProperty("n", 1);
   } finally {
-    await t.stop();
+    await stop();
   }
 });

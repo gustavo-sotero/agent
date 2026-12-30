@@ -16,6 +16,7 @@ import { readAppDataForMcp } from "./appData";
 import { gateEffect, requireGrant } from "../policy/gate";
 import { createCommand } from "../commands/commands";
 import { Audit } from "../observability/audit";
+import type { HostEmbeddingClient } from "../jobs/hostEmbeddings";
 
 export interface McpToolHandlerContext {
   db: Database;
@@ -26,6 +27,7 @@ export interface McpToolHandlerContext {
   metrics?: Metrics;
   gateDeps?: any;
   fetchImpl?: typeof fetch;
+  hostClient?: HostEmbeddingClient;
 }
 
 export interface McpToolDef {
@@ -56,6 +58,7 @@ export const MCP_CATALOG: McpToolDef[] = [
         mode: typeof ctx.args?.mode === "string" ? ctx.args.mode : "hybrid",
         topK,
         fetchImpl: ctx.fetchImpl,
+        hostClient: ctx.hostClient,
       });
       return { query: res.query, mode: res.mode, results: res.results.slice(0, topK) };
     },

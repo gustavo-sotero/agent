@@ -3,6 +3,7 @@ import type { Config } from "../shared/config";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { evaluate } from "./evaluate";
+import { isPaused } from "./killswitch";
 import { loadPolicy } from "./store";
 import { hasPolicy } from "./store";
 import { usageSnapshot } from "./limits";
@@ -178,6 +179,13 @@ export async function gateEffect(
         onTimeout: "deny",
       };
       return denyResult(db, input, evaluation, evaluation.reason, now);
+    }
+    if (isPaused(db, input.userId, {
+      routineId: input.scope === "routine" ? input.target ?? null : null,
+      agentId: input.scope === "agent" ? input.target ?? null : null,
+    }).paused) {
+      const evaluation: PolicyEvaluation = { decision: "deny", ruleId: null, reason: "paused", ttl: 900, onTimeout: "deny" };
+      return denyResult(db, input, evaluation, "paused", now);
     }
     const usage = usageSnapshot(db, input.userId, now);
     let evaluation = evaluate({ version: loaded.version, rules: loaded.rules }, {

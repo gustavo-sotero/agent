@@ -3,6 +3,7 @@ import type { Config } from "../shared/config";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { normalizeInboundMail } from "./inbound";
+import { evaluatePolicy } from "../policy/evaluate";
 import { isVerifiedOwner, normalizeAddress } from "./owners";
 import { createMailThread, recordThreadSync, touchThread } from "./threads";
 import { getMessageRowByMessageId, insertMessage, messageView, parseJsonArray } from "./messages";
@@ -127,6 +128,33 @@ export async function ingestInboundMail(
       sizeBytes: att.sizeBytes,
     };
     if (att.data && att.data.byteLength > 0 && att.data.byteLength <= 500 * 1024 * 1024) {
+      // Inbound attachments are external content: library.save goes through the policy gate.
+      const policy = evaluatePolicy(
+        db,
+        {
+          userId,
+          tool: "library",
+          action: "save",
+          scope: "mail",
+          target: normalized.messageId,
+          payload: {
+            source: "mail",
+            messageId: normalized.messageId,
+            filename: att.filename,
+            contentType: att.contentType,
+            sizeBytes: att.sizeBytes,
+          },
+          interactive: false,
+          now,
+        },
+        { config, now, metrics: opts.metrics },
+      );
+      if (policy.decision !== "allow") {
+        meta.error = policy.decision === "deny" ? "policy_denied" : "policy_approval_required";
+        meta.policyReason = policy.reason;
+        attachments.push(meta);
+        continue;
+      }
       try {
         let created: any;
         if (opts.createLibraryItem) {

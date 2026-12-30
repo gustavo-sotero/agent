@@ -4,8 +4,16 @@ import { join } from "node:path";
 import type { Config } from "../shared/config";
 import { resolveConfined } from "../security/paths";
 import { sha256Hex } from "../shared/ids";
-import { cryptoSecretFor, decryptString, encryptString } from "../security/crypto";
+import { decryptString, encryptString } from "../security/crypto";
 import { HttpError } from "../shared/http";
+import { readSecretFile } from "../security/secrets";
+
+export class BrowserProfileKeyError extends HttpError {
+  constructor(detail = "BROWSER_PROFILE_KEY_FILE is not configured or unreadable") {
+    super(503, "browser_profile_key_unavailable", `browser_profile_key_unavailable: ${detail}`);
+    this.name = "BrowserProfileKeyError";
+  }
+}
 
 export const MAX_BROWSER_PROFILE_BYTES = 512 * 1024;
 
@@ -31,8 +39,25 @@ function profileFile(dataDir: string, userId: string, sessionId: string): string
   return resolveConfined(profileRoot(dataDir), join(safeUserKey(userId), sessionId, "profile.enc"));
 }
 
-function profileSecret(config: Config): string {
-  return cryptoSecretFor(config, "browser-profile");
+export function browserProfileKeyStatus(config?: Pick<Config, "browserProfileKeyFile">): "configured" | "missing" {
+  const file = typeof config?.browserProfileKeyFile === "string" ? config.browserProfileKeyFile.trim() : "";
+  if (!file) return "missing";
+  try {
+    readSecretFile(file, "BROWSER_PROFILE_KEY_FILE");
+    return "configured";
+  } catch {
+    return "missing";
+  }
+}
+
+function profileSecret(config: Pick<Config, "browserProfileKeyFile">): string {
+  const file = typeof config.browserProfileKeyFile === "string" ? config.browserProfileKeyFile.trim() : "";
+  if (!file) throw new BrowserProfileKeyError("BROWSER_PROFILE_KEY_FILE is not set");
+  try {
+    return readSecretFile(file, "BROWSER_PROFILE_KEY_FILE");
+  } catch (err) {
+    throw new BrowserProfileKeyError(err instanceof Error ? err.message : "BROWSER_PROFILE_KEY_FILE could not be read");
+  }
 }
 
 export function saveBrowserProfile(
@@ -76,6 +101,41 @@ export function getBrowserProfile(db: Database, config: Config, userId: string, 
   } catch {
     return null;
   }
+}
+
+/**
+ * Operational key rotation helper: re-encrypts existing browser profiles from the old
+ * key material to the current dedicated BROWSER_PROFILE_KEY_FILE before switching keys.
+ */
+export function migrateBrowserProfileKey(
+  db: Database,
+  config: Config,
+  oldSecret: string,
+  opts: { now?: Date } = {},
+): { migrated: number; failed: number } {
+  const nextSecret = profileSecret(config);
+  const rows = db.query("SELECT session_id, user_id, ciphertext FROM browser_profiles").all() as any[];
+  let migrated = 0;
+  let failed = 0;
+  const now = opts.now ?? new Date();
+  for (const row of rows) {
+    try {
+      const plaintext = decryptString(row.ciphertext, oldSecret, "browser-profile");
+      const ciphertext = encryptString(plaintext, nextSecret, "browser-profile");
+      db.query("UPDATE browser_profiles SET ciphertext = ?, updated_at = ? WHERE session_id = ? AND user_id = ?").run(
+        ciphertext,
+        now.toISOString(),
+        row.session_id,
+        row.user_id,
+      );
+      const file = profileFile(config.dataDir, row.user_id, row.session_id);
+      if (existsSync(file)) writeFileSync(file, ciphertext, { encoding: "utf8", mode: 0o600 });
+      migrated += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  return { migrated, failed };
 }
 
 export function wipeBrowserProfile(db: Database, config: Config, userId: string, sessionId: string): { dbRemoved: number; fileRemoved: boolean } {

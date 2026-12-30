@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { api, makeTestApp, registerUser } from "./helpers/app";
+import { api, registerUser } from "./helpers/app";
+import { makeHostedApp } from "./helpers/hostedApp";
 import { sha256Hex } from "../src/shared/ids";
 
 test("library hybrid search ranking, excerpts/source/citations, topK<=20, cross-user isolation", async () => {
-  const t = makeTestApp();
+  const t = await makeHostedApp();
   try {
     const owner = await registerUser(t.app, "search-owner@example.test");
     const other = await registerUser(t.app, "search-other@example.test");
@@ -48,7 +49,7 @@ test("library hybrid search ranking, excerpts/source/citations, topK<=20, cross-
 });
 
 test("library share token TTL/revoke/content and token redaction in logs", async () => {
-  const t = makeTestApp();
+  const t = await makeHostedApp();
   try {
     const owner = await registerUser(t.app, "share-lib@example.test");
     const other = await registerUser(t.app, "share-lib-other@example.test");

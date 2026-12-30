@@ -1,13 +1,14 @@
-import { expect, test } from "bun:test";
+﻿import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { allowPolicy, api, makeTestApp, registerUser } from "./helpers/app";
+import { testProfileKeyFile } from "./helpers/profile";
 import { getBrowserProfile, saveBrowserProfile } from "../src/browser/profiles";
 import { runBrowserSessionJob } from "../src/browser/worker";
 import { loadFixture } from "./helpers/fixtures";
 
 test("browser session CRUD owner-only, encrypted profile at rest, no cookies in API/log/sync", async () => {
-  const t = makeTestApp();
+  const t = makeTestAppWithProfile();
   try {
     const owner = await registerUser(t.app, "browser-owner@example.test");
     const other = await registerUser(t.app, "browser-other@example.test");
@@ -70,7 +71,7 @@ test("browser session CRUD owner-only, encrypted profile at rest, no cookies in 
 });
 
 test("browser session TTL expiry wipes profile; max sessions eviction; allowlist/SSRF rejection", async () => {
-  const t = makeTestApp({ BROWSER_MAX_SESSIONS: "2", BROWSER_SITE_ALLOWLIST: "example.test" });
+  const t = makeTestAppWithProfile({ BROWSER_MAX_SESSIONS: "2", BROWSER_SITE_ALLOWLIST: "example.test" });
   try {
     const owner = await registerUser(t.app, "browser-ttl@example.test");
     // SSRF / allowlist reject
@@ -105,7 +106,7 @@ test("browser session TTL expiry wipes profile; max sessions eviction; allowlist
 });
 
 test("browser job integration reuses action contract, loads profile internally, rejects downloads; no secret in job payload", async () => {
-  const t = makeTestApp();
+  const t = makeTestAppWithProfile();
   try {
     const owner = await registerUser(t.app, "browser-job@example.test");
     await allowPolicy(t.app, owner.token);
@@ -172,3 +173,5 @@ test("browser job integration reuses action contract, loads profile internally, 
     await t.stop();
   }
 });
+
+function makeTestAppWithProfile(env: Record<string, string | undefined> = {}, opts: any = {}) { return makeTestApp({ BROWSER_PROFILE_KEY_FILE: testProfileKeyFile(), ...env }, opts); }

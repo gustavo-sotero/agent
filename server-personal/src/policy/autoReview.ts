@@ -4,6 +4,7 @@ import { collectSecretValues, redactAction, redactSecretValue } from "./approval
 import { reserveUsage } from "./limits";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
+import { pinnedFetch } from "../net/pinnedFetch";
 
 export interface AutoReviewInput {
   userId: string;
@@ -137,7 +138,7 @@ export async function runAutoReview(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
   try {
-    res = await (input.fetchImpl ?? fetch)(providerUrl, {
+    res = await (input.fetchImpl ?? pinnedFetch)(providerUrl, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
       body: JSON.stringify({

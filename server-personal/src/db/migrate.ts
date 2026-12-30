@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
-import { closeSync, existsSync, openSync, readFileSync, readdirSync, unlinkSync, writeSync, copyFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readdirSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { sha256Hex } from "../shared/ids";
+import { encryptBackupFileFromPath } from "../observability/backup";
 
 export const migrationsDir = join(import.meta.dir, "migrations");
 
@@ -16,6 +17,25 @@ export interface Migration {
 export interface MigrateOptions {
   dir?: string;
   dbPath?: string;
+  /** Optional key for encrypting the automatic pre-migration backup (env fallback also honored). */
+  backupEncryptionKey?: string;
+  backupEncryptionKeyFile?: string;
+}
+
+function migrationBackupKey(opts: MigrateOptions): string | undefined {
+  if (opts.backupEncryptionKey && opts.backupEncryptionKey.trim().length >= 8) return opts.backupEncryptionKey.trim();
+  const keyFile = opts.backupEncryptionKeyFile ?? process.env.BACKUP_ENCRYPTION_KEY_FILE;
+  if (keyFile && keyFile.trim()) {
+    try {
+      const value = readFileSync(keyFile.trim(), "utf8").trim();
+      if (value.length >= 8) return value;
+    } catch {
+      // fall through to env key / plaintext compatibility
+    }
+  }
+  const envKey = process.env.BACKUP_ENCRYPTION_KEY;
+  if (envKey && envKey.trim().length >= 8) return envKey.trim();
+  return undefined;
 }
 
 export interface MigrateResult {
@@ -92,12 +112,19 @@ export function runMigrations(db: Database, opts: MigrateOptions = {}): MigrateR
       } catch {
         // best effort checkpoint before copying the main database file
       }
-      const candidate = `${dbPath}.bak.${backupStamp()}`;
-      let target = candidate;
-      let n = 1;
-      while (existsSync(target)) target = `${candidate}-${n++}`;
-      copyFileSync(dbPath, target);
-      backupPath = target;
+      const key = migrationBackupKey(opts);
+      if (key) {
+        const candidate = `${dbPath}.bak.${backupStamp()}.enc`;
+        let target = candidate;
+        let n = 1;
+        while (existsSync(target)) target = `${candidate}-${n++}`;
+        // Stream the encrypted pre-migration copy (mode 0600) without loading the DB into memory.
+        encryptBackupFileFromPath(dbPath, target, key);
+        backupPath = target;
+      }
+      // Without a configured backup key no plaintext `.bak` is ever persisted next to
+      // data.db: the migration path stays transactional and relies on the encrypted
+      // backup key for a retained pre-migration copy (documented in README).
     }
 
     db.exec(

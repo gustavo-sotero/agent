@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { api, makeTestApp, registerUser } from "./helpers/app";
+import { api, makeTestApp, registerUser, allowPolicy } from "./helpers/app";
 import { runRoomTurn } from "../src/rooms/runner";
 import { setAgentMemory, listAgentMemory, getAgentMemory, memoryNamespace } from "../src/rooms/memory";
 import { createRoom } from "../src/rooms/rooms";
@@ -19,6 +19,7 @@ test("3-agent room turn: leader decomposes/assigns unique owners, specialists wo
   const t = makeTestApp();
   try {
     const owner = await registerUser(t.app, "room-run-owner@example.test");
+    await allowPolicy(t.app, owner.token);
     const { roomId, leader, researcher, writer } = await setupThreeAgentRoom(t.app, t.cfg, owner.token);
     // isolated memories
     setAgentMemory(t.app.db, owner.userId, roomId, researcher.id, "fact", "researcher-only-secret");
@@ -148,6 +149,7 @@ test("cost caps block next turn without model call; pause/cancel aborts run and 
   const t = makeTestApp(undefined, { dispatcher: fakeDispatcher });
   try {
     const owner = await registerUser(t.app, "room-cap-run@example.test");
+    await allowPolicy(t.app, owner.token);
     const room = await api(t.app, "POST", "/v1/rooms", owner.token, { title: "Budget", objective: "spend", maxAgents: 3, budgetCents: 10, maxTurns: 100 });
     const roomId = room.json.room.id;
     const lead = await api(t.app, "POST", `/v1/rooms/${roomId}/agents`, owner.token, { name: "Lead", role: "leader" });
@@ -223,6 +225,7 @@ test("room creation isolation across users and agent scope cannot be self-expand
   try {
     const u1 = await registerUser(t.app, "room-iso1@example.test");
     const u2 = await registerUser(t.app, "room-iso2@example.test");
+    await allowPolicy(t.app, u1.token);
     const r1 = createRoom(t.app.db, t.cfg, u1.userId, { title: "R1", maxAgents: 3 }, {});
     const r2 = createRoom(t.app.db, t.cfg, u2.userId, { title: "R2", maxAgents: 3 }, {});
     const a1 = addRoomAgent(t.app.db, t.cfg, u1.userId, r1.id, { name: "Lead", role: "leader" }, {});

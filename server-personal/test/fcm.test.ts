@@ -6,11 +6,16 @@ import { openDb } from "../src/db/Db";
 import { migrationsDir, runMigrations } from "../src/db/migrate";
 import { loadConfig } from "../src/shared/config";
 import { sendSyncWake } from "../src/fcm/send";
+import { pinnedFetch } from "../src/net/pinnedFetch";
 import { listPushDevices } from "../src/fcm/register";
 import { FcmAwareNotifier } from "../src/fcm/notify";
 import { Metrics } from "../src/observability/metrics";
 import { baseEnv, api, allowPolicy, makeTestApp, registerUser } from "./helpers/app";
 import { serviceAccountJson, writeServiceAccountFile } from "./helpers/fcm";
+
+// Tests fake the FCM endpoints on loopback; production keeps the default pinnedFetch without loopback.
+const loopbackFetch = ((input: string | URL | Request, init?: RequestInit) =>
+  pinnedFetch(input instanceof Request ? input.url : input, init, { allowLoopback: true })) as unknown as typeof fetch;
 
 async function waitFor(check: () => boolean, timeoutMs = 1500): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -95,7 +100,7 @@ test("FCM configured exchanges a service-account JWT for OAuth and sends one dat
     FCM_SERVICE_ACCOUNT_FILE: accountFile,
     FCM_TOKEN_URL: `http://127.0.0.1:${fakeToken.port}/token`,
     FCM_ENDPOINT: `http://127.0.0.1:${fakeProvider.port}/v1/projects/example-project/messages:send`,
-  });
+  }, { deps: { fetchImpl: loopbackFetch } });
   try {
     expect(t.cfg.fcmProjectId).toBe("example-project");
     const owner = await registerUser(t.app, "fcm-configured@example.test");
@@ -233,7 +238,7 @@ test("FCM invalid token cleanup, retries, auth failure metric and swallowed erro
     FCM_SERVICE_ACCOUNT_FILE: accountFile,
     FCM_TOKEN_URL: `http://127.0.0.1:${failingToken.port}/token`,
     FCM_ENDPOINT: `http://127.0.0.1:${failingToken.port}/unreachable`,
-  });
+  }, { deps: { fetchImpl: loopbackFetch } });
   try {
     const owner = await registerUser(t.app, "fcm-fail@example.test");
     await api(t.app, "POST", "/v1/devices", owner.token, { name: "Pixel", push_token: "fcm-token-fail" });

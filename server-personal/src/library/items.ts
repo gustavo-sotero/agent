@@ -4,10 +4,13 @@ import { newId } from "../shared/ids";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import type { Config } from "../shared/config";
-import { validateFileName, saveFile, getFileRow, readFileContent } from "../files/store";
+import { validateFileName, saveFile, saveFileFromTemp, getFileRow, readFileContent, hashFileStreaming, fileStoragePath } from "../files/store";
 import { sha256Bytes } from "../files/hash";
+import { checkFileQuota } from "../files/quota";
 import { insertChange } from "../sync/changes";
-import { cryptoSecretFor, decryptString, encryptString } from "../security/crypto";
+import { cryptoSecretFor, decryptString, decryptFileStreamToBuffer, encryptFileStreamToTemp, encryptString } from "../security/crypto";
+import { unlinkSync } from "node:fs";
+import type { HostJobClient } from "../jobs/internalClient";
 
 export const LIBRARY_ORIGINS = ["email", "upload", "meeting", "camera", "page"] as const;
 export type LibraryOrigin = (typeof LIBRARY_ORIGINS)[number];
@@ -135,6 +138,9 @@ export interface CreateLibraryInput {
   mime?: unknown;
   sensitive?: unknown;
   data?: Uint8Array;
+  tempFilePath?: string;
+  fileSize?: number;
+  sha256?: string;
   fileId?: unknown;
   process?: boolean;
   adapter?: any;
@@ -150,6 +156,7 @@ export interface CreateLibraryOptions {
   embeddingEngine?: string;
   maxRetries?: number;
   jobFailure?: (attempt: number) => Error | null;
+  hostClient?: HostJobClient;
 }
 
 function sanitizeTitle(title: unknown, fallback: string): string {
@@ -164,13 +171,20 @@ function fileNameFromTitle(title: string, mime: string | null): string {
   return `${cleaned}${ext}`;
 }
 
-/** Reads the original bytes of a library item, decrypting sensitive payloads in memory. */
+/** Reads the original bytes of a library item, decrypting sensitive payloads. */
 export function readLibraryOriginal(db: Database, config: Config, userId: string, item: LibraryItemRow): Buffer | null {
   if (!item.file_id) return null;
   const content = readFileContent(db, userId, item.file_id, config.dataDir);
   if (!content) return null;
   if (!item.encrypted) return content.data;
   const secret = cryptoSecretFor(config, "library-original");
+  const head = content.data.byteLength >= 3 ? content.data.subarray(0, 3).toString("utf8") : "";
+  if (head === "v2:" || head === "v3:") {
+    const row = getFileRow(db, userId, item.file_id);
+    if (!row) return null;
+    const abs = fileStoragePath(config.dataDir, row.storage_key ?? row.path);
+    return decryptFileStreamToBuffer(abs, secret, "library-original");
+  }
   const b64 = decryptString(content.data.toString("utf8"), secret, "library-original");
   return Buffer.from(b64, "base64");
 }
@@ -191,24 +205,37 @@ export async function createLibraryItem(
   const sensitive = input.sensitive === true || input.sensitive === "true" || input.sensitive === 1;
   const mime = typeof input.mime === "string" && input.mime.trim() !== "" ? input.mime.trim().slice(0, 128) : null;
 
-  let original: Uint8Array;
+  let originalSize: number;
+  let sha256: string;
+  let original: Uint8Array | null = null;
   let title = sanitizeTitle(input.title ?? input.name, "Library item");
   let sourceFileId: string | null = null;
-  if (typeof input.fileId === "string" && input.fileId.trim() !== "") {
+  if (input.tempFilePath) {
+    const hashed = input.fileSize !== undefined && input.sha256 ? { size: input.fileSize, sha256: input.sha256 } : hashFileStreaming(input.tempFilePath);
+    originalSize = hashed.size;
+    sha256 = hashed.sha256;
+  } else if (typeof input.fileId === "string" && input.fileId.trim() !== "") {
     const row = getFileRow(db, userId, input.fileId.trim());
     if (!row) throw new HttpError(404, "file_not_found", "File not found");
     const content = readFileContent(db, userId, row.id, config.dataDir);
     if (!content) throw new HttpError(404, "file_not_found", "File not found");
     original = content.data;
+    originalSize = original.byteLength;
+    sha256 = sha256Bytes(original);
     sourceFileId = row.id;
     if (!input.title && !input.name) title = row.name;
   } else if (input.data) {
     original = input.data instanceof Uint8Array ? input.data : Buffer.from(input.data as any);
+    originalSize = original.byteLength;
+    sha256 = sha256Bytes(original);
   } else {
     throw new HttpError(422, "validation_error", "Provide file data or a fileId");
   }
-  if (original.byteLength > 500 * 1024 * 1024) throw new HttpError(413, "file_too_large", "File exceeds the 500 MB limit");
-  const sha256 = sha256Bytes(original);
+  if (originalSize > 500 * 1024 * 1024) throw new HttpError(413, "file_too_large", "File exceeds the 500 MB limit");
+  if (input.tempFilePath) {
+    // Precondition quota before any streaming encryption/storage work.
+    checkFileQuota(db, userId, originalSize, { maxFileBytes: 500 * 1024 * 1024, maxUserBytes: 5 * 1024 * 1024 * 1024 });
+  }
 
   // sha256 dedupe within the user. Existing item is returned without duplicating blobs/chunks.
   const existingRow = db
@@ -222,36 +249,70 @@ export async function createLibraryItem(
   const ts = now.toISOString();
   let fileId = sourceFileId;
   let encrypted = false;
-  if (input.data || sensitive) {
+  if (input.tempFilePath || input.data || sensitive) {
     const safeName = validateFileName(fileNameFromTitle(title, mime));
-    let storedData: Uint8Array = original;
-    if (sensitive) {
-      const secret = cryptoSecretFor(config, "library-original");
-      const cipher = encryptString(Buffer.from(original).toString("base64"), secret, "library-original");
-      storedData = Buffer.from(cipher, "utf8");
-      encrypted = true;
+    if (input.tempFilePath) {
+      if (sensitive) {
+        const secret = cryptoSecretFor(config, "library-original");
+        const encryptedTemp = encryptFileStreamToTemp(input.tempFilePath, secret, "library-original", {
+          tempDir: config.dataDir,
+          prefix: "lib-enc",
+        });
+        try {
+          const saved = saveFileFromTemp(
+            db,
+            userId,
+            { name: `${safeName}.enc`, mime: "application/octet-stream", tempPath: encryptedTemp },
+            { dataDir: config.dataDir, now, metrics: opts.metrics, maxFileBytes: 500 * 1024 * 1024, maxUserBytes: 5 * 1024 * 1024 * 1024 },
+          );
+          fileId = saved.id;
+          encrypted = true;
+        } finally {
+          try {
+            unlinkSync(encryptedTemp);
+          } catch {
+            // ignore cleanup
+          }
+        }
+      } else {
+        const saved = saveFileFromTemp(
+          db,
+          userId,
+          { name: safeName, mime, tempPath: input.tempFilePath, sizeBytes: originalSize, sha256 },
+          { dataDir: config.dataDir, now, metrics: opts.metrics, maxFileBytes: 500 * 1024 * 1024, maxUserBytes: 5 * 1024 * 1024 * 1024 },
+        );
+        fileId = saved.id;
+      }
+    } else {
+      let storedData: Uint8Array = original!;
+      if (sensitive) {
+        const secret = cryptoSecretFor(config, "library-original");
+        const cipher = encryptString(Buffer.from(original!).toString("base64"), secret, "library-original");
+        storedData = Buffer.from(cipher, "utf8");
+        encrypted = true;
+      }
+      const saved = saveFile(
+        db,
+        userId,
+        { name: sensitive ? `${safeName}.enc` : safeName, mime: sensitive ? "application/octet-stream" : mime, data: storedData },
+        { dataDir: config.dataDir, now, metrics: opts.metrics, maxFileBytes: 500 * 1024 * 1024, maxUserBytes: 5 * 1024 * 1024 * 1024 },
+      );
+      fileId = saved.id;
     }
-    const saved = saveFile(
-      db,
-      userId,
-      { name: sensitive ? `${safeName}.enc` : safeName, mime: sensitive ? "application/octet-stream" : mime, data: storedData },
-      { dataDir: config.dataDir, now, metrics: opts.metrics, maxFileBytes: 500 * 1024 * 1024, maxUserBytes: 5 * 1024 * 1024 * 1024 },
-    );
-    fileId = saved.id;
   }
 
   db.query(
     `INSERT INTO library_items (id, user_id, title, origin, mime, size_bytes, sha256, file_id, sensitive, encrypted,
        status, retries, chunks_count, pending_delete, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, 0, 0, ?, ?)`,
-  ).run(id, userId, title, origin, mime, original.byteLength, sha256, fileId, sensitive ? 1 : 0, encrypted ? 1 : 0, ts, ts);
+  ).run(id, userId, title, origin, mime, originalSize, sha256, fileId, sensitive ? 1 : 0, encrypted ? 1 : 0, ts, ts);
   Audit.record(
     db,
     {
       userId,
       event: "library.item_created",
       target: id,
-      meta: { origin, sizeBytes: original.byteLength, sha256Prefix: sha256.slice(0, 12), sensitive },
+      meta: { origin, sizeBytes: originalSize, sha256Prefix: sha256.slice(0, 12), sensitive },
     },
     now,
   );
@@ -271,6 +332,7 @@ export async function createLibraryItem(
       embeddingEngine: opts.embeddingEngine,
       maxRetries: opts.maxRetries,
       jobFailure: opts.jobFailure,
+      hostClient: opts.hostClient,
     });
     row = getLibraryItemRow(db, userId, id) ?? row;
   }

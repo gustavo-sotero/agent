@@ -1,3 +1,5 @@
+import { pinnedFetch } from "../net/pinnedFetch";
+
 export interface ServiceAccount {
   client_email: string;
   private_key: string;
@@ -134,7 +136,7 @@ export function createServiceAccountTokenProvider(
   deps: ServiceAccountTokenProviderDeps = {},
 ): FcmTokenProvider {
   const tokenUrl = deps.tokenUrl ?? DEFAULT_FCM_TOKEN_URL;
-  const fetchFn = deps.fetchImpl ?? fetch;
+  const fetchFn = deps.fetchImpl ?? pinnedFetch;
   const clock = deps.now ?? (() => Date.now());
   const timeoutMs = Math.max(1, deps.timeoutMs ?? 10_000);
   let cached: { token: string; expiresAtMs: number } | null = null;

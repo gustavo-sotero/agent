@@ -1,13 +1,16 @@
 import type { Database } from "bun:sqlite";
+import { mkdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Config } from "../shared/config";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
-import { getLibraryItemRow, libraryItemView, readLibraryOriginal, recordLibrarySync, type LibraryItemView } from "./items";
+import { getLibraryItemRow, libraryItemView, readLibraryOriginal, recordLibrarySync, type LibraryItemView, type LibraryItemRow } from "./items";
 import { chunkText, deleteChunksForItem, insertChunk, insertDerivative } from "./chunks";
 import { embedTexts } from "../host/workers/index";
-import { SystemOcrEngine } from "../host/workers/ocr";
-import { createTranscribeAdapter } from "../host/workers/transcribe";
 import { enqueueJob, claimJobById, completeJob, failJobOrRetry, findJobByIdempotencyKey } from "../jobs/queue";
+import { getFileRow, fileStoragePath } from "../files/store";
+import { hostClientForConfig, type HostJobClient } from "../jobs/internalClient";
+import { randomBytes } from "node:crypto";
 
 export interface ProcessLibraryOptions {
   now?: Date;
@@ -19,6 +22,129 @@ export interface ProcessLibraryOptions {
   maxRetries?: number;
   jobFailure?: (attempt: number) => Error | null;
   retryOnFailure?: boolean;
+  hostClient?: HostJobClient;
+}
+
+function hostJobId(prefix: string, itemId: string): string {
+  return `${prefix}_${itemId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80)}_${randomBytes(4).toString("hex")}`;
+}
+
+/**
+ * Resolves a host-readable relative path inside the shared files volume for a library
+ * original. Sensitive items stay encrypted at rest on the server; the decrypted copy is
+ * written to a per-job staging directory under the shared files volume and removed in
+ * the caller's finally block.
+ */
+function stageLibraryFileForHost(
+  db: Database,
+  config: Config,
+  userId: string,
+  item: LibraryItemRow,
+  jobId: string,
+): { relativePath: string; cleanup: () => void } {
+  if (!item.file_id) throw new Error("file_content_missing");
+  const row = getFileRow(db, userId, item.file_id);
+  if (!row) throw new Error("file_content_missing");
+  if (!item.encrypted) {
+    return { relativePath: row.storage_key ?? row.path, cleanup: () => {} };
+  }
+  const data = readLibraryOriginal(db, config, userId, item);
+  if (!data) throw new Error("file_content_missing");
+  const stagingDir = join(fileStoragePath(config.dataDir, "."), ".jobs", jobId);
+  mkdirSync(stagingDir, { recursive: true });
+  const safeName = (item.title || "input.bin").replace(/[^A-Za-z0-9_.-]/g, "_").replace(/^\.+/, "").slice(0, 80) || "input.bin";
+  const abs = join(stagingDir, safeName);
+  writeFileSync(abs, data, { mode: 0o600, flag: "w" });
+  return {
+    relativePath: `.jobs/${jobId}/${safeName}`,
+    cleanup: () => {
+      try {
+        unlinkSync(abs);
+      } catch {
+        // ignore
+      }
+      try {
+        rmSync(stagingDir, { recursive: true, force: true });
+      } catch {
+        // ignore
+      }
+    },
+  };
+}
+
+async function runHostExtraction(
+  db: Database,
+  config: Config,
+  userId: string,
+  item: LibraryItemRow,
+  kind: "library.ocr" | "library.transcribe",
+  client: HostJobClient,
+): Promise<{ text: string; engine: string }> {
+  const jobId = hostJobId(kind === "library.ocr" ? "lib_ocr" : "lib_tr", item.id);
+  const staged = stageLibraryFileForHost(db, config, userId, item, jobId);
+  try {
+    const res = await client.runJob({
+      id: jobId,
+      jobId,
+      workspaceId: jobId,
+      userId,
+      kind,
+      files: [staged.relativePath],
+      network: { mode: "none" },
+      payload: {
+        filePath: staged.relativePath,
+        mime: item.mime,
+        fileName: item.title,
+      },
+    });
+    if (res.state !== "done") throw new Error(res.error ?? `${kind}_failed`);
+    const result = (res.result ?? {}) as { text?: unknown; engine?: unknown };
+    return { text: String(result.text ?? ""), engine: String(result.engine ?? (kind === "library.ocr" ? "ocr" : "transcribe")) };
+  } finally {
+    staged.cleanup();
+  }
+}
+
+async function runHostEmbedding(
+  db: Database,
+  config: Config,
+  userId: string,
+  itemId: string,
+  texts: string[],
+  opts: ProcessLibraryOptions,
+): Promise<{ vector: number[]; engine: string }[]> {
+  const mode = (opts.embeddingEngine ?? config.embeddingEngine ?? "local").toLowerCase();
+  if (mode === "api") {
+    return embedTexts(texts, {
+      config,
+      userId,
+      db,
+      now: opts.now ?? new Date(),
+      fetchImpl: opts.fetchImpl,
+      engine: opts.embeddingEngine,
+    });
+  }
+  const client = opts.hostClient ?? hostClientForConfig(config, { fetchImpl: opts.fetchImpl });
+  const jobId = hostJobId("lib_idx", itemId);
+  const res = await client.runJob({
+    id: jobId,
+    jobId,
+    workspaceId: jobId,
+    userId,
+    kind: "index",
+    network: { mode: "none" },
+    payload: { texts },
+  });
+  if (res.state !== "done") throw new Error(res.error ?? "library_index_failed");
+  const result = (res.result ?? {}) as { vectors?: unknown; engine?: unknown };
+  if (!Array.isArray(result.vectors) || result.vectors.length !== texts.length) {
+    throw new Error("library_index_failed: host returned invalid vectors");
+  }
+  const engine = typeof result.engine === "string" ? result.engine : "local";
+  return result.vectors.map((vector: any) => ({
+    vector: Array.isArray(vector) ? vector.map((n: any) => Number(n)) : [],
+    engine,
+  }));
 }
 
 function looksTextual(mime: string | null, title: string, data: Uint8Array): boolean {
@@ -107,6 +233,7 @@ export async function processLibraryItem(
       now,
     );
     opts.metrics?.inc("library_items_failed_total", { outcome: nextStatus === "pending" ? "retry" : "failed" });
+    if (nextStatus === "failed") opts.metrics?.inc("library_queue_failed_total");
     return libraryItemView(getLibraryItemRow(db, userId, itemId)!);
   };
 
@@ -129,31 +256,28 @@ export async function processLibraryItem(
 
     const isAudio = mime.startsWith("audio/") || mime.startsWith("video/") || /\.(mp3|wav|m4a|ogg|webm|mp4)$/i.test(item.title);
     const isImageOrPdf = mime.startsWith("image/") || mime === "application/pdf" || /\.(png|jpe?g|webp|gif|pdf)$/i.test(item.title);
+    const hostClient = opts.hostClient ?? hostClientForConfig(config, { fetchImpl: opts.fetchImpl });
 
     if (isAudio && !looksTextual(mime, item.title, data)) {
-      const adapter = opts.transcribeAdapter ?? createTranscribeAdapter(config);
-      const res = await adapter.transcribe(
-        { data, mime: item.mime, fileName: item.title },
-        { fetchImpl: opts.fetchImpl, config },
-      );
+      const res = await runHostExtraction(db, config, userId, item, "library.transcribe", hostClient);
       extractedText = res.text;
-      extractEngine = res.engine ?? adapter.name ?? "transcribe";
+      extractEngine = res.engine || "transcribe";
       derivatives.push({ kind: "transcript", content: extractedText, meta: { engine: extractEngine } });
     } else if (isImageOrPdf && !looksTextual(mime, item.title, data)) {
-      const engine = opts.ocrEngine ?? new SystemOcrEngine();
-      extractedText = await engine.extract({ data, mime: item.mime, fileName: item.title });
-      extractEngine = engine.name ?? "ocr";
+      const res = await runHostExtraction(db, config, userId, item, "library.ocr", hostClient);
+      extractedText = res.text;
+      extractEngine = res.engine || "ocr";
       derivatives.push({ kind: "ocr", content: extractedText, meta: { engine: extractEngine } });
     } else if (looksTextual(mime, item.title, data)) {
       extractedText = new TextDecoder().decode(data);
     } else {
-      // Unknown binary: attempt OCR adapter, otherwise record empty ready item honestly.
+      // Unknown binary: attempt host OCR, otherwise record empty ready item honestly.
       try {
-        const engine = opts.ocrEngine ?? new SystemOcrEngine();
-        extractedText = await engine.extract({ data, mime: item.mime, fileName: item.title });
-        extractEngine = engine.name ?? "ocr";
+        const res = await runHostExtraction(db, config, userId, item, "library.ocr", hostClient);
+        extractedText = res.text;
+        extractEngine = res.engine || "ocr";
         derivatives.push({ kind: "ocr", content: extractedText, meta: { engine: extractEngine } });
-      } catch (err) {
+      } catch {
         extractedText = "";
         extractEngine = "binary";
       }
@@ -161,16 +285,13 @@ export async function processLibraryItem(
 
     const pieces = chunkText(extractedText, 800);
     const embeddings = pieces.length
-      ? await embedTexts(
+      ? await runHostEmbedding(
+          db,
+          config,
+          userId,
+          itemId,
           pieces.map((p) => p.text),
-          {
-            config,
-            userId,
-            db,
-            now,
-            fetchImpl: opts.fetchImpl,
-            engine: opts.embeddingEngine,
-          },
+          opts,
         )
       : [];
     const embeddingEngine = embeddings[0]?.engine ?? (opts.embeddingEngine ?? config.embeddingEngine ?? "local");

@@ -7,10 +7,15 @@ import type { Metrics } from "../observability/metrics";
 import { sha256Hex } from "../shared/ids";
 import { resolveConfined } from "../security/paths";
 import { assertSafeHttpUrl, SsrfError, type SsrfOptions } from "../security/ssrf";
+import { pinnedFetch } from "../net/pinnedFetch";
 import { normalizeSnapshotText } from "./diff";
-import { evaluateSemanticRelevance } from "./semantic";
+import { evaluateSemanticRelevance, type SemanticOptions } from "./semantic";
+import { embedViaHost, type HostEmbeddingClient } from "../jobs/hostEmbeddings";
 import { insertEvidence, type WatchCitation } from "./evidence";
-import { mapTopic, type WatchTopicView } from "./topics";
+import { mapTopic, type WatchTopicView, type WatchSource } from "./topics";
+import { SNAPSHOT_JS } from "../browser/snapshot";
+
+export type SentinelHostClient = HostEmbeddingClient;
 
 export interface CollectOptions {
   now?: Date;
@@ -22,6 +27,58 @@ export interface CollectOptions {
   maxBytes?: number;
   costPerSource?: number;
   embed?: (text: string) => Promise<number[]> | number[];
+  /** Internal host client used for read-only browser snapshot collection. */
+  hostClient?: SentinelHostClient;
+}
+
+function isBrowserSource(source: WatchSource): boolean {
+  return source.browser === true || source.kind === "browser";
+}
+
+async function collectBrowserSnapshot(
+  source: WatchSource,
+  topicId: string,
+  now: Date,
+  hostClient?: SentinelHostClient,
+): Promise<{ text: string; finalUrl: string }> {
+  if (!hostClient) throw new Error("host_unavailable");
+  const jobId = `sentinel_${sha256Hex(`${topicId}:${source.url}`).slice(0, 16)}_${now.getTime()}`;
+  const job = await hostClient.runJob({
+    id: jobId,
+    kind: "browser",
+    payload: {
+      actions: [
+        { type: "goto", url: source.url },
+        { type: "script", script: SNAPSHOT_JS },
+      ],
+    },
+  });
+  if (job.state !== "done") throw new Error(`browser_job_${String(job.state || "failed").slice(0, 32)}`);
+  const result = job.result as any;
+  const rawText =
+    typeof result?.lastText === "string"
+      ? result.lastText
+      : Array.isArray(result?.texts) && result.texts.length > 0
+        ? String(result.texts[result.texts.length - 1] ?? "")
+        : "";
+  let page: any = null;
+  try {
+    page = rawText ? JSON.parse(rawText) : null;
+  } catch {
+    page = null;
+  }
+  const bodyText =
+    page && typeof page === "object"
+      ? String(page.text ?? page.els ?? "")
+      : rawText;
+  if (!bodyText || !bodyText.trim()) throw new Error("empty_snapshot");
+  const finalUrl =
+    page && typeof page === "object" && typeof page.url === "string" && page.url
+      ? page.url
+      : typeof result?.nativeUrl === "string" && result.nativeUrl
+        ? result.nativeUrl
+        : source.url;
+  return { text: bodyText, finalUrl };
 }
 
 export interface CollectSourceResult {
@@ -103,8 +160,24 @@ async function fetchSafeText(
   url: string,
   opts: { fetchImpl?: typeof fetch; lookup?: SsrfOptions["lookup"]; allowLoopback?: boolean; timeoutMs?: number; maxBytes?: number },
 ): Promise<{ text: string; status: number; contentType: string | null; finalUrl: string }> {
-  const fetchFn = opts.fetchImpl ?? fetch;
   const maxBytes = opts.maxBytes ?? 2 * 1024 * 1024;
+  if (!opts.fetchImpl) {
+    // Production default pins DNS and revalidates every redirect hop; no global fetch TOCTOU.
+    const res = await pinnedFetch(
+      url,
+      { method: "GET", headers: { "user-agent": "agent-personal-sentinel/1.0 (read-only)" } },
+      {
+        lookup: opts.lookup,
+        allowLoopback: opts.allowLoopback,
+        timeoutMs: Math.max(1, opts.timeoutMs ?? 15_000),
+        maxBytes,
+      },
+    );
+    const text = await res.text();
+    if (Buffer.byteLength(text, "utf8") > maxBytes) throw new Error("response_too_large");
+    return { text, status: res.status, contentType: res.headers.get("content-type"), finalUrl: res.url || url };
+  }
+  const fetchFn = opts.fetchImpl;
   let current = await assertSafeHttpUrl(url, { lookup: opts.lookup, allowLoopback: opts.allowLoopback });
   for (let hop = 0; hop <= 5; hop++) {
     const controller = new AbortController();
@@ -226,6 +299,18 @@ export async function collectTopic(
   const lastBySource: Record<string, { sha256: string; snapshotPath: string | null }> = { ...(state.lastBySource ?? {}) };
   const costPerSource = Number.isFinite(opts.costPerSource) ? Number(opts.costPerSource) : 1;
   let budgetExhausted = false;
+  // Production relevance embeddings always go through agent-host (never localEmbed in agent-server).
+  const semanticEmbedOpts: SemanticOptions = opts.embed
+    ? { embed: opts.embed }
+    : {
+        embedBatch: async (texts: string[]) => {
+          const { vectors } = await embedViaHost(opts.hostClient, texts, {
+            userId,
+            jobId: "sentinel_embed",
+          });
+          return vectors;
+        },
+      };
 
   for (const source of topic.sources) {
     if (topic.budgetCents > 0 && costCents >= topic.budgetCents) {
@@ -234,36 +319,46 @@ export async function collectTopic(
       continue;
     }
     try {
-      const safe = await assertSafeHttpUrl(source.url, { lookup: opts.lookup, allowLoopback: opts.allowLoopback });
-      const robots = await robotsAllows(safe.toString(), {
-        fetchImpl: opts.fetchImpl,
-        lookup: opts.lookup,
-        allowLoopback: opts.allowLoopback,
-        timeoutMs: opts.timeoutMs,
-      });
-      if (!robots.allowed) {
-        results.push({ url: source.url, ok: false, skipped: "robots_disallowed" });
-        continue;
-      }
-      const fetched = await fetchSafeText(safe.toString(), {
-        fetchImpl: opts.fetchImpl,
-        lookup: opts.lookup,
-        allowLoopback: opts.allowLoopback,
-        timeoutMs: opts.timeoutMs,
-        maxBytes: opts.maxBytes,
-      });
-      if (fetched.status >= 400) {
-        results.push({ url: source.url, ok: false, error: `http_${fetched.status}` });
-        continue;
+      let fetched: { text: string; status: number; contentType: string | null; finalUrl: string };
+      if (isBrowserSource(source)) {
+        const snapshot = await collectBrowserSnapshot(source, topicId, now, opts.hostClient);
+        fetched = { text: snapshot.text, status: 200, contentType: "text/plain", finalUrl: snapshot.finalUrl };
+      } else {
+        const safe = await assertSafeHttpUrl(source.url, { lookup: opts.lookup, allowLoopback: opts.allowLoopback });
+        const robots = await robotsAllows(safe.toString(), {
+          fetchImpl: opts.fetchImpl,
+          lookup: opts.lookup,
+          allowLoopback: opts.allowLoopback,
+          timeoutMs: opts.timeoutMs,
+        });
+        if (!robots.allowed) {
+          results.push({ url: source.url, ok: false, skipped: "robots_disallowed" });
+          continue;
+        }
+        fetched = await fetchSafeText(safe.toString(), {
+          fetchImpl: opts.fetchImpl,
+          lookup: opts.lookup,
+          allowLoopback: opts.allowLoopback,
+          timeoutMs: opts.timeoutMs,
+          maxBytes: opts.maxBytes,
+        });
+        if (fetched.status >= 400) {
+          results.push({ url: source.url, ok: false, error: `http_${fetched.status}` });
+          continue;
+        }
       }
       const content = normalizeCollectedContent(fetched.text, fetched.contentType);
       const contentSha256 = sha256Hex(content || fetched.text);
       const previous = lastBySource[source.url];
       const prevText = readSnapshotText(config, previous?.snapshotPath) ?? null;
       const changed = !previous || previous.sha256 !== contentSha256 || (prevText !== null && prevText !== content);
-      const semantic = await evaluateSemanticRelevance(prevText, content || fetched.text, topic.objective, topic.filters ?? {}, {
-        embed: opts.embed,
-      });
+      const semantic = await evaluateSemanticRelevance(
+        prevText,
+        content || fetched.text,
+        topic.objective,
+        topic.filters ?? {},
+        semanticEmbedOpts,
+      );
       const { rel, abs, dir } = snapshotPathFor(config, topicId, source.url, contentSha256);
       mkdirSync(dir + "/snapshots", { recursive: true });
       writeFileSync(abs, content || fetched.text, { encoding: "utf8", mode: 0o600 });

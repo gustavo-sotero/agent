@@ -55,6 +55,33 @@ export const JOB_LIMITS = {
     timeoutMs: 5 * 60_000,
     memoryMb: 512,
   },
+  "library.ocr": {
+    timeoutMs: 2 * 60_000,
+    memoryMb: 512,
+  },
+  "library.transcribe": {
+    timeoutMs: 15 * 60_000,
+    memoryMb: 2048,
+  },
+  "meeting.transcribe": {
+    timeoutMs: 15 * 60_000,
+    memoryMb: 2048,
+  },
+  "monitor.run": {
+    timeoutMs: 60_000,
+    memoryMb: 256,
+    outputMaxBytes: 256 * 1024,
+  },
+  "pageMonitor.run": {
+    timeoutMs: 120_000,
+    memoryMb: 1024,
+    contexts: 1,
+  },
+  "vault.fill": {
+    timeoutMs: 30_000,
+    memoryMb: 1024,
+    contexts: 1,
+  },
   files: {
     timeoutMs: 0,
     memoryMb: 0,
@@ -90,6 +117,16 @@ export const IMPLEMENTED_JOB_KINDS = [
   "ocr",
   "transcribe",
   "index",
+] as const;
+
+/** Internal host-boundary kinds invoked by agent-server over signed internal requests only. */
+export const HOST_INTERNAL_JOB_KINDS = [
+  "library.ocr",
+  "library.transcribe",
+  "meeting.transcribe",
+  "monitor.run",
+  "pageMonitor.run",
+  "vault.fill",
 ] as const;
 
 export type ImplementedJobKind = (typeof IMPLEMENTED_JOB_KINDS)[number];

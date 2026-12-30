@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { pinnedFetch } from "../net/pinnedFetch";
 import type { Database } from "bun:sqlite";
 import type { Config } from "../shared/config";
 import type { Metrics } from "../observability/metrics";
@@ -68,7 +69,7 @@ async function sendOne(
   deps: FcmSendDeps,
 ): Promise<SendOneResult> {
   const endpoint = fcmEndpoint(config);
-  const fetchFn = deps.fetchImpl ?? fetch;
+  const fetchFn = deps.fetchImpl ?? pinnedFetch;
   // At most one retry after a transient 5xx/429/network failure (two attempts total).
   const maxAttempts = Math.max(1, Math.min(2, deps.maxAttempts ?? 2));
   let last: SendOneResult = { ok: false };

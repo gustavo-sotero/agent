@@ -5,6 +5,8 @@ import { HttpError } from "../shared/http";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { isPaused } from "../policy/killswitch";
+import { checkPolicyApproval, evaluatePolicy, policyApprovalHash, type EvaluatePolicyInput, type PolicyEvaluateResult } from "../policy/evaluate";
+import type { GateDeps } from "../policy/gate";
 import { writeHandoffResult } from "../jobs/handoffResult";
 import { getRoomRow, recordRoomSummarySync, mapRoom, agentCountForRoom, type RoomView } from "./rooms";
 import { mapAgent, type RoomAgentView } from "./agents";
@@ -30,12 +32,18 @@ export interface RunRoomTurnInput {
   prompt?: string;
   message?: string;
   modelProvider: RoomModelProvider;
+  /** Hash-bound policy approval id returned by a previous `approval_required` response. */
+  policyApprovalId?: string;
+  approvalId?: string;
 }
 
 export interface RunRoomTurnOptions {
   now?: Date;
   metrics?: Metrics;
   notifier?: ChangeNotifier;
+  gateDeps?: GateDeps;
+  /** Injectable policy evaluator (defaults to the DB-backed evaluatePolicy). */
+  policy?: (input: EvaluatePolicyInput) => PolicyEvaluateResult | Promise<PolicyEvaluateResult>;
 }
 
 export interface RunRoomTurnResult {
@@ -51,6 +59,11 @@ export interface RunRoomTurnResult {
   handoffSeq?: number;
   modelCalls?: number;
   suppressed?: string[];
+  approvalRequired?: boolean;
+  approvalId?: string;
+  approvalToken?: string;
+  actionHash?: string;
+  policyReason?: string;
 }
 
 function abortError(): Error {
@@ -137,6 +150,28 @@ function roomStatusPausedOrClosed(db: Database, userId: string, roomId: string):
   return null;
 }
 
+function agentBudgetBlocked(
+  db: Database,
+  userId: string,
+  roomId: string,
+  agentId: string,
+  now: Date,
+  metrics?: Metrics,
+): boolean {
+  const row = db
+    .query("SELECT budget_cents, cost_cents FROM room_agents WHERE id = ? AND room_id = ? AND user_id = ?")
+    .get(agentId, roomId, userId) as { budget_cents: number | null; cost_cents: number | null } | null;
+  if (!row) return false;
+  const budget = Number(row.budget_cents ?? 0);
+  const spent = Number(row.cost_cents ?? 0);
+  if (budget > 0 && spent >= budget) {
+    Audit.record(db, { userId, event: "room.agent_budget_blocked", target: agentId, meta: { roomId, budgetCents: budget, spentCents: spent } }, now);
+    metrics?.inc("room_agent_budget_blocks_total");
+    return true;
+  }
+  return false;
+}
+
 export async function runRoomTurn(
   db: Database,
   config: Config,
@@ -175,6 +210,96 @@ export async function runRoomTurn(
   if (agents.length === 0) return { ok: false, error: "no_agents" };
   const leader = agents.find((a) => a.role === "leader") ?? agents[0];
   const prompt = String(input.prompt ?? input.message ?? "").trim().slice(0, 8000) || "Review the room objective and continue.";
+  // Policy gate outside the model: room.turn defaults to ask, explicit deny blocks before any model call.
+  const policyPayload = {
+    roomId,
+    roomTitle: String(row.title ?? ""),
+    objective: String(row.objective ?? ""),
+    leaderAgentId: leader.id,
+    prompt,
+  };
+  const policyScope = "room";
+  const policyInput: EvaluatePolicyInput = {
+    userId,
+    tool: "rooms",
+    action: "turn",
+    scope: policyScope,
+    target: roomId,
+    payload: policyPayload,
+    interactive: true,
+    approvalId: input.policyApprovalId ?? input.approvalId,
+    now,
+  };
+  let policyResult: PolicyEvaluateResult;
+  try {
+    policyResult = opts.policy
+      ? await opts.policy(policyInput)
+      : evaluatePolicy(db, policyInput, { config, now, metrics: opts.metrics });
+  } catch (err) {
+    policyResult = { decision: "deny", reason: `gate_error:${err instanceof Error ? err.message : "unknown"}`, ruleId: null };
+  }
+  if (policyResult.decision !== "allow") {
+    const reason = policyResult.decision === "ask" ? "approval_required" : policyResult.reason || "policy_denied";
+    Audit.record(
+      db,
+      {
+        userId,
+        event: "room.turn_blocked",
+        target: roomId,
+        meta: {
+          reason,
+          policyDecision: policyResult.decision,
+          ruleId: policyResult.ruleId ?? null,
+          approvalId: policyResult.approvalId ?? null,
+        },
+      },
+      now,
+    );
+    if (policyResult.decision === "ask") {
+      opts.metrics?.inc("room_policy_ask_total");
+      return {
+        ok: false,
+        error: "approval_required",
+        approvalRequired: true,
+        approvalId: policyResult.approvalId,
+        approvalToken: policyResult.approvalToken,
+        actionHash: policyResult.actionHash,
+        policyReason: policyResult.reason,
+      };
+    }
+    opts.metrics?.inc("room_policy_denied_total");
+    return {
+      ok: false,
+      error: reason === "approval_required" || reason.startsWith("approval_") ? reason : "policy_denied",
+      approvalRequired: false,
+      approvalId: policyResult.approvalId,
+      policyReason: policyResult.reason,
+    };
+  }
+  // Presented approvals are single-use and consumed atomically before the model effect.
+  if (input.policyApprovalId ?? input.approvalId) {
+    const approvalId = String(input.policyApprovalId ?? input.approvalId);
+    const expectedHash = policyApprovalHash(policyPayload, policyScope, config);
+    const consumed = checkPolicyApproval(db, {
+      userId,
+      approvalId,
+      payload: policyPayload,
+      scope: policyScope,
+      config,
+      now,
+      metrics: opts.metrics,
+      consume: true,
+    });
+    if (!consumed.ok || consumed.actionHash !== expectedHash) {
+      const reason = consumed.code ?? "approval_required";
+      Audit.record(db, { userId, event: "room.turn_blocked", target: roomId, meta: { reason, approvalId } }, now);
+      opts.metrics?.inc("room_policy_denied_total");
+      return { ok: false, error: reason, approvalRequired: false, approvalId, policyReason: policyResult.reason };
+    }
+  }
+  if (agentBudgetBlocked(db, userId, roomId, leader.id, now, opts.metrics)) {
+    return { ok: false, error: "agent_budget_exceeded" };
+  }
   const controller = startRoomRun(roomId);
   const signal = controller.signal;
   const suppressed: string[] = [];
@@ -255,6 +380,9 @@ export async function runRoomTurn(
       const pausedNow = roomStatusPausedOrClosed(db, userId, roomId);
       if (pausedNow) return { ok: false, error: pausedNow, costCents, tokens, modelCalls };
       const owner = agents.find((a) => a.id === task.ownerAgentId) ?? leader;
+      if (agentBudgetBlocked(db, userId, roomId, owner.id, now, opts.metrics)) {
+        return { ok: false, error: "agent_budget_exceeded", costCents, tokens, modelCalls };
+      }
       const memory = listAgentMemory(db, userId, roomId, owner.id);
       const res = await runSpecialist({
         room: roomLite,
@@ -308,6 +436,9 @@ export async function runRoomTurn(
     }
 
     // Leader reviews specialist results and is the only path that responds to the user.
+    if (agentBudgetBlocked(db, userId, roomId, leader.id, now, opts.metrics)) {
+      return { ok: false, error: "agent_budget_exceeded", costCents, tokens, modelCalls };
+    }
     const leaderMemoryFresh = listAgentMemory(db, userId, roomId, leader.id);
     const reviewRes = await runLeaderReview({
       room: roomLite,

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { api, makeTestApp, registerUser, TEST_MAIL_INBOUND_SECRET } from "./helpers/app";
+import { allowPolicy, api, makeTestApp, registerUser, TEST_MAIL_INBOUND_SECRET } from "./helpers/app";
 import { loadFixture } from "./helpers/fixtures";
 import { mailInboundSignature } from "../src/mail/inbound";
 
@@ -104,10 +104,74 @@ test("mail identity default/roundtrip/validation and owner vs third-party inboun
   }
 });
 
+test("inbound mail attachment ingestion into library passes through policy gate: deny and ask refuse without importing", async () => {
+  const t = makeTestApp({ MAIL_INBOUND_SECRET: TEST_MAIL_INBOUND_SECRET });
+  try {
+    const owner = await registerUser(t.app, "mail-attach-policy@example.test");
+    const raw = (id: string, body: string) =>
+      JSON.stringify({
+        message_id: id,
+        userId: owner.userId,
+        from: "owner@example.test",
+        to: "agent@example.test",
+        subject: "Attachment policy",
+        body,
+        attachments: [
+          {
+            filename: "invoice.txt",
+            content_type: "text/plain",
+            content_base64: Buffer.from(`attachment content ${id}`).toString("base64"),
+          },
+        ],
+      });
+    const threadAttachment = async (id: string) => {
+      const threads = await api(t.app, "GET", "/v1/mail/threads", owner.token);
+      const thread = threads.json.threads.find((th: any) => th.subject === "Attachment policy");
+      const detail = await api(t.app, "GET", `/v1/mail/threads/${thread.id}`, owner.token);
+      const msg = detail.json.thread.messages.find((m: any) => String(m.messageId).includes(id));
+      return msg.attachments[0];
+    };
+
+    // Default/empty policy asks: attachment is not silently imported.
+    const askRaw = raw("<att-ask-1@example.test>", "default ask attachment");
+    const askRes = await api(t.app, "POST", "/v1/mail/inbound", undefined, askRaw, signedHeaders(askRaw));
+    expect(askRes.status).toBe(202);
+    const askAttachment = await threadAttachment("<att-ask-1@example.test>");
+    expect(askAttachment.libraryItemId).toBeUndefined();
+    expect(askAttachment.error).toBe("policy_approval_required");
+    expect((await api(t.app, "GET", "/v1/library/items", owner.token)).json.items).toEqual([]);
+
+    // Explicit deny refuses the attachment while the mail message itself is stored.
+    await allowPolicy(t.app, owner.token, [{ id: "deny-library", tool: "library", action: "save", decision: "deny" }], 1);
+    const denyRaw = raw("<att-deny-1@example.test>", "denied attachment");
+    const denyRes = await api(t.app, "POST", "/v1/mail/inbound", undefined, denyRaw, signedHeaders(denyRaw));
+    expect(denyRes.status).toBe(202);
+    const denyAttachment = await threadAttachment("<att-deny-1@example.test>");
+    expect(denyAttachment.libraryItemId).toBeUndefined();
+    expect(denyAttachment.error).toBe("policy_denied");
+    expect((await api(t.app, "GET", "/v1/library/items", owner.token)).json.items).toEqual([]);
+
+    // Explicit allow imports into the library.
+    await allowPolicy(t.app, owner.token, [{ id: "allow-all", scope: "global", decision: "allow" }], 2);
+    const allowRaw = raw("<att-allow-1@example.test>", "allowed attachment");
+    const allowRes = await api(t.app, "POST", "/v1/mail/inbound", undefined, allowRaw, signedHeaders(allowRaw));
+    expect(allowRes.status).toBe(202);
+    const allowAttachment = await threadAttachment("<att-allow-1@example.test>");
+    expect(allowAttachment.libraryItemId).toBeTruthy();
+    expect(allowAttachment.error).toBeUndefined();
+    const items = await api(t.app, "GET", "/v1/library/items", owner.token);
+    expect(items.json.items.length).toBe(1);
+    expect(items.json.items[0].origin).toBe("email");
+  } finally {
+    await t.stop();
+  }
+});
+
 test("inbound attachment imports to library and deleting thread purges body/attachment/derivatives", async () => {
   const t = makeTestApp({ MAIL_INBOUND_SECRET: TEST_MAIL_INBOUND_SECRET });
   try {
     const owner = await registerUser(t.app, "mail-attach@example.test");
+    await allowPolicy(t.app, owner.token);
     await api(t.app, "PUT", "/v1/mail/identity", owner.token, { verifiedOwners: ["owner@example.test"] });
     const raw = JSON.stringify({
       message_id: "<att-1@example.test>",

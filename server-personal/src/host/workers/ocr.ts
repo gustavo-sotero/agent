@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readdirSync, rmSync, unlinkSync } from "node:fs";
+import { closeSync, mkdtempSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -42,7 +42,9 @@ export interface OcrToolDeps {
 }
 
 export interface OcrExtractInput {
-  data: Uint8Array;
+  data?: Uint8Array;
+  /** Staged file path inside the sandbox; avoids loading large files into memory. */
+  filePath?: string;
   mime?: string | null;
   fileName?: string | null;
   signal?: AbortSignal;
@@ -57,7 +59,7 @@ export interface OcrEngine {
 }
 
 export interface OcrWorkerContext {
-  payload: { dataBase64?: string; mime?: string; fileName?: string };
+  payload: { dataBase64?: string; filePath?: string; mime?: string; fileName?: string };
   engine?: OcrEngine;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -89,11 +91,36 @@ function isTextLike(input: { mime?: string | null; fileName?: string | null }): 
   return /\.(txt|md|markdown|json|xml|csv|log|rtf)$/i.test(input.fileName ?? "");
 }
 
-function isPdfLike(input: { data: Uint8Array; mime?: string | null; fileName?: string | null }): boolean {
+function readHead(path: string, length: number): Uint8Array {
+  let fd: number | null = null;
+  try {
+    fd = openSync(path, "r");
+    const buf = Buffer.alloc(length);
+    const read = readSync(fd, buf, 0, length, 0);
+    return buf.subarray(0, read);
+  } catch {
+    return new Uint8Array();
+  } finally {
+    if (fd !== null) {
+      try {
+        closeSync(fd);
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+function readTextFileBounded(path: string, cap: number): string {
+  const head = readHead(path, cap);
+  return new TextDecoder().decode(head);
+}
+
+function isPdfLike(input: { data?: Uint8Array; filePath?: string; mime?: string | null; fileName?: string | null }): boolean {
   const mime = (input.mime ?? "").toLowerCase();
   if (mime === "application/pdf" || mime.includes("pdf")) return true;
   if (/\.pdf$/i.test(input.fileName ?? "")) return true;
-  const head = input.data.subarray(0, 5);
+  const head = input.filePath ? readHead(input.filePath, 5) : (input.data ?? new Uint8Array()).subarray(0, 5);
   return head.length === 5 && new TextDecoder().decode(head) === "%PDF-";
 }
 
@@ -306,7 +333,10 @@ function remainingTimeout(startedAt: number, totalTimeoutMs: number | undefined)
  */
 export async function extractOcrText(input: OcrExtractInput, deps: OcrToolDeps = {}): Promise<string> {
   if (input.signal?.aborted) throw new Error("cancelled");
-  if (isTextLike(input)) return new TextDecoder().decode(input.data);
+  if (isTextLike(input)) {
+    if (input.filePath) return readTextFileBounded(input.filePath, MAX_OCR_OUTPUT);
+    return new TextDecoder().decode(input.data ?? new Uint8Array());
+  }
   const env = deps.env ?? process.env;
   const ocrBin = deps.ocrBin ?? env.OCR_BIN?.trim() ?? "tesseract";
   const pdftotextBin = deps.pdftotextBin ?? env.PDFTOTEXT_BIN?.trim() ?? "pdftotext";
@@ -324,15 +354,20 @@ export async function extractOcrText(input: OcrExtractInput, deps: OcrToolDeps =
   const tmp = `${workspace.replace(/[\\/]+$/, "")}/ocr-${stamp}-${baseName}`;
   const pagePrefix = `${workspace.replace(/[\\/]+$/, "")}/ocr-pages-${stamp}-page`;
   const startedAt = Date.now();
-  const created: string[] = [tmp];
+  const created: string[] = [];
   let temporaryDir: string | null = null;
   try {
-    if (!input.workspace && !env.TMPDIR && !env.TEMP) {
-      temporaryDir = mkdtempSync(join(tmpdir(), "agent-ocr-"));
+    let writePath: string;
+    if (input.filePath) {
+      writePath = input.filePath;
+    } else {
+      if (!input.workspace && !env.TMPDIR && !env.TEMP) {
+        temporaryDir = mkdtempSync(join(tmpdir(), "agent-ocr-"));
+      }
+      writePath = temporaryDir ? join(temporaryDir, baseName) : tmp;
+      created.push(writePath);
+      await Bun.write(writePath, input.data ?? new Uint8Array());
     }
-    const writePath = temporaryDir ? join(temporaryDir, baseName) : tmp;
-    if (temporaryDir) created[0] = writePath;
-    await Bun.write(writePath, input.data);
 
     if (pdf) {
       const textAvailable = await whichAvailable(deps, pdftotextBin);
@@ -470,10 +505,12 @@ export async function runOcrWorker(
 ): Promise<{ ok: true; text: string; engine: string } | { ok: false; error: string }> {
   try {
     if (ctx.signal?.aborted) return { ok: false, error: "cancelled" };
-    const data = ctx.payload.dataBase64 ? Buffer.from(ctx.payload.dataBase64, "base64") : new Uint8Array();
+    const data =
+      !ctx.payload.filePath && ctx.payload.dataBase64 ? Buffer.from(ctx.payload.dataBase64, "base64") : new Uint8Array();
     const engine = ctx.engine ?? new SystemOcrEngine();
     const text = await engine.extract({
       data,
+      filePath: ctx.payload.filePath,
       mime: ctx.payload.mime,
       fileName: ctx.payload.fileName,
       signal: ctx.signal,

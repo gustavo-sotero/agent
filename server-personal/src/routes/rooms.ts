@@ -45,6 +45,17 @@ export function makeServerRoomModelProvider(
   opts: { fetchImpl?: typeof fetch; metrics?: any } = {},
 ): RoomModelProvider {
   return async (req: RoomModelRequest) => {
+    // Per-agent server budget and model selection are enforced inside the production provider
+    // so custom/direct providers cannot bypass the persisted room_agents settings.
+    const agentRow = db
+      .query("SELECT model, budget_cents, cost_cents FROM room_agents WHERE id = ? AND room_id = ? AND user_id = ?")
+      .get(req.agent.id, req.room.id, userId) as { model: string | null; budget_cents: number | null; cost_cents: number | null } | null;
+    const model = (typeof agentRow?.model === "string" && agentRow.model.trim()) || req.agent.model || undefined;
+    const budgetCents = Number(agentRow?.budget_cents ?? req.agent.budgetCents ?? 0);
+    const costCents = Number(agentRow?.cost_cents ?? req.agent.costCents ?? 0);
+    if (budgetCents > 0 && costCents >= budgetCents) {
+      throw new HttpError(409, "agent_budget_exceeded", "Room agent budget exceeded");
+    }
     const prompt = [
       req.systemPrompt,
       `Role: ${req.role}. Room: ${JSON.stringify(req.room)}. Agent: ${JSON.stringify({ id: req.agent.id, name: req.agent.name, role: req.agent.role, instructions: req.agent.instructions })}.`,
@@ -60,7 +71,7 @@ export function makeServerRoomModelProvider(
       db,
       config,
       { userId, routineId: `room:${req.room.id}`, prompt, title: req.role },
-      { fetchImpl: opts.fetchImpl, metrics: opts.metrics },
+      { fetchImpl: opts.fetchImpl, metrics: opts.metrics, ...(model ? { model } : {}) },
     );
     if (res.state !== "done") throw new Error(res.result);
     let parsed: any = null;
@@ -169,10 +180,28 @@ export function registerRoomRoutes(router: Router, deps: RoomRouteDeps = {}): vo
       ctx.config,
       auth.userId,
       ctx.params.id,
-      { prompt: prompt.slice(0, 8000), modelProvider: provider },
+      {
+        prompt: prompt.slice(0, 8000),
+        modelProvider: provider,
+        policyApprovalId:
+          typeof body?.policyApprovalId === "string"
+            ? body.policyApprovalId
+            : typeof body?.policy_approval_id === "string"
+              ? body.policy_approval_id
+              : undefined,
+        approvalId: typeof body?.approvalId === "string" ? body.approvalId : typeof body?.grantId === "string" ? body.grantId : undefined,
+      },
       { now: new Date(), metrics: ctx.metrics, gateDeps: deps.gateDeps },
     );
-    const status = result.ok ? 200 : result.error === "room_not_found" ? 404 : result.error === "cancelled" ? 409 : 409;
+    const status = result.ok
+      ? 200
+      : result.approvalRequired
+        ? 202
+        : result.error === "room_not_found"
+          ? 404
+          : result.error === "policy_denied" || Boolean(result.error?.startsWith("approval_"))
+            ? 403
+            : 409;
     return jsonResponse(result, status);
   });
 

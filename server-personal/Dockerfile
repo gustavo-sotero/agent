@@ -6,18 +6,20 @@ COPY package.json tsconfig.json ./
 COPY src ./src
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends chromium ca-certificates ffmpeg tesseract-ocr tesseract-ocr-eng poppler-utils \
+    && apt-get install -y --no-install-recommends bubblewrap chromium ca-certificates ffmpeg tesseract-ocr tesseract-ocr-eng poppler-utils iproute2 \
     && rm -rf /var/lib/apt/lists/*
 
-RUN mkdir -p /data && chown -R bun:bun /data
+RUN mkdir -p /data /data/files && chown -R bun:bun /data
 
 USER bun
 
 # Sandboxing notes: agent-host runs as non-root bun in a separate compose service with
-# its own data volume (no server DB/key files), no capabilities, no-new-privileges,
-# read-only root and a tmpfs /tmp. Job scripts run in per-job workspaces with an env
-# allowlist and network preload guard; full OS-level filesystem isolation (seccomp/bubblewrap
-# or a separate container per job) is a deployment decision and not enabled by default.
+# its own private agent-host-data volume (no server DB/key files), shared agent-files at
+# /data/files, no capabilities, no-new-privileges, read-only root and a tmpfs /tmp.
+# Every host job that runs user code launches through bubblewrap (`bwrap`) with
+# --unshare-all (mount/PID/user/net namespaces), read-only runtime binds, a private
+# workspace and only declared job files under /data/files/<jobId>; no unsandboxed fallback.
+# Missing bwrap fails closed with `host_sandbox_unavailable`.
 
 ENV NODE_ENV=production \
     DATA_DIR=/data \

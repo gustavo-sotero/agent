@@ -18,7 +18,8 @@ export interface StreamHostClient {
   }): Promise<{ ok: true; width: number; height: number }>;
   streamFrame(streamId: string, waitMs?: number): Promise<{ frame: HostStreamFrame | null }>;
   streamInput(streamId: string, action: unknown): Promise<{ ok: true }>;
-  streamClose(streamId: string, exportProfile?: boolean): Promise<{ ok: true; profile?: unknown }>;
+  streamClose(streamId: string, exportProfile?: boolean, wipeProfile?: boolean): Promise<{ ok: true; profile?: unknown }>;
+  streamWipeProfile?(userId: string, sessionId: string): Promise<{ ok: true }>;
 }
 
 export interface HostStreamBridgeOptions {
@@ -280,12 +281,13 @@ export class HostStreamBridge {
     const promise = (async (): Promise<{ ok: true }> => {
       let profile: unknown;
       try {
-        const res = await this.client.streamClose(entry.hostStreamId, exportProfile);
+        const res = await this.client.streamClose(entry.hostStreamId, exportProfile, opts.wipeProfile === true);
         profile = res?.profile;
       } catch (err) {
         const code = errorCode(err, "stream_close_failed");
         this.logger?.warn("browser stream close failed", { code });
         this.metrics?.inc("browser_stream_close_failures_total", { reason: code });
+        if (exportProfile) this.metrics?.inc("browser_stream_profile_export_failures_total");
       }
       const sessionRow = this.db.query("SELECT status FROM browser_sessions WHERE id = ? AND user_id = ?").get(sessionId, entry.userId) as { status: string } | null;
       const stillActive = sessionRow?.status === "active";
@@ -334,11 +336,25 @@ export class HostStreamBridge {
     } catch {
       // wipe is idempotent and must not block stream cleanup
     }
+    try {
+      void this.client.streamWipeProfile?.(userId, sessionId).catch(() => {
+        this.metrics?.inc("browser_stream_profile_wipe_failures_total");
+      });
+    } catch {
+      // host wipe is best effort; server-side profile is already gone
+    }
   }
 
   async closeAll(): Promise<void> {
     for (const sessionId of [...this.entries.keys()]) {
-      await this.close(sessionId, { exportProfile: false });
+      try {
+        // Never discard active session state on shutdown: export and save the encrypted profile first.
+        await this.close(sessionId, { exportProfile: true });
+      } catch (err) {
+        const code = errorCode(err, "stream_close_failed");
+        this.logger?.error("browser stream closeAll failed", { code });
+        this.metrics?.inc("browser_stream_profile_export_failures_total");
+      }
     }
   }
 }

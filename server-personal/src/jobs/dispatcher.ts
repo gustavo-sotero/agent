@@ -20,6 +20,13 @@ import {
 import { writeCommandResult, writeHandoffResult } from "./handoffResult";
 import { runModelRoutine, type ModelRoutineRequest, type ModelRunResult } from "../routines/modelRunner";
 import { InternalClient } from "./internalClient";
+import { deliverOutboundWebhook, WEBHOOK_RETRY_BASE_MS } from "../webhooks/retry";
+import { decryptSecret, getWebhookRow } from "../webhooks/store";
+import { OUTBOUND_WEBHOOK_JOB_KIND } from "../webhooks/outbound";
+import type { SsrfOptions } from "../security/ssrf";
+import { validateSessionActions } from "../browser/worker";
+import { getBrowserSession, getBrowserSessionRow, recordBrowserSessionSync } from "../browser/sessions";
+import { getBrowserProfile, saveBrowserProfile, type BrowserProfileData } from "../browser/profiles";
 
 export type ModelRunnerFn = (
   req: ModelRoutineRequest,
@@ -50,6 +57,12 @@ export interface DispatcherOptions {
   browserEngineFactory?: any;
   browserLookup?: any;
   browserAllowLoopback?: boolean;
+  /** Optional fake HTTP transport for outbound webhook tests. */
+  fetchImpl?: typeof fetch;
+  webhookFetchImpl?: typeof fetch;
+  outboundFetchImpl?: typeof fetch;
+  webhookRetryBaseMs?: number;
+  webhookSsrf?: SsrfOptions;
 }
 
 interface ExecutedOutcome {
@@ -83,6 +96,9 @@ export class Dispatcher {
   private readonly browserEngineFactory?: any;
   private readonly browserLookup?: any;
   private readonly browserAllowLoopback?: boolean;
+  private readonly webhookFetchImpl?: typeof fetch;
+  private readonly webhookRetryBaseMs: number;
+  private readonly webhookSsrf?: SsrfOptions;
 
   constructor(opts: DispatcherOptions) {
     this.db = opts.db;
@@ -99,6 +115,9 @@ export class Dispatcher {
     this.browserEngineFactory = opts.browserEngineFactory;
     this.browserLookup = opts.browserLookup;
     this.browserAllowLoopback = opts.browserAllowLoopback;
+    this.webhookFetchImpl = opts.webhookFetchImpl ?? opts.outboundFetchImpl ?? opts.fetchImpl;
+    this.webhookRetryBaseMs = opts.webhookRetryBaseMs ?? WEBHOOK_RETRY_BASE_MS;
+    this.webhookSsrf = opts.webhookSsrf;
     this.modelRunner = opts.modelRunner ?? ((req, deps) => runModelRoutine(this.db, this.config, req, deps));
     if (opts.hostClient) {
       this.hostClient = opts.hostClient;
@@ -275,7 +294,7 @@ export class Dispatcher {
     const failure = failJobOrRetry(this.db, job.id, {
       error: errorText,
       now,
-      backoffBaseMs: this.retryBackoffBaseMs,
+      backoffBaseMs: job.kind === OUTBOUND_WEBHOOK_JOB_KIND ? this.webhookRetryBaseMs : this.retryBackoffBaseMs,
     });
     const current = failure?.job ?? getJob(this.db, job.id)!;
     if (failure?.retried) {
@@ -396,15 +415,18 @@ export class Dispatcher {
     // Every job kind is an external effect: default policy applies (ask) even with no saved
     // policy. Grants are validated by the gate and consumed exactly once before execution.
     const isSessionBrowserJob = job.kind === "browser" && typeof payload.sessionId === "string" && payload.sessionId;
+    const isOutboundWebhook = job.kind === OUTBOUND_WEBHOOK_JOB_KIND;
     const gate = await gateEffect(this.db, this.config, {
       userId: job.userId,
-      tool: isSessionBrowserJob ? "browser" : "jobs",
-      action: isSessionBrowserJob ? "session_job" : job.kind,
-      actionData: isSessionBrowserJob
-        ? { sessionId: payload.sessionId, actions: payload.actions, site: payload.site }
-        : gateData,
+      tool: isOutboundWebhook ? "webhook" : isSessionBrowserJob ? "browser" : "jobs",
+      action: isOutboundWebhook ? "dispatch" : isSessionBrowserJob ? "session_job" : job.kind,
+      actionData: isOutboundWebhook
+        ? { webhookId: payload.webhookId, eventType: payload.eventType, deliveryId: payload.deliveryId, payload: payload.payload }
+        : isSessionBrowserJob
+          ? { sessionId: payload.sessionId, actions: payload.actions, site: payload.site }
+          : gateData,
       scope: "job",
-      target: isSessionBrowserJob ? payload.sessionId : job.id,
+      target: isOutboundWebhook && typeof payload.webhookId === "string" ? payload.webhookId : isSessionBrowserJob ? payload.sessionId : job.id,
       context: {
         externalOutput: job.kind === "agent" || job.kind === "model",
         grantId,
@@ -437,6 +459,9 @@ export class Dispatcher {
         };
       }
     }
+    if (isOutboundWebhook) {
+      return this.executeOutboundWebhook(job, payload);
+    }
     if (job.kind === "browser" && typeof payload.sessionId === "string" && payload.sessionId) {
       const actions = Array.isArray(payload.actions) ? payload.actions : Array.isArray(payload.steps) ? payload.steps : null;
       if (!actions) return { state: "failed", error: "invalid_action: payload.actions must be an array", retryable: false };
@@ -451,20 +476,100 @@ export class Dispatcher {
             payload,
           });
         } else {
-          const { runBrowserSessionJob } = await import("../browser/worker");
-          const { join } = await import("node:path");
-          const workspace = join(this.config.dataDir, "workspaces", job.id);
-          const out = await runBrowserSessionJob(this.db, this.config, job.userId, payload.sessionId, actions, {
-            workspace,
-            outputDir: join(workspace, "output"),
-            timeoutMs: typeof payload.timeoutMs === "number" ? payload.timeoutMs : 60_000,
-            engineFactory: this.browserEngineFactory,
-            lookup: this.browserLookup,
-            allowLoopback: this.browserAllowLoopback,
-            now: this.now(),
+          if (!this.hostClient) {
+            return { state: "failed", error: "host_not_configured: agent-host is not configured for browser jobs", retryable: false };
+          }
+          const now = this.now();
+          const session = getBrowserSession(this.db, this.config, job.userId, payload.sessionId, {
+            now,
             metrics: this.metrics,
           });
-          res = { ok: out.ok, state: out.state, result: out.result, error: out.error };
+          if (!session || session.status !== "active") {
+            return {
+              state: "failed",
+              error: session ? `session_${session.status}` : "session_not_found",
+              retryable: false,
+            };
+          }
+          const validated = validateSessionActions(actions, session.origin, this.config, {
+            allowLoopback: this.browserAllowLoopback,
+            lookup: this.browserLookup,
+          });
+          const profile = getBrowserProfile(this.db, this.config, job.userId, payload.sessionId) ?? { cookies: [], storage: {} };
+          const timeoutMs = typeof payload.timeoutMs === "number" ? payload.timeoutMs : 60_000;
+          const out = await this.hostClient.runJob({
+            id: job.id,
+            kind: "browser",
+            network: { mode: "proxy", allowHosts: this.config.browserSiteAllowlist },
+            payload: {
+              sessionId: payload.sessionId,
+              origin: session.origin,
+              sessionOrigin: session.origin,
+              actions: validated,
+              profile,
+              captureNativeUrl: true,
+              exportProfile: true,
+              timeoutMs,
+            },
+          });
+          if (out.state === "done") {
+            const raw = (out.result && typeof out.result === "object" ? out.result : {}) as Record<string, any>;
+            const exported = raw.exportedProfile as BrowserProfileData | undefined;
+            if (exported && typeof exported === "object" && Array.isArray(exported.cookies)) {
+              const current = getBrowserSessionRow(this.db, job.userId, payload.sessionId);
+              if (current && current.status === "active") {
+                try {
+                  saveBrowserProfile(
+                    this.db,
+                    this.config,
+                    job.userId,
+                    payload.sessionId,
+                    {
+                      cookies: exported.cookies.slice(0, 500),
+                      storage:
+                        exported.storage && typeof exported.storage === "object" && !Array.isArray(exported.storage)
+                          ? exported.storage
+                          : {},
+                    },
+                    new Date(now.getTime()),
+                  );
+                } catch {
+                  // profile persistence failure must not expose profile contents
+                }
+              }
+            }
+            const finished = new Date(this.now().getTime());
+            const row = getBrowserSessionRow(this.db, job.userId, payload.sessionId);
+            if (row) {
+              this.db
+                .query("UPDATE browser_sessions SET last_used_at = ?, updated_at = ? WHERE id = ? AND user_id = ?")
+                .run(finished.toISOString(), finished.toISOString(), payload.sessionId, job.userId);
+              const fresh = getBrowserSessionRow(this.db, job.userId, payload.sessionId);
+              if (fresh) recordBrowserSessionSync(this.db, job.userId, fresh, finished, false);
+            }
+            Audit.record(
+              this.db,
+              { userId: job.userId, event: "browser.session_job_done", target: payload.sessionId, meta: { steps: raw.steps ?? 0 } },
+              finished,
+            );
+            this.metrics?.inc("browser_session_jobs_total", { outcome: "done" });
+            const { exportedProfile: _omit, ...visible } = raw;
+            return { state: "done", result: { ...visible, sessionId: payload.sessionId } };
+          }
+          if (out.state === "failed" || out.state === "cancelled") {
+            Audit.record(
+              this.db,
+              {
+                userId: job.userId,
+                event: "browser.session_job_failed",
+                target: payload.sessionId,
+                meta: { error: String(out.error ?? "browser_job_failed").slice(0, 120) },
+              },
+              this.now(),
+            );
+            this.metrics?.inc("browser_session_jobs_total", { outcome: "failed" });
+          }
+          res = { ok: out.state === "done", state: out.state, result: out.result, error: out.error };
         }
         if (res.state === "done") return { state: "done", result: res.result };
         if (res.state === "cancelled") return { state: "cancelled", result: res.result, error: res.error ?? "cancelled" };
@@ -483,6 +588,7 @@ export class Dispatcher {
         const item = await runLibraryIndexJob(this.db, this.config, job.userId, payload, {
           now: this.now(),
           metrics: this.metrics,
+          hostClient: this.hostClient,
         });
         if (item.status === "ready") return { state: "done", result: { itemId: item.id, status: item.status, chunks: item.chunks } };
         return { state: "failed", result: { itemId: item.id, status: item.status }, error: item.error ?? "library_index_failed", retryable: false };
@@ -522,6 +628,52 @@ export class Dispatcher {
       const message = err instanceof Error ? err.message : String(err);
       return { state: "failed", error: `host_dispatch_failed: ${message}` };
     }
+  }
+
+  private async executeOutboundWebhook(job: JobRecord, payload: Record<string, any>): Promise<ExecutedOutcome> {
+    const webhookId = typeof payload.webhookId === "string" ? payload.webhookId : "";
+    if (!webhookId) return { state: "failed", error: "invalid_webhook_job", retryable: false };
+    const webhook = getWebhookRow(this.db, webhookId);
+    if (!webhook || webhook.user_id !== job.userId) return { state: "failed", error: "webhook_not_found", retryable: false };
+    if (!webhook.enabled) return { state: "failed", error: "webhook_disabled", retryable: false };
+    const url = webhook.destination_url;
+    if (!url) return { state: "failed", error: "webhook_destination_missing", retryable: false };
+    let secret: string;
+    try {
+      secret = decryptSecret(webhook, this.config);
+    } catch {
+      return { state: "failed", error: "webhook_secret_unavailable", retryable: false };
+    }
+    const attempt = Math.max(1, Number(job.attempts ?? 1));
+    const maxAttempts = Math.max(1, Number(job.maxAttempts ?? 4));
+    const res = await deliverOutboundWebhook({
+      url,
+      payload: payload.payload ?? {},
+      secret,
+      deliveryId: typeof payload.deliveryId === "string" ? payload.deliveryId : undefined,
+      attempt,
+      maxAttempts,
+      baseDelayMs: this.webhookRetryBaseMs,
+      fetchImpl: this.webhookFetchImpl,
+      ssrf: this.webhookSsrf,
+    });
+    const now = this.now();
+    if (res.ok) {
+      this.metrics?.inc("webhook_outbound_total", { outcome: "sent" });
+      return { state: "done", result: res };
+    }
+    const error = res.error ?? res.code ?? "webhook_outbound_failed";
+    // Persist the last attempt result/state on the job row before the dispatcher schedules the retry.
+    try {
+      this.db.query("UPDATE jobs SET result = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(res), now.toISOString(), job.id);
+    } catch {
+      // result persistence is best-effort; attempts/not_before remain the durable retry state
+    }
+    this.metrics?.inc("webhook_outbound_total", {
+      outcome: res.retryable ? "retryable_failure" : "failed",
+      status: res.status ? String(res.status) : "none",
+    });
+    return { state: "failed", result: res, error, retryable: res.retryable };
   }
 
   /** Processes a signed host callback that reports a terminal outcome for a running job. */

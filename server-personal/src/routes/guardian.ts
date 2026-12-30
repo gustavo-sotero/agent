@@ -2,7 +2,7 @@ import type { Router } from "../shared/http";
 import { HttpError, jsonResponse, readJson } from "../shared/http";
 import { authenticate } from "../auth/tokens";
 import { confirmReceipt, forgetAllGuardianDerived, forgetGuardianBySource, getReceipt, listReceipts } from "../guardian/confirm";
-import { extractAndRecordReceipt } from "../guardian/extract";
+import { extractAndRecordReceipt, makeServerGuardianModel, normalizeGuardianModel } from "../guardian/extract";
 import {
   createOrUpdateSubscription,
   getSubscription,
@@ -22,6 +22,7 @@ import { requestCancelOrDispute } from "../guardian/cancel";
 export interface GuardianRouteDeps {
   gateDeps?: any;
   fetchImpl?: typeof fetch;
+  model?: any;
 }
 
 export function registerGuardianRoutes(router: Router, deps: GuardianRouteDeps = {}): void {
@@ -32,10 +33,16 @@ export function registerGuardianRoutes(router: Router, deps: GuardianRouteDeps =
     if (!source || (source.kind !== "mail" && source.kind !== "library") || typeof source.id !== "string") {
       throw new HttpError(422, "validation_error", "source must be {kind:'mail'|'library', id}");
     }
+    const model =
+      normalizeGuardianModel(deps.model) ??
+      (ctx.config.serverModelKey || ctx.config.serverModelKeyFile
+        ? makeServerGuardianModel(ctx.db, ctx.config, auth.userId, { fetchImpl: deps.fetchImpl, metrics: ctx.metrics })
+        : undefined);
     const result = await extractAndRecordReceipt(ctx.db, ctx.config, auth.userId, source, {
       now: new Date(),
       metrics: ctx.metrics,
       fetchImpl: deps.fetchImpl,
+      model,
     });
     if (!result) throw new HttpError(404, "guardian_source_not_found", "Source mail/library item not found");
     return jsonResponse(result, result.duplicate ? 200 : 201);

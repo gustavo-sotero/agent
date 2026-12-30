@@ -7,6 +7,7 @@ import { cryptoSecretFor, decryptString, encryptString } from "../security/crypt
 import { gateEffect, requireGrant, type GateDeps } from "../policy/gate";
 import { getConnectionRow } from "./connections";
 import { getOAuthProviderConfig } from "./state";
+import { pinnedFetch } from "../net/pinnedFetch";
 
 export interface RefreshDeps {
   now?: Date;
@@ -44,7 +45,7 @@ export async function refreshOAuthConnection(
   const timer = setTimeout(() => controller.abort(), Math.max(1, deps.timeoutMs ?? 15_000));
   let res: Response;
   try {
-    res = await (deps.fetchImpl ?? fetch)(providerConfig.tokenUrl, {
+    res = await (deps.fetchImpl ?? pinnedFetch)(providerConfig.tokenUrl, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
       body: form.toString(),

@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { Config } from "../../shared/config";
 import { reserveUsage } from "../../policy/limits";
+import { pinnedFetch } from "../../net/pinnedFetch";
 
 export type EmbeddingEngineName = "local" | "api";
 
@@ -97,7 +98,7 @@ export async function embedTexts(
       const timer = setTimeout(() => controller.abort(), 30_000);
       let res: Response;
       try {
-        res = await (opts.fetchImpl ?? fetch)(url.toString(), {
+        res = await (opts.fetchImpl ?? pinnedFetch)(url.toString(), {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${opts.config.embeddingKey}` },
           body: JSON.stringify({ model: opts.config.embeddingModel ?? "text-embedding-3-small", input: text }),

@@ -26,6 +26,7 @@ import { signInternalRequest } from "../src/security/hmac";
 import { createServer } from "../src/server/main";
 import { createLogger } from "../src/shared/log";
 import { putPolicy } from "../src/policy/store";
+import { passthroughSandboxOptions } from "./helpers/sandbox";
 
 const SECRET = "host-internal-secret-0123456789abcdef";
 const silentLogger = createLogger({ sink: () => {}, level: "error", canaries: [SECRET] });
@@ -162,6 +163,7 @@ test("dispatcher executes script job through signed internal host", async () => 
     secret: SECRET,
     logger: silentLogger,
     metrics: env.metrics,
+    sandbox: passthroughSandboxOptions(),
   });
   try {
     const client = new InternalClient({ baseUrl: host.url, secret: SECRET });

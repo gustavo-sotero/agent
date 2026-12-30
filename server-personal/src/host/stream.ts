@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateStreamInputAction, MAX_STREAM_FRAME_BYTES, MAX_STREAM_WIDTH, MAX_STREAM_HEIGHT } from "../browser/stream";
@@ -7,6 +8,7 @@ import { assertBrowserRequestAllowed } from "./workers/browser";
 import type { BrowserEngine, BrowserEngineFactory } from "./workers/browser";
 import type { SsrfOptions } from "../security/ssrf";
 import { validateSafeId } from "../security/paths";
+import { decryptString, encryptString } from "../security/crypto";
 
 export const DEFAULT_STREAM_WIDTH = 1280;
 export const DEFAULT_STREAM_HEIGHT = 800;
@@ -69,6 +71,7 @@ interface StreamEntry {
   height: number;
   lastActivityAt: number;
   lastFrame: StreamFrame | null;
+  lastCaptureAt: number;
   closed: boolean;
   idleTimer?: ReturnType<typeof setTimeout>;
   closePromise?: Promise<HostStreamCloseResult>;
@@ -86,6 +89,11 @@ export interface HostStreamManagerOptions {
   allowPorts?: number[];
   now?: () => number;
   engineFactory?: BrowserEngineFactory;
+  /** Host-local profile spill so idle closes keep cookies/storage even without a server callback. */
+  profileDir?: string;
+  /** Dedicated profile-at-rest key; required whenever profileDir is configured. */
+  profileKey?: string;
+  sandboxEngineFactory?: (ctx: BrowserEngineFactoryContext & { streamId: string }) => Promise<BrowserEngine>;
 }
 
 export interface HostStreamCapture {
@@ -111,17 +119,61 @@ export class HostStreamManager {
   private readonly opts: HostStreamManagerOptions;
   private readonly maxStreams: number;
   private readonly idleTimeoutMs: number;
+  private readonly frameIntervalMs: number;
   private readonly now: () => number;
 
   constructor(opts: HostStreamManagerOptions = {}) {
     this.opts = opts;
     this.maxStreams = Math.max(1, Math.trunc(opts.maxStreams ?? 1));
     this.idleTimeoutMs = Math.max(1, Math.trunc(opts.idleTimeoutMs ?? 30_000));
+    this.frameIntervalMs = Math.max(0, Math.trunc(opts.frameIntervalMs ?? 500));
     this.now = opts.now ?? (() => Date.now());
   }
 
   activeCount(): number {
     return this.sessions.size;
+  }
+
+  private profilePath(userId: string, sessionId: string): string | null {
+    if (!this.opts.profileDir) return null;
+    const key = createHash("sha256").update(`${userId}\n${sessionId}`).digest("hex");
+    return join(this.opts.profileDir, `${key}.json`);
+  }
+
+  private requireProfileKey(): string {
+    const key = this.opts.profileKey;
+    if (!key || key.trim().length < 8) {
+      throw new StreamError("profile_key_unavailable", "Browser profile encryption key is not configured", 503);
+    }
+    return key;
+  }
+
+  private readStoredProfile(userId: string, sessionId: string): unknown | undefined {
+    const path = this.profilePath(userId, sessionId);
+    if (!path || !existsSync(path)) return undefined;
+    try {
+      const key = this.opts.profileKey;
+      if (!key || key.trim().length < 8) return undefined;
+      return JSON.parse(decryptString(readFileSync(path, "utf8"), key, "browser-profile"));
+    } catch {
+      return undefined;
+    }
+  }
+
+  private writeStoredProfile(userId: string, sessionId: string, profile: unknown): void {
+    const path = this.profilePath(userId, sessionId);
+    if (!path || !profile || typeof profile !== "object") return;
+    const key = this.requireProfileKey();
+    try {
+      mkdirSync(this.opts.profileDir!, { recursive: true, mode: 0o700 });
+      const temp = `${path}.tmp`;
+      writeFileSync(temp, encryptString(JSON.stringify(profile), key, "browser-profile"), { mode: 0o600 });
+      chmodSync(temp, 0o600);
+      renameSync(temp, path);
+    } catch (err) {
+      if (err instanceof StreamError) throw err;
+      // Profile spill is best effort; the server's explicit close path remains authoritative.
+    }
   }
 
   private touch(entry: StreamEntry): void {
@@ -188,15 +240,21 @@ export class HostStreamManager {
       const workspace = mkdtempSync(join(workspaceRoot, "agent-browser-stream-"));
       let engine: BrowserEngine | null = null;
       try {
-        engine = await this.factory()({
+        const injected = Boolean(this.opts.engineFactory ?? this.opts.browserEngineFactory);
+        const engineCtx = {
           workspace,
           outputDir: workspace,
           limits: { ...JOB_LIMITS.browser },
           timeoutMs: 15_000,
-        });
+        };
+        engine = await (injected || !this.opts.sandboxEngineFactory
+          ? this.factory()(engineCtx)
+          : this.opts.sandboxEngineFactory({ ...engineCtx, streamId: input.streamId }));
         if (typeof input.storageState !== "undefined" && input.storageState !== null && engine.applyProfile) {
           await engine.applyProfile(input.storageState);
         }
+        const storedProfile = this.readStoredProfile(input.userId, input.sessionId);
+        if (storedProfile !== undefined && engine.applyProfile) await engine.applyProfile(storedProfile);
         await engine.goto(safeUrl.toString());
         const entry: StreamEntry = {
           streamId: input.streamId,
@@ -210,6 +268,7 @@ export class HostStreamManager {
           height: DEFAULT_STREAM_HEIGHT,
           lastActivityAt: this.now(),
           lastFrame: null,
+          lastCaptureAt: 0,
           closed: false,
         };
         this.sessions.set(input.streamId, entry);
@@ -294,6 +353,14 @@ export class HostStreamManager {
     const wait = Math.max(0, Math.min(5000, Math.trunc(Number.isFinite(waitMs) ? waitMs : 0)));
     const deadline = Date.now() + wait;
     for (;;) {
+      // Host-side frame-rate cap (<= 2 fps by default); polls within the interval wait/return no new frame.
+      if (entry.lastCaptureAt > 0 && this.now() - entry.lastCaptureAt < this.frameIntervalMs) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) return null;
+        await new Promise((resolve) => setTimeout(resolve, Math.min(50, remaining)));
+        continue;
+      }
+      entry.lastCaptureAt = this.now();
       const frame = await this.captureFrame(entry, streamId);
       if (frame) return frame;
       const remaining = deadline - Date.now();
@@ -323,7 +390,22 @@ export class HostStreamManager {
     return { ok: true };
   }
 
-  async close(streamId: string, opts: { exportProfile?: boolean } = {}): Promise<HostStreamCloseResult> {
+  wipeStoredProfile(userId: string, sessionId: string): void {
+    this.removeStoredProfile(userId, sessionId);
+  }
+
+  private removeStoredProfile(userId: string, sessionId: string): void {
+    const path = this.profilePath(userId, sessionId);
+    if (!path) return;
+    try {
+      rmSync(path, { force: true });
+      rmSync(`${path}.tmp`, { force: true });
+    } catch {
+      // best effort; revoke/forget semantics are enforced server-side too
+    }
+  }
+
+  async close(streamId: string, opts: { exportProfile?: boolean; wipeProfile?: boolean } = {}): Promise<HostStreamCloseResult> {
     const entry = this.sessions.get(streamId);
     if (!entry) return { ok: true };
     if (entry.closePromise) return entry.closePromise;
@@ -333,22 +415,37 @@ export class HostStreamManager {
     entry.closePromise = (async () => {
       let profile: unknown;
       try {
-        if (opts.exportProfile && entry.engine.exportProfile) {
+        if (opts.exportProfile && !opts.wipeProfile && entry.engine.exportProfile) {
           profile = await entry.engine.exportProfile();
         }
       } catch {
         profile = undefined;
       }
+      let profileError: unknown;
       try {
-        await entry.engine.close();
-      } catch {
-        // best effort
+        if (opts.wipeProfile) {
+          this.removeStoredProfile(entry.userId, entry.sessionId);
+        } else if (opts.exportProfile && profile !== undefined) {
+          try {
+            this.writeStoredProfile(entry.userId, entry.sessionId, profile);
+          } catch (err) {
+            // Keep the fail-closed error, but never skip engine/workspace cleanup.
+            profileError = err;
+          }
+        }
+      } finally {
+        try {
+          await entry.engine.close();
+        } catch {
+          // best effort
+        }
+        try {
+          rmSync(entry.workspace, { recursive: true, force: true });
+        } catch {
+          // best effort
+        }
       }
-      try {
-        rmSync(entry.workspace, { recursive: true, force: true });
-      } catch {
-        // best effort
-      }
+      if (profileError) throw profileError;
       return profile !== undefined ? { ok: true as const, profile } : { ok: true as const };
     })();
     try {
@@ -368,7 +465,8 @@ export class HostStreamManager {
 
   async closeAll(): Promise<void> {
     for (const streamId of [...this.sessions.keys()]) {
-      await this.close(streamId, { exportProfile: false }).catch(() => undefined);
+      // Export profile before discarding the ephemeral browser context (stop/shutdown path).
+      await this.close(streamId, { exportProfile: true }).catch(() => undefined);
     }
   }
 }

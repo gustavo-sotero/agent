@@ -46,6 +46,8 @@ export interface CommandRow {
 export interface CommandAck {
   commandId: string;
   state: string;
+  /** Contract alias for the stored terminal state (`done` | `failed` | `expired`). */
+  status: string;
   result: string;
   endedAt: string;
   ackedAt?: string;
@@ -157,6 +159,24 @@ export async function createCommand(
       throw new CommandError(422, "validation_error", "commandId is invalid");
     }
     commandId = input.commandId;
+  }
+  // Idempotent replay: an existing commandId returns the original result before the
+  // policy gate/grant check, so a consumed single-use grant retry is not turned into a refusal.
+  const existingCommand = getCommandRow(db, userId, commandId);
+  if (existingCommand) {
+    return {
+      ok: true,
+      duplicate: true,
+      command: commandView(existingCommand),
+      gate: {
+        decision: "allow",
+        status: "allowed",
+        ruleId: null,
+        reason: "idempotent_replay",
+        approvalRequired: false,
+      },
+      seq: undefined,
+    };
   }
   const routineId =
     input.routineId === undefined || input.routineId === null
@@ -289,6 +309,7 @@ function mapAck(row: AckRow): CommandAck {
   return {
     commandId: row.command_id,
     state: row.state,
+    status: row.state,
     result: row.result ?? "",
     endedAt: row.ended_at ?? row.acked_at,
     ackedAt: row.acked_at,
@@ -393,8 +414,10 @@ export function ackCommand(
     const ack: CommandAck = {
       commandId,
       state: "expired",
+      status: "expired",
       result: command.result ?? "expired",
       endedAt: command.ended_at ?? now.toISOString(),
+      ackedAt: command.ended_at ?? now.toISOString(),
     };
     throw new CommandError(410, "command_expired", "Command has expired", ack);
   }
@@ -409,7 +432,7 @@ export function ackCommand(
       writeResult(db, userId, current, "expired", "expired", ts, now, opts);
       Audit.record(db, { userId, event: "command.expired", target: commandId, meta: { commandId } }, now);
       opts.metrics?.inc("commands_expired_total");
-      return { commandId, state: "expired", result: "expired", endedAt: ts } as CommandAck;
+      return { commandId, state: "expired", status: "expired", result: "expired", endedAt: ts, ackedAt: ts } as CommandAck;
     });
     if (expiredAck) opts.notifier?.notify(userId);
     throw new CommandError(410, "command_expired", "Command has expired", expiredAck ?? undefined);
@@ -418,8 +441,10 @@ export function ackCommand(
     const ack: CommandAck = {
       commandId,
       state: command.state,
+      status: command.state,
       result: command.result ?? "",
       endedAt: command.ended_at ?? now.toISOString(),
+      ackedAt: command.ended_at ?? now.toISOString(),
     };
     if (command.state === "expired" && state === "expired") {
       // Allow explicit expired ack to record idempotently.
@@ -444,6 +469,23 @@ function recordAck(
     const raced = getAckRow(db, userId, command.command_id);
     if (raced) return { duplicate: true as const, ack: mapAck(raced), seq: undefined };
     const ts = now.toISOString();
+    if (command.state !== "pending") {
+      // Already terminal (e.g. expired by pull/expiry scan): record the idempotent ack only,
+      // reusing the stored terminal result and never duplicating the command_result sync change.
+      const terminalState = command.state;
+      const terminalResult = command.result ?? result;
+      const terminalEndedAt = command.ended_at ?? endedAt;
+      db.query(
+        "INSERT INTO command_acks (user_id, command_id, state, result, ended_at, acked_at) VALUES (?, ?, ?, ?, ?, ?)",
+      ).run(userId, command.command_id, terminalState, terminalResult, terminalEndedAt, ts);
+      Audit.record(
+        db,
+        { userId, event: "command.acked", target: command.command_id, meta: { commandId: command.command_id, state: terminalState } },
+        now,
+      );
+      opts.metrics?.inc("commands_acked_total", { state: terminalState });
+      return { duplicate: false as const, ack: mapAck(getAckRow(db, userId, command.command_id)!), seq: undefined };
+    }
     db.query(
       `UPDATE commands SET state = ?, ack_state = ?, result = ?, ended_at = ?, updated_at = ?
        WHERE user_id = ? AND command_id = ? AND state = 'pending'`,

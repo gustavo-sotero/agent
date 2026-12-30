@@ -4,6 +4,7 @@ import { parseServiceAccount } from "../fcm/auth";
 
 export interface Config {
   dataDir: string;
+  agentHostUrl: string;
   port: number;
   publicUrl: string;
   allowRegistration: boolean;
@@ -41,6 +42,7 @@ export interface Config {
   browserMaxStreams: number;
   browserStreamFps: number;
   browserSiteAllowlist: string[];
+  browserProfileKeyFile?: string;
   browserProfileKey?: string;
   embeddingEngine: "local" | "api";
   embeddingBaseUrl?: string;
@@ -72,6 +74,7 @@ export interface Config {
   }>;
   cardIssuerPartner?: string;
   meetingRetentionDays: number;
+  meetingMaxBytes: number;
   trustedProxies: string[];
   metricsToken?: string;
   redactValues: string[];
@@ -90,6 +93,9 @@ export interface HostRuntimeConfig {
   pdftoppmBin: string;
   ffmpegBin: string;
   whisperBin: string;
+  browserSiteAllowlist: string[];
+  browserProfileKeyFile?: string;
+  browserProfileKey?: string;
 }
 
 /**
@@ -113,6 +119,19 @@ export function loadHostRuntimeConfig(
     transcribeKey = env.TRANSCRIBE_KEY.trim();
     if (transcribeKey.length < 8) throw new Error("TRANSCRIBE_KEY must be at least 8 characters");
   }
+  if (env.BROWSER_PROFILE_KEY && env.BROWSER_PROFILE_KEY.trim() !== "") {
+    throw new Error("BROWSER_PROFILE_KEY must not be supplied as plaintext env; use BROWSER_PROFILE_KEY_FILE (0600)");
+  }
+  let browserProfileKeyFile: string | undefined;
+  let browserProfileKey: string | undefined;
+  if (env.BROWSER_PROFILE_KEY_FILE?.trim()) {
+    browserProfileKeyFile = env.BROWSER_PROFILE_KEY_FILE.trim();
+    browserProfileKey = readSecretFile(browserProfileKeyFile, "BROWSER_PROFILE_KEY_FILE", deps);
+  }
+  const browserSiteAllowlist = (env.BROWSER_SITE_ALLOWLIST ?? "")
+    .split(",")
+    .map((v) => v.trim().toLowerCase())
+    .filter((v) => v.length > 0);
   return {
     transcribeEngine: transcribeEngineRaw as "local" | "api",
     transcribeBaseUrl,
@@ -124,6 +143,9 @@ export function loadHostRuntimeConfig(
     pdftoppmBin: env.PDFTOPPM_BIN?.trim() || "pdftoppm",
     ffmpegBin: env.FFMPEG_BIN?.trim() || "ffmpeg",
     whisperBin: env.WHISPER_BIN?.trim() || "whisper",
+    browserSiteAllowlist,
+    browserProfileKeyFile,
+    browserProfileKey,
   };
 }
 
@@ -199,6 +221,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   }
 
   const dataDir = env.DATA_DIR?.trim() || "/data";
+  const agentHostUrl = (env.AGENT_HOST_URL?.trim() || "http://agent-host:8081").replace(/\/+$/, "");
   const port = parsePort(env.PORT);
   const publicUrl = (env.PUBLIC_URL?.trim() || "http://localhost:8080").replace(/\/+$/, "");
   let parsedUrl: URL;
@@ -349,13 +372,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     .split(",")
     .map((v) => v.trim().toLowerCase())
     .filter((v) => v.length > 0);
+  if (env.BROWSER_PROFILE_KEY && env.BROWSER_PROFILE_KEY.trim() !== "") {
+    throw new Error("BROWSER_PROFILE_KEY must not be supplied as plaintext env; use BROWSER_PROFILE_KEY_FILE (0600)");
+  }
+  let browserProfileKeyFile: string | undefined;
   let browserProfileKey: string | undefined;
   if (env.BROWSER_PROFILE_KEY_FILE?.trim()) {
-    browserProfileKey = readSecretFile(env.BROWSER_PROFILE_KEY_FILE.trim(), "BROWSER_PROFILE_KEY_FILE", deps);
-    redactValues.push(browserProfileKey);
-  } else if (env.BROWSER_PROFILE_KEY && env.BROWSER_PROFILE_KEY.trim() !== "") {
-    browserProfileKey = env.BROWSER_PROFILE_KEY.trim();
-    if (browserProfileKey.length < 16) throw new Error("BROWSER_PROFILE_KEY must be at least 16 characters");
+    browserProfileKeyFile = env.BROWSER_PROFILE_KEY_FILE.trim();
+    browserProfileKey = readSecretFile(browserProfileKeyFile, "BROWSER_PROFILE_KEY_FILE", deps);
     redactValues.push(browserProfileKey);
   }
   const embeddingEngineRaw = (env.EMBEDDING_ENGINE?.trim().toLowerCase() || "local");
@@ -432,6 +456,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     env.MEETING_RETENTION_DAYS && env.MEETING_RETENTION_DAYS.trim() !== ""
       ? positiveInt(env.MEETING_RETENTION_DAYS, "MEETING_RETENTION_DAYS")
       : 30;
+  const meetingMaxBytes =
+    env.MEETING_MAX_BYTES && env.MEETING_MAX_BYTES.trim() !== ""
+      ? positiveInt(env.MEETING_MAX_BYTES, "MEETING_MAX_BYTES")
+      : 2 * 1024 * 1024 * 1024;
   const trustedProxies = (env.TRUSTED_PROXY ?? env.TRUSTED_PROXIES ?? "127.0.0.1,::1,::ffff:127.0.0.1")
     .split(",")
     .map((v) => v.trim())
@@ -458,6 +486,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
 
   return {
     dataDir,
+    agentHostUrl,
     port,
     publicUrl,
     allowRegistration,
@@ -495,6 +524,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     browserMaxStreams,
     browserStreamFps,
     browserSiteAllowlist,
+    browserProfileKeyFile,
     browserProfileKey,
     embeddingEngine,
     embeddingBaseUrl,
@@ -520,6 +550,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     oauthProviders,
     cardIssuerPartner,
     meetingRetentionDays,
+    meetingMaxBytes,
     trustedProxies,
     metricsToken,
     redactValues,

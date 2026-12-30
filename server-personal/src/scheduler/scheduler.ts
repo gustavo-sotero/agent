@@ -91,20 +91,20 @@ export function resolveRoutineLocation(
 ): LocationDecision {
   if (location === "phone") return { location: "phone", reason: "location=phone" };
   if (location === "server") return { location: "server", reason: "location=server" };
-  const row = db
-    .query(
-      `SELECT last_seen FROM devices
-       WHERE user_id = ? AND revoked_at IS NULL AND last_seen IS NOT NULL
-       ORDER BY last_seen DESC LIMIT 1`,
-    )
-    .get(userId) as { last_seen: string } | null;
-  if (row?.last_seen) {
+  // Auto: the phone owns the routine while any of the user's active devices was seen
+  // within AUTO_ONLINE_WINDOW_MS (inclusive); otherwise (offline or no devices) the server owns it.
+  const rows = db
+    .query("SELECT last_seen FROM devices WHERE user_id = ? AND revoked_at IS NULL AND last_seen IS NOT NULL")
+    .all(userId) as Array<{ last_seen: string | null }>;
+  for (const row of rows) {
+    if (!row.last_seen) continue;
     const lastSeenMs = Date.parse(row.last_seen);
-    if (Number.isFinite(lastSeenMs) && lastSeenMs >= nowMs - AUTO_ONLINE_WINDOW_MS) {
+    if (!Number.isFinite(lastSeenMs)) continue;
+    if (nowMs - lastSeenMs <= AUTO_ONLINE_WINDOW_MS) {
       return { location: "phone", reason: "auto=phone_online" };
     }
   }
-  return { location: "server", reason: "auto=phone_offline" };
+  return { location: "server", reason: "auto=server_offline" };
 }
 
 function parseNow(nowArg: Date | string | number | undefined, fallback?: () => Date): Date {

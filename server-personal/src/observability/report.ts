@@ -60,6 +60,11 @@ export const REQUIRED_COUNTERS = [
   "room_model_calls_total",
   "rooms_created_total",
   "vault_fill_executed_total",
+  "host_sandbox_failures_total",
+  "sync_replays_total",
+  "command_uncertain_total",
+  "library_queue_failed_total",
+  "browser_stream_profile_export_failures_total",
 ] as const;
 
 export function ensureStandardMetrics(metrics: Metrics): void {

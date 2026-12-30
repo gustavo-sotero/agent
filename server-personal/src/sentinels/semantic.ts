@@ -1,4 +1,4 @@
-import { computeTextDiff, cosineSimilarity, localEmbed, tokenSet } from "./diff";
+import { computeTextDiff, cosineSimilarity, tokenSet } from "./diff";
 
 export interface SemanticFilter {
   threshold?: number;
@@ -24,6 +24,8 @@ export interface RelevanceResult {
 
 export interface SemanticOptions {
   embed?: (text: string) => Promise<number[]> | number[];
+  /** Batched embedding callback used by production collect (one host index job for prev+next). */
+  embedBatch?: (texts: string[]) => Promise<number[][]> | number[][];
   threshold?: number;
 }
 
@@ -85,13 +87,21 @@ export async function evaluateSemanticRelevance(
     reason = "change_only";
   }
 
-  const embedFn = opts.embed ?? ((t: string) => localEmbed(t));
   let semanticSim: number | null = null;
-  if (prevText !== null && prevText !== undefined) {
+  if (prevText !== null && prevText !== undefined && (opts.embedBatch || opts.embed)) {
     try {
-      const [pa, pb] = await Promise.all([Promise.resolve(embedFn(prevText)), Promise.resolve(embedFn(nextText))]);
-      if (pa.length && pb.length) semanticSim = Math.max(0, cosineSimilarity(pa, pb));
+      let pa: number[] | undefined;
+      let pb: number[] | undefined;
+      if (opts.embedBatch) {
+        const vectors = await Promise.resolve(opts.embedBatch([prevText, nextText]));
+        pa = vectors?.[0];
+        pb = vectors?.[1];
+      } else if (opts.embed) {
+        [pa, pb] = await Promise.all([Promise.resolve(opts.embed(prevText)), Promise.resolve(opts.embed(nextText))]);
+      }
+      if (pa && pb && pa.length && pb.length) semanticSim = Math.max(0, cosineSimilarity(pa, pb));
     } catch {
+      // Host/embedding failure falls back conservatively to lexical-only change magnitude.
       semanticSim = null;
     }
   }

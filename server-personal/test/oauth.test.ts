@@ -140,10 +140,19 @@ test("oauth start signed single-use state + PKCE; callback validates state/repla
     expect(revokeCalls).toBe(1);
     expect(t.app.db.query("SELECT COUNT(*) AS n FROM connections WHERE id = ?").get(connRow.id) as any).toHaveProperty("n", 0);
     expect((await api(t.app, "DELETE", `/v1/connections/${connRow.id}`, owner.token)).status).toBe(404);
-    // fixture contract fields
+    // fixture contract fields feed the public callback parser; canary values must fail closed and never echo back
     const fixture = loadFixture<any>("oauth_callback");
     expect(fixture.state).toBeTruthy();
     expect(fixture.pkceVerifier).toBeTruthy();
+    const fixtureCb = await api(
+      t.app,
+      "GET",
+      `/v1/oauth/callback?state=${encodeURIComponent(fixture.state)}&code=${encodeURIComponent(fixture.code)}`,
+    );
+    expect(fixtureCb.status).toBe(400);
+    expect(fixtureCb.json.error.code).toBe("invalid_state");
+    expect(fixtureCb.text).not.toContain(String(fixture.code));
+    expect(fixtureCb.text).not.toContain(String(fixture.pkceVerifier));
   } finally {
     await t.stop();
   }

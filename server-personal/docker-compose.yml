@@ -12,6 +12,7 @@ services:
       PORT: "8080"
     volumes:
       - agent-data:/data
+      - agent-files:/data/files
     expose:
       - "8080"
     labels:
@@ -35,9 +36,11 @@ services:
     command: ["bun", "run", "src/host/main.ts"]
     restart: unless-stopped
     # Least privilege: the host never needs provider/model/backup/approval keys, and it
-    # does not receive server secrets. It shares /data with the server so files written
-    # by jobs (handoff, library, meeting media, room workspaces) are visible to the API
-    # process; only agent-server opens the SQLite database (WAL on the shared volume).
+    # does not receive server secrets. It mounts its own private /data (agent-host-data:
+    # workspaces/tool state, never the server SQLite DB) and the shared agent-files
+    # volume at /data/files for explicit job file exchange; only agent-server mounts
+    # agent-data and opens data.db. Host jobs run under bubblewrap (no direct network,
+    # no DB/tenant-file mounts); missing bwrap fails closed.
     environment:
       HOST_INTERNAL_SECRET: ${HOST_INTERNAL_SECRET:?HOST_INTERNAL_SECRET is required}
       HOST_PORT: "8081"
@@ -54,11 +57,19 @@ services:
       TRANSCRIBE_ENGINE: ${TRANSCRIBE_ENGINE:-local}
       TRANSCRIBE_MODEL: ${TRANSCRIBE_MODEL:-}
       TRANSCRIBE_BASE_URL: ${TRANSCRIBE_BASE_URL:-}
-      TRANSCRIBE_KEY_FILE: ${TRANSCRIBE_KEY_FILE:-}
+      TRANSCRIBE_KEY_FILE: ${TRANSCRIBE_KEY_FILE:-/run/secrets/transcribe_key}
+      BROWSER_SITE_ALLOWLIST: ${BROWSER_SITE_ALLOWLIST:-}
+      BROWSER_PROFILE_KEY_FILE: /run/secrets/browser_profile_key
       BROWSER_MAX_STREAMS: ${BROWSER_MAX_STREAMS:-1}
       BROWSER_STREAM_FPS: ${BROWSER_STREAM_FPS:-2}
     volumes:
-      - agent-data:/data
+      - agent-host-data:/data
+      - agent-files:/data/files
+      # Dedicated host-side secret files (0600 on the host): the profile key encrypts
+      # stream/browser-session state at rest; the transcription key is only read when
+      # TRANSCRIBE_ENGINE=api. Server model/backup/approval keys are never mounted here.
+      - ./secrets/browser_profile_key:/run/secrets/browser_profile_key:ro
+      - ./secrets/transcribe_key:/run/secrets/transcribe_key:ro
     tmpfs:
       - /tmp:rw,size=256m,mode=1777
     read_only: true
@@ -75,5 +86,37 @@ services:
       retries: 3
       start_period: 10s
 
+  backup:
+    # One-shot backup/restore-test CLI for operators. Only enabled with `--profile ops`
+    # and never routed publicly. It reads server config from the same .env as
+    # agent-server (DATA_DIR, BACKUP_ENCRYPTION_KEY or a mounted 0600
+    # BACKUP_ENCRYPTION_KEY_FILE), writes encrypted backups/restore-test temp files to
+    # the server data volume, and sees the shared files volume read-only.
+    profiles: ["ops"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["bun", "run", "src/observability/backup.ts"]
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /data
+      FILES_DIR: /data/files
+      HOME: /tmp
+      TMPDIR: /tmp
+    volumes:
+      - agent-data:/data
+      - agent-files:/data/files:ro
+    tmpfs:
+      - /tmp:rw,size=1g,mode=1777
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    network_mode: none
+
 volumes:
   agent-data:
+  agent-host-data:
+  agent-files:

@@ -59,7 +59,14 @@ export async function handleMcpRequest(
   config: Config,
   rawToken: string | null,
   body: any,
-  opts: { now?: Date; metrics?: Metrics; gateDeps?: any; fetchImpl?: typeof fetch; skipRateLimit?: boolean } = {},
+  opts: {
+    now?: Date;
+    metrics?: Metrics;
+    gateDeps?: any;
+    fetchImpl?: typeof fetch;
+    hostClient?: import("../jobs/hostEmbeddings").HostEmbeddingClient;
+    skipRateLimit?: boolean;
+  } = {},
 ): Promise<McpCallResult> {
   const started = Date.now();
   const now = opts.now ?? new Date();
@@ -180,6 +187,7 @@ export async function handleMcpRequest(
         metrics: opts.metrics,
         gateDeps: opts.gateDeps,
         fetchImpl: opts.fetchImpl,
+        hostClient: opts.hostClient,
       });
       const isError = result && typeof result === "object" && (result as any).ok === false;
       const decision = isError && (result as any).approvalRequired ? "ask" : isError ? "deny" : "allow";

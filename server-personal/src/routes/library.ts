@@ -1,8 +1,9 @@
 import type { Router } from "../shared/http";
-import { HttpError, jsonResponse, readJson } from "../shared/http";
+import { HttpError, jsonResponse } from "../shared/http";
 import { authenticate } from "../auth/tokens";
 import { createLibraryItem, getLibraryItem, listLibraryItems } from "../library/items";
 import { retryLibraryItems } from "../library/jobs";
+import { parseMultipartStream, readJsonStream } from "../files/multipart";
 import { searchLibrary, type SearchMode } from "../library/search";
 import {
   createLibraryShare,
@@ -16,6 +17,7 @@ import {
   purgeLibraryByOrigin,
   retryPendingLibraryDeletes,
 } from "../library/retention";
+import { gateEffect, requireGrant, type GateInput } from "../policy/gate";
 
 export const LIBRARY_MAX_BYTES = 500 * 1024 * 1024;
 
@@ -25,58 +27,122 @@ export interface LibraryRouteDeps {
   fetchImpl?: typeof fetch;
   embeddingEngine?: string;
   dispatcher?: () => any;
+  gateDeps?: any;
 }
 
 export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {}): void {
+  const hostClient = () => deps.dispatcher?.()?.hostClient;
   router.post("/v1/library/items", async (ctx) => {
     const auth = authenticate(ctx);
     const contentType = (ctx.req.headers.get("content-type") ?? "").toLowerCase();
     const declared = Number(ctx.req.headers.get("content-length") ?? "");
-    if (Number.isFinite(declared) && declared > LIBRARY_MAX_BYTES + 1024 * 1024) {
+    if (Number.isFinite(declared) && declared > LIBRARY_MAX_BYTES + 16 * 1024 * 1024) {
       throw new HttpError(413, "file_too_large", "File exceeds the 500 MB limit");
     }
     const wantsAsync = ctx.url.searchParams.get("async") === "1" || ctx.url.searchParams.get("async") === "true";
     let heavy = false;
     let input: any = {};
+    let created: { item: any; existing: boolean } | null = null;
     if (contentType.startsWith("multipart/form-data")) {
-      let form: FormData;
-      try {
-        form = await ctx.req.formData();
-      } catch {
-        throw new HttpError(400, "invalid_multipart", "Request body must be valid multipart form data");
+      await parseMultipartStream(
+        ctx.req,
+        {
+          maxBytes: LIBRARY_MAX_BYTES + 16 * 1024 * 1024,
+          maxFileBytes: LIBRARY_MAX_BYTES,
+          maxParts: 16,
+        },
+        async (part, parsed) => {
+          if (part.type === "field") return;
+          if (created) return;
+          const fields = parsed.fields;
+          const title = String(fields.title ?? fields.name ?? part.filename ?? "Upload");
+          const origin = fields.origin ?? "upload";
+          const mime = fields.mime ?? part.contentType ?? null;
+          const sensitive = fields.sensitive === "true" || fields.sensitive === "1";
+          heavy = part.size > 1024 * 1024;
+          created = await createLibraryItem(
+            ctx.db,
+            ctx.config,
+            auth.userId,
+            {
+              title,
+              origin,
+              mime,
+              sensitive,
+              tempFilePath: part.tempPath,
+              fileSize: part.size,
+              process: false,
+            },
+            {
+              now: new Date(),
+              metrics: ctx.metrics,
+              process: false,
+              fetchImpl: deps.fetchImpl,
+              embeddingEngine: deps.embeddingEngine,
+              hostClient: hostClient(),
+            },
+          );
+        },
+      );
+      if (!created) throw new HttpError(422, "validation_error", "A file part is required");
+      // Multipart uploads that arrive here are persisted with process=false above; decide
+      // sync vs async from the actual size now that the part was consumed.
+      input = { title: created.item.title, origin: created.item.origin, mime: created.item.mime, sensitive: created.item.sensitive };
+      if (!heavy && !wantsAsync && !created.existing) {
+        const { processLibraryItem } = await import("../library/ingest");
+        await processLibraryItem(ctx.db, ctx.config, auth.userId, created.item.id, {
+          now: new Date(),
+          metrics: ctx.metrics,
+          fetchImpl: deps.fetchImpl,
+          embeddingEngine: deps.embeddingEngine,
+          hostClient: hostClient(),
+        });
+        const refreshed = getLibraryItem(ctx.db, auth.userId, created.item.id);
+        if (refreshed) created = { ...created, item: refreshed };
       }
-      const entry =
-        form.get("file") ??
-        [...form.values()].find((v) => typeof v !== "string" && typeof (v as any).arrayBuffer === "function");
-      if (!entry || typeof entry === "string" || typeof (entry as any).arrayBuffer !== "function") {
-        throw new HttpError(422, "validation_error", "A file part is required");
+      if (!created.existing && (heavy || wantsAsync)) {
+        const { enqueueJob } = await import("../jobs/queue");
+        const enqueued = enqueueJob(ctx.db, {
+          userId: auth.userId,
+          kind: "index",
+          idempotencyKey: `library:${created.item.id}`,
+          payload: { libraryItemId: created.item.id },
+          now: new Date(),
+          metrics: ctx.metrics,
+        });
+        const dispatcher = deps.dispatcher?.();
+        void dispatcher;
+        return jsonResponse(
+          { item: created.item, existing: created.existing, deduped: created.existing, queued: true, jobId: enqueued.job.id, job: enqueued.job },
+          202,
+        );
       }
-      const file = entry as File;
-      if (file.size > LIBRARY_MAX_BYTES) throw new HttpError(413, "file_too_large", "File exceeds the 500 MB limit");
-      const data = new Uint8Array(await file.arrayBuffer());
-      heavy = data.byteLength > 1024 * 1024;
-      input = {
-        title: String(form.get("title") ?? form.get("name") ?? file.name ?? "Upload"),
-        origin: form.get("origin") ?? "upload",
-        mime: form.get("mime") ?? file.type ?? null,
-        sensitive: form.get("sensitive") === "true" || form.get("sensitive") === "1",
-        data,
-      };
+      return jsonResponse(
+        { item: created.item, existing: created.existing, deduped: created.existing },
+        created.existing ? 200 : 201,
+      );
     } else {
-      const body = await readJson<any>(ctx.req, 32 * 1024 * 1024);
+      const body = await readJsonStream<any>(ctx.req, 2 * 1024 * 1024);
       if (!body || typeof body !== "object" || Array.isArray(body)) {
         throw new HttpError(422, "validation_error", "Request body must be a JSON object");
       }
       input = { ...body };
       if (body.async === true || body.async === "1") heavy = true;
-      if (typeof body.content === "string" && body.content.length > 1024 * 1024) heavy = true;
-      if (typeof body.contentBase64 === "string" && body.contentBase64.length > 1024 * 1024) heavy = true;
-      if (body.fileId && !body.data) {
-        input.fileId = body.fileId;
-      } else if (typeof body.contentBase64 === "string") {
-        input.data = Buffer.from(body.contentBase64, "base64");
+      let decodedPayload: Buffer | null = null;
+      if (typeof body.contentBase64 === "string") {
+        decodedPayload = Buffer.from(body.contentBase64, "base64");
       } else if (typeof body.content === "string") {
-        input.data = Buffer.from(body.content, "utf8");
+        decodedPayload = Buffer.from(body.content, "utf8");
+      } else if (typeof body.raw === "string") {
+        decodedPayload = Buffer.from(body.raw, "utf8");
+      }
+      if (decodedPayload && decodedPayload.byteLength > 1024 * 1024) {
+        throw new HttpError(413, "payload_too_large", "JSON library content is limited to 1 MiB; use multipart for files");
+      }
+      if (body.fileId && !decodedPayload) {
+        input.fileId = body.fileId;
+      } else if (decodedPayload) {
+        input.data = decodedPayload;
       }
     }
     const asyncMode = wantsAsync || heavy;
@@ -88,6 +154,7 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
       fetchImpl: deps.fetchImpl,
       embeddingEngine: deps.embeddingEngine,
       process: !asyncMode,
+      hostClient: hostClient(),
     });
     if (asyncMode && !existing) {
       const { enqueueJob } = await import("../jobs/queue");
@@ -100,9 +167,7 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
         metrics: ctx.metrics,
       });
       const dispatcher = deps.dispatcher?.();
-      if (!enqueued.existing && dispatcher) {
-        void dispatcher.dispatchJob(enqueued.job.id).catch(() => undefined);
-      }
+      void dispatcher;
       return jsonResponse({ item, existing, deduped: existing, queued: true, jobId: enqueued.job.id, job: enqueued.job }, 202);
     }
     return jsonResponse({ item, existing, deduped: existing }, existing ? 200 : 201);
@@ -123,7 +188,7 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
 
   router.post("/v1/library/items/:id/retry", async (ctx) => {
     const auth = authenticate(ctx);
-    await readJson<any>(ctx.req, 8 * 1024).catch(() => ({}));
+    await readJsonStream<any>(ctx.req, 8 * 1024).catch(() => ({}));
     const result = await retryLibraryItems(ctx.db, ctx.config, auth.userId, {
       now: new Date(),
       metrics: ctx.metrics,
@@ -131,16 +196,43 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
       transcribeAdapter: deps.transcribeAdapter,
       fetchImpl: deps.fetchImpl,
       embeddingEngine: deps.embeddingEngine,
+      hostClient: hostClient(),
     });
     const item = getLibraryItem(ctx.db, auth.userId, ctx.params.id);
     if (!item) throw new HttpError(404, "library_item_not_found", "Library item not found");
     return jsonResponse({ ok: true, item, ...result });
   });
 
-  router.delete("/v1/library/items/:id", (ctx) => {
+  router.delete("/v1/library/items/:id", async (ctx) => {
     const auth = authenticate(ctx);
+    const body = await readJsonStream<any>(ctx.req, 16 * 1024).catch(() => ({}));
+    const grantId = typeof body?.grantId === "string" ? body.grantId : typeof body?.approvalId === "string" ? body.approvalId : undefined;
+    const approvedActionHash = typeof body?.approvedActionHash === "string" ? body.approvedActionHash : typeof body?.actionHash === "string" ? body.actionHash : undefined;
+    const now = new Date();
+    const gateInput: GateInput = {
+      userId: auth.userId,
+      tool: "library_delete",
+      action: "delete",
+      actionData: { id: ctx.params.id },
+      scope: "library_item",
+      target: ctx.params.id,
+      context: { externalOutput: false, grantId, approvedActionHash },
+      forceApproval: true,
+      now,
+      metrics: ctx.metrics,
+    };
+    const gate = await gateEffect(ctx.db, ctx.config, gateInput, deps.gateDeps ?? {});
+    if (gate.decision !== "allow") {
+      return jsonResponse({ ok: false, approvalRequired: gate.decision === "ask", approvalId: gate.approvalId, url: gate.url, actionHash: gate.actionHash, reason: gate.reason, status: gate.status }, gate.decision === "ask" ? 202 : 403);
+    }
+    if (grantId) {
+      const consumed = requireGrant(ctx.db, { grantId, actionHash: gate.actionHash ?? "", userId: auth.userId, now, metrics: ctx.metrics });
+      if (!consumed.ok) {
+        return jsonResponse({ ok: false, approvalRequired: false, status: "denied", reason: `grant_${consumed.reason ?? "invalid"}` }, 403);
+      }
+    }
     const result = deleteLibraryItem(ctx.db, ctx.config, auth.userId, ctx.params.id, {
-      now: new Date(),
+      now,
       metrics: ctx.metrics,
     });
     if (!result.ok && !result.pendingDelete) throw new HttpError(404, "library_item_not_found", "Library item not found");
@@ -161,6 +253,7 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
       topK: Number.isFinite(topK) ? topK : 10,
       embeddingEngine: deps.embeddingEngine,
       fetchImpl: deps.fetchImpl,
+      hostClient: hostClient(),
     });
     ctx.metrics.inc("library_search_total", { mode: result.mode });
     return jsonResponse(result);
@@ -168,7 +261,7 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
 
   router.post("/v1/library/items/:id/share", async (ctx) => {
     const auth = authenticate(ctx);
-    const body = await readJson<any>(ctx.req, 16 * 1024);
+    const body = await readJsonStream<any>(ctx.req, 16 * 1024);
     const created = createLibraryShare(ctx.db, ctx.config, auth.userId, ctx.params.id, body ?? {}, {
       now: new Date(),
       metrics: ctx.metrics,
@@ -229,7 +322,7 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
 
   const purgeHandler = async (ctx: any) => {
     const auth = authenticate(ctx);
-    const body = await readJson<any>(ctx.req, 16 * 1024);
+    const body = await readJsonStream<any>(ctx.req, 16 * 1024);
     const origin = typeof body?.origin === "string" ? body.origin.trim().toLowerCase() : "";
     if (!origin) throw new HttpError(422, "validation_error", "origin is required");
     const result = purgeLibraryByOrigin(ctx.db, ctx.config, auth.userId, origin, { now: new Date(), metrics: ctx.metrics });
@@ -240,7 +333,7 @@ export function registerLibraryRoutes(router: Router, deps: LibraryRouteDeps = {
 
   router.post("/v1/library/retry-deletes", async (ctx) => {
     const auth = authenticate(ctx);
-    await readJson<any>(ctx.req, 8 * 1024).catch(() => ({}));
+    await readJsonStream<any>(ctx.req, 8 * 1024).catch(() => ({}));
     const result = retryPendingLibraryDeletes(ctx.db, ctx.config, auth.userId, { now: new Date(), metrics: ctx.metrics });
     return jsonResponse({ ok: result.stillPending === 0, ...result });
   });

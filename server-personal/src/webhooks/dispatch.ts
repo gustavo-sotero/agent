@@ -11,10 +11,13 @@ import type { Metrics } from "../observability/metrics";
 import { gateEffect, requireGrant, type GateDeps } from "../policy/gate";
 import { redactAction } from "../policy/approvals";
 import { matchesFilter } from "./filters";
+import { emitOutboundWebhookEvent, enqueueOutboundWebhookEvent, OUTBOUND_WEBHOOK_JOB_KIND } from "./outbound";
 import type { WebhookRow } from "./store";
 
 export const WEBHOOK_LARGE_BODY_CHARS = 60_000;
 export const WEBHOOK_PREVIEW_CHARS = 2_000;
+
+export { emitOutboundWebhookEvent, enqueueOutboundWebhookEvent, OUTBOUND_WEBHOOK_JOB_KIND };
 
 export interface StoredPayload {
   relPath: string;
@@ -247,6 +250,17 @@ export async function acceptWebhookDelivery(
     }
   }
   if (!result.existing) opts.notifier?.notify(webhook.user_id);
+  // Accepted production events fan out to configured outbound webhook destinations through
+  // the durable jobs queue (the dispatcher owns retries/backoff and signing).
+  try {
+    emitOutboundWebhookEvent(db, webhook.user_id, eventType, payload && typeof payload === "object" ? payload : { data: payload }, {
+      now,
+      metrics,
+      deliveryId,
+    });
+  } catch {
+    // outbound fan-out is additive and must never fail inbound acceptance
+  }
   return {
     accepted: true,
     dispatched: true,

@@ -249,8 +249,13 @@ function expireRowIfNeeded(db: Database, row: ApprovalRow, now: Date, metrics?: 
     .query("UPDATE approvals SET state = 'expired', decided_at = ?, updated_at = ? WHERE id = ? AND state = 'pending'")
     .run(ts, ts, row.id);
   if (res.changes === 1) {
-    Audit.record(db, { userId: row.user_id, event: "approval.expired", target: row.id }, now);
+    Audit.record(
+      db,
+      { userId: row.user_id, event: "approval.expired", target: row.id, meta: { onTimeout: row.on_timeout ?? "deny" } },
+      now,
+    );
     metrics?.inc("approvals_expired_total");
+    if (row.on_timeout === "cancel") metrics?.inc("approvals_cancelled_total");
   }
   return getApprovalRow(db, row.id)!;
 }
@@ -417,8 +422,13 @@ export function consumeGrant(
         ts,
         id,
       );
-      Audit.record(db, { userId: row.user_id, event: "approval.expired", target: id }, now);
+      Audit.record(
+        db,
+        { userId: row.user_id, event: "approval.expired", target: id, meta: { onTimeout: row.on_timeout ?? "deny" } },
+        now,
+      );
       opts.metrics?.inc("approvals_expired_total");
+      if (row.on_timeout === "cancel") opts.metrics?.inc("approvals_cancelled_total");
     }
     const expired = getApprovalRow(db, id)!;
     if (expired.state === "expired") {

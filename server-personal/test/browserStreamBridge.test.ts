@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+﻿import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { allowPolicy, api, makeTestApp, registerUser } from "./helpers/app";
@@ -7,6 +7,7 @@ import { getBrowserProfile, wipeBrowserProfile } from "../src/browser/profiles";
 import { Audit } from "../src/observability/audit";
 import { HostStreamBridge } from "../src/browser/streamBridge";
 import { createStreamHub, type StreamConnection } from "../src/browser/stream";
+import { testProfileKeyFile } from "./helpers/profile";
 
 function wsUrl(appUrl: string, path: string) {
   return `${appUrl.replace(/^http/, "ws")}${path}`;
@@ -133,7 +134,7 @@ function fakeHost() {
 
 test("HostStreamBridge broadcasts host frames, requires active grant, awaits host input before ack, rejects forbidden actions and wipes on revoke", async () => {
   const fake = fakeHost();
-  const t = makeTestApp({}, { hostClient: fake.host });
+  const t = makeTestAppWithProfile({}, { hostClient: fake.host });
   try {
     const owner = await registerUser(t.app, "bridge-owner@example.test");
     const other = await registerUser(t.app, "bridge-other@example.test");
@@ -208,7 +209,7 @@ test("HostStreamBridge broadcasts host frames, requires active grant, awaits hos
 
 test("normal stream disconnect exports and saves the encrypted browser profile; update/reauth errors are metadata-safe", async () => {
   const fake = fakeHost();
-  const t = makeTestApp({}, { hostClient: fake.host });
+  const t = makeTestAppWithProfile({}, { hostClient: fake.host });
   try {
     const owner = await registerUser(t.app, "bridge-profile@example.test");
     await allowPolicy(t.app, owner.token);
@@ -240,7 +241,7 @@ test("WSS ready is sent only after host stream open; host open failure closes cl
   fake.state.openGate = new Promise<void>((resolve) => {
     releaseOpen = resolve;
   });
-  const t = makeTestApp({}, { hostClient: fake.host });
+  const t = makeTestAppWithProfile({}, { hostClient: fake.host });
   try {
     const owner = await registerUser(t.app, "bridge-open@example.test");
     const created = await api(t.app, "POST", "/v1/browser/sessions", owner.token, { site: "https://example.test" });
@@ -263,7 +264,7 @@ test("WSS ready is sent only after host stream open; host open failure closes cl
 
   const failFake = fakeHost();
   failFake.state.failOpen = Object.assign(new Error("host open failed"), { code: "stream_open_failed" });
-  const t2 = makeTestApp({}, { hostClient: failFake.host });
+  const t2 = makeTestAppWithProfile({}, { hostClient: failFake.host });
   try {
     const owner = await registerUser(t2.app, "bridge-open-fail@example.test");
     const created = await api(t2.app, "POST", "/v1/browser/sessions", owner.token, { site: "https://example.test" });
@@ -280,7 +281,7 @@ test("WSS ready is sent only after host stream open; host open failure closes cl
 });
 
 test("server stream idle watchdog closes an idle WSS with 4408 without inbound messages", async () => {
-  const t = makeTestApp(
+  const t = makeTestAppWithProfile(
     {},
     {
       hostClient: {
@@ -309,7 +310,7 @@ test("server stream idle watchdog closes an idle WSS with 4408 without inbound m
 test("bridge close is idempotent: concurrent WS export close and DELETE wipe cannot save profile after revoke", async () => {
   const fake = fakeHost();
   fake.state.closeDelayMs = 80;
-  const t = makeTestApp({}, { hostClient: fake.host });
+  const t = makeTestAppWithProfile({}, { hostClient: fake.host });
   try {
     const owner = await registerUser(t.app, "bridge-tombstone@example.test");
     const created = await api(t.app, "POST", "/v1/browser/sessions", owner.token, { site: "https://example.test" });
@@ -340,7 +341,7 @@ test("bridge close is idempotent: concurrent WS export close and DELETE wipe can
 
 test("browser session eviction and expiry close active streams and wipe profiles", async () => {
   const fake = fakeHost();
-  const t = makeTestApp({ BROWSER_MAX_SESSIONS: "2" }, { hostClient: fake.host });
+  const t = makeTestAppWithProfile({ BROWSER_MAX_SESSIONS: "2" }, { hostClient: fake.host });
   try {
     const owner = await registerUser(t.app, "bridge-expiry@example.test");
     const s1 = await api(t.app, "POST", "/v1/browser/sessions", owner.token, { site: "https://example.test", ttlSeconds: 60 });
@@ -406,7 +407,7 @@ test("browser session eviction and expiry close active streams and wipe profiles
 });
 
 test("device revoke revokes active input grants and closes only matching device stream connections", async () => {
-  const t = makeTestApp(
+  const t = makeTestAppWithProfile(
     {},
     {
       hostClient: {
@@ -468,8 +469,75 @@ test("device revoke revokes active input grants and closes only matching device 
   }
 });
 
+test("bridge closeAll (server stop) exports and saves active session profiles, never save revoked sessions", async () => {
+  const t = makeTestAppWithProfile({ BROWSER_MAX_STREAMS: "2" });
+  try {
+    const owner = await registerUser(t.app, "bridge-closeall@example.test");
+    const active = await api(t.app, "POST", "/v1/browser/sessions", owner.token, { site: "https://example.test" });
+    const revoked = await api(t.app, "POST", "/v1/browser/sessions", owner.token, { site: "https://example.test" });
+    const activeId = active.json.session.id as string;
+    const revokedId = revoked.json.session.id as string;
+    t.app.db.query("UPDATE browser_sessions SET status = 'revoked' WHERE id = ?").run(revokedId);
+
+    const closeCalls: { streamId: string; exportProfile: boolean }[] = [];
+    const client = {
+      async streamOpen() {
+        return { ok: true as const, width: 1280, height: 800 };
+      },
+      async streamFrame() {
+        return { frame: null };
+      },
+      async streamInput() {
+        return { ok: true as const };
+      },
+      async streamClose(streamId: string, exportProfile = true) {
+        closeCalls.push({ streamId, exportProfile });
+        return exportProfile
+          ? { ok: true as const, profile: { cookies: [{ name: "sid", value: `v-${streamId}` }], storage: { k: streamId } } }
+          : { ok: true as const };
+      },
+    };
+    const hub = createStreamHub();
+    const bridge = new HostStreamBridge({ db: t.app.db, config: t.cfg, client, hub, pumpIntervalMs: 5 });
+    await bridge.open({ id: activeId, userId: owner.userId, site: "https://example.test" });
+    await bridge.open({ id: revokedId, userId: owner.userId, site: "https://example.test" });
+    expect(closeCalls).toEqual([]);
+    await bridge.closeAll();
+    expect(closeCalls.length).toBe(2);
+    expect(closeCalls.every((c) => c.exportProfile === true)).toBe(true);
+    expect(bridge.hasStream(activeId)).toBe(false);
+    expect(bridge.hasStream(revokedId)).toBe(false);
+    const activeStreamId = closeCalls[0].streamId;
+    expect(getBrowserProfile(t.app.db, t.cfg, owner.userId, activeId)).toEqual({
+      cookies: [{ name: "sid", value: `v-${activeStreamId}` }],
+      storage: { k: activeStreamId },
+    });
+    // Revoked session keeps its existing (empty) profile; the exported profile is not saved over it.
+    expect(getBrowserProfile(t.app.db, t.cfg, owner.userId, revokedId)).toEqual({ cookies: [], storage: {} });
+  } finally {
+    await t.stop();
+  }
+});
+
+test("server stop exports active stream profiles before shutting down", async () => {
+  const fake = fakeHost();
+  const t = makeTestAppWithProfile({}, { hostClient: fake.host });
+  let stopped = false;
+  try {
+    const owner = await registerUser(t.app, "bridge-stop@example.test");
+    const created = await api(t.app, "POST", "/v1/browser/sessions", owner.token, { site: "https://example.test" });
+    const ws = await openWs(wsUrl(t.app.url, `/v1/browser/sessions/${created.json.session.id}/stream`), owner.token);
+    await ws.waitFor((m) => m.type === "ready");
+    await t.stop();
+    stopped = true;
+    expect(fake.state.closeCalls.some((c) => c.exportProfile === true)).toBe(true);
+  } finally {
+    if (!stopped) await t.stop().catch(() => undefined);
+  }
+});
+
 test("bridge fatal pump error stops the pump, signals 1011 and saves profile only for active sessions", async () => {
-  const t = makeTestApp();
+  const t = makeTestAppWithProfile();
   try {
     const owner = await registerUser(t.app, "bridge-fatal@example.test");
     const active = await api(t.app, "POST", "/v1/browser/sessions", owner.token, { site: "https://example.test" });
@@ -552,3 +620,5 @@ test("bridge fatal pump error stops the pump, signals 1011 and saves profile onl
     await t.stop();
   }
 });
+
+function makeTestAppWithProfile(env: Record<string, string | undefined> = {}, opts: any = {}) { return makeTestApp({ BROWSER_PROFILE_KEY_FILE: testProfileKeyFile(), ...env }, opts); }

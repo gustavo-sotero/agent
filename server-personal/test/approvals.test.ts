@@ -12,6 +12,7 @@ import {
   consumeGrant,
   createApproval,
   decideApprovalByToken,
+  expireStaleApprovals,
   verifyApprovalToken,
 } from "../src/policy/approvals";
 import { api, TEST_APPROVAL_KEY, makeTestApp, registerUser } from "./helpers/app";
@@ -245,6 +246,72 @@ test("approval API: owner-only respond, public decision page with CSP/no-store/n
     expect(events).toContain("approval.consumed");
   } finally {
     await t.stop();
+  }
+});
+
+test("approval timeout cancel has no side effect for deny and cancel defaults; approved grants expire before execution", async () => {
+  const { db } = setupDb();
+  try {
+    const now = new Date("2026-12-16T10:00:00Z");
+    const later = new Date(now.getTime() + 61_000);
+    // Pending approval with on_timeout=cancel transitions to expired without being approved/executed.
+    const cancelPending = createApproval(db, {
+      userId: "u1",
+      tool: "vault",
+      action: "fill",
+      actionData: { origin: "https://example.test" },
+      ttl: 60,
+      onTimeout: "cancel",
+      now,
+      key: KEY,
+    });
+    // Pending approval with on_timeout=deny default behaves the same (fail closed).
+    const denyPending = createApproval(db, {
+      userId: "u1",
+      tool: "rooms",
+      action: "turn",
+      actionData: { roomId: "r1" },
+      ttl: 60,
+      now,
+      key: KEY,
+    });
+    expect(expireStaleApprovals(db, later)).toBe(2);
+    for (const created of [cancelPending, denyPending]) {
+      const row = db.query("SELECT state, consumed_at, decision FROM approvals WHERE id = ?").get(created.approval.id) as any;
+      expect(row.state).toBe("expired");
+      expect(row.consumed_at).toBeNull();
+      expect(row.decision).toBeNull();
+      const consumed = consumeGrant(db, created.approval.id, created.action_hash, { now: later });
+      expect(consumed.ok).toBe(false);
+      expect(consumed.reason).toBe("expired");
+      expect(() => decideApprovalByToken(db, created.token, "approve", KEY, { now: later })).toThrow(ApprovalError);
+    }
+    expect(Audit.list(db, "u1").some((e) => e.event === "approval.expired" && JSON.parse(e.meta).onTimeout === "cancel")).toBe(true);
+
+    // Approved grant that expires before execution never executes (both cancel and deny defaults).
+    for (const onTimeout of ["deny", "cancel"] as const) {
+      const approved = createApproval(db, {
+        userId: "u1",
+        tool: "vault",
+        action: "fill",
+        actionData: { origin: "https://example.test", onTimeout },
+        ttl: 60,
+        onTimeout,
+        now,
+        key: KEY,
+      });
+      const decided = decideApprovalByToken(db, approved.token, "approve", KEY, { now });
+      expect(decided.state).toBe("approved");
+      const expired = consumeGrant(db, approved.approval.id, approved.action_hash, { now: later });
+      expect(expired.ok).toBe(false);
+      expect(expired.reason).toBe("expired");
+      expect(expired.approval?.state).toBe("expired");
+      // Presenting the expired grant leaves it expired with no execution side effect.
+      const row = db.query("SELECT state FROM approvals WHERE id = ?").get(approved.approval.id) as any;
+      expect(row.state).toBe("expired");
+    }
+  } finally {
+    db.close();
   }
 });
 

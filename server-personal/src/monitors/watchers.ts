@@ -1,5 +1,5 @@
 import { getJobLimits } from "../host/limits";
-import { runScriptWorker } from "../host/workers/script";
+import { runScriptWorker, type ScriptSandboxOptions } from "../host/workers/script";
 import { killProcessTree } from "../host/runner";
 
 export interface WatcherResult {
@@ -59,6 +59,7 @@ export interface RunWatcherScriptInput {
   timeoutMs?: number;
   signal?: AbortSignal;
   nowMs?: () => number;
+  sandbox?: ScriptSandboxOptions;
 }
 
 export async function runWatcherScript(input: RunWatcherScriptInput): Promise<WatcherResult> {
@@ -92,6 +93,7 @@ export async function runWatcherScript(input: RunWatcherScriptInput): Promise<Wa
       signal: controller.signal,
       killTree: killProcessTree,
       nowMs,
+      sandbox: input.sandbox,
     });
     const durationMs = nowMs() - started;
     if (outcome.state !== "done") {

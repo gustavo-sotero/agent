@@ -183,10 +183,10 @@ export function createMeeting(
   const endsAt = parseIsoOptional(input.endsAt ?? input.ends_at, "endsAt");
   if (startsAt && endsAt && Date.parse(endsAt) < Date.parse(startsAt)) throw new HttpError(422, "validation_error", "endsAt must be after startsAt");
   const attendees = validateAttendees(input.attendees);
-  let retentionDays = config.meetingRetentionDays ?? 30;
+  let retentionDays = 30;
   if (input.retentionDays !== undefined) {
     const n = Number(input.retentionDays);
-    if (!Number.isInteger(n) || n < 1 || n > 3650) throw new HttpError(422, "validation_error", "retentionDays must be a positive integer");
+    if (!Number.isInteger(n) || n < 1 || n > 365) throw new HttpError(422, "validation_error", "retentionDays must be an integer between 1 and 365");
     retentionDays = n;
   }
   const id = newId("mt");
@@ -253,10 +253,17 @@ export function updateMeeting(
         })()
       : current.eventId;
   const status = input.status !== undefined && ["scheduled", "completed", "cancelled"].includes(String(input.status)) ? String(input.status) : current.status;
+  let retentionDays = current.retentionDays;
+  const rawRetention = input.retentionDays ?? input.retention_days;
+  if (rawRetention !== undefined) {
+    const n = Number(rawRetention);
+    if (!Number.isInteger(n) || n < 1 || n > 365) throw new HttpError(422, "validation_error", "retentionDays must be an integer between 1 and 365");
+    retentionDays = n;
+  }
   db.query(
-    `UPDATE meetings SET title = ?, starts_at = ?, ends_at = ?, event_id = ?, attendees_json = ?, location = ?, status = ?, updated_at = ?
+    `UPDATE meetings SET title = ?, starts_at = ?, ends_at = ?, event_id = ?, attendees_json = ?, location = ?, status = ?, retention_days = ?, updated_at = ?
      WHERE id = ? AND user_id = ?`,
-  ).run(title, startsAt, endsAt, eventId, JSON.stringify(attendees), location, status, now.toISOString(), id, userId);
+  ).run(title, startsAt, endsAt, eventId, JSON.stringify(attendees), location, status, retentionDays, now.toISOString(), id, userId);
   const fresh = db.query("SELECT * FROM meetings WHERE id = ?").get(id) as any;
   Audit.record(db, { userId, event: "meeting.updated", target: id, meta: { attendees: attendees.length } }, now);
   recordMeetingSummarySync(db, userId, fresh, now, { config });

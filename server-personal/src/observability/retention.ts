@@ -30,11 +30,10 @@ export const RETENTION_RULES: RetentionRule[] = [
   { table: "room_messages", timeColumn: "created_at", ttlDays: 90 },
   { table: "mcp_requests", timeColumn: "created_at", ttlDays: 30 },
   { table: "approvals", timeColumn: "created_at", ttlDays: 400 },
-  { table: "meeting_media", timeColumn: "created_at", ttlDays: 30 },
+  // Meeting media/transcript/chunk/suggestion retention is owned per meeting via
+  // meetings.retention_days (default 30, configurable) and purged by purgeExpiredMeetingData.
   { table: "mail_drafts", timeColumn: "created_at", ttlDays: 180 },
-  { table: "meeting_transcripts", timeColumn: "created_at", ttlDays: 30 },
-  { table: "meeting_chunks", timeColumn: "created_at", ttlDays: 30 },
-  { table: "meeting_suggestions", timeColumn: "created_at", ttlDays: 30 },
+  { table: "sync_push_idempotency", timeColumn: "created_at", ttlDays: 30 },
   { table: "oauth_states", timeColumn: "created_at", ttlDays: 1 },
   // Auxiliary expiring/sensitive tables: only terminal or already-expired rows are purged;
   // live pending/locked rows stay untouched.
@@ -95,6 +94,10 @@ export const RETENTION_EXEMPTIONS: Record<string, string> = {
   mcp_tokens: "MCP bearer tokens; explicit revoke route",
   watch_topics: "live sentinel topic config; explicit delete route",
   meetings: "meeting metadata; retention hook purges media/transcripts/chunks/suggestions per retention_days",
+  meeting_media: "per-meeting retention_days (default 30); purged by purgeExpiredMeetingData hook",
+  meeting_transcripts: "per-meeting retention_days (default 30); purged by purgeExpiredMeetingData hook",
+  meeting_chunks: "per-meeting retention_days (default 30); purged by purgeExpiredMeetingData hook",
+  meeting_suggestions: "per-meeting retention_days (default 30); purged by purgeExpiredMeetingData hook",
   rooms: "live room state; explicit close/delete lifecycle",
   room_agents: "room child rows cascade from rooms deletion",
   room_tasks: "room child rows cascade from rooms deletion",
@@ -346,6 +349,17 @@ function cleanupDerivativesForRule(
           : require("../shared/ids").sha256Hex(row.user_id).slice(0, 32);
         if (safeRemoveDir(dataDir, `browser-profiles/${safeUser}/${row.id}`)) files += 1;
       }
+    } else if (rule.table === "browser_profiles") {
+      const rows = db.query("SELECT session_id, user_id FROM browser_profiles WHERE updated_at < ?").all(cutoff) as {
+        session_id: string;
+        user_id: string;
+      }[];
+      for (const row of rows) {
+        const safeUser = /^[A-Za-z0-9_-]{1,128}$/.test(row.user_id)
+          ? row.user_id
+          : sha256Hex(row.user_id).slice(0, 32);
+        if (safeRemoveDir(dataDir, `browser-profiles/${safeUser}/${row.session_id}`)) files += 1;
+      }
     }
   } catch {
     // derivative cleanup must not block primary row purge
@@ -370,7 +384,9 @@ export function runRetention(
   const failures: { table: string; error: string }[] = [];
   let total = 0;
   const dataDir = resolveDataDir(db, opts.config);
-  // Meeting retention also purges derivative rows/files and clears stale summaries.
+  // Meeting retention is per-meeting (`meetings.retention_days`, default 30): the hook purges
+  // media/transcript/chunk/suggestion rows/files and clears stale summaries. There is no
+  // global 30-day rule for meeting tables, so a meeting requesting >30 days keeps its data.
   try {
     const meetingsTable = db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='meetings'").get();
     if (meetingsTable) {

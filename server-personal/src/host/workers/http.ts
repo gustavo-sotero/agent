@@ -1,6 +1,8 @@
 import { assertSafeHttpUrl, SsrfError } from "../../security/ssrf";
+import { pinnedFetch } from "../../net/pinnedFetch";
 import type { JobLimits } from "../limits";
 import type { WorkerResult } from "../runner";
+import { sandboxSkipDns } from "../sandboxRuntime";
 
 export interface HttpPayload {
   url?: string;
@@ -88,22 +90,32 @@ export async function runHttpWorker(ctx: HttpWorkerContext): Promise<WorkerResul
     controller.abort();
   }, ctx.timeoutMs);
 
-  const fetchFn = ctx.fetchImpl ?? fetch;
+  const fetchFn = ctx.fetchImpl;
 
   try {
     let currentUrl = await assertSafeHttpUrl(payload.url, {
       allowLoopback: ctx.allowLoopback,
       lookup: ctx.lookup,
+      skipDns: sandboxSkipDns(),
     });
     let response: Response | null = null;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const res = await fetchFn(currentUrl.toString(), {
+      const requestInit: RequestInit = {
         method,
         headers,
         body: requestBody,
         redirect: "manual",
         signal: controller.signal,
-      });
+      };
+      const res = fetchFn
+        ? await fetchFn(currentUrl.toString(), requestInit)
+        : await pinnedFetch(currentUrl.toString(), requestInit, {
+            resolver: ctx.lookup,
+            allowLoopback: ctx.allowLoopback,
+            timeoutMs: ctx.timeoutMs,
+            maxBytes: maxBytesLimit,
+            skipDns: sandboxSkipDns(),
+          });
       if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
         const location = res.headers.get("location")!;
         if (hop === MAX_REDIRECTS) throw new Error("too_many_redirects: redirect limit exceeded");
@@ -117,6 +129,7 @@ export async function runHttpWorker(ctx: HttpWorkerContext): Promise<WorkerResul
         currentUrl = await assertSafeHttpUrl(nextRaw, {
           allowLoopback: ctx.allowLoopback,
           lookup: ctx.lookup,
+          skipDns: sandboxSkipDns(),
         });
         continue;
       }

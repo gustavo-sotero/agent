@@ -7,6 +7,7 @@ import { migrationsDir, runMigrations } from "../src/db/migrate";
 import { loadConfig } from "../src/shared/config";
 import { createLogger } from "../src/shared/log";
 import { createHost } from "../src/host/main";
+import { passthroughSandboxOptions } from "./helpers/sandbox";
 import { InternalClient } from "../src/jobs/internalClient";
 import { Dispatcher } from "../src/jobs/dispatcher";
 import { enqueueJob, getJob, claimNextJob, claimJobById } from "../src/jobs/queue";
@@ -139,7 +140,7 @@ test("routine-scoped pause skips only that routine in scheduler tick", async () 
 
 test("pause cancels running job through host and kills short child process under 5s", async () => {
   const dir = mkdtempSync(join(tmpdir(), "ks-child-"));
-  const host = createHost({ port: 0, hostname: "127.0.0.1", dataDir: dir, secret: TEST_SECRET, logger: silentLogger });
+  const host = createHost({ port: 0, hostname: "127.0.0.1", dataDir: dir, secret: TEST_SECRET, logger: silentLogger, sandbox: passthroughSandboxOptions() });
   try {
     const client = new InternalClient({ baseUrl: host.url, secret: TEST_SECRET });
     const started = Date.now();

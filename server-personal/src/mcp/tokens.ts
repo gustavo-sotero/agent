@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { HttpError } from "../shared/http";
-import { newId, randomToken, sha256Hex } from "../shared/ids";
+import { constantTimeEqual, newId, randomToken, sha256Hex } from "../shared/ids";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 
@@ -19,7 +19,6 @@ export interface McpTokenView {
   id: string;
   clientId: string;
   label: string | null;
-  tokenPrefix: string | null;
   scopes: string[];
   lastUsedAt: string | null;
   revokedAt: string | null;
@@ -77,7 +76,6 @@ function tokenView(row: any): McpTokenView {
     id: row.id,
     clientId: row.client_id,
     label: row.label ?? null,
-    tokenPrefix: row.token_prefix ?? null,
     scopes: parseScopesJson(row.scopes_json),
     lastUsedAt: row.last_used_at ?? null,
     revokedAt: row.revoked_at ?? null,
@@ -151,10 +149,11 @@ export function createMcpToken(
   const id = newId("mcptok");
   const ts = now.toISOString();
   const label = typeof input?.label === "string" ? input.label.trim().slice(0, 128) : null;
+  // Hash-only storage: no display prefix or plaintext token material is persisted.
   db.query(
     `INSERT INTO mcp_tokens (id, user_id, client_id, label, token_hash, token_prefix, scopes_json, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, userId, clientId, label, sha256Hex(plaintext), plaintext.slice(0, 12), JSON.stringify(scopes), ts);
+     VALUES (?, ?, ?, ?, ?, NULL, ?, ?)`,
+  ).run(id, userId, clientId, label, sha256Hex(plaintext), JSON.stringify(scopes), ts);
   Audit.record(db, { userId, event: "mcp.token_created", target: id, meta: { clientId, scopes } }, now);
   opts.metrics?.inc("mcp_tokens_created_total");
   const row = db.query("SELECT * FROM mcp_tokens WHERE id = ?").get(id) as any;
@@ -191,13 +190,14 @@ export function verifyMcpToken(db: Database, plaintext: string, now: Date = new 
   const hash = sha256Hex(plaintext);
   const row = db
     .query(
-      `SELECT t.id, t.user_id, t.client_id, t.scopes_json, t.revoked_at, t.last_used_at,
+      `SELECT t.id, t.user_id, t.client_id, t.token_hash, t.scopes_json, t.revoked_at, t.last_used_at,
               c.revoked_at AS client_revoked_at, c.scopes_json AS client_scopes_json
        FROM mcp_tokens t JOIN mcp_clients c ON c.id = t.client_id
        WHERE t.token_hash = ?`,
     )
     .get(hash) as any;
   if (!row) return null;
+  if (typeof row.token_hash !== "string" || !constantTimeEqual(row.token_hash, hash)) return null;
   if (row.revoked_at || row.client_revoked_at) return null;
   db.query("UPDATE mcp_tokens SET last_used_at = ? WHERE id = ?").run(now.toISOString(), row.id);
   return {

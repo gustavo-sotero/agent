@@ -11,6 +11,7 @@ import { runBrowserActions, type BrowserAction, type BrowserEngine, type Browser
 import { getBrowserSession, getBrowserSessionRow, recordBrowserSessionSync } from "./sessions";
 import { getBrowserProfile, saveBrowserProfile, type BrowserProfileData } from "./profiles";
 import { assertAllowedSiteSync } from "./allowlist";
+import { snapshotProviderFor, type BrowserSnapshotProvider } from "./snapshot";
 
 export interface BrowserJobOptions {
   workspace: string;
@@ -25,6 +26,7 @@ export interface BrowserJobOptions {
   applyProfile?: (engine: BrowserEngine, profile: BrowserProfileData) => Promise<void> | void;
   captureProfile?: (engine: BrowserEngine) => Promise<BrowserProfileData | null | undefined> | BrowserProfileData | null | undefined;
   signal?: AbortSignal;
+  snapshotProvider?: BrowserSnapshotProvider;
 }
 
 /**
@@ -55,8 +57,26 @@ export function validateSessionActions(
     if (["download", "fileChooser", "uploadFile"].includes(type)) {
       throw new HttpError(422, "downloads_vault_only", "Downloads and file choosers are only allowed through vault requests");
     }
-    if (!["goto", "click", "type", "waitFor", "text", "screenshot", "wait", "script", "steps"].includes(type)) {
+    if (!["goto", "click", "type", "waitFor", "text", "screenshot", "wait", "script", "steps", "snapshot", "dialog"].includes(type)) {
       throw new HttpError(422, "validation_error", `unsupported action type ${type.slice(0, 32)}`);
+    }
+    if (type === "snapshot" && action.mode !== undefined) {
+      if (typeof action.mode !== "string" || !["auto", "diff", "full"].includes(action.mode)) {
+        throw new HttpError(422, "validation_error", "snapshot mode must be auto, diff or full");
+      }
+    }
+    if (type === "dialog") {
+      if (action.action !== "accept" && action.action !== "dismiss") {
+        throw new HttpError(422, "validation_error", "dialog action must be accept or dismiss");
+      }
+      if (action.promptText !== undefined && (typeof action.promptText !== "string" || action.promptText.length > 4_000)) {
+        throw new HttpError(422, "validation_error", "dialog promptText is too long");
+      }
+    }
+    if (action.ref !== undefined) {
+      if (typeof action.ref !== "string" || action.ref.length === 0 || action.ref.length > 64) {
+        throw new HttpError(422, "validation_error", "ref is invalid");
+      }
     }
     if (action.selector !== undefined) {
       if (typeof action.selector !== "string" || action.selector.length === 0 || action.selector.length > 512) {
@@ -131,7 +151,16 @@ export async function runBrowserSessionJob(
   ok: boolean;
   state: "done" | "failed" | "cancelled";
   sessionId: string;
-  result?: { texts: string[]; lastText: string | null; screenshots: any[]; steps: number; durationMs: number };
+  result?: {
+    texts: string[];
+    lastText: string | null;
+    screenshots: any[];
+    steps: number;
+    durationMs: number;
+    nativeUrl?: string;
+    capturedAt?: string;
+    nativeCapturedAt?: number;
+  };
   error?: string;
 }> {
   const now = opts.now ?? new Date();
@@ -149,6 +178,7 @@ export async function runBrowserSessionJob(
   const started = nowMs();
   let engine: BrowserEngine | null = null;
   try {
+    const provider = opts.snapshotProvider ?? snapshotProviderFor(sessionId);
     const validatedActions = validateSessionActions(actions, session.origin, config, {
       allowLoopback: opts.allowLoopback,
       lookup: opts.lookup,
@@ -163,11 +193,13 @@ export async function runBrowserSessionJob(
           memoryMb: engineCtx.limits.memoryMb,
           lookup: opts.lookup,
           allowLoopback: opts.allowLoopback,
+          onDialog: (dialog) => provider.queueDialog(dialog.kind, dialog.message, dialog.defaultValue),
         });
       });
     engine = await factory({ workspace, outputDir, limits: { timeoutMs: 120_000, memoryMb: 1024, contexts: 1 }, timeoutMs });
     if (opts.applyProfile) await opts.applyProfile(engine, profile);
     else if (engine.applyProfile) await engine.applyProfile(profile);
+    if (typeof engine.goto === "function") await engine.goto(session.origin);
     const outputs = await runBrowserActions({
       actions: validatedActions,
       engine,
@@ -178,6 +210,8 @@ export async function runBrowserSessionJob(
       allowLoopback: opts.allowLoopback,
       nowMs,
       signal: opts.signal,
+      snapshotProvider: provider,
+      captureNativeUrl: true,
     });
     // Persist the updated session profile (cookies/storage) encrypted at rest; never in job payload/API.
     try {
@@ -211,11 +245,21 @@ export async function runBrowserSessionJob(
     }
     Audit.record(db, { userId, event: "browser.session_job_done", target: sessionId, meta: { steps: outputs.steps } }, new Date(nowMs()));
     opts.metrics?.inc("browser_session_jobs_total", { outcome: "done" });
+    const finishedAtMs = nowMs();
     return {
       ok: true,
       state: "done",
       sessionId,
-      result: { texts: outputs.texts, lastText: outputs.lastText, screenshots: outputs.screenshots, steps: outputs.steps, durationMs: nowMs() - started },
+      result: {
+        texts: outputs.texts,
+        lastText: outputs.lastText,
+        screenshots: outputs.screenshots,
+        steps: outputs.steps,
+        durationMs: finishedAtMs - started,
+        ...(outputs.nativeUrl ? { nativeUrl: outputs.nativeUrl } : {}),
+        capturedAt: new Date(finishedAtMs).toISOString(),
+        nativeCapturedAt: finishedAtMs,
+      },
     };
   } catch (err) {
     if (engine) {

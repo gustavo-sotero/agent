@@ -4,11 +4,13 @@ import { HttpError } from "../shared/http";
 import { newId } from "../shared/ids";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
-import { saveFile, deleteFile, readFileContent } from "../files/store";
+import { saveFile, saveFileFromTemp, deleteFile, readFileContent, getFileRow, hashFileStreaming, fileStoragePath } from "../files/store";
 import { sha256Bytes } from "../files/hash";
 import { cryptoSecretFor, encryptString, decryptString } from "../security/crypto";
 import { chunkText } from "../library/chunks";
 import { embedTexts, vectorToBlob } from "../host/workers/index";
+import { hostClientForConfig, type HostJobClient } from "../jobs/internalClient";
+import { randomBytes } from "node:crypto";
 import { writeHandoffResult } from "../jobs/handoffResult";
 import {
   getMeetingRow,
@@ -18,7 +20,7 @@ import {
   decryptMeetingJson,
   type MeetingView,
 } from "./meetings";
-import { transcribeMeetingMedia, type TranscribeAdapter } from "./transcribe";
+import { transcribeMeetingMedia, isTextNotes, type TranscribeResult } from "./transcribe";
 import { extractMeetingInsights, type MeetingModel, type MeetingExtraction } from "./extract";
 
 export interface MeetingMediaView {
@@ -71,6 +73,9 @@ export interface UploadNotesInput {
   consentAt?: unknown;
   consent_at?: unknown;
   data?: Uint8Array;
+  tempFilePath?: string;
+  fileSize?: number;
+  sha256?: string;
   text?: string;
   fileName?: string;
   name?: string;
@@ -82,7 +87,8 @@ export interface UploadNotesInput {
 export interface UploadNotesOptions {
   now?: Date;
   metrics?: Metrics;
-  transcribeAdapter?: TranscribeAdapter;
+  transcribeAdapter?: any;
+  hostClient?: HostJobClient;
   model?: MeetingModel;
   modelText?: (redacted: string) => Promise<string> | string;
   fetchImpl?: typeof fetch;
@@ -114,24 +120,34 @@ export async function uploadMeetingNotes(
   const consentAt = parsed.toISOString();
   let data: Uint8Array | null = input.data ?? null;
   let sourceFileId: string | null = null;
-  if (!data && typeof input.fileId === "string" && input.fileId.trim()) {
+  let hashedTemp: { size: number; sha256: string } | null = null;
+  if (!data && input.tempFilePath) {
+    hashedTemp =
+      input.fileSize !== undefined && input.sha256
+        ? { size: input.fileSize, sha256: input.sha256 }
+        : hashFileStreaming(input.tempFilePath);
+  }
+  if (!data && !input.tempFilePath && typeof input.fileId === "string" && input.fileId.trim()) {
     const content = readFileContent(db, userId, input.fileId.trim(), config.dataDir);
     if (!content) throw new HttpError(404, "file_not_found", "File not found");
     data = content.data;
     sourceFileId = input.fileId.trim();
   }
-  if (!data && typeof input.text === "string") {
+  if (!data && !input.tempFilePath && typeof input.text === "string") {
     data = Buffer.from(input.text, "utf8");
   }
-  if (!data || data.byteLength === 0) throw new HttpError(422, "validation_error", "Meeting notes or audio data is required");
-  if (data.byteLength > (opts.maxBytes ?? 500 * 1024 * 1024)) throw new HttpError(413, "file_too_large", "Meeting media exceeds size limit");
+  if (!data && !input.tempFilePath) throw new HttpError(422, "validation_error", "Meeting notes or audio data is required");
+  const sizeBytes = data ? data.byteLength : hashedTemp!.size;
+  if (sizeBytes === 0) throw new HttpError(422, "validation_error", "Meeting notes or audio data is required");
+  if (sizeBytes > (opts.maxBytes ?? config.meetingMaxBytes ?? 2 * 1024 * 1024 * 1024)) {
+    throw new HttpError(413, "file_too_large", "Meeting media exceeds size limit");
+  }
 
-  const fileNameRaw = input.fileName ?? input.name ?? (input.text !== undefined && !input.data ? "notes.txt" : "notes.bin");
+  const fileNameRaw = input.fileName ?? input.name ?? (input.text !== undefined && !input.data && !input.tempFilePath ? "notes.txt" : "notes.bin");
   const safeName = String(fileNameRaw).replace(/[^A-Za-z0-9_.-]+/g, "_").replace(/^[._]+/, "").slice(0, 120) || "notes.bin";
-  const mime = (input.mime ?? (input.text !== undefined && !input.data ? "text/plain" : "application/octet-stream")).slice(0, 128);
+  const mime = (input.mime ?? (input.text !== undefined && !input.data && !input.tempFilePath ? "text/plain" : "application/octet-stream")).slice(0, 128);
   const kind = input.kind === "audio" || mime.startsWith("audio/") || mime.startsWith("video/") ? "audio" : "notes";
-  const sizeBytes = data.byteLength;
-  const sha256 = sha256Bytes(data);
+  const sha256 = data ? sha256Bytes(data) : hashedTemp!.sha256;
   const existing = db
     .query(
       "SELECT * FROM meeting_media WHERE user_id = ? AND meeting_id = ? AND sha256 = ? AND kind = ? ORDER BY created_at ASC LIMIT 1",
@@ -143,12 +159,26 @@ export async function uploadMeetingNotes(
   }
   let fileId = sourceFileId;
   if (!fileId) {
-    const saved = saveFile(
-      db,
-      userId,
-      { name: safeName.includes(".") ? safeName : `${safeName}.${kind === "audio" ? "audio" : "txt"}`, mime, data },
-      { dataDir: config.dataDir, now, metrics: opts.metrics, maxFileBytes: 500 * 1024 * 1024, maxUserBytes: 5 * 1024 * 1024 * 1024 },
-    );
+    const storedName = safeName.includes(".") ? safeName : `${safeName}.${kind === "audio" ? "audio" : "txt"}`;
+    const saved = input.tempFilePath && hashedTemp
+      ? saveFileFromTemp(
+          db,
+          userId,
+          {
+            name: storedName,
+            mime,
+            tempPath: input.tempFilePath,
+            sizeBytes: sizeBytes,
+            sha256: hashedTemp.sha256,
+          },
+          { dataDir: config.dataDir, now, metrics: opts.metrics, maxFileBytes: 2 * 1024 * 1024 * 1024, maxUserBytes: 5 * 1024 * 1024 * 1024 },
+        )
+      : saveFile(
+          db,
+          userId,
+          { name: storedName, mime, data: data! },
+          { dataDir: config.dataDir, now, metrics: opts.metrics, maxFileBytes: 2 * 1024 * 1024 * 1024, maxUserBytes: 5 * 1024 * 1024 * 1024 },
+        );
     fileId = saved.id;
   }
   const mediaId = newId("mm");
@@ -207,13 +237,16 @@ export async function processMeetingMedia(
   if (!mediaRow) throw new HttpError(404, "meeting_media_not_found", "Meeting media not found");
   try {
     db.query("UPDATE meeting_media SET status = 'processing', updated_at = ? WHERE id = ?").run(now.toISOString(), mediaId);
-    const content = mediaRow.file_id ? readFileContent(db, userId, mediaRow.file_id, config.dataDir) : null;
-    if (!content) throw new Error("meeting_media_content_missing");
-    let transcribed: { text: string; engine: string };
+    if (!mediaRow.file_id) throw new Error("meeting_media_content_missing");
+    const fileRow = getFileRow(db, userId, mediaRow.file_id);
+    if (!fileRow) throw new Error("meeting_media_content_missing");
+    const relativePath = fileRow.storage_key ?? fileRow.path;
+    let transcribed: TranscribeResult;
     try {
+      const textOnlyData = isTextNotes(mediaRow.mime, mediaRow.file_name) ? readFileContent(db, userId, mediaRow.file_id, config.dataDir)?.data : undefined;
       transcribed = await transcribeMeetingMedia(
-        { data: content.data, mime: mediaRow.mime, fileName: mediaRow.file_name },
-        { config, adapter: opts.transcribeAdapter, fetchImpl: opts.fetchImpl },
+        { data: textOnlyData, filePath: relativePath, mime: mediaRow.mime, fileName: mediaRow.file_name },
+        { config, hostClient: opts.hostClient, fetchImpl: opts.fetchImpl, userId },
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -272,10 +305,30 @@ export async function processMeetingMedia(
     let embeddings: { vector: number[]; engine: string }[] = [];
     if (pieces.length) {
       try {
-        embeddings = await embedTexts(
-          pieces.map((p) => p.text),
-          { config, userId, db, now, fetchImpl: opts.fetchImpl, engine: opts.embeddingEngine },
-        );
+        const embeddingMode = (opts.embeddingEngine ?? config.embeddingEngine ?? "local").toLowerCase();
+        if (embeddingMode === "api") {
+          embeddings = await embedTexts(
+            pieces.map((p) => p.text),
+            { config, userId, db, now, fetchImpl: opts.fetchImpl, engine: opts.embeddingEngine },
+          );
+        } else {
+          const client = opts.hostClient ?? hostClientForConfig(config, { fetchImpl: opts.fetchImpl });
+          const jobId = `meeting_idx_${randomBytes(8).toString("hex")}`;
+          const res = await client.runJob({
+            id: jobId,
+            jobId,
+            workspaceId: jobId,
+            userId,
+            kind: "index",
+            network: { mode: "none" },
+            payload: { texts: pieces.map((p) => p.text) },
+          });
+          if (res.state === "done" && Array.isArray((res.result as any)?.vectors)) {
+            const vectors = (res.result as any).vectors;
+            const engine = typeof (res.result as any).engine === "string" ? (res.result as any).engine : "local";
+            embeddings = vectors.map((vector: any) => ({ vector: Array.isArray(vector) ? vector.map(Number) : [], engine }));
+          }
+        }
       } catch {
         embeddings = [];
       }
@@ -610,8 +663,9 @@ export function purgeExpiredMeetingData(
   let rows = 0;
   const dataDir = opts.dataDir;
   for (const m of meetings) {
-    const retentionDays = Number(m.retention_days ?? opts.config?.meetingRetentionDays ?? 30);
-    const cutoff = now.getTime() - Math.max(1, retentionDays) * 24 * 3600 * 1000;
+    const rawRetention = Number(m.retention_days ?? 30);
+    const retentionDays = Number.isFinite(rawRetention) ? Math.min(365, Math.max(1, Math.trunc(rawRetention))) : 30;
+    const cutoff = now.getTime() - retentionDays * 24 * 3600 * 1000;
     const media = db.query("SELECT * FROM meeting_media WHERE meeting_id = ?").all(m.id) as any[];
     const transcripts = db.query("SELECT * FROM meeting_transcripts WHERE meeting_id = ?").all(m.id) as any[];
     const oldMedia = media.filter((x) => Date.parse(x.created_at) < cutoff);

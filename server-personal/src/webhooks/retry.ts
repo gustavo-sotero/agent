@@ -1,4 +1,5 @@
-import { assertSafeHttpUrl, SsrfError, type SsrfOptions } from "../security/ssrf";
+import { assertSafeHttpUrl, assertSafeHttpUrlSync, SsrfError, type SsrfOptions } from "../security/ssrf";
+import { pinnedFetch } from "../net/pinnedFetch";
 import { signWebhook } from "./verify";
 import { randomToken } from "../shared/ids";
 
@@ -50,7 +51,13 @@ export async function deliverOutboundWebhook(
   const maxAttempts = Math.max(1, input.maxAttempts ?? 4);
   let url: URL;
   try {
-    url = await assertSafeHttpUrl(input.url, input.ssrf);
+    // Production (no injected transport) always resolves and validates DNS; an injected
+    // test transport without an explicit lookup still gets literal/private URL checks.
+    if (input.fetchImpl && !input.ssrf?.lookup) {
+      url = assertSafeHttpUrlSync(input.url, input.ssrf);
+    } else {
+      url = await assertSafeHttpUrl(input.url, input.ssrf);
+    }
   } catch (err) {
     const code = err instanceof SsrfError ? err.code : "invalid_url";
     return {
@@ -74,16 +81,35 @@ export async function deliverOutboundWebhook(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, input.timeoutMs ?? 15_000));
   let res: Response;
+  const requestInit: RequestInit = {
+    method: "POST",
+    headers,
+    body: rawBody,
+    redirect: "manual",
+    signal: controller.signal,
+  };
   try {
-    res = await (input.fetchImpl ?? fetch)(url.toString(), {
-      method: "POST",
-      headers,
-      body: rawBody,
-      redirect: "manual",
-      signal: controller.signal,
-    });
+    res = input.fetchImpl
+      ? await input.fetchImpl(url.toString(), requestInit)
+      : await pinnedFetch(url.toString(), requestInit, {
+          resolver: input.ssrf?.lookup,
+          allowLoopback: input.ssrf?.allowLoopback,
+          allowPorts: input.ssrf?.allowPorts,
+          timeoutMs: input.timeoutMs ?? 15_000,
+          maxBytes: 1024 * 1024,
+        });
   } catch (err) {
     clearTimeout(timer);
+    if (err instanceof SsrfError) {
+      return {
+        ok: false,
+        attempt,
+        retryable: false,
+        error: err.message,
+        code: err.code,
+        ssrfBlocked: true,
+      };
+    }
     const aborted = (err as any)?.name === "AbortError" || controller.signal.aborted;
     const retryable = true;
     return {

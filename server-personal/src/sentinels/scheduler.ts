@@ -21,6 +21,7 @@ export interface WatchRuntimeOptions {
   allowLoopback?: boolean;
   costPerSource?: number;
   embed?: CollectOptions["embed"];
+  hostClient?: CollectOptions["hostClient"];
   gateDeps?: any;
   model?: FireOptions["model"];
   sendEmail?: FireOptions["sendEmail"];
@@ -77,6 +78,7 @@ export class WatchScheduler {
         lookup: this.opts.lookup,
         allowLoopback: this.opts.allowLoopback,
         embed: this.opts.embed,
+        hostClient: this.opts.hostClient,
         costPerSource: this.opts.costPerSource,
       });
     } catch (err) {

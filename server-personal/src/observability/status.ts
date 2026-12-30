@@ -4,6 +4,7 @@ import { redactString } from "../shared/log";
 import { listMigrations } from "../db/migrate";
 import { queueStats } from "../jobs/queue";
 import { isFcmConfigured } from "../fcm/send";
+import { browserProfileKeyStatus } from "../browser/profiles";
 import type { HostToolReadiness } from "../host/tools";
 
 export const SERVER_VERSION = "0.2.0";
@@ -30,6 +31,7 @@ export interface CapabilityReadiness {
 }
 
 export interface CapabilityFlags extends CapabilityReadiness {
+  browserProfileKey: "configured" | "missing";
   mail: boolean;
   mailInbound: boolean;
   browserSessions: boolean;
@@ -54,6 +56,8 @@ export interface StatusReadiness {
   hostReachable?: boolean;
   tools?: Partial<HostToolReadiness>;
   browserStream?: boolean;
+  sandbox?: "available" | "unavailable";
+  counters?: Record<string, number>;
 }
 
 export function collectCapabilities(config?: Config, readiness?: StatusReadiness): CapabilityFlags {
@@ -82,6 +86,7 @@ export function collectCapabilities(config?: Config, readiness?: StatusReadiness
           : Boolean(hostReachable && tools.ffmpeg && tools.whisper),
     },
     browserStream: { ready: Boolean(config && hostReachable && readiness?.browserStream === true) },
+    browserProfileKey: browserProfileKeyStatus(config),
     mail: Boolean(config?.mailEgressUrl),
     mailInbound: Boolean(config?.mailInboundSecret),
     browserSessions: Boolean(config),
@@ -134,6 +139,10 @@ export interface ServerStatus {
     migrations: { current: number; latest: number; ok: boolean };
     backup: { lastSuccessAt: string | null; lastRestoreTestAt: string | null };
     retention: { lastPurgeAt: string | null };
+    sandbox?: "available" | "unavailable";
+    counters?: Record<string, number>;
+    browserProfileKey: "configured" | "missing";
+    fcm: "configured" | "disabled";
     mail: string;
     browser: string;
     index: string;
@@ -222,11 +231,16 @@ export function collectStatus(
         lastRestoreTestAt: restore?.checkedAt ?? null,
       },
       retention: { lastPurgeAt: retention?.at ?? null },
+      ...(readiness?.sandbox ? { sandbox: readiness.sandbox } : {}),
+      ...(readiness?.counters ? { counters: readiness.counters } : {}),
+      browserProfileKey: browserProfileKeyStatus(config),
+      fcm: config && isFcmConfigured(config) ? "configured" : "disabled",
       mail: config?.mailEgressUrl ? "configured" : "not_configured",
       browser: "chromium",
       index: config?.embeddingEngine === "api" ? "api" : "local",
       capabilities,
       features: {
+        browserProfileKey: browserProfileKeyStatus(config),
         mail: config?.mailEgressUrl ? "configured" : "not_configured",
         browserSessions: "configured",
         oauth: config?.oauthClientId || Object.keys(config?.oauthProviders ?? {}).length ? "configured" : "not_configured",

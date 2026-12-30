@@ -1,14 +1,16 @@
 import { test, expect } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractOcrText, type SpawnFn } from "../src/host/workers/ocr";
 import { ApiTranscribeAdapter, LocalWhisperAdapter, createTranscribeAdapter, runTranscribeWorker } from "../src/host/workers/transcribe";
 import { createHost } from "../src/host/main";
+import { InternalClient } from "../src/jobs/internalClient";
 import { loadConfig } from "../src/shared/config";
 import { createServer } from "../src/server/main";
 import { createLogger } from "../src/shared/log";
-import { registerUser, api, baseEnv } from "./helpers/app";
+import { api, allowPolicy, baseEnv, makeTestApp, registerUser } from "./helpers/app";
+import { passthroughSandboxOptions } from "./helpers/sandbox";
 
 const silentLogger = createLogger({ sink: () => {}, level: "error", service: "test" });
 
@@ -371,6 +373,7 @@ test("createHost derives the transcribe adapter from env; missing local whisper 
     dataDir: dir,
     secret: "host-internal-secret-0123456789abcdef",
     logger: silentLogger,
+    sandbox: passthroughSandboxOptions(),
     env: {
       TRANSCRIBE_ENGINE: "local",
       WHISPER_BIN: join(missing, "whisper"),
@@ -389,6 +392,51 @@ test("createHost derives the transcribe adapter from env; missing local whisper 
     });
     expect(res.state).toBe("failed");
     expect(res.error).toBe("transcribe_tool_unavailable");
+  } finally {
+    await host.stop();
+  }
+});
+
+test("host internal file-backed OCR/transcription jobs accept declared files paths and reject escapes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "host-file-jobs-"));
+  mkdirSync(join(dir, "files", "alice"), { recursive: true });
+  writeFileSync(join(dir, "files", "alice", "scan.png"), "fake-png-bytes");
+  writeFileSync(join(dir, "data.db"), "sqlite-canary");
+  const host = createHost({
+    port: 0,
+    hostname: "127.0.0.1",
+    dataDir: dir,
+    filesDir: join(dir, "files"),
+    secret: "host-internal-secret-0123456789abcdef",
+    logger: silentLogger,
+    ocrEngine: { name: "fake_ocr", async extract(input: any) { return `ocr:${input.fileName}`; } },
+    transcribeAdapter: { name: "fake_tr", async transcribe() { return { text: "meeting transcript", engine: "local" }; } },
+  });
+  try {
+    const client = new InternalClient({ baseUrl: host.url, secret: "host-internal-secret-0123456789abcdef" });
+    const envelope = {
+      id: "job_lib_ocr_1",
+      jobId: "job_lib_ocr_1",
+      workspaceId: "job_lib_ocr_1",
+      userId: "u1",
+      kind: "library.ocr",
+      files: ["alice/scan.png"],
+      network: { mode: "none" as const },
+      payload: { filePath: "alice/scan.png", mime: "image/png", fileName: "scan.png" },
+    };
+    const ocr = await client.runJob(envelope);
+    expect(ocr.state).toBe("done");
+    expect((ocr.result as any).text).toBe("ocr:scan.png");
+    const tr = await client.runJob({ ...envelope, id: "job_meet_tr_1", jobId: "job_meet_tr_1", kind: "meeting.transcribe", payload: { filePath: "alice/scan.png", mime: "audio/mpeg", fileName: "a.mp3" } });
+    expect(tr.state).toBe("done");
+    expect((tr.result as any).text).toBe("meeting transcript");
+    expect((tr.result as any).engine).toBe("local");
+    const escaped = await client.runJob({ ...envelope, id: "job_escape_1", jobId: "job_escape_1", files: ["../data.db"], payload: { filePath: "../data.db", fileName: "data.db" } });
+    expect(escaped.state).toBe("failed");
+    expect(String(escaped.error)).toContain("host_sandbox_violation");
+    const undeclared = await client.runJob({ ...envelope, id: "job_undeclared_1", jobId: "job_undeclared_1", files: ["alice/scan.png"], payload: { filePath: "../data.db" } });
+    expect(undeclared.state).toBe("failed");
+    expect(String(undeclared.error)).toContain("host_sandbox_violation");
   } finally {
     await host.stop();
   }
@@ -415,6 +463,108 @@ test("docker compose passes OCR/transcribe/browser-stream env through to agent-h
   }
   expect(hostBlock).toContain("WHISPER_BIN: ${WHISPER_BIN:-/usr/local/bin/whisper}");
   expect(hostBlock).toContain("BROWSER_STREAM_FPS: ${BROWSER_STREAM_FPS:-2}");
+});
+
+test("agent-server delegates library OCR/transcription/index, meeting transcription and monitor jobs to host kinds", async () => {
+  const calls: any[] = [];
+  const fakeHostClient = {
+    async runJob(job: any) {
+      calls.push(job);
+      switch (job.kind) {
+        case "library.ocr":
+          return { state: "done", result: { text: "ocr host text", engine: "fake_host_ocr" } };
+        case "library.transcribe":
+          return { state: "done", result: { text: "transcript host text", engine: "local" } };
+        case "meeting.transcribe":
+          return { state: "done", result: { text: "Decision: host meeting", engine: "local" } };
+        case "index": {
+          const texts = Array.isArray((job.payload as any)?.texts) ? (job.payload as any).texts : [];
+          return { state: "done", result: { vectors: texts.map(() => new Array(64).fill(0.01)), engine: "local" } };
+        }
+        case "monitor.run":
+          return { state: "done", result: { ok: true, fire: false, message: "", state: {} } };
+        case "pageMonitor.run":
+          return { state: "done", result: { ok: true, texts: ["page body"], lastText: "page body", steps: 1 } };
+        default:
+          return { state: "failed", error: `unexpected_kind:${job.kind}` };
+      }
+    },
+  };
+  const t = makeTestApp(undefined, { hostClient: fakeHostClient as any });
+  try {
+    const owner = await registerUser(t.app, "host-boundary@example.test");
+    const img = await api(t.app, "POST", "/v1/library/items", owner.token, {
+      title: "scan.png",
+      mime: "image/png",
+      contentBase64: Buffer.from("\x89PNG\r\n\x1a\nscanbytes").toString("base64"),
+    });
+    expect(img.status).toBe(201);
+    expect(img.json.item.status).toBe("ready");
+    expect(img.json.item.engine).toContain("fake_host_ocr");
+    const ocrCall = calls.find((c) => c.kind === "library.ocr")!;
+    expect(ocrCall).toBeTruthy();
+    expect(ocrCall.network).toEqual({ mode: "none" });
+    expect(Array.isArray(ocrCall.files)).toBe(true);
+    expect(ocrCall.files.length).toBe(1);
+    expect(ocrCall.files[0]).not.toContain("..");
+    expect(String((ocrCall.payload as any).filePath)).toBe(ocrCall.files[0]);
+    expect(calls.some((c) => c.kind === "index")).toBe(true);
+
+    const audio = await api(t.app, "POST", "/v1/library/items", owner.token, {
+      title: "memo.mp3",
+      mime: "audio/mpeg",
+      contentBase64: Buffer.from("ID3fakeaudio").toString("base64"),
+    });
+    expect(audio.status).toBe(201);
+    expect(audio.json.item.status).toBe("ready");
+    expect(calls.some((c) => c.kind === "library.transcribe")).toBe(true);
+
+    const { uploadMeetingNotes } = await import("../src/meetings/notes");
+    const meeting = await api(t.app, "POST", "/v1/meetings", owner.token, { title: "Boundary" });
+    const meetingId = meeting.json.meeting.id;
+    const model = async () => ({ decisions: [], commitments: [], questions: [], suggestions: { tasks: [], memories: [], followupDraft: null } });
+    const uploaded = await uploadMeetingNotes(
+      t.app.db,
+      t.cfg,
+      owner.userId,
+      meetingId,
+      { consent: true, consentAt: new Date().toISOString(), data: Buffer.from("fake audio"), fileName: "a.mp3", mime: "audio/mpeg" },
+      { hostClient: fakeHostClient as any, model },
+    );
+    expect(uploaded.processed?.transcript.text).toContain("Decision: host meeting");
+    expect(calls.some((c) => c.kind === "meeting.transcribe")).toBe(true);
+
+    const { createMonitor, getMonitorRow } = await import("../src/monitors/state");
+    const { MonitorScheduler } = await import("../src/monitors/scheduler");
+    const now = new Date("2026-12-16T10:01:00Z");
+    const scriptMon = createMonitor(t.app.db, owner.userId, {
+      name: "Script",
+      kind: "script",
+      script: "console.log('{}')",
+      intervalSeconds: 60,
+    }, new Date("2026-12-16T10:00:00Z"));
+    await new MonitorScheduler({ db: t.app.db, config: t.cfg, hostClient: fakeHostClient as any, now: () => now }).runMonitor(
+      getMonitorRow(t.app.db, scriptMon.id)!,
+      now,
+    );
+    expect(calls.some((c) => c.kind === "monitor.run")).toBe(true);
+    const pageMon = createMonitor(t.app.db, owner.userId, {
+      name: "Page",
+      kind: "page",
+      actions: [{ type: "goto", url: "https://example.com/" }, { type: "text" }],
+      intervalSeconds: 60,
+    }, new Date("2026-12-16T10:00:00Z"));
+    await new MonitorScheduler({ db: t.app.db, config: t.cfg, hostClient: fakeHostClient as any, now: () => now }).runMonitor(
+      getMonitorRow(t.app.db, pageMon.id)!,
+      now,
+    );
+    expect(calls.some((c) => c.kind === "pageMonitor.run")).toBe(true);
+    // The fake host is the only worker path: kinds/payloads stayed on the boundary.
+    expect(calls.every((c) => typeof c.jobId === "string" && c.jobId.length > 0)).toBe(true);
+    void allowPolicy;
+  } finally {
+    await t.stop();
+  }
 });
 
 test("host /health exposes readiness booleans only; /v1/status capabilities reflect host readiness", async () => {

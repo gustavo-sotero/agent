@@ -14,6 +14,7 @@ import { InternalClient } from "../src/jobs/internalClient";
 import { Dispatcher, markScheduleRunState } from "../src/jobs/dispatcher";
 import { getJob } from "../src/jobs/queue";
 import { createLogger } from "../src/shared/log";
+import { passthroughSandboxOptions } from "./helpers/sandbox";
 import {
   MISSED_SLOT_THRESHOLD_MS,
   formatSlot,
@@ -23,7 +24,7 @@ import {
   parseWeekly,
 } from "../src/scheduler/slots";
 import { deleteRoutine, getRoutine, listRoutines, upsertRoutine } from "../src/scheduler/routines";
-import { createScheduler, tick } from "../src/scheduler/scheduler";
+import { AUTO_ONLINE_WINDOW_MS, createScheduler, resolveRoutineLocation, tick } from "../src/scheduler/scheduler";
 import { createServer } from "../src/server/main";
 import { putPolicy } from "../src/policy/store";
 
@@ -51,11 +52,23 @@ function makeEnv() {
   return { dir, dbPath, db, cfg, metrics: new Metrics() };
 }
 
-function setDeviceLastSeen(db: any, lastSeen: string, revokedAt: string | null = null) {
+function setDeviceLastSeen(db: any, lastSeen: string | null, revokedAt: string | null = null) {
   db.query("DELETE FROM devices WHERE user_id = ?").run("u1");
   db.query(
     "INSERT INTO devices (id, user_id, name, platform, token_hash, last_seen, revoked_at, push_token, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)",
   ).run("dev1", "u1", "Phone", "android", "hash-dev1", lastSeen, revokedAt, "2026-12-01T00:00:00.000Z");
+}
+
+function addDevice(
+  db: any,
+  id: string,
+  lastSeen: string | null,
+  revokedAt: string | null = null,
+  userId: string = "u1",
+) {
+  db.query(
+    "INSERT INTO devices (id, user_id, name, platform, token_hash, last_seen, revoked_at, push_token, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)",
+  ).run(id, userId, "Phone", "android", `hash-${id}`, lastSeen, revokedAt, "2026-12-01T00:00:00.000Z");
 }
 
 test("slot math handles daily, weekly, at and interval schedules", () => {
@@ -245,7 +258,91 @@ test("missed slot (>10min late) runs once with a delay note", async () => {
   }
 });
 
-test("auto location uses 60s last_seen boundary; server runs server, phone stays phone", async () => {
+test("resolveRoutineLocation: explicit locations and auto presence boundaries", () => {
+  const env = makeEnv();
+  try {
+    const nowMs = Date.parse("2026-12-16T09:00:00.000Z");
+    const iso = (offsetMs: number) => new Date(nowMs - offsetMs).toISOString();
+
+    // Explicit locations never consult device presence.
+    expect(resolveRoutineLocation(env.db, "u1", "phone", nowMs)).toEqual({
+      location: "phone",
+      reason: "location=phone",
+    });
+    expect(resolveRoutineLocation(env.db, "u1", "server", nowMs)).toEqual({
+      location: "server",
+      reason: "location=server",
+    });
+    setDeviceLastSeen(env.db, iso(1_000));
+    expect(resolveRoutineLocation(env.db, "u1", "phone", nowMs).location).toBe("phone");
+    expect(resolveRoutineLocation(env.db, "u1", "server", nowMs).location).toBe("server");
+
+    // Online within window: 30s -> phone.
+    setDeviceLastSeen(env.db, iso(30_000));
+    expect(resolveRoutineLocation(env.db, "u1", "auto", nowMs)).toEqual({
+      location: "phone",
+      reason: "auto=phone_online",
+    });
+
+    // Inclusive boundary at exactly AUTO_ONLINE_WINDOW_MS (60s) -> phone.
+    expect(AUTO_ONLINE_WINDOW_MS).toBe(60_000);
+    setDeviceLastSeen(env.db, iso(AUTO_ONLINE_WINDOW_MS));
+    expect(resolveRoutineLocation(env.db, "u1", "auto", nowMs)).toEqual({
+      location: "phone",
+      reason: "auto=phone_online",
+    });
+
+    // 61s offline -> server.
+    setDeviceLastSeen(env.db, iso(AUTO_ONLINE_WINDOW_MS + 1_000));
+    expect(resolveRoutineLocation(env.db, "u1", "auto", nowMs)).toEqual({
+      location: "server",
+      reason: "auto=server_offline",
+    });
+
+    // No devices -> server (offline).
+    env.db.query("DELETE FROM devices WHERE user_id = ?").run("u1");
+    expect(resolveRoutineLocation(env.db, "u1", "auto", nowMs)).toEqual({
+      location: "server",
+      reason: "auto=server_offline",
+    });
+
+    // Null last_seen -> server (offline).
+    setDeviceLastSeen(env.db, null);
+    expect(resolveRoutineLocation(env.db, "u1", "auto", nowMs).location).toBe("server");
+
+    // Multiple devices: one recent keeps the routine on the phone.
+    env.db.query("DELETE FROM devices WHERE user_id = ?").run("u1");
+    addDevice(env.db, "dev-old", iso(120_000));
+    addDevice(env.db, "dev-recent", iso(15_000));
+    addDevice(env.db, "dev-revoked", iso(1_000), "2026-12-16T08:00:00.000Z");
+    expect(resolveRoutineLocation(env.db, "u1", "auto", nowMs)).toEqual({
+      location: "phone",
+      reason: "auto=phone_online",
+    });
+
+    // Revoked recent device is ignored; only the old active device remains -> server.
+    env.db.query("DELETE FROM devices WHERE id = 'dev-recent'").run();
+    expect(resolveRoutineLocation(env.db, "u1", "auto", nowMs)).toEqual({
+      location: "server",
+      reason: "auto=server_offline",
+    });
+
+    // Another user's recent device does not make this user online.
+    env.db.query("INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)").run(
+      "u2",
+      "u2@example.com",
+      "$argon2id$fake",
+      "2026-12-01T00:00:00.000Z",
+    );
+    addDevice(env.db, "dev-u2", iso(1_000), null, "u2");
+    expect(resolveRoutineLocation(env.db, "u1", "auto", nowMs).location).toBe("server");
+    expect(resolveRoutineLocation(env.db, "u2", "auto", nowMs).location).toBe("phone");
+  } finally {
+    env.db.close();
+  }
+});
+
+test("auto routine runs on phone when device is online, server when offline", async () => {
   const env = makeEnv();
   try {
     const created = new Date("2026-12-16T08:00:00Z");
@@ -262,7 +359,6 @@ test("auto location uses 60s last_seen boundary; server runs server, phone stays
       created,
     );
     const now = new Date("2026-12-16T09:00:05Z");
-    // Exactly 60s old => still online => phone.
     setDeviceLastSeen(env.db, new Date(now.getTime() - 60_000).toISOString());
     const online = await tick(env.db, { metrics: env.metrics }, now);
     expect(online.claimed).toBe(1);
@@ -272,10 +368,10 @@ test("auto location uses 60s last_seen boundary; server runs server, phone stays
     const run1 = env.db.query("SELECT * FROM schedule_runs").get() as any;
     expect(run1.state).toBe("phone");
     expect(run1.location).toBe("phone");
+    expect(run1.job_id).toBeNull();
     expect(String(run1.detail)).toContain("auto=phone_online");
-    expect((env.db.query("SELECT COUNT(*) AS n FROM jobs").get() as any).n).toBe(0);
 
-    // 60s + 1ms old => offline => server. Use a second auto routine at 09:10.
+    // Offline for 61s: server owns and queues the job.
     upsertRoutine(
       env.db,
       "u1",
@@ -289,7 +385,7 @@ test("auto location uses 60s last_seen boundary; server runs server, phone stays
       created,
     );
     const later = new Date("2026-12-16T09:10:00Z");
-    setDeviceLastSeen(env.db, new Date(later.getTime() - 60_001).toISOString());
+    setDeviceLastSeen(env.db, new Date(later.getTime() - 61_000).toISOString());
     const offline = await tick(env.db, { metrics: env.metrics }, later);
     expect(offline.claimed).toBe(1);
     expect(offline.queued).toBe(1);
@@ -299,9 +395,9 @@ test("auto location uses 60s last_seen boundary; server runs server, phone stays
       .get() as any;
     expect(serverRun.state).toBe("queued");
     expect(serverRun.location).toBe("server");
-    expect(String(serverRun.detail)).toContain("auto=phone_offline");
+    expect(String(serverRun.detail)).toContain("auto=server_offline");
 
-    // Revoked device is ignored even if last_seen is recent.
+    // Revoked device is ignored even if last_seen is recent -> server.
     upsertRoutine(
       env.db,
       "u1",
@@ -336,6 +432,7 @@ test("auto location uses 60s last_seen boundary; server runs server, phone stays
     const t4 = new Date("2026-12-16T09:30:00Z");
     const phone = await tick(env.db, { metrics: env.metrics }, t4);
     expect(phone.phone).toBe(1);
+    expect(phone.queued).toBe(0);
     const phoneRun = env.db
       .query("SELECT * FROM schedule_runs WHERE schedule_id = (SELECT id FROM schedules WHERE routine_id = 'r-phone')")
       .get() as any;
@@ -487,6 +584,7 @@ test("script routine executes end-to-end, stores run outcome and writes a handof
     dataDir: env.dir,
     secret: SECRET,
     logger: silentLogger,
+    sandbox: passthroughSandboxOptions(),
   });
   try {
     upsertRoutine(

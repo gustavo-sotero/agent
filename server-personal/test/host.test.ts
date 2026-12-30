@@ -9,6 +9,7 @@ import { signInternalRequest } from "../src/security/hmac";
 import { assertSafeHttpUrl, assertSafeHttpUrlSync } from "../src/security/ssrf";
 import { resolveConfined } from "../src/security/paths";
 import { createLogger } from "../src/shared/log";
+import { passthroughSandboxOptions } from "./helpers/sandbox";
 
 const SECRET = "host-internal-secret-0123456789abcdef";
 const silentLogger = createLogger({ sink: () => {}, level: "error", canaries: [SECRET] });
@@ -74,7 +75,7 @@ test("SSRF guard blocks private, loopback, link-local, metadata, odd IPs and bad
 
 test("host requires HMAC on internal endpoints and keeps /health open", async () => {
   const dir = tmp();
-  const host = createHost({ port: 0, hostname: "127.0.0.1", dataDir: dir, secret: SECRET, logger: silentLogger });
+  const host = createHost({ port: 0, hostname: "127.0.0.1", dataDir: dir, secret: SECRET, logger: silentLogger, sandbox: passthroughSandboxOptions() });
   try {
     expect((await fetch(`${host.url}/health`)).status).toBe(200);
     const unsigned = await fetch(`${host.url}/internal/run`, {
@@ -111,7 +112,7 @@ test("script worker runs in workspace with env allowlist and never sees host sec
   const dir = tmp();
   const previous = process.env.HOST_INTERNAL_SECRET;
   process.env.HOST_INTERNAL_SECRET = "host-env-canary-should-not-leak";
-  const host = createHost({ port: 0, hostname: "127.0.0.1", dataDir: dir, secret: SECRET, logger: silentLogger });
+  const host = createHost({ port: 0, hostname: "127.0.0.1", dataDir: dir, secret: SECRET, logger: silentLogger, sandbox: passthroughSandboxOptions() });
   try {
     const client = new InternalClient({ baseUrl: host.url, secret: SECRET });
     const script = `
@@ -152,7 +153,7 @@ test("script worker runs in workspace with env allowlist and never sees host sec
 
 test("script output is capped and marked truncated", async () => {
   const dir = tmp();
-  const host = createHost({ port: 0, hostname: "127.0.0.1", dataDir: dir, secret: SECRET, logger: silentLogger });
+  const host = createHost({ port: 0, hostname: "127.0.0.1", dataDir: dir, secret: SECRET, logger: silentLogger, sandbox: passthroughSandboxOptions() });
   try {
     const res = await host.runner.run({
       id: "job_cap",
@@ -171,12 +172,12 @@ test("script output is capped and marked truncated", async () => {
 
 test("timeout kills child and grandchild process tree", async () => {
   const dir = tmp();
-  const host = createHost({ port: 0, hostname: "127.0.0.1", dataDir: dir, secret: SECRET, logger: silentLogger });
+  const host = createHost({ port: 0, hostname: "127.0.0.1", dataDir: dir, secret: SECRET, logger: silentLogger, sandbox: passthroughSandboxOptions() });
   try {
     const script = `
       import { writeFileSync } from "node:fs";
       import { join } from "node:path";
-      const dir = process.env.AGENT_WORKSPACE!;
+      const dir = process.cwd();
       const hb = join(dir, "heartbeat.txt");
       const gc = join(dir, "grandchild.ts");
       writeFileSync(gc, 'import { appendFileSync } from "node:fs"; setInterval(() => { try { appendFileSync(' + JSON.stringify(hb) + ', "x"); } catch {} }, 40);');
@@ -229,6 +230,7 @@ test("host job outer timeout maps a worker cancellation to failed timeout (not c
     logger: silentLogger,
     ocrEngine,
     env: {},
+    sandbox: passthroughSandboxOptions(),
   });
   try {
     const started = Date.now();
@@ -272,6 +274,7 @@ test("http worker enforces SSRF, redirect revalidation, size cap and timeout", a
     secret: SECRET,
     allowLoopback: true,
     logger: silentLogger,
+    sandbox: passthroughSandboxOptions(),
   });
   try {
     const base = `http://127.0.0.1:${fake.port}`;
@@ -323,7 +326,7 @@ test("http worker enforces SSRF, redirect revalidation, size cap and timeout", a
 
 test("workspace paths stay confined under DATA_DIR and reject traversal job ids", async () => {
   const dir = tmp();
-  const host = createHost({ port: 0, hostname: "127.0.0.1", dataDir: dir, secret: SECRET, logger: silentLogger });
+  const host = createHost({ port: 0, hostname: "127.0.0.1", dataDir: dir, secret: SECRET, logger: silentLogger, sandbox: passthroughSandboxOptions() });
   try {
     expect(() => host.runner.workspaceFor("../escape")).toThrow();
     const res = await host.runner.run({ id: "../escape", kind: "script", payload: { script: "console.log(1)" } });

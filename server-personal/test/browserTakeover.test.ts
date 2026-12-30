@@ -1,5 +1,6 @@
-import { expect, test } from "bun:test";
+﻿import { expect, test } from "bun:test";
 import { allowPolicy, api, makeTestApp, registerUser } from "./helpers/app";
+import { testProfileKeyFile } from "./helpers/profile";
 import { createStreamHub, disconnectDeviceStreams, handleStreamMessage, validateStreamFrame, validateStreamInputAction, createStreamHub as makeHub, type StreamConnection } from "../src/browser/stream";
 import { createInputGrant, validateInputGrant, releaseInputGrant } from "../src/browser/takeover";
 
@@ -63,7 +64,7 @@ test("stream frame limits, resolution cap, rate limit, idle timeout and input gr
   const hub = createStreamHub();
   const a = fakeConn("s1", "u1", "d1");
   hub.register(a.conn);
-  const t = makeTestApp();
+  const t = makeTestAppWithProfile();
   try {
     const owner = { id: "u1", email: "u@example.test", passwordHash: "", createdAt: new Date().toISOString() };
     t.app.db.query("INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)").run("u1", "u@example.test", "x", owner.createdAt);
@@ -201,7 +202,7 @@ test("stream validation measures decoded bytes, enforces strict base64 and rejec
 
 test("public stream errors carry code+message and malformed messages close with 4400", async () => {
   const hub = createStreamHub();
-  const t = makeTestApp();
+  const t = makeTestAppWithProfile();
   try {
     const conn = fakeConn("s-proto");
     expect(handleStreamMessage(t.app.db, t.cfg, conn.conn, "not-json", { hub }).code).toBe("invalid_json");
@@ -222,7 +223,7 @@ test("public stream errors carry code+message and malformed messages close with 
 });
 
 test("handleStreamMessage rate-limits non-frame messages and serializes concurrent input results FIFO", async () => {
-  const t = makeTestApp();
+  const t = makeTestAppWithProfile();
   try {
     const owner = await registerUser(t.app, "stream-fifo@example.test");
     const created = await api(t.app, "POST", "/v1/browser/sessions", owner.token, { site: "https://example.test" });
@@ -284,7 +285,7 @@ test("handleStreamMessage rate-limits non-frame messages and serializes concurre
 });
 
 test("WSS stream auth/owner/read-only default, takeover requires approval + pauses agent, input rejected before/after release/expired, release resumes, revoke closes, metrics", async () => {
-  const t = makeTestApp(
+  const t = makeTestAppWithProfile(
     {},
     {
       hostClient: {
@@ -383,3 +384,5 @@ test("WSS stream auth/owner/read-only default, takeover requires approval + paus
     await t.stop();
   }
 });
+
+function makeTestAppWithProfile(env: Record<string, string | undefined> = {}, opts: any = {}) { return makeTestApp({ BROWSER_PROFILE_KEY_FILE: testProfileKeyFile(), ...env }, opts); }

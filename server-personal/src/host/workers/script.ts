@@ -1,7 +1,16 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { JobLimits } from "../limits";
 import type { WorkerResult } from "../runner";
+import { startHostProxy, type HostProxyServer } from "../proxy";
+import {
+  SandboxError,
+  cleanupStagedFiles,
+  prepareSandboxInvocation,
+  spawnSandboxed,
+  type SandboxInvocation,
+  type SandboxRuntimeOptions,
+} from "../sandbox";
 
 export interface ScriptPayload {
   script?: string;
@@ -42,8 +51,33 @@ export interface ScriptPayloadWithAllowlist extends ScriptPayload {
   networkAllowlist?: string[];
 }
 
-// Runs via `bun --preload` before the job script: denies fetch to hosts outside the allowlist.
+// Runs via `bun --preload` before the job script. It loads the sanitized per-job env
+// file, denies fetch to hosts outside the allowlist, and routes allowed requests through
+// pinnedFetch so private/loopback/metadata IPs stay blocked even when allowlisted.
+const PINNED_FETCH_MODULE_URL = new URL("../../net/pinnedFetch.ts", import.meta.url).href;
 const NETWORK_GUARD_SOURCE = `
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { pinnedFetch } from ${JSON.stringify(PINNED_FETCH_MODULE_URL)};
+try {
+  const scriptPath = typeof process.argv[1] === "string" ? process.argv[1] : "";
+  const candidates = [
+    scriptPath ? dirname(scriptPath) : "",
+    process.cwd(),
+    "/workspace",
+  ].filter(Boolean);
+  for (const dir of candidates) {
+    const file = join(dir, ".agent-job-env.json");
+    if (!existsSync(file)) continue;
+    const parsed = JSON.parse(readFileSync(file, "utf8"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const [key, value] of Object.entries(parsed)) {
+        if (typeof value === "string") process.env[key] = value;
+      }
+    }
+    break;
+  }
+} catch {}
 let allow: string[] = [];
 try {
   const parsed = JSON.parse(process.env.AGENT_NETWORK_ALLOWLIST || "[]");
@@ -57,10 +91,11 @@ const originalFetch = (globalThis as any).fetch;
 if (typeof originalFetch === "function") {
   (globalThis as any).fetch = async (input: any, init?: any) => {
     const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input?.url;
-    let host = "";
-    try { host = new URL(String(raw)).hostname.toLowerCase(); } catch {}
+    let parsed: URL | null = null;
+    try { parsed = new URL(String(raw)); } catch {}
+    const host = parsed?.hostname.toLowerCase().replace(/^\\[|\\]$/g, "") ?? "";
     if (!host || !hostAllowed(host)) throw new Error("network_not_allowed: " + (host || "invalid"));
-    return originalFetch(input, init);
+    return pinnedFetch(parsed!.toString(), init, { allowHosts: allow, timeoutMs: 15000 });
   };
 }
 `;
@@ -127,6 +162,14 @@ async function readCapped(stream: ReadableStream<Uint8Array> | undefined | null,
   return { text: Buffer.concat(chunks).toString("utf8"), bytes, truncated };
 }
 
+export interface ScriptSandboxOptions extends SandboxRuntimeOptions {
+  dataDir?: string;
+  filesDir?: string;
+  allowLoopback?: boolean;
+  allowPorts?: number[];
+  lookup?: (hostname: string) => Promise<{ address: string; family?: number }[]>;
+}
+
 export interface ScriptWorkerContext {
   jobId: string;
   payload: ScriptPayload;
@@ -136,6 +179,7 @@ export interface ScriptWorkerContext {
   signal: AbortSignal;
   killTree: (pid: number, child: any) => void;
   nowMs: () => number;
+  sandbox?: ScriptSandboxOptions;
 }
 
 export async function runScriptWorker(ctx: ScriptWorkerContext): Promise<WorkerResult> {
@@ -161,94 +205,178 @@ export async function runScriptWorker(ctx: ScriptWorkerContext): Promise<WorkerR
     ? ((ctx.payload as any).networkAllowlist as unknown[]).map((v) => String(v)).filter((v) => v.length > 0).slice(0, 64)
     : [];
 
+  const envFile = join(ctx.workspace, ".agent-job-env.json");
   const env = buildScriptEnv(process.env as Record<string, string | undefined>, ctx.payload.env, {
     AGENT_JOB_ID: ctx.jobId,
-    AGENT_WORKSPACE: ctx.workspace,
-    AGENT_OUTPUT_DIR: outputDir,
+    AGENT_WORKSPACE: "/workspace",
+    AGENT_OUTPUT_DIR: "/workspace/output",
     AGENT_NETWORK_ALLOWLIST: JSON.stringify(allowlist),
     BUN_JSC_forceRAMSize: String(Math.max(32, ctx.limits.memoryMb) * 1024 * 1024),
   });
+  writeFileSync(envFile, JSON.stringify(env), { encoding: "utf8", mode: 0o600 });
 
-  const started = ctx.nowMs();
-  let timedOut = false;
-  const spawnOpts: any = {
-    cwd: ctx.workspace,
-    env,
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-  };
-  if (process.platform !== "win32") spawnOpts.detached = true;
-  const child = Bun.spawn([process.execPath, "--preload", preloadPath, scriptPath, ...args], spawnOpts);
-  const pid = child.pid;
-
-  const onAbort = () => {
-    const reason = ctx.signal.reason;
-    if (reason && typeof reason === "object" && (reason as any).message === "timeout") timedOut = true;
-    try {
-      ctx.killTree(pid, child);
-    } catch {
-      // best effort
+  const sandbox = ctx.sandbox ?? {};
+  const dataDir = sandbox.dataDir ?? dirname(dirname(ctx.workspace));
+  const filesDir = sandbox.filesDir ?? join(dataDir, "files");
+  const networkMode = allowlist.length > 0 ? "proxy" : "none";
+  let invocation: SandboxInvocation | null = null;
+  let proxy: HostProxyServer | null = null;
+  let proxySocket: string | undefined = sandbox.proxySocket;
+  let proxyUrl: string | undefined = sandbox.proxyUrl;
+  let createdSocket: string | undefined;
+  const useTcpProxy =
+    !proxySocket && !proxyUrl && (process.platform === "win32" || sandbox.proxyListen === "tcp" || Boolean(sandbox.spawnImpl));
+  try {
+    if (networkMode === "proxy" && !proxyUrl && !proxySocket) {
+      let socketPath: string | undefined;
+      if (!useTcpProxy) {
+        const proxyDir = join(dataDir, "proxies");
+        mkdirSync(proxyDir, { recursive: true });
+        socketPath = join(proxyDir, `${ctx.jobId}.sock`);
+        createdSocket = socketPath;
+      }
+      proxy = await startHostProxy({
+        socketPath,
+        allowHosts: allowlist,
+        allowLoopback: sandbox.allowLoopback,
+        allowPorts: sandbox.allowPorts,
+        lookup: sandbox.lookup,
+      });
+      if (useTcpProxy) proxyUrl = proxy.url;
+      else proxySocket = socketPath;
     }
-  };
-  if (ctx.signal.aborted) onAbort();
-  else ctx.signal.addEventListener("abort", onAbort, { once: true });
-
-  const outCap = ctx.limits.outputMaxBytes ?? 256 * 1024;
-  const stdoutPromise = readCapped(child.stdout as ReadableStream<Uint8Array>, outCap);
-  const stderrPromise = readCapped(child.stderr as ReadableStream<Uint8Array>, outCap);
-
-  // If abort fires while waiting, ensure we do not hang on descendants holding pipes.
-  let resolveAbort: (() => void) | null = null;
-  const abortPromise = new Promise<void>((resolve) => {
-    resolveAbort = resolve;
-  });
-  const onAbortWait = () => resolveAbort?.();
-  if (ctx.signal.aborted) resolveAbort?.();
-  else ctx.signal.addEventListener("abort", onAbortWait, { once: true });
-  const hungPromise = abortPromise.then(
-    () => new Promise<{ code: null; hung: true }>((resolve) => setTimeout(() => resolve({ code: null, hung: true }), 500)),
-  );
-  const exited = await Promise.race([
-    child.exited.then((code) => ({ code, hung: false as const })),
-    hungPromise,
-  ]);
-  ctx.signal.removeEventListener("abort", onAbortWait);
-  if (exited.hung) {
     try {
-      ctx.killTree(pid, child);
+      invocation = await prepareSandboxInvocation({
+        job: {
+          kind: "script",
+          workspaceId: ctx.jobId,
+          jobId: ctx.jobId,
+          files: [],
+          network: { mode: networkMode, allowHosts: allowlist },
+        },
+        dataDir,
+        filesDir,
+        workspaceDir: ctx.workspace,
+        command: [process.execPath, "--preload", "/workspace/network-guard.ts", "/workspace/main.ts", ...args],
+        env: {
+          PATH: process.env.PATH,
+          LANG: process.env.LANG,
+        },
+        proxySocket,
+        proxyUrl,
+        spawnImpl: sandbox.spawnImpl,
+        whichImpl: sandbox.whichImpl,
+        bwrapBin: sandbox.bwrapBin,
+        appDir: sandbox.appDir,
+        bunBinaryDir: sandbox.bunBinaryDir,
+      });
+    } catch (err) {
+      if (err instanceof SandboxError) {
+        return { state: "failed", error: err.code === "host_sandbox_unavailable" ? "host_sandbox_unavailable" : `${err.code}: ${err.message}` };
+      }
+      throw err;
+    }
+
+    const started = ctx.nowMs();
+    let timedOut = false;
+    const child = await spawnSandboxed(invocation, {
+      dataDir,
+      filesDir,
+      workspaceDir: ctx.workspace,
+      env: invocation.env,
+      spawnImpl: sandbox.spawnImpl,
+    });
+    const pid = Number(child.pid ?? 0);
+
+    const onAbort = () => {
+      const reason = ctx.signal.reason;
+      if (reason && typeof reason === "object" && (reason as any).message === "timeout") timedOut = true;
+      try {
+        ctx.killTree(pid, child);
+      } catch {
+        // best effort
+      }
+    };
+    if (ctx.signal.aborted) onAbort();
+    else ctx.signal.addEventListener("abort", onAbort, { once: true });
+
+    const outCap = ctx.limits.outputMaxBytes ?? 256 * 1024;
+    const stdoutPromise = readCapped(child.stdout as ReadableStream<Uint8Array>, outCap);
+    const stderrPromise = readCapped(child.stderr as ReadableStream<Uint8Array>, outCap);
+
+    // If abort fires while waiting, ensure we do not hang on descendants holding pipes.
+    let resolveAbort: (() => void) | null = null;
+    const abortPromise = new Promise<void>((resolve) => {
+      resolveAbort = resolve;
+    });
+    const onAbortWait = () => resolveAbort?.();
+    if (ctx.signal.aborted) resolveAbort?.();
+    else ctx.signal.addEventListener("abort", onAbortWait, { once: true });
+    const hungPromise = abortPromise.then(
+      () => new Promise<{ code: null; hung: true }>((resolve) => setTimeout(() => resolve({ code: null, hung: true }), 500)),
+    );
+    const exited = await Promise.race([
+      Promise.resolve(child.exited).then((code) => ({ code, hung: false as const })),
+      hungPromise,
+    ]);
+    ctx.signal.removeEventListener("abort", onAbortWait);
+    if (exited.hung) {
+      try {
+        ctx.killTree(pid, child);
+      } catch {
+        // ignore
+      }
+    }
+    if (ctx.signal.aborted) {
+      // Give pipes a moment to close after the tree kill, then stop waiting.
+      await Promise.race([Promise.all([stdoutPromise, stderrPromise]), new Promise((resolve) => setTimeout(resolve, 1000))]);
+    }
+    const [stdout, stderr] = await Promise.all([
+      Promise.race([stdoutPromise, new Promise<any>((resolve) => setTimeout(() => resolve({ text: "", bytes: 0, truncated: true }), 1200))]),
+      Promise.race([stderrPromise, new Promise<any>((resolve) => setTimeout(() => resolve({ text: "", bytes: 0, truncated: true }), 1200))]),
+    ]);
+    ctx.signal.removeEventListener("abort", onAbort);
+    const durationMs = ctx.nowMs() - started;
+    const truncated = stdout.truncated || stderr.truncated;
+    const result = {
+      exitCode: exited.code,
+      stdout: stdout.text,
+      stderr: stderr.text,
+      stdoutBytes: stdout.bytes,
+      stderrBytes: stderr.bytes,
+      truncated,
+      durationMs,
+    };
+    if (timedOut) {
+      return { state: "failed", error: "timeout", result };
+    }
+    if (ctx.signal.aborted) {
+      return { state: "cancelled", error: "cancelled", result };
+    }
+    if (exited.code !== 0) {
+      return { state: "failed", error: `exit_code_${exited.code}`, result };
+    }
+    return { state: "done", result };
+  } finally {
+    cleanupStagedFiles(invocation, dataDir);
+    if (proxy) {
+      try {
+        await proxy.close();
+      } catch {
+        // ignore
+      }
+    }
+    if (createdSocket) {
+      try {
+        rmSync(createdSocket, { force: true });
+      } catch {
+        // ignore
+      }
+    }
+    try {
+      unlinkSync(envFile);
     } catch {
-      // ignore
+      // best effort cleanup
     }
   }
-  if (ctx.signal.aborted) {
-    // Give pipes a moment to close after the tree kill, then stop waiting.
-    await Promise.race([Promise.all([stdoutPromise, stderrPromise]), new Promise((resolve) => setTimeout(resolve, 1000))]);
-  }
-  const [stdout, stderr] = await Promise.all([
-    Promise.race([stdoutPromise, new Promise<any>((resolve) => setTimeout(() => resolve({ text: "", bytes: 0, truncated: true }), 1200))]),
-    Promise.race([stderrPromise, new Promise<any>((resolve) => setTimeout(() => resolve({ text: "", bytes: 0, truncated: true }), 1200))]),
-  ]);
-  ctx.signal.removeEventListener("abort", onAbort);
-  const durationMs = ctx.nowMs() - started;
-  const truncated = stdout.truncated || stderr.truncated;
-  const result = {
-    exitCode: exited.code,
-    stdout: stdout.text,
-    stderr: stderr.text,
-    stdoutBytes: stdout.bytes,
-    stderrBytes: stderr.bytes,
-    truncated,
-    durationMs,
-  };
-  if (timedOut) {
-    return { state: "failed", error: "timeout", result };
-  }
-  if (ctx.signal.aborted) {
-    return { state: "cancelled", error: "cancelled", result };
-  }
-  if (exited.code !== 0) {
-    return { state: "failed", error: `exit_code_${exited.code}`, result };
-  }
-  return { state: "done", result };
 }

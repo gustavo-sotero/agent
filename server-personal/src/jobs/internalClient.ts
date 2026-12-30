@@ -1,5 +1,44 @@
 import { signInternalRequest } from "../security/hmac";
 import type { HostToolReadiness } from "../host/tools";
+import type { Config } from "../shared/config";
+import { pinnedFetch, type PinnedFetchOptions } from "../net/pinnedFetch";
+
+function isLoopbackInternalHost(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  return host === "127.0.0.1" || host === "localhost" || host === "::1";
+}
+
+function parseInternalBaseUrl(baseUrl: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new Error("baseUrl must be a valid http(s) URL");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("baseUrl must use http or https");
+  }
+  if (!parsed.hostname) throw new Error("baseUrl host is required");
+  return parsed;
+}
+
+/** Minimal host client surface used by jobs that cross the agent-server -> agent-host boundary. */
+export interface HostJobClient {
+  runJob(job: HostJobRequestEnvelope, timeoutMs?: number): Promise<HostRunResponse>;
+}
+
+/** Builds the host client from explicit deps or the configured AGENT_HOST_URL. */
+export function hostClientForConfig(
+  config: Pick<Config, "agentHostUrl" | "hostInternalSecret">,
+  opts: { fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+): InternalClient {
+  return new InternalClient({
+    baseUrl: config.agentHostUrl,
+    secret: config.hostInternalSecret,
+    fetchImpl: opts.fetchImpl,
+    timeoutMs: opts.timeoutMs,
+  });
+}
 
 export interface HostHealthResponse {
   status: string;
@@ -7,6 +46,7 @@ export interface HostHealthResponse {
   ok?: boolean;
   tools?: HostToolReadiness;
   browserStream?: boolean;
+  sandbox?: "available" | "unavailable";
 }
 
 export interface InternalClientOptions {
@@ -15,6 +55,15 @@ export interface InternalClientOptions {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   nowMs?: () => number;
+  /** Extra pinnedFetch options (tests can inject lookup/resolver; defaults are derived from baseUrl). */
+  pinnedFetchOptions?: Partial<PinnedFetchOptions>;
+  /** Convenience DNS lookup/resolver injection for pinnedFetch. */
+  lookup?: PinnedFetchOptions["lookup"];
+  resolver?: PinnedFetchOptions["resolver"];
+  /** Explicitly opt into loopback for a non-loopback base host (base 127.0.0.1/localhost/::1 is automatic). */
+  allowLoopback?: boolean;
+  allowPorts?: number[];
+  allowHosts?: string[];
 }
 
 export interface HostRunResponse {
@@ -47,6 +96,17 @@ export class InternalClientError extends Error {
   }
 }
 
+export interface HostJobRequestEnvelope {
+  id?: string;
+  jobId?: string;
+  kind: string;
+  payload?: unknown;
+  workspaceId?: string;
+  userId?: string;
+  files?: string[];
+  network?: { mode: "none" | "proxy"; allowHosts?: string[] };
+}
+
 export class InternalClient {
   private readonly baseUrl: string;
   private readonly secret: string;
@@ -59,9 +119,40 @@ export class InternalClient {
     if (!opts.secret) throw new Error("secret is required");
     this.baseUrl = opts.baseUrl.replace(/\/+$/, "");
     this.secret = opts.secret;
-    this.fetchImpl = opts.fetchImpl ?? fetch;
     this.timeoutMs = opts.timeoutMs ?? 16 * 60 * 1000;
     this.nowMs = opts.nowMs ?? (() => Date.now());
+    if (opts.fetchImpl) {
+      // Injected fetch transports (tests/custom callers) keep their existing behavior.
+      this.fetchImpl = opts.fetchImpl;
+    } else {
+      const parsed = parseInternalBaseUrl(this.baseUrl);
+      const baseHost = parsed.hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+      const basePort = parsed.port ? Number(parsed.port) : parsed.protocol === "https:" ? 443 : 80;
+      const pinnedOpts: PinnedFetchOptions = {
+        ...(opts.pinnedFetchOptions ?? {}),
+        allowHosts: [
+          ...new Set([
+            baseHost,
+            ...(opts.pinnedFetchOptions?.allowHosts ?? []),
+            ...(opts.allowHosts ?? []),
+          ]),
+        ],
+        allowPorts: [
+          ...new Set([
+            ...(opts.pinnedFetchOptions?.allowPorts ?? []),
+            ...(opts.allowPorts ?? []),
+            basePort,
+          ]),
+        ],
+        allowLoopback:
+          opts.pinnedFetchOptions?.allowLoopback ?? opts.allowLoopback ?? isLoopbackInternalHost(baseHost),
+        lookup: opts.pinnedFetchOptions?.lookup ?? opts.lookup,
+        resolver: opts.pinnedFetchOptions?.resolver ?? opts.resolver,
+        timeoutMs: opts.pinnedFetchOptions?.timeoutMs ?? this.timeoutMs,
+      };
+      this.fetchImpl = ((input: any, init?: RequestInit) =>
+        pinnedFetch(input as string | URL, init ?? {}, pinnedOpts)) as typeof fetch;
+    }
   }
 
   private async request<T>(method: string, path: string, body?: unknown, timeoutMs?: number): Promise<T> {
@@ -104,11 +195,20 @@ export class InternalClient {
     return parsed as T;
   }
 
-  async runJob(job: { id: string; kind: string; payload?: unknown }, timeoutMs?: number): Promise<HostRunResponse> {
+  async runJob(job: HostJobRequestEnvelope, timeoutMs?: number): Promise<HostRunResponse> {
+    const jobId = job.jobId ?? job.id ?? "";
     return this.request<HostRunResponse>(
       "POST",
       "/internal/run",
-      { jobId: job.id, kind: job.kind, payload: job.payload ?? {} },
+      {
+        jobId,
+        workspaceId: job.workspaceId,
+        userId: job.userId,
+        kind: job.kind,
+        files: job.files,
+        network: job.network ?? { mode: "none" },
+        payload: job.payload ?? {},
+      },
       timeoutMs,
     );
   }
@@ -171,7 +271,11 @@ export class InternalClient {
     return this.request("POST", "/internal/browser/stream/input", { streamId, action }, 10_000);
   }
 
-  async streamClose(streamId: string, exportProfile = true): Promise<{ ok: true; profile?: unknown }> {
-    return this.request("POST", "/internal/browser/stream/close", { streamId, exportProfile }, 15_000);
+  async streamClose(streamId: string, exportProfile = true, wipeProfile = false): Promise<{ ok: true; profile?: unknown }> {
+    return this.request("POST", "/internal/browser/stream/close", { streamId, exportProfile, wipeProfile }, 15_000);
+  }
+
+  async streamWipeProfile(userId: string, sessionId: string): Promise<{ ok: true }> {
+    return this.request("POST", "/internal/browser/stream/wipe-profile", { userId, sessionId }, 15_000);
   }
 }

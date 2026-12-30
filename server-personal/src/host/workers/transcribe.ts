@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs";
 import type { Config } from "../../shared/config";
+import { pinnedFetch } from "../../net/pinnedFetch";
 import type { SpawnedProcessLike, SpawnFn } from "./ocr";
 
 export interface TranscribeInput {
-  data: Uint8Array;
+  data?: Uint8Array;
+  /** Staged file path inside the sandbox; avoids loading large recordings into memory. */
+  filePath?: string;
   mime?: string | null;
   fileName?: string | null;
   language?: string;
@@ -43,7 +47,8 @@ export interface TranscribeAdapter {
 export class TextNotesAdapter implements TranscribeAdapter {
   readonly name = "text";
   async transcribe(input: TranscribeInput): Promise<TranscribeResult> {
-    return { text: new TextDecoder().decode(input.data), engine: "text" };
+    const bytes = input.filePath ? readFileSync(input.filePath) : (input.data ?? new Uint8Array());
+    return { text: new TextDecoder().decode(bytes), engine: "text" };
   }
 }
 
@@ -221,7 +226,8 @@ export class LocalWhisperAdapter implements TranscribeAdapter {
 
   async transcribe(input: TranscribeInput, opts: TranscribeCallOptions = {}): Promise<TranscribeResult> {
     if ((input.mime ?? "").startsWith("text/") || /\.(txt|md|json|csv)$/i.test(input.fileName ?? "")) {
-      return { text: new TextDecoder().decode(input.data), engine: "text" };
+      const bytes = input.filePath ? readFileSync(input.filePath) : (input.data ?? new Uint8Array());
+      return { text: new TextDecoder().decode(bytes), engine: "text" };
     }
     if (opts.signal?.aborted) throw new Error("cancelled");
     const env = opts.env ?? this.deps.env ?? process.env;
@@ -238,7 +244,8 @@ export class LocalWhisperAdapter implements TranscribeAdapter {
     const dir = opts.workspace || env.TMPDIR || env.TEMP || "/tmp";
     const safe = (input.fileName || "audio.bin").replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 64) || "audio.bin";
     const base = `${dir.replace(/[\\/]+$/, "")}/transcribe-${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safe}`;
-    const tmp = base;
+    const tmp = input.filePath || base;
+    const generatedTmp = !input.filePath;
     const wav = `${base}.wav`;
     const out = `${base}.txt`;
     const startedAt = Date.now();
@@ -247,7 +254,7 @@ export class LocalWhisperAdapter implements TranscribeAdapter {
       return Math.max(1, opts.timeoutMs - (Date.now() - startedAt));
     };
     try {
-      await Bun.write(tmp, input.data);
+      if (!input.filePath) await Bun.write(tmp, input.data ?? new Uint8Array());
       const ffmpeg = await runTool(
         ffmpegBin,
         ["-y", "-i", tmp, "-ac", "1", "-ar", "16000", "-f", "wav", wav],
@@ -307,7 +314,8 @@ export class LocalWhisperAdapter implements TranscribeAdapter {
       }
       throw new Error(`transcribe_failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
-      for (const path of [tmp, wav, out, `${out}.txt`, `${base}.txt`, `${wav}.txt`]) {
+      const cleanup = generatedTmp ? [tmp, wav, out, `${out}.txt`, `${base}.txt`, `${wav}.txt`] : [wav, out, `${out}.txt`, `${base}.txt`, `${wav}.txt`];
+      for (const path of cleanup) {
         try {
           const { unlinkSync } = await import("node:fs");
           unlinkSync(path);
@@ -325,7 +333,8 @@ export class ApiTranscribeAdapter implements TranscribeAdapter {
 
   async transcribe(input: TranscribeInput, opts: TranscribeCallOptions = {}): Promise<TranscribeResult> {
     if ((input.mime ?? "").startsWith("text/") || /\.(txt|md|json|csv)$/i.test(input.fileName ?? "")) {
-      return { text: new TextDecoder().decode(input.data), engine: "text" };
+      const bytes = input.filePath ? readFileSync(input.filePath) : (input.data ?? new Uint8Array());
+      return { text: new TextDecoder().decode(bytes), engine: "text" };
     }
     const config = opts.config ?? this.config;
     const baseUrl = config?.transcribeBaseUrl;
@@ -336,7 +345,10 @@ export class ApiTranscribeAdapter implements TranscribeAdapter {
       throw new Error("transcribe_https_required: transcription provider must use HTTPS");
     }
     const form = new FormData();
-    form.set("file", new Blob([input.data], { type: input.mime || "application/octet-stream" }), input.fileName || "audio.bin");
+    const blob = input.filePath
+      ? Bun.file(input.filePath, { type: input.mime || "application/octet-stream" })
+      : new Blob([input.data ?? new Uint8Array()], { type: input.mime || "application/octet-stream" });
+    form.set("file", blob, input.fileName || "audio.bin");
     if (config?.transcribeModel) form.set("model", config.transcribeModel);
     if (input.language) form.set("language", input.language);
     const controller = new AbortController();
@@ -355,7 +367,7 @@ export class ApiTranscribeAdapter implements TranscribeAdapter {
     }
     let res: Response;
     try {
-      res = await (opts.fetchImpl ?? fetch)(url.toString(), {
+      res = await (opts.fetchImpl ?? pinnedFetch)(url.toString(), {
         method: "POST",
         headers: { authorization: `Bearer ${key}` },
         body: form,
@@ -387,7 +399,7 @@ export function createTranscribeAdapter(
 
 export async function runTranscribeWorker(
   ctx: {
-    payload: { dataBase64?: string; mime?: string; fileName?: string; language?: string };
+    payload: { dataBase64?: string; filePath?: string; mime?: string; fileName?: string; language?: string };
     adapter?: TranscribeAdapter;
     signal?: AbortSignal;
     timeoutMs?: number;
@@ -404,7 +416,8 @@ export async function runTranscribeWorker(
 ): Promise<{ ok: true; text: string; engine: string } | { ok: false; error: string }> {
   try {
     if (ctx.signal?.aborted) return { ok: false, error: "cancelled" };
-    const data = ctx.payload.dataBase64 ? Buffer.from(ctx.payload.dataBase64, "base64") : new Uint8Array();
+    const data =
+      !ctx.payload.filePath && ctx.payload.dataBase64 ? Buffer.from(ctx.payload.dataBase64, "base64") : new Uint8Array();
     const isText = (ctx.payload.mime ?? "").startsWith("text/") || /\.(txt|md|json|csv)$/i.test(ctx.payload.fileName ?? "");
     const adapter = ctx.adapter ?? (config ? createTranscribeAdapter(config) : isText ? new TextNotesAdapter() : null);
     if (!adapter) {
@@ -414,7 +427,13 @@ export async function runTranscribeWorker(
       };
     }
     const result = await adapter.transcribe(
-      { data, mime: ctx.payload.mime, fileName: ctx.payload.fileName, language: ctx.payload.language },
+      {
+        data,
+        filePath: ctx.payload.filePath,
+        mime: ctx.payload.mime,
+        fileName: ctx.payload.fileName,
+        language: ctx.payload.language,
+      },
       {
         fetchImpl: opts.fetchImpl,
         config,

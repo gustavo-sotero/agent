@@ -11,7 +11,8 @@ import { enqueueJob } from "../src/jobs/queue";
 import { insertChange } from "../src/sync/changes";
 import { createOrUpdateSubscription } from "../src/guardian/subscriptions";
 import { forgetGuardianBySource } from "../src/guardian/confirm";
-import { api, allowPolicy, makeTestApp, registerUser } from "./helpers/app";
+import { api, allowPolicy, registerUser } from "./helpers/app";
+import { makeHostedApp } from "./helpers/hostedApp";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -23,7 +24,10 @@ test("G12 sensitive fields encrypted at rest with AAD: mail bodies/raw, drafts, 
     questions: [],
     suggestions: { tasks: [], memories: [], followupDraft: { to: "a@example.test", subject: "s", body: "b" } },
   });
-  const t = makeTestApp(undefined, { deps: { transcribeAdapter: fakeTranscribe, extractModel: fakeModel } });
+  const t = await makeHostedApp(undefined as any, {
+    transcribeAdapter: fakeTranscribe,
+    app: { deps: { extractModel: fakeModel } },
+  });
   try {
     const owner = await registerUser(t.app, "enc-owner@example.test");
     await allowPolicy(t.app, owner.token);
@@ -118,7 +122,7 @@ test("G12 sensitive fields encrypted at rest with AAD: mail bodies/raw, drafts, 
 });
 
 test("G8 retention removes job/room workspaces, mail attachments/inbound files, watch snapshots and guardian derivatives", async () => {
-  const t = makeTestApp();
+  const t = await makeHostedApp();
   try {
     const owner = await registerUser(t.app, "ret-owner@example.test");
     const now = new Date("2026-12-17T12:00:00Z");
@@ -195,7 +199,10 @@ test("G8 retention removes job/room workspaces, mail attachments/inbound files, 
     const itemId = item.json.item.id;
     insertChange(t.app.db, owner.userId, { entity: "handoff", id: "handoff_lib", deleted: false, stamp: ts, payload: { result: `library ${itemId}` } }, now);
     insertChange(t.app.db, owner.userId, { entity: "notification", id: "notif_lib", deleted: false, stamp: ts, payload: { body: `item ${itemId}` } }, now);
-    const del = await api(t.app, "DELETE", `/v1/library/items/${itemId}`, owner.token);
+    const askDel = await api(t.app, "DELETE", `/v1/library/items/${itemId}`, owner.token);
+    expect(askDel.status).toBe(202);
+    await api(t.app, "POST", `/v1/approvals/${askDel.json.approvalId}/respond`, owner.token, { decision: "approve" });
+    const del = await api(t.app, "DELETE", `/v1/library/items/${itemId}`, owner.token, { grantId: askDel.json.approvalId, approvedActionHash: askDel.json.actionHash });
     expect(del.status).toBe(200);
     expect(t.app.db.query("SELECT COUNT(*) AS n FROM sync_changes WHERE user_id = ? AND entity IN ('handoff','notification') AND payload LIKE ?").get(owner.userId, `%${itemId}%`) as any).toHaveProperty("n", 0);
     expect(t.app.db.query("SELECT COUNT(*) AS n FROM sync_changes WHERE user_id = ? AND entity = 'library_item' AND id = ? AND deleted = 0").get(owner.userId, itemId) as any).toHaveProperty("n", 0);
@@ -205,7 +212,7 @@ test("G8 retention removes job/room workspaces, mail attachments/inbound files, 
 });
 
 test("G9 library heavy/async upload returns 202 with real index job worker and status endpoint", async () => {
-  const t = makeTestApp();
+  const t = await makeHostedApp();
   try {
     const owner = await registerUser(t.app, "g9-owner@example.test");
     await allowPolicy(t.app, owner.token);

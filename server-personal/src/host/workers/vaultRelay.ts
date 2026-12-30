@@ -49,10 +49,8 @@ export async function runVaultRelayWorker(ctx: VaultRelayContext): Promise<{ fil
     }
     await engine.type(payload.selector, buffer.toString("utf8"));
     return { filled: true };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "fill_failed";
-    const code = /^[a-z0-9_]+$/i.test(message) ? message.slice(0, 64) : "fill_failed";
-    return { filled: false, error: code };
+  } catch {
+    return { filled: false, error: "vault_fill_failed" };
   } finally {
     if (buffer) {
       try {

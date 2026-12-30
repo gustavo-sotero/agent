@@ -66,6 +66,7 @@ export interface CapabilityDeps {
   transcribeAdapter?: any;
   extractModel?: any;
   modelText?: any;
+  guardianModel?: any;
   embeddingEngine?: string;
   embed?: (text: string) => Promise<number[]> | number[];
   gateDeps?: any;
@@ -156,6 +157,8 @@ export interface AppServer {
   router: Router;
   notifier: ChangeNotifier;
   dispatcher: Dispatcher;
+  /** Shared host client used by browser/sentinel internal jobs. */
+  hostClient?: any;
   fetch: (req: Request) => Promise<Response>;
   stop: () => Promise<void>;
 }
@@ -218,18 +221,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
   const streamIdleTimeoutMs = Math.max(1, Math.trunc(opts.streamIdleTimeoutMs ?? 30_000));
   const streamIdleCheckIntervalMs = Math.max(1, Math.trunc(opts.streamIdleCheckIntervalMs ?? 1_000));
 
-  registerHealthRoutes(router);
-  registerAuthRoutes(router, config, db);
-  registerDeviceRoutes(router, {
-    onDeviceRevoked: (userId, deviceId) => {
-      disconnectDeviceStreams(streamHub, userId, deviceId);
-    },
-  });
-  registerSyncRoutes(router);
-  registerNotifyRoutes(router);
-  registerRoutineRoutes(router);
-  registerJobRoutes(router, () => dispatcher);
-  registerObservabilityRoutes(router, async () => {
+  const collectReadiness = async (): Promise<{ hostReachable?: boolean; tools?: any; browserStream?: boolean; sandbox?: "available" | "unavailable" }> => {
     const healthFn = (readinessHost as any)?.health;
     if (typeof healthFn !== "function") return { hostReachable: false };
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -245,13 +237,26 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
         hostReachable: true,
         tools: health.tools,
         browserStream: health.browserStream === true,
+        ...(health.sandbox ? { sandbox: health.sandbox === "available" ? ("available" as const) : ("unavailable" as const) } : {}),
       };
     } catch {
       return { hostReachable: false };
     } finally {
       if (timer) clearTimeout(timer);
     }
+  };
+  registerHealthRoutes(router, { readiness: collectReadiness });
+  registerAuthRoutes(router, config, db);
+  registerDeviceRoutes(router, {
+    onDeviceRevoked: (userId, deviceId) => {
+      disconnectDeviceStreams(streamHub, userId, deviceId);
+    },
   });
+  registerSyncRoutes(router);
+  registerNotifyRoutes(router);
+  registerRoutineRoutes(router);
+  registerJobRoutes(router, () => dispatcher);
+  registerObservabilityRoutes(router, collectReadiness);
   registerInternalRoutes(router, () => dispatcher);
   registerPolicyRoutes(router);
   registerApprovalRoutes(router, config);
@@ -274,10 +279,12 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     fetchImpl: capabilityDeps.fetchImpl,
     embeddingEngine: capabilityDeps.embeddingEngine,
     dispatcher: () => dispatcher,
+    gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
   });
   registerGuardianRoutes(router, {
     gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
     fetchImpl: capabilityDeps.fetchImpl,
+    model: capabilityDeps.guardianModel,
   });
   registerBrowserRoutes(router, {
     gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
@@ -292,12 +299,14 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
   registerMcpRoutes(router, {
     gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
     fetchImpl: capabilityDeps.fetchImpl,
+    hostClient: vaultHostClient,
   });
   registerWatchRoutes(router, {
     fetchImpl: capabilityDeps.fetchImpl,
     lookup: capabilityDeps.lookup,
     allowLoopback: capabilityDeps.allowLoopback,
     embed: capabilityDeps.embed,
+    hostClient: vaultHostClient,
     gateDeps: capabilityDeps.gateDeps ?? { fetchImpl: capabilityDeps.fetchImpl },
     model: capabilityDeps.sentinelModel,
     sendEmail:
@@ -338,6 +347,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     extractModel: capabilityDeps.extractModel,
     modelText: capabilityDeps.modelText,
     embeddingEngine: capabilityDeps.embeddingEngine,
+    hostClient: vaultHostClient,
   });
   registerRoomRoutes(router, {
     dispatcher: () => dispatcher,
@@ -577,6 +587,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
         const readyMessage = JSON.stringify({
           type: "ready",
           sessionId: data.sessionId,
+          seq: 0,
           readOnly: true,
           maxFrameBytes: 256 * 1024,
           maxWidth: 1920,
@@ -703,6 +714,7 @@ export function createServer(config: Config, opts: ServerOptions = {}): AppServe
     router,
     notifier,
     dispatcher,
+    hostClient: vaultHostClient,
     fetch: handle,
     stop: async () => {
       if (streamBridge) await streamBridge.closeAll().catch(() => undefined);
@@ -775,6 +787,7 @@ export function startServerBackground(app: AppServer, opts: BackgroundOptions = 
       logger: app.logger,
       metrics: app.metrics,
       notifier: app.notifier,
+      hostClient: app.hostClient,
     },
     opts.watchIntervalMs ?? 60_000,
   );

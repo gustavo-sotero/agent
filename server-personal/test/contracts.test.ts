@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { loadFixture } from "./helpers/fixtures";
 import { loadConfig } from "../src/shared/config";
 import { createServer } from "../src/server/main";
+import { createObligation } from "../src/guardian/obligations";
 
 function makeApp() {
   const dir = mkdtempSync(join(tmpdir(), "contracts-"));
@@ -87,6 +88,72 @@ test("sync_pull_handoff fixture roundtrips through push and pull with HandoffCli
       expect(typeof p[k]).toBe("string");
     }
     expect(row.id || p.jobId).toBe("chg-1");
+  } finally {
+    await app.stop();
+  }
+});
+
+test("/v1/activity returns the versioned report shape shared with activity_report fixture", async () => {
+  const fixture = loadFixture<any>("activity_report");
+  const app = makeApp();
+  try {
+    const reg = await call(app, "POST", "/v1/auth/register", undefined, {
+      email: "activity@example.com",
+      password: "correct-horse-1",
+      deviceName: "phone",
+    });
+    expect(reg.res.status).toBe(201);
+    const res = await call(app, "GET", `/v1/activity?from=${encodeURIComponent(fixture.from)}&to=${encodeURIComponent(fixture.to)}`, reg.body.token);
+    expect(res.res.status).toBe(200);
+    expect(Object.keys(fixture).every((key) => key in res.body)).toBe(true);
+    expect(res.body.version).toBe(1);
+    for (const key of Object.keys(fixture.summary)) expect(res.body.summary).toHaveProperty(key);
+    for (const key of Object.keys(fixture.weekly)) expect(res.body.weekly).toHaveProperty(key);
+    expect(Array.isArray(res.body.actions)).toBe(true);
+    expect(Array.isArray(res.body.denials)).toBe(true);
+    expect(Array.isArray(res.body.outputs)).toBe(true);
+  } finally {
+    await app.stop();
+  }
+});
+
+test("obligation fixture roundtrips through guardian obligation view/route", async () => {
+  const fixture = loadFixture<any>("obligation");
+  const app = makeApp();
+  try {
+    const reg = await call(app, "POST", "/v1/auth/register", undefined, {
+      email: "obligation@example.com",
+      password: "correct-horse-1",
+      deviceName: "phone",
+    });
+    expect(reg.res.status).toBe(201);
+    const created = createObligation(
+      app.db,
+      reg.body.userId,
+      {
+        kind: fixture.kind,
+        title: fixture.title,
+        dueAt: fixture.dueAt,
+        sourceKind: "mail",
+        sourceId: "msg-1",
+      },
+      new Date("2026-12-16T10:00:00Z"),
+    );
+    expect(created.kind).toBe(fixture.kind);
+    expect(created.title).toBe(fixture.title);
+    expect(created.dueAt).toBe(new Date(fixture.dueAt).toISOString());
+    expect(created.status).toBe("open");
+    const route = await call(app, "GET", `/v1/obligations/${created.id}`, reg.body.token);
+    expect(route.res.status).toBe(200);
+    const obligation = route.body.obligation;
+    expect(obligation).toMatchObject({
+      id: created.id,
+      kind: fixture.kind,
+      title: fixture.title,
+      status: "open",
+    });
+    expect(typeof obligation.dueAt).toBe("string");
+    expect(obligation.source).toEqual({ kind: "mail", id: "msg-1" });
   } finally {
     await app.stop();
   }

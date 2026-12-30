@@ -9,6 +9,8 @@ import { assertAllowedSiteSync, type SiteAllowOptions } from "../browser/allowli
 export interface WatchSource {
   url: string;
   rss?: boolean;
+  browser?: boolean;
+  kind?: "http" | "browser";
 }
 
 export interface WatchTopicView {
@@ -99,7 +101,16 @@ function validateSources(sourcesRaw: unknown, config: Config, opts: SiteAllowOpt
     const rawUrl = typeof item === "string" ? item : item && typeof item === "object" ? (item as any).url : null;
     if (typeof rawUrl !== "string" || !rawUrl.trim()) throw new HttpError(422, "validation_error", "source url is required");
     assertAllowedSiteSync(rawUrl.trim(), config, opts);
-    out.push({ url: rawUrl.trim(), rss: Boolean(item && typeof item === "object" && (item as any).rss) });
+    const rawKind = item && typeof item === "object" ? (item as any).kind ?? (item as any).mode : undefined;
+    const browser = item && typeof item === "object" && ((item as any).browser === true || rawKind === "browser");
+    if (rawKind !== undefined && rawKind !== "browser" && rawKind !== "http") {
+      throw new HttpError(422, "validation_error", "source kind must be http or browser");
+    }
+    out.push({
+      url: rawUrl.trim(),
+      rss: Boolean(item && typeof item === "object" && (item as any).rss),
+      ...(browser ? { browser: true, kind: "browser" as const } : {}),
+    });
   }
   return out;
 }
@@ -159,18 +170,28 @@ export function createWatchTopic(
   const now = opts.now ?? new Date();
   const name = typeof input.name === "string" ? input.name.trim() : "";
   if (!name || name.length > 256) throw new HttpError(422, "validation_error", "name is required");
-  const objective = typeof input.objective === "string" ? input.objective.slice(0, 4000) : "";
+  const objective = typeof input.objective === "string" ? input.objective.trim().slice(0, 4000) : "";
+  if (!objective) throw new HttpError(422, "validation_error", "objective is required");
   const sources = validateSources(input.sources, config, {
     allowLoopback: opts.allowLoopback,
     allowPorts: opts.allowPorts,
     lookup: opts.lookup,
     allowlist: opts.allowlist,
   });
-  const schedule = typeof input.schedule === "string" && input.schedule.trim() ? input.schedule.trim().slice(0, 128) : "30";
+  const schedule = typeof input.schedule === "string" ? input.schedule.trim().slice(0, 128) : "";
+  if (!schedule) throw new HttpError(422, "validation_error", "schedule is required");
   const filters = input.filters && typeof input.filters === "object" && !Array.isArray(input.filters) ? input.filters : {};
-  const budgetCents = parseBudgetCents(input.budget ?? input.budgetCents ?? input.budget_cents, 0);
-  const maxPerDay = parseMaxPerDay(input.maxPerDay ?? input.frequency ?? 24, 24);
-  const quietHours = validateQuietHours(input.quietHours ?? input.quiet_hours);
+  const budgetRaw = input.budget ?? input.budgetCents ?? input.budget_cents;
+  if (budgetRaw === undefined || budgetRaw === null) throw new HttpError(422, "validation_error", "budget is required");
+  const budgetCents = parseBudgetCents(budgetRaw, 0);
+  if (budgetCents <= 0) throw new HttpError(422, "validation_error", "budget must be a positive integer");
+  const maxRaw = input.maxPerDay ?? input.max_per_day ?? input.frequency;
+  if (maxRaw === undefined || maxRaw === null) throw new HttpError(422, "validation_error", "maxPerDay is required");
+  const maxPerDay = parseMaxPerDay(maxRaw, 0);
+  const quietRaw = input.quietHours ?? input.quiet_hours;
+  if (quietRaw === undefined || quietRaw === null) throw new HttpError(422, "validation_error", "quietHours is required");
+  const quietHours = validateQuietHours(quietRaw);
+  if (!quietHours) throw new HttpError(422, "validation_error", "quietHours is required");
   const enabled = input.enabled === undefined ? true : Boolean(input.enabled);
   const id = newId("wt");
   const ts = now.toISOString();

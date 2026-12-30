@@ -48,6 +48,7 @@ function redactDeep(value: unknown, canaries: string[]): unknown {
 }
 
 export interface ActivityReport {
+  version: 1;
   from: string;
   to: string;
   actions: { id: number; event: string; target: string | null; createdAt: string }[];
@@ -193,6 +194,7 @@ export function buildActivityReport(
   );
 
   const report: ActivityReport = {
+    version: 1,
     from: fromIso,
     to: toIso,
     actions,

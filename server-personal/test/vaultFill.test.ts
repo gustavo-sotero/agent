@@ -9,11 +9,12 @@ import { createPaymentRequest } from "../src/vault/payment";
 import { runVaultRelayWorker } from "../src/host/workers/vaultRelay";
 import { createBackup, decryptBackup } from "../src/observability/backup";
 import { Audit } from "../src/observability/audit";
+import { testProfileKeyFile } from "./helpers/profile";
 
 test("vault fill grant TTL/binding/biometric/consent, ephemeral canary never persisted/logged/backed up, result only filled bool, replay/revoke rejected, host worker zeroes buffer", async () => {
   const secretCanary = "super-secret-vault-canary-7711-password!";
   const hostSeen: string[] = [];
-  const t = makeTestApp(undefined, {
+  const t = makeTestApp({ BROWSER_PROFILE_KEY_FILE: testProfileKeyFile() }, {
     deps: {
       vaultFillHost: async ({ grant, payloadBase64 }) => {
         hostSeen.push(Buffer.from(payloadBase64, "base64").toString("utf8"));
@@ -25,6 +26,7 @@ test("vault fill grant TTL/binding/biometric/consent, ephemeral canary never per
   try {
     const owner = await registerUser(t.app, "vault-fill-owner@example.test");
     const other = await registerUser(t.app, "vault-fill-other@example.test");
+    await allowPolicy(t.app, owner.token);
     const session = await api(t.app, "POST", "/v1/browser/sessions", owner.token, { site: "https://example.test" });
     const sessionId = session.json.session.id;
     const fixture = loadFixture<any>("vault_fill_grant");

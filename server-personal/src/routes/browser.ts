@@ -20,6 +20,7 @@ import { disconnectSession } from "../browser/proxy";
 import type { HostStreamBridge } from "../browser/streamBridge";
 import { releaseBrowserTakeover, startBrowserTakeover } from "../browser/takeover";
 import { validateSessionActions, validateSessionJobInput } from "../browser/worker";
+import { clearSnapshotProvider } from "../browser/snapshot";
 
 export interface BrowserRouteDeps {
   gateDeps?: any;
@@ -37,6 +38,7 @@ export function registerBrowserRoutes(router: Router, deps: BrowserRouteDeps = {
       void deps.streamBridge.close(sessionId, { exportProfile: false, wipeProfile: true }).catch(() => undefined);
     }
     disconnectSession(deps.streamHub ?? defaultStreamHub, sessionId);
+    clearSnapshotProvider(sessionId);
   };
   router.get("/v1/browser/sessions", (ctx) => {
     const auth = authenticate(ctx);
@@ -80,6 +82,7 @@ export function registerBrowserRoutes(router: Router, deps: BrowserRouteDeps = {
       await deps.streamBridge.close(ctx.params.id, { exportProfile: false, wipeProfile: true }).catch(() => undefined);
     }
     disconnectSession(deps.streamHub ?? defaultStreamHub, ctx.params.id);
+    clearSnapshotProvider(ctx.params.id);
     resumeFlag(ctx.db, { userId: auth.userId, scope: "agent", id: ctx.params.id, now: new Date(), metrics: ctx.metrics });
     return jsonResponse(res);
   });

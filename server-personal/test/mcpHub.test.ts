@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { api, makeTestApp, registerUser, allowPolicy } from "./helpers/app";
+import { api, registerUser, allowPolicy } from "./helpers/app";
+import { makeHostedApp } from "./helpers/hostedApp";
 import { loadFixture } from "./helpers/fixtures";
 import { sha256Hex } from "../src/shared/ids";
 import { handleMcpRequest } from "../src/mcp/server";
@@ -7,7 +8,7 @@ import { resetMcpRateLimit } from "../src/mcp/rateLimit";
 
 test("MCP client/token CRUD owner-only, plaintext once/hash stored, revoke immediate, tools/list curated excludes forbidden, scopes enforced", async () => {
   resetMcpRateLimit();
-  const t = makeTestApp();
+  const t = await makeHostedApp();
   try {
     const owner = await registerUser(t.app, "mcp-owner@example.test");
     const other = await registerUser(t.app, "mcp-other@example.test");
@@ -99,7 +100,7 @@ test("MCP client/token CRUD owner-only, plaintext once/hash stored, revoke immed
 
 test("MCP app-data read uses command queue then snapshot with expiry; write gated by policy/approval; rate limit; audit 30d retention", async () => {
   resetMcpRateLimit();
-  const t = makeTestApp();
+  const t = await makeHostedApp();
   try {
     const owner = await registerUser(t.app, "mcp-appdata@example.test");
     const client = await api(t.app, "POST", "/v1/mcp/clients", owner.token, { name: "App", scopes: ["read:app", "write:app"] });

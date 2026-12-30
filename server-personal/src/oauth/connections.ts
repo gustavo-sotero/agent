@@ -6,6 +6,7 @@ import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
 import { cryptoSecretFor, encryptString } from "../security/crypto";
 import { consumeOAuthState, createOAuthStart, getOAuthProviderConfig } from "./state";
+import { pinnedFetch } from "../net/pinnedFetch";
 
 export interface ConnectionView {
   id: string;
@@ -167,7 +168,7 @@ export async function completeOAuthCallback(
   const timer = setTimeout(() => controller.abort(), Math.max(1, deps.timeoutMs ?? 15_000));
   let res: Response;
   try {
-    res = await (deps.fetchImpl ?? fetch)(tokenUrl.toString(), {
+    res = await (deps.fetchImpl ?? pinnedFetch)(tokenUrl.toString(), {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
       body: form.toString(),
@@ -260,7 +261,7 @@ export async function revokeConnection(
       const timer = setTimeout(() => controller.abort(), Math.max(1, opts.timeoutMs ?? 10_000));
       let res: Response;
       try {
-        res = await (opts.fetchImpl ?? fetch)(providerConfig.revokeUrl, {
+        res = await (opts.fetchImpl ?? pinnedFetch)(providerConfig.revokeUrl, {
           method: "POST",
           headers: { "content-type": "application/x-www-form-urlencoded" },
           body: form.toString(),

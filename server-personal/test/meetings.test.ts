@@ -1,11 +1,54 @@
 import { expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { api, makeTestApp, registerUser } from "./helpers/app";
+import { api, makeTestApp, registerUser, TEST_SECRET } from "./helpers/app";
 import { loadFixture } from "./helpers/fixtures";
 import { ingestInboundMail } from "../src/mail/ingest";
 import { storeAppDataSnapshot } from "../src/mcp/appData";
 import { runRetention } from "../src/observability/retention";
+import { createHost } from "../src/host/main";
+import { InternalClient } from "../src/jobs/internalClient";
+import { createLogger } from "../src/shared/log";
+import { passthroughSandboxOptions } from "./helpers/sandbox";
+
+const silentLogger = createLogger({ sink: () => {}, level: "error", service: "test" });
+
+async function hostedMeetingApp(opts: {
+  extraEnv?: Record<string, string>;
+  deps?: any;
+  transcribeAdapter?: any;
+  ocrEngine?: any;
+  hostEnv?: Record<string, string | undefined>;
+  fetchImpl?: typeof fetch;
+} = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "meet-hosted-"));
+  const host = createHost({
+    port: 0,
+    hostname: "127.0.0.1",
+    dataDir: dir,
+    filesDir: join(dir, "files"),
+    secret: TEST_SECRET,
+    logger: silentLogger,
+    transcribeAdapter: opts.transcribeAdapter,
+    ocrEngine: opts.ocrEngine,
+    env: opts.hostEnv,
+    fetchImpl: opts.fetchImpl,
+    sandbox: passthroughSandboxOptions(),
+  });
+  const t = makeTestApp({ ...(opts.extraEnv ?? {}), AGENT_HOST_URL: host.url }, {
+    baseDir: dir,
+    hostUrl: host.url,
+    hostClient: new InternalClient({ baseUrl: host.url, secret: TEST_SECRET }),
+    deps: opts.deps,
+  });
+  const stopApp = t.stop;
+  t.stop = async () => {
+    await stopApp();
+    await host.stop();
+  };
+  return t;
+}
 
 function seedSentinel(owner: string, db: any, now = new Date()) {
   const ts = now.toISOString();
@@ -19,7 +62,7 @@ function seedSentinel(owner: string, db: any, now = new Date()) {
 }
 
 test("meeting CRUD rejects bot/join/auto-record, brief cites app snapshots/mail/library/sentinel, empty brief honest, sync summary fixture", async () => {
-  const t = makeTestApp();
+  const t = await hostedMeetingApp();
   try {
     const owner = await registerUser(t.app, "meeting-owner@example.test");
     const other = await registerUser(t.app, "meeting-other@example.test");
@@ -132,7 +175,7 @@ test("meeting notes require consent; transcribe/redact before model; suggestions
       },
     };
   };
-  const t = makeTestApp(undefined, { deps: { transcribeAdapter: fakeTranscribe, extractModel: fakeModel } });
+  const t = await hostedMeetingApp({ transcribeAdapter: fakeTranscribe, deps: { extractModel: fakeModel } });
   try {
     const owner = await registerUser(t.app, "meeting-notes@example.test");
     const meeting = await api(t.app, "POST", "/v1/meetings", owner.token, { title: "Notes meeting" });
@@ -274,15 +317,16 @@ test("meeting transcription api engine recorded via fake HTTPS provider", async 
     calls.push({ url: String(url), headers: init.headers });
     return new Response(JSON.stringify({ text: "api transcript decision: approve" }), { status: 200, headers: { "content-type": "application/json" } });
   }) as any;
-  const t = makeTestApp(
-    {
+  const t = await hostedMeetingApp({
+    hostEnv: {
       TRANSCRIBE_ENGINE: "api",
       TRANSCRIBE_BASE_URL: "https://transcribe.example.test/v1/transcribe",
       TRANSCRIBE_KEY: "transcribe-key-0123456789",
       TRANSCRIBE_MODEL: "whisper-large",
     },
-    { deps: { fetchImpl: fakeFetch } },
-  );
+    fetchImpl: fakeFetch,
+    deps: { fetchImpl: fakeFetch },
+  });
   try {
     const owner = await registerUser(t.app, "meeting-api@example.test");
     const m = await api(t.app, "POST", "/v1/meetings", owner.token, { title: "API notes" });
@@ -304,7 +348,7 @@ test("meeting transcription api engine recorded via fake HTTPS provider", async 
 });
 
 test("POST /v1/meetings with eventId is idempotent per user and updates the existing meeting", async () => {
-  const t = makeTestApp();
+  const t = await hostedMeetingApp();
   try {
     const owner = await registerUser(t.app, "meeting-idem@example.test");
     const other = await registerUser(t.app, "meeting-idem-other@example.test");
@@ -392,7 +436,7 @@ test("meeting notes upload is idempotent per user/meeting/content, different con
     questions: [],
     suggestions: { tasks: [], memories: [] },
   });
-  const t = makeTestApp(undefined, { deps: { transcribeAdapter: fakeTranscribe, extractModel: fakeModel } });
+  const t = await hostedMeetingApp({ transcribeAdapter: fakeTranscribe, deps: { extractModel: fakeModel } });
   try {
     const owner = await registerUser(t.app, "meeting-idem-notes@example.test");
     const meeting = await api(t.app, "POST", "/v1/meetings", owner.token, { title: "Idempotent notes" });

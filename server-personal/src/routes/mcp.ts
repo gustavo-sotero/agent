@@ -11,10 +11,12 @@ import {
   revokeMcpToken,
 } from "../mcp/tokens";
 import { handleMcpRequest } from "../mcp/server";
+import { hostClientForConfig, type HostJobClient } from "../jobs/internalClient";
 
 export interface McpRouteDeps {
   gateDeps?: any;
   fetchImpl?: typeof fetch;
+  hostClient?: HostJobClient;
 }
 
 export function registerMcpRoutes(router: Router, deps: McpRouteDeps = {}): void {
@@ -80,6 +82,7 @@ export function registerMcpRoutes(router: Router, deps: McpRouteDeps = {}): void
       metrics: ctx.metrics,
       gateDeps: deps.gateDeps,
       fetchImpl: deps.fetchImpl,
+      hostClient: deps.hostClient ?? hostClientForConfig(ctx.config, { fetchImpl: deps.fetchImpl }),
     });
     if (result.status === 401) throw new HttpError(401, "unauthorized", result.body?.error?.message ?? "Invalid or revoked MCP token");
     if (result.status === 429) {

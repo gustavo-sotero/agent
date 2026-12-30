@@ -10,6 +10,34 @@ import { computeNextRun, createMonitor, getMonitorRow } from "../src/monitors/st
 import { type BrowserEngine } from "../src/host/workers/browser";
 import { api, allowPolicy, makeTestApp, registerUser } from "./helpers/app";
 import { loadFixture } from "./helpers/fixtures";
+import { passthroughSandboxOptions } from "./helpers/sandbox";
+import type { HostJobClient } from "../src/jobs/internalClient";
+
+function fakeMonitorHost(): HostJobClient {
+  return {
+    async runJob(job) {
+      if (job.kind === "monitor.run") {
+        const payload = (job.payload ?? {}) as any;
+        if (String(payload.script ?? "").includes("not-json")) {
+          return {
+            state: "done",
+            result: { ok: false, fire: false, message: "", state: payload.state ?? {}, error: "invalid_output: last line is not JSON" },
+          };
+        }
+        const prev = payload.state && typeof payload.state === "object" ? payload.state : {};
+        const n = Number((prev as any).n ?? 0) + 1;
+        return { state: "done", result: { ok: true, fire: true, message: "changed " + n, state: { n } } };
+      }
+      if (job.kind === "pageMonitor.run") {
+        return {
+          state: "done",
+          result: { ok: true, texts: ["item: in stock now"], lastText: "item: in stock now", steps: 2 },
+        };
+      }
+      return { state: "failed", error: `unexpected_kind:${job.kind}` };
+    },
+  };
+}
 
 function fakeEngine(textValue = "hello world") {
   const calls: any[] = [];
@@ -52,12 +80,13 @@ test("watcher script contract: WATCH_STATE env and last stdout JSON line persist
     const count = (prev.count || 0) + 1;
     console.log(JSON.stringify({ fire: count === 2, message: "count " + count, state: { count } }));
   `;
-  const first = await runWatcherScript({ script, state: {}, workspace: ws1, timeoutMs: 15_000 });
+  const sandbox = passthroughSandboxOptions();
+  const first = await runWatcherScript({ script, state: {}, workspace: ws1, timeoutMs: 15_000, sandbox });
   expect(first.ok).toBe(true);
   expect(first.fire).toBe(false);
   expect(first.state).toEqual({ count: 1 });
   const ws2 = mkdtempSync(join(tmpdir(), "watch-2-"));
-  const second = await runWatcherScript({ script, state: first.state, workspace: ws2, timeoutMs: 15_000 });
+  const second = await runWatcherScript({ script, state: first.state, workspace: ws2, timeoutMs: 15_000, sandbox });
   expect(second.ok).toBe(true);
   expect(second.fire).toBe(true);
   expect(second.message).toBe("count 2");
@@ -67,11 +96,13 @@ test("watcher script contract: WATCH_STATE env and last stdout JSON line persist
 test("watcher script timeout and invalid output are handled without corrupting state", async () => {
   const ws = mkdtempSync(join(tmpdir(), "watch-timeout-"));
   const started = Date.now();
+  const sandbox = passthroughSandboxOptions();
   const timed = await runWatcherScript({
     script: "setInterval(() => {}, 1000);",
     state: { keep: true },
     workspace: ws,
     timeoutMs: 250,
+    sandbox,
   });
   expect(timed.ok).toBe(false);
   expect(timed.error).toBe("timeout");
@@ -84,6 +115,7 @@ test("watcher script timeout and invalid output are handled without corrupting s
     state: { keep: 2 },
     workspace: ws2,
     timeoutMs: 15_000,
+    sandbox,
   });
   expect(invalid.ok).toBe(false);
   expect(invalid.state).toEqual({ keep: 2 });
@@ -185,7 +217,7 @@ test("monitor scheduler runs script, persists state, fires gated notification/ha
       intervalSeconds: 60,
     }, new Date("2026-12-16T10:00:00Z"));
     // Default policy -> gate ask -> no handoff/notification, approval created.
-    const scheduler = new MonitorScheduler({ db: t.app.db, config: t.cfg });
+    const scheduler = new MonitorScheduler({ db: t.app.db, config: t.cfg, hostClient: fakeMonitorHost() });
     const tick1 = await scheduler.tick(new Date("2026-12-16T10:01:00Z"));
     expect(tick1.checked).toBe(1);
     expect(tick1.results[0].status).toBe("ok");
@@ -265,6 +297,7 @@ test("page monitor scheduler writes state and fires on matching text through gat
     const scheduler = new MonitorScheduler({
       db: t.app.db,
       config: t.cfg,
+      hostClient: fakeMonitorHost(),
       lookup: async () => [{ address: "93.184.216.34", family: 4 }],
       engineFactory: async () => fakeEngine("item: in stock now").engine,
     });
@@ -306,6 +339,7 @@ test("page monitor scheduler notifies once per fire (no duplicate FCM wake)", as
       db: t.app.db,
       config: t.cfg,
       notifier,
+      hostClient: fakeMonitorHost(),
       lookup: async () => [{ address: "93.184.216.34", family: 4 }],
       engineFactory: async () => fakeEngine("item: in stock now").engine,
     });

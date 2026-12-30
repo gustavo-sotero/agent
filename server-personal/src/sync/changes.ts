@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { HttpError } from "../shared/http";
-import { nowIso } from "../shared/ids";
+import { nowIso, sha256Hex } from "../shared/ids";
 
 export const SYNC_BATCH_LIMIT = 200;
 export const SYNC_MAX_WAIT_SECONDS = 25;
@@ -14,6 +14,8 @@ export interface NormalizedChange {
   deleted: boolean;
   stamp: string;
   payload: unknown;
+  /** Caller-supplied per-change idempotency key (migration 015); fallback is computed at push time. */
+  dedupeKey?: string | null;
 }
 
 export interface SyncChangeRow {
@@ -28,6 +30,17 @@ export interface SyncChangeRow {
 export function serializePayload(payload: unknown): string {
   const text = JSON.stringify(payload);
   return text === undefined ? "null" : text;
+}
+
+/** Key-order independent JSON used for idempotency/dedupe comparisons. */
+export function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map((v) => canonicalJson(v)).join(",")}]`;
+  const obj = value as Record<string, unknown>;
+  return `{${Object.keys(obj)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${canonicalJson(obj[key])}`)
+    .join(",")}}`;
 }
 
 export function parsePayload(text: string): unknown {
@@ -93,12 +106,20 @@ function normalizeEntry(item: any, defaultEntity: unknown, now: Date): Normalize
   ) {
     rawId = `command_result_${(payload as any).commandId}`;
   }
+  let dedupeKey: string | null = null;
+  if (item.dedupeKey !== undefined && item.dedupeKey !== null && item.dedupeKey !== "") {
+    if (typeof item.dedupeKey !== "string" || item.dedupeKey.trim().length === 0 || item.dedupeKey.length > 256) {
+      throw validation("dedupeKey must be a non-empty string up to 256 chars");
+    }
+    dedupeKey = item.dedupeKey.trim();
+  }
   return {
     entity,
     id: normalizeId(rawId),
     deleted: normalizeDeleted(item.deleted),
     stamp: normalizeStamp(item.stamp, now),
     payload,
+    dedupeKey,
   };
 }
 
@@ -163,7 +184,7 @@ export function listChanges(
 export function insertChange(db: Database, userId: string, change: NormalizedChange, now: Date = new Date()): number {
   const res = db
     .query(
-      "INSERT INTO sync_changes (user_id, entity, id, deleted, stamp, payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO sync_changes (user_id, entity, id, deleted, stamp, payload, dedupe_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .run(
       userId,
@@ -172,6 +193,8 @@ export function insertChange(db: Database, userId: string, change: NormalizedCha
       change.deleted ? 1 : 0,
       change.stamp,
       serializePayload(change.payload),
+      change.dedupeKey ??
+        `${change.entity}:${change.id}:${change.stamp}:${sha256Hex(canonicalJson(change.payload))}`,
       nowIso(now),
     );
   return Number(res.lastInsertRowid);

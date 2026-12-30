@@ -67,6 +67,9 @@ export function registerCommandRoutes(router: Router): void {
         metrics: ctx.metrics,
         notifier: ctx.notifier,
       });
+      if (result.ack?.result === "command_uncertain" || body?.result === "command_uncertain") {
+        ctx.metrics.inc("command_uncertain_total");
+      }
       try {
         if (commandRow) {
           const payload = JSON.parse(commandRow.payload_json ?? "{}");

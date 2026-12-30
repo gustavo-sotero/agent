@@ -1,0 +1,505 @@
+{
+  "version": 1,
+  "limits": {
+    "maxRefs": 200,
+    "maxText": 20000,
+    "maxDiff": 600,
+    "maxBytes": 131072,
+    "maxChars": 14000,
+    "dialogTimeoutMs": 30000
+  },
+  "snapshotCases": [
+    {
+      "name": "initial-full",
+      "mode": "full",
+      "previous": null,
+      "current": {
+        "url": "https://example.test/",
+        "title": "Example",
+        "els": "[1] link \"More\"\n[2] button \"Go\"",
+        "text": "Example Domain",
+        "refs": [
+          {
+            "ref": "1",
+            "role": "link",
+            "name": "More",
+            "tag": "a",
+            "text": "More"
+          },
+          {
+            "ref": "2",
+            "role": "button",
+            "name": "Go",
+            "tag": "button",
+            "text": "Go"
+          }
+        ]
+      },
+      "expected": {
+        "url": "https://example.test/",
+        "title": "Example",
+        "text": "Example Domain",
+        "els": "[1] link \"More\"\n[2] button \"Go\"",
+        "refs": [
+          {
+            "ref": "1",
+            "role": "link",
+            "name": "More",
+            "tag": "a",
+            "text": "More"
+          },
+          {
+            "ref": "2",
+            "role": "button",
+            "name": "Go",
+            "tag": "button",
+            "text": "Go"
+          }
+        ],
+        "hasDiff": false
+      }
+    },
+    {
+      "name": "same-page-diff",
+      "mode": "auto",
+      "previous": {
+        "url": "https://example.test/",
+        "title": "Example",
+        "els": "[1] link \"More\"\n[2] button \"Go\"\n[4] link \"A\"\n[5] link \"B\"",
+        "text": "Example Domain old",
+        "refs": [
+          {
+            "ref": "1",
+            "role": "link",
+            "name": "More"
+          },
+          {
+            "ref": "2",
+            "role": "button",
+            "name": "Go"
+          },
+          {
+            "ref": "4",
+            "role": "link",
+            "name": "A"
+          },
+          {
+            "ref": "5",
+            "role": "link",
+            "name": "B"
+          }
+        ]
+      },
+      "current": {
+        "url": "https://example.test/",
+        "title": "Example",
+        "els": "[1] link \"More\"\n[3] button \"Save\"\n[4] link \"A\"\n[5] link \"B\"",
+        "text": "Example Domain new",
+        "refs": [
+          {
+            "ref": "1",
+            "role": "link",
+            "name": "More"
+          },
+          {
+            "ref": "3",
+            "role": "button",
+            "name": "Save"
+          },
+          {
+            "ref": "4",
+            "role": "link",
+            "name": "A"
+          },
+          {
+            "ref": "5",
+            "role": "link",
+            "name": "B"
+          }
+        ]
+      },
+      "expected": {
+        "url": "https://example.test/",
+        "title": "Example",
+        "text": "Example Domain new",
+        "refs": [
+          {
+            "ref": "1",
+            "role": "link",
+            "name": "More"
+          },
+          {
+            "ref": "3",
+            "role": "button",
+            "name": "Save"
+          },
+          {
+            "ref": "4",
+            "role": "link",
+            "name": "A"
+          },
+          {
+            "ref": "5",
+            "role": "link",
+            "name": "B"
+          }
+        ],
+        "diff": {
+          "unchanged": [
+            "1",
+            "4",
+            "5"
+          ],
+          "added": [
+            {
+              "ref": "3",
+              "role": "button",
+              "name": "Save"
+            }
+          ],
+          "changed": [],
+          "removed": [
+            "2 button \"Go\""
+          ],
+          "wordChanges": 2
+        },
+        "hasEls": false
+      }
+    },
+    {
+      "name": "cross-origin-full-fallback",
+      "mode": "auto",
+      "previous": {
+        "url": "https://example.test/",
+        "title": "Example",
+        "els": "[1] link \"More\"",
+        "text": "Example Domain",
+        "refs": [
+          {
+            "ref": "1",
+            "role": "link",
+            "name": "More"
+          }
+        ]
+      },
+      "current": {
+        "url": "https://other.test/",
+        "title": "Other",
+        "els": "[1] link \"Next\"",
+        "text": "Other page",
+        "refs": [
+          {
+            "ref": "1",
+            "role": "link",
+            "name": "Next"
+          }
+        ]
+      },
+      "expected": {
+        "url": "https://other.test/",
+        "title": "Other",
+        "text": "Other page",
+        "els": "[1] link \"Next\"",
+        "hasDiff": false
+      }
+    },
+    {
+      "name": "big-ref-churn-falls-back-full",
+      "mode": "auto",
+      "previous": {
+        "url": "https://example.test/",
+        "title": "Example",
+        "els": "[1] link \"x\"\n[2] link \"y\"",
+        "text": "Example Domain",
+        "refs": [
+          {
+            "ref": "1",
+            "role": "link",
+            "name": "x"
+          },
+          {
+            "ref": "2",
+            "role": "link",
+            "name": "y"
+          }
+        ]
+      },
+      "current": {
+        "url": "https://example.test/",
+        "title": "Example",
+        "els": "[3] link \"z\"\n[4] link \"w\"",
+        "text": "Example Domain",
+        "refs": [
+          {
+            "ref": "3",
+            "role": "link",
+            "name": "z"
+          },
+          {
+            "ref": "4",
+            "role": "link",
+            "name": "w"
+          }
+        ]
+      },
+      "expected": {
+        "url": "https://example.test/",
+        "title": "Example",
+        "text": "Example Domain",
+        "els": "[3] link \"z\"\n[4] link \"w\"",
+        "hasDiff": false
+      }
+    },
+    {
+      "name": "invalid-mode",
+      "mode": "bogus",
+      "previous": null,
+      "current": {
+        "url": "https://example.test/",
+        "title": "Example",
+        "els": "",
+        "text": "",
+        "refs": []
+      },
+      "expected": {
+        "errorCode": "invalid_input"
+      }
+    }
+  ],
+  "staleCases": [
+    {
+      "name": "ref-missing-from-last-snapshot",
+      "snapshot": {
+        "url": "https://example.test/",
+        "title": "Example",
+        "els": "[1] link \"More\"",
+        "text": "Example Domain",
+        "refs": [
+          {
+            "ref": "1",
+            "role": "link",
+            "name": "More"
+          }
+        ]
+      },
+      "attemptRef": "9",
+      "expected": {
+        "ok": false,
+        "stale": true,
+        "ref": "9",
+        "errorCode": "stale_ref"
+      }
+    },
+    {
+      "name": "ref-present-in-last-snapshot",
+      "snapshot": {
+        "url": "https://example.test/",
+        "title": "Example",
+        "els": "[1] link \"More\"",
+        "text": "Example Domain",
+        "refs": [
+          {
+            "ref": "1",
+            "role": "link",
+            "name": "More"
+          }
+        ]
+      },
+      "attemptRef": "1",
+      "expected": {
+        "stale": null
+      }
+    }
+  ],
+  "dialogCases": [
+    {
+      "name": "confirm-accept",
+      "pending": {
+        "kind": "confirm",
+        "message": "Continue?",
+        "defaultValue": ""
+      },
+      "action": "accept",
+      "promptText": null,
+      "expected": {
+        "ok": true,
+        "answered": true,
+        "kind": "confirm",
+        "action": "accept",
+        "promptText": "",
+        "result": {
+          "answered": true
+        },
+        "pendingAfter": null
+      }
+    },
+    {
+      "name": "prompt-accept-custom",
+      "pending": {
+        "kind": "prompt",
+        "message": "Name?",
+        "defaultValue": "Sam"
+      },
+      "action": "accept",
+      "promptText": "Ada",
+      "expected": {
+        "ok": true,
+        "answered": true,
+        "kind": "prompt",
+        "action": "accept",
+        "promptText": "Ada",
+        "result": {
+          "answered": true
+        },
+        "pendingAfter": null
+      }
+    },
+    {
+      "name": "prompt-accept-default",
+      "pending": {
+        "kind": "prompt",
+        "message": "Name?",
+        "defaultValue": "Sam"
+      },
+      "action": "accept",
+      "promptText": null,
+      "expected": {
+        "ok": true,
+        "answered": true,
+        "kind": "prompt",
+        "action": "accept",
+        "promptText": "Sam",
+        "result": {
+          "answered": true
+        },
+        "pendingAfter": null
+      }
+    },
+    {
+      "name": "prompt-dismiss",
+      "pending": {
+        "kind": "prompt",
+        "message": "Name?",
+        "defaultValue": "Sam"
+      },
+      "action": "dismiss",
+      "promptText": null,
+      "expected": {
+        "ok": true,
+        "answered": true,
+        "kind": "prompt",
+        "action": "dismiss",
+        "promptText": "",
+        "result": {
+          "answered": true
+        },
+        "pendingAfter": null
+      }
+    },
+    {
+      "name": "no-dialog",
+      "pending": null,
+      "action": "accept",
+      "promptText": null,
+      "expected": {
+        "ok": false,
+        "error": "no_dialog",
+        "pendingAfter": null
+      }
+    },
+    {
+      "name": "invalid-action",
+      "pending": {
+        "kind": "alert",
+        "message": "Hi",
+        "defaultValue": ""
+      },
+      "action": "maybe",
+      "promptText": null,
+      "expected": {
+        "ok": false,
+        "error": "invalid_input",
+        "pendingAfter": {
+          "kind": "alert",
+          "message": "Hi",
+          "defaultValue": ""
+        }
+      }
+    },
+    {
+      "name": "prompt-text-on-confirm-rejected",
+      "pending": {
+        "kind": "confirm",
+        "message": "Continue?",
+        "defaultValue": ""
+      },
+      "action": "accept",
+      "promptText": "extra",
+      "expected": {
+        "ok": false,
+        "error": "invalid_input",
+        "pendingAfter": {
+          "kind": "confirm",
+          "message": "Continue?",
+          "defaultValue": ""
+        }
+      }
+    },
+    {
+      "name": "prompt-text-too-long",
+      "pending": {
+        "kind": "prompt",
+        "message": "Name?",
+        "defaultValue": ""
+      },
+      "action": "accept",
+      "promptText": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected": {
+        "ok": false,
+        "error": "invalid_input"
+      }
+    },
+    {
+      "name": "dialog-timeout-auto-dismiss",
+      "pending": {
+        "kind": "alert",
+        "message": "Timeout me",
+        "defaultValue": ""
+      },
+      "action": "accept",
+      "promptText": null,
+      "timeout": true,
+      "expected": {
+        "ok": false,
+        "error": "no_dialog",
+        "pendingAfter": null
+      }
+    },
+    {
+      "name": "new-dialog-replaces-old",
+      "pending": {
+        "kind": "alert",
+        "message": "First",
+        "defaultValue": ""
+      },
+      "replaceWith": {
+        "kind": "confirm",
+        "message": "Second",
+        "defaultValue": ""
+      },
+      "action": "accept",
+      "promptText": null,
+      "expected": {
+        "ok": true,
+        "answered": true,
+        "kind": "confirm",
+        "action": "accept",
+        "promptText": "",
+        "result": {
+          "answered": true
+        },
+        "pendingAfter": null
+      }
+    }
+  ]
+}

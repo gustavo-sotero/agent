@@ -94,6 +94,9 @@ test("loadHostRuntimeConfig parses tool bins and transcribe settings with defaul
     pdftoppmBin: "pdftoppm",
     ffmpegBin: "ffmpeg",
     whisperBin: "whisper",
+    browserSiteAllowlist: [],
+    browserProfileKeyFile: undefined,
+    browserProfileKey: undefined,
   });
 
   const custom = loadHostRuntimeConfig({

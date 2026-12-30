@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { pinnedFetch } from "../net/pinnedFetch";
 import type { Config } from "../shared/config";
 import { createLogger, type Logger } from "../shared/log";
 import { redactString } from "../shared/log";
@@ -73,6 +74,12 @@ function reserveUsage(
 
 function finishUsageMeta(db: Database, usageId: number, meta: Record<string, unknown>): void {
   db.query("UPDATE usage SET meta = ? WHERE id = ?").run(JSON.stringify(meta), usageId);
+}
+
+function finishUsageTokens(db: Database, usageId: number, tokens: number, meta: Record<string, unknown>): void {
+  // Daily server-model accounting counts provider-reported tokens, not calls.
+  const quantity = Number.isFinite(tokens) && tokens >= 0 ? Math.trunc(tokens) : 0;
+  db.query("UPDATE usage SET quantity = ?, meta = ? WHERE id = ?").run(quantity, JSON.stringify(meta), usageId);
 }
 
 /**
@@ -182,7 +189,8 @@ export async function runModelRoutine(
   const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? 120_000);
   let res: Response;
   try {
-    res = await (deps.fetchImpl ?? fetch)(providerUrl, {
+    const doFetch = deps.fetchImpl ?? ((input: any, init?: any) => pinnedFetch(input, init, { timeoutMs: deps.timeoutMs ?? 120_000 }));
+    res = await doFetch(providerUrl, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -306,7 +314,7 @@ export async function runModelRoutine(
   }
   const rawTokens = body?.usage?.total_tokens ?? body?.usage?.totalTokens;
   const tokens = typeof rawTokens === "number" && Number.isFinite(rawTokens) && rawTokens >= 0 ? Math.trunc(rawTokens) : 0;
-  finishUsageMeta(db, usageId, {
+  finishUsageTokens(db, usageId, tokens, {
     status: "done",
     model,
     routineId: req.routineId ?? null,

@@ -2,18 +2,30 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveConfined } from "../../security/paths";
 import { assertSafeHttpUrl, SsrfError, type SsrfOptions } from "../../security/ssrf";
+import { pinnedFetch } from "../../net/pinnedFetch";
 import type { JobLimits } from "../limits";
 import type { WorkerResult } from "../runner";
+import { ensureSandboxProxyBridge, sandboxProxyMode, sandboxSkipDns } from "../sandboxRuntime";
+import {
+  BrowserSnapshotProvider,
+  SNAPSHOT_JS,
+  SNAPSHOT_MODES,
+  type BrowserSnapshotRender,
+} from "../../browser/snapshot";
 
 export interface BrowserAction {
-  type: "goto" | "click" | "type" | "waitFor" | "text" | "screenshot" | "wait" | "script" | "steps";
+  type: "goto" | "click" | "type" | "waitFor" | "text" | "screenshot" | "wait" | "script" | "steps" | "snapshot" | "dialog";
   url?: string;
   selector?: string;
+  ref?: string;
   text?: string;
   name?: string;
   ms?: number;
   timeoutMs?: number;
   script?: string;
+  mode?: string;
+  action?: string;
+  promptText?: string;
   steps?: BrowserAction[];
 }
 
@@ -49,6 +61,10 @@ export interface BrowserEngine {
   captureJpeg?(): Promise<CapturedStreamFrame>;
   /** Persistent browser stream (Task 2): map a validated input action onto CDP. */
   streamInput?(action: StreamInputAction): Promise<void>;
+  /** Real browser dialog currently blocking the page, surfaced to the snapshot provider. */
+  pendingDialog?(): { kind: string; message: string; defaultValue?: string } | null;
+  /** Resolve the browser's blocking JS dialog so the page can continue. */
+  answerDialog?(action: string, promptText: string | null): Promise<void> | void;
   close(): Promise<void>;
 }
 
@@ -134,6 +150,7 @@ export async function assertBrowserRequestAllowed(
     lookup: opts.lookup,
     allowLoopback: opts.allowLoopback,
     allowPorts: opts.allowPorts,
+    skipDns: sandboxSkipDns(),
   });
 }
 
@@ -163,6 +180,9 @@ export interface RunBrowserActionsOptions {
   allowPorts?: number[];
   nowMs?: () => number;
   signal?: AbortSignal;
+  snapshotProvider?: BrowserSnapshotProvider;
+  /** Capture the engine's current URL before closing (used by remote checkout capture provenance). */
+  captureNativeUrl?: boolean;
 }
 
 export interface BrowserRunOutputs {
@@ -170,6 +190,7 @@ export interface BrowserRunOutputs {
   lastText: string | null;
   screenshots: { name: string; bytes: number; path: string }[];
   steps: number;
+  nativeUrl?: string;
 }
 
 export async function runBrowserActions(opts: RunBrowserActionsOptions): Promise<BrowserRunOutputs> {
@@ -183,13 +204,21 @@ export async function runBrowserActions(opts: RunBrowserActionsOptions): Promise
   mkdirSync(opts.outputDir, { recursive: true });
   const texts: string[] = [];
   const screenshots: BrowserRunOutputs["screenshots"] = [];
+  const snapshotProvider = opts.snapshotProvider ?? new BrowserSnapshotProvider();
   let steps = 0;
   let screenshotIndex = 0;
+  let nativeUrl: string | undefined;
 
   const runOne = async (action: BrowserAction, depth: number): Promise<void> => {
     if (opts.signal?.aborted) throw new Error("cancelled");
     if (!action || typeof action !== "object" || Array.isArray(action)) {
       throw new Error("invalid_action: action must be an object");
+    }
+    // A native dialog blocks page JS; mirror it into the provider before any action
+    // (including the explicit dialog action) so the agent sees and can resolve it.
+    const nativeDialog = opts.engine.pendingDialog?.();
+    if (nativeDialog && !snapshotProvider.currentDialog) {
+      snapshotProvider.queueDialog(nativeDialog.kind, nativeDialog.message, nativeDialog.defaultValue ?? "");
     }
     if (depth > MAX_BROWSER_STEPS_DEPTH) throw new Error("invalid_action: steps nesting is too deep");
     steps += 1;
@@ -203,6 +232,7 @@ export async function runBrowserActions(opts: RunBrowserActionsOptions): Promise
           lookup: opts.lookup,
           allowLoopback: opts.allowLoopback,
           allowPorts: opts.allowPorts,
+          skipDns: sandboxSkipDns(),
         });
         await withDeadline(opts.engine.goto(safeUrl.toString()), deadline, "goto", opts.signal);
         return;
@@ -271,6 +301,30 @@ export async function runBrowserActions(opts: RunBrowserActionsOptions): Promise
         if (text !== null) texts.push(text.slice(0, 512 * 1024));
         return;
       }
+      case "snapshot": {
+        const mode = typeof action.mode === "string" && action.mode ? action.mode.slice(0, 16) : "auto";
+        if (!SNAPSHOT_MODES.has(mode)) throw new Error("invalid_action: mode must be auto, diff or full");
+        if (!opts.engine.evaluate) throw new Error("unsupported_action: snapshot is not supported by this engine");
+        const raw = await withDeadline(opts.engine.evaluate(SNAPSHOT_JS), deadline, "snapshot", opts.signal);
+        const text = snapshotProvider.render(raw as any, mode);
+        texts.push(text.slice(0, 512 * 1024));
+        return;
+      }
+      case "dialog": {
+        const dialogAction = typeof action.action === "string" ? action.action : "";
+        const promptText = typeof action.promptText === "string" ? action.promptText : null;
+        const result = snapshotProvider.answerDialog(dialogAction, promptText);
+        if (result.ok && opts.engine.answerDialog && opts.engine.pendingDialog?.()) {
+          await withDeadline(
+            Promise.resolve(opts.engine.answerDialog(dialogAction, promptText)),
+            deadline,
+            "dialog",
+            opts.signal,
+          );
+        }
+        texts.push(JSON.stringify(result));
+        return;
+      }
       case "steps": {
         if (!Array.isArray(action.steps)) throw new Error("invalid_action: steps must be an array");
         for (const step of action.steps) await runOne(step, depth + 1);
@@ -283,6 +337,14 @@ export async function runBrowserActions(opts: RunBrowserActionsOptions): Promise
 
   try {
     for (const action of opts.actions) await runOne(action, 0);
+    if (opts.captureNativeUrl && opts.engine.evaluate) {
+      try {
+        const value = await withDeadline(opts.engine.evaluate("location.href"), deadline, "nativeUrl", opts.signal);
+        if (typeof value === "string" && value.trim()) nativeUrl = value.trim().slice(0, 4_000);
+      } catch {
+        // provenance URL is optional when the engine does not expose it
+      }
+    }
   } finally {
     try {
       await opts.engine.close();
@@ -291,12 +353,12 @@ export async function runBrowserActions(opts: RunBrowserActionsOptions): Promise
     }
   }
   const lastText = texts.length > 0 ? texts[texts.length - 1] : null;
-  return { texts, lastText, screenshots, steps };
+  return { texts, lastText, screenshots, steps, ...(nativeUrl ? { nativeUrl } : {}) };
 }
 
 export interface BrowserWorkerContext {
   jobId: string;
-  payload: { actions?: unknown; steps?: unknown; timeoutMs?: number };
+  payload: { actions?: unknown; steps?: unknown; timeoutMs?: number; captureNativeUrl?: boolean };
   workspace: string;
   limits: JobLimits;
   timeoutMs: number;
@@ -372,6 +434,7 @@ export async function runBrowserWorker(ctx: BrowserWorkerContext): Promise<Worke
         allowLoopback: ctx.allowLoopback,
         nowMs: ctx.nowMs,
         signal: ctx.signal,
+        captureNativeUrl: ctx.payload.captureNativeUrl === true,
       });
     } finally {
       ctx.signal?.removeEventListener("abort", onAbort);
@@ -386,6 +449,9 @@ export async function runBrowserWorker(ctx: BrowserWorkerContext): Promise<Worke
         steps: outputs.steps,
         durationMs,
         contextClosed: true,
+        ...(outputs.nativeUrl
+          ? { nativeUrl: outputs.nativeUrl, nativeCapturedAt: new Date(ctx.nowMs()).toISOString() }
+          : {}),
       },
     };
   } catch (err) {
@@ -550,6 +616,8 @@ export interface ChromiumEngineOptions {
   lookup?: SsrfOptions["lookup"];
   allowLoopback?: boolean;
   allowPorts?: number[];
+  proxyUrl?: string;
+  onDialog?: (dialog: { kind: string; message: string; defaultValue: string }) => void;
 }
 
 /**
@@ -561,6 +629,7 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
   mkdirSync(profileDir, { recursive: true });
   const bin = opts.chromiumBin ?? process.env.CHROMIUM_BIN?.trim() ?? "chromium";
   const oldSpaceMb = Math.max(32, Math.trunc(opts.memoryMb ?? 1024) - 64);
+  const proxyUrl = opts.proxyUrl ?? (sandboxProxyMode() ? await ensureSandboxProxyBridge() : undefined);
   const args = [
     "--headless=new",
     "--no-sandbox",
@@ -576,6 +645,7 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
     `--user-data-dir=${profileDir}`,
     "--window-size=1280,800",
     `--js-flags=--max-old-space-size=${oldSpaceMb}`,
+    ...(proxyUrl ? [`--proxy-server=${proxyUrl}`, "--proxy-bypass-list=127.0.0.1;localhost"] : []),
     ...(opts.incognito ? ["--incognito"] : []),
     "about:blank",
   ];
@@ -624,7 +694,12 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
     const deadline = Date.now() + 5000;
     while (Date.now() < deadline) {
       try {
-        const res = await fetch(`${httpBase}/json/list`);
+        const res = await pinnedFetch(`${httpBase}/json/list`, {}, {
+          allowLoopback: true,
+          allowPorts: [Number(port)],
+          timeoutMs: 2000,
+          maxBytes: 1024 * 1024,
+        });
         if (res.ok) {
           const targets = (await res.json()) as any[];
           const page = targets.find((t) => t.type === "page" && typeof t.webSocketDebuggerUrl === "string");
@@ -657,6 +732,19 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
     // Request-level SSRF guard: every navigation/subresource/redirect goes through
     // assertBrowserRequestAllowed (blocks file:/data:/private/metadata/rebinding).
     await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
+    let pendingDialog: { kind: string; message: string; defaultValue: string } | null = null;
+    cdp.on("Page.javascriptDialogOpening", (params: any) => {
+      const kind = ["alert", "confirm", "prompt"].includes(String(params?.type)) ? String(params.type) : "alert";
+      pendingDialog = {
+        kind,
+        message: String(params?.message ?? "").slice(0, 2000),
+        defaultValue: typeof params?.defaultPrompt === "string" ? params.defaultPrompt.slice(0, 1000) : "",
+      };
+      if (pendingDialog) opts.onDialog?.({ ...pendingDialog });
+    });
+    cdp.on("Page.javascriptDialogClosed", () => {
+      pendingDialog = null;
+    });
     cdp.on("Fetch.requestPaused", (params: any) => {
       void (async () => {
         const requestId = params?.requestId;
@@ -668,6 +756,7 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
             allowLoopback: opts.allowLoopback,
             allowPorts: opts.allowPorts,
           });
+          // Host proxy re-validates DNS and pins the connection when sandboxed.
           await cdp.send("Fetch.continueRequest", { requestId });
         } catch {
           try {
@@ -744,6 +833,19 @@ export async function createChromiumEngine(opts: ChromiumEngineOptions): Promise
         return String(res.data ?? "");
       },
       evaluate: async (script: string) => evaluate(script),
+      pendingDialog: () => (pendingDialog ? { ...pendingDialog } : null),
+      async answerDialog(action: string, promptText: string | null) {
+        const current = pendingDialog;
+        if (!current) throw new Error("no_dialog");
+        const accept = action === "accept";
+        await cdp.send("Page.handleJavaScriptDialog", {
+          accept,
+          ...(accept && current.kind === "prompt" && typeof promptText === "string"
+            ? { promptText: promptText.slice(0, 1000) }
+            : {}),
+        });
+        pendingDialog = null;
+      },
       async applyProfile(profile: any) {
         if (!profile || typeof profile !== "object") return;
         const cookies = Array.isArray(profile.cookies) ? profile.cookies.slice(0, 500) : [];

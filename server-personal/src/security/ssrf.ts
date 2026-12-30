@@ -17,6 +17,8 @@ export interface SsrfOptions {
   allowPorts?: number[];
   /** Inject a DNS lookup for tests; defaults to node:dns promises lookup. */
   lookup?: (hostname: string) => Promise<{ address: string; family?: number }[]>;
+  /** Sandboxed workers delegate DNS resolution and pinning to the host proxy. */
+  skipDns?: boolean;
 }
 
 export const DEFAULT_SAFE_PORTS = [80, 443];
@@ -240,7 +242,9 @@ function literalHost(host: string): boolean {
 export async function assertSafeHttpUrl(raw: string | URL, opts: SsrfOptions = {}): Promise<URL> {
   const url = assertSafeHttpUrlSync(raw, opts);
   const host = normalizeHost(url.hostname);
-  if (literalHost(host) || isLocalHostname(host)) return url;
+  // In proxy mode the host proxy resolves DNS and pins the outbound connection; the
+  // sandbox has no usable resolver and must not perform DNS itself.
+  if (opts.skipDns || process.env.AGENT_SANDBOX_SKIP_DNS === "1" || literalHost(host) || isLocalHostname(host)) return url;
   let addrs: { address: string; family?: number }[];
   try {
     addrs = opts.lookup

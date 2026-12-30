@@ -1,5 +1,6 @@
-import { expect, test } from "bun:test";
+﻿import { expect, test } from "bun:test";
 import { api, makeTestApp, registerUser, TEST_SECRET } from "./helpers/app";
+import { testProfileKeyFile } from "./helpers/profile";
 import { createInputGrant } from "../src/browser/takeover";
 import { InternalClient } from "../src/jobs/internalClient";
 
@@ -65,7 +66,7 @@ function wsOpened(url: string, timeoutMs = 1500): Promise<boolean> {
 
 test("internal host browser proxy: HMAC auth, frame forwarding, input only with active grant, release stops input, no secret logs", async () => {
   // Host-proxy fallback applies when the configured host client has no persistent stream API.
-  const t = makeTestApp({}, {
+  const t = makeTestAppWithProfile({}, {
     hostClient: {
       runJob: async () => { throw new Error("unused"); },
       cancelJob: async () => ({ ok: true }),
@@ -159,3 +160,5 @@ test("internal host browser proxy: HMAC auth, frame forwarding, input only with 
     await t.stop();
   }
 });
+
+function makeTestAppWithProfile(env: Record<string, string | undefined> = {}, opts: any = {}) { return makeTestApp({ BROWSER_PROFILE_KEY_FILE: testProfileKeyFile(), ...env }, opts); }

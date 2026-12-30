@@ -3,6 +3,7 @@ import type { Config } from "../shared/config";
 import { listChunks, chunkTextForRow, type LibraryChunkRow } from "./chunks";
 import { getLibraryItemRow, type LibraryItemRow } from "./items";
 import { blobToVector, cosineSimilarity, embedTexts } from "../host/workers/index";
+import { embedViaHost, type HostEmbeddingClient } from "../jobs/hostEmbeddings";
 
 export type SearchMode = "hybrid" | "bm25" | "cosine" | "lexical";
 
@@ -34,6 +35,10 @@ export interface SearchOptions {
   topK?: number;
   embeddingEngine?: string;
   fetchImpl?: typeof fetch;
+  /** Host client used to embed the query (local deterministic embeddings stay in agent-host). */
+  hostClient?: HostEmbeddingClient;
+  /** Test-only injection for query embedding vectors. */
+  embed?: (texts: string[]) => Promise<number[][]> | number[][];
 }
 
 function tokenize(text: string): string[] {
@@ -111,15 +116,24 @@ export async function searchLibrary(
   if (!q) return { query: "", mode, results: [] };
 
   const queryTerms = tokenize(q);
-  const queryVec = (
-    await embedTexts([q], {
+  const embeddingMode = (opts.embeddingEngine ?? config.embeddingEngine ?? "local").toLowerCase();
+  let queryVec: number[] = [];
+  if (embeddingMode === "api") {
+    const results = await embedTexts([q], {
       config,
       userId,
       db,
       fetchImpl: opts.fetchImpl,
       engine: opts.embeddingEngine,
-    })
-  )[0]?.vector ?? [];
+    });
+    queryVec = results[0]?.vector ?? [];
+  } else if (opts.embed) {
+    const vectors = await Promise.resolve(opts.embed([q]));
+    queryVec = Array.isArray(vectors?.[0]) ? vectors[0].map((n) => Number(n)) : [];
+  } else {
+    const { vectors } = await embedViaHost(opts.hostClient, [q], { userId, jobId: "lib_search" });
+    queryVec = vectors[0] ?? [];
+  }
 
   const items = db
     .query("SELECT * FROM library_items WHERE user_id = ? AND deleted_at IS NULL AND status = 'ready'")

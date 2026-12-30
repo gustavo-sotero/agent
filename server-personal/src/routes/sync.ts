@@ -34,9 +34,23 @@ export function registerSyncRoutes(router: Router): void {
   router.post("/v1/sync/push", async (ctx) => {
     const auth = authenticate(ctx);
     const body = await readJson<any>(ctx.req);
-    const result = pushChanges(ctx.db, auth.userId, body, ctx.notifier, new Date());
+    const idempotencyKey = ctx.req.headers.get("idempotency-key") ?? undefined;
+    const result = pushChanges(ctx.db, auth.userId, body, ctx.notifier, {
+      idempotencyKey,
+      now: new Date(),
+      metrics: ctx.metrics,
+    });
     const count = result.changes.length;
-    if (count > 0) {
+    if (result.replayed) {
+      Audit.record(ctx.db, {
+        userId: auth.userId,
+        event: "sync.replay",
+        target: auth.deviceId,
+        ip: ctx.ip,
+        meta: { count, cursor: result.cursor, hasKey: Boolean(idempotencyKey) },
+      });
+      ctx.metrics.inc("sync_push_requests_total");
+    } else if (count > 0) {
       const entities = [...new Set(result.changes.map((c) => c.entity))];
       Audit.record(ctx.db, {
         userId: auth.userId,

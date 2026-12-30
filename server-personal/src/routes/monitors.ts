@@ -13,7 +13,7 @@ import { MonitorScheduler, type MonitorRuntimeOptions } from "../monitors/schedu
 
 export function registerMonitorRoutes(
   router: Router,
-  runtime?: Partial<Pick<MonitorRuntimeOptions, "engineFactory" | "lookup" | "allowLoopback" | "gateDeps">>,
+  runtime?: Partial<Pick<MonitorRuntimeOptions, "engineFactory" | "lookup" | "allowLoopback" | "gateDeps" | "hostClient">>,
 ): void {
   router.get("/v1/monitors", (ctx) => {
     const auth = authenticate(ctx);
@@ -70,6 +70,7 @@ export function registerMonitorRoutes(
       metrics: ctx.metrics,
       notifier: ctx.notifier,
       now: () => new Date(),
+      hostClient: runtime?.hostClient,
       engineFactory: runtime?.engineFactory,
       lookup: runtime?.lookup,
       allowLoopback: runtime?.allowLoopback,

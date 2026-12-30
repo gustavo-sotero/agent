@@ -3,17 +3,14 @@ import type { Logger, LoggerOptions } from "../shared/log";
 import type { Metrics } from "../observability/metrics";
 import { verifyInternalRequest } from "../security/hmac";
 import { JobRunner, type JobRunnerOptions } from "./runner";
-import { resolveConfined, validateSafeId } from "../security/paths";
-import { createChromiumEngine } from "./workers/browser";
-import { runVaultRelayWorker } from "./workers/vaultRelay";
-import { createTranscribeAdapter } from "./workers/transcribe";
+import { validateSafeId } from "../security/paths";
 import { loadHostRuntimeConfig } from "../shared/config";
 import { detectHostTools, type HostToolReadiness } from "./tools";
-import { SystemOcrEngine } from "./workers/ocr";
 import { HostStreamManager, StreamError } from "./stream";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
+import type { SandboxRuntimeOptions } from "./sandbox";
+import { createSandboxedStreamEngine } from "./streamEngine";
 
 const MAX_INTERNAL_BODY = 1024 * 1024;
 
@@ -21,7 +18,9 @@ export interface HostOptions {
   port?: number;
   hostname?: string;
   dataDir?: string;
+  filesDir?: string;
   secret?: string;
+  sandbox?: SandboxRuntimeOptions;
   allowLoopback?: boolean;
   logger?: Logger;
   metrics?: Metrics;
@@ -39,6 +38,8 @@ export interface HostOptions {
   streamManager?: HostStreamManager;
   streamIdleTimeoutMs?: number;
   streamMaxStreams?: number;
+  browserProfileKey?: string;
+  allowPorts?: number[];
 }
 
 export interface HostApp {
@@ -70,6 +71,7 @@ export function createHost(opts: HostOptions = {}): HostApp {
     throw new Error("HOST_INTERNAL_SECRET is required and must be at least 32 characters");
   }
   const dataDir = opts.dataDir ?? process.env.DATA_DIR ?? "/data";
+  const filesDir = opts.filesDir ?? join(dataDir, "files");
   const env = opts.env ?? process.env;
   const runtimeConfig = loadHostRuntimeConfig(env);
   const logger =
@@ -79,24 +81,10 @@ export function createHost(opts: HostOptions = {}): HostApp {
       service: "agent-host",
       level: "warn",
     } as LoggerOptions);
-  const transcribeAdapter =
-    opts.transcribeAdapter ??
-    createTranscribeAdapter(runtimeConfig, {
-      which: opts.which,
-      env: opts.env,
-    });
-  const ocrEngine =
-    opts.ocrEngine ??
-    new SystemOcrEngine({
-      ocrBin: runtimeConfig.ocrBin,
-      pdftotextBin: runtimeConfig.pdftotextBin,
-      pdftoppmBin: runtimeConfig.pdftoppmBin,
-      lang: runtimeConfig.ocrLang,
-      env,
-      which: opts.which,
-    });
   const runner = new JobRunner({
     dataDir,
+    filesDir,
+    sandbox: opts.sandbox,
     allowLoopback: opts.allowLoopback,
     logger,
     metrics: opts.metrics,
@@ -105,9 +93,10 @@ export function createHost(opts: HostOptions = {}): HostApp {
     lookup: opts.lookup,
     browserEngineFactory: opts.browserEngineFactory,
     chromiumBin: opts.chromiumBin,
-    ocrEngine,
-    transcribeAdapter,
+    ocrEngine: opts.ocrEngine,
+    transcribeAdapter: opts.transcribeAdapter,
     isPaused: opts.isPaused,
+    runtimeConfig,
   });
   const tools: HostToolReadiness = {
     ...detectHostTools({ which: opts.which, env }),
@@ -126,6 +115,22 @@ export function createHost(opts: HostOptions = {}): HostApp {
       lookup: opts.lookup,
       allowLoopback: opts.allowLoopback,
       now: opts.nowMs,
+      profileKey: opts.browserProfileKey ?? runtimeConfig.browserProfileKey,
+      profileDir: join(dataDir, "host-browser-profiles"),
+      sandboxEngineFactory: (ctx) =>
+        createSandboxedStreamEngine({
+          streamId: ctx.streamId,
+          workspace: ctx.workspace,
+          dataDir,
+          filesDir,
+          runtimeConfig,
+          sandbox: opts.sandbox,
+          lookup: opts.lookup,
+          allowLoopback: opts.allowLoopback,
+          allowPorts: opts.allowPorts,
+          chromiumBin: opts.chromiumBin,
+          timeoutMs: ctx.timeoutMs,
+        }),
     });
 
   async function readBody(req: Request): Promise<string> {
@@ -151,6 +156,65 @@ export function createHost(opts: HostOptions = {}): HostApp {
     return errorJson(401, "invalid_signature", "Internal request signature is missing or invalid");
   }
 
+  let sandboxProbe: { at: number; ok: boolean } | null = null;
+  async function sandboxHealthAvailable(): Promise<boolean> {
+    if (env.SANDBOX_DISABLED === "1") return false;
+    const now = opts.nowMs ? opts.nowMs() : Date.now();
+    if (sandboxProbe && now - sandboxProbe.at < 5_000) return sandboxProbe.ok;
+    let bin: string;
+    try {
+      if (opts.sandbox?.whichImpl) {
+        const found = opts.sandbox.whichImpl("bwrap");
+        if (!found) {
+          sandboxProbe = { at: now, ok: false };
+          return false;
+        }
+        bin = opts.sandbox.bwrapBin ?? (typeof found === "string" ? found : "bwrap");
+      } else if (opts.sandbox?.bwrapBin) {
+        bin = opts.sandbox.bwrapBin;
+      } else {
+        const found = Bun.which("bwrap");
+        if (!found) {
+          sandboxProbe = { at: now, ok: false };
+          return false;
+        }
+        bin = found;
+      }
+    } catch {
+      sandboxProbe = { at: now, ok: false };
+      return false;
+    }
+    let ok = false;
+    try {
+      const argv = [bin, "--unshare-all", "--ro-bind", "/", "/", "--", process.execPath, "--version"];
+      const spawnOpts = { stdin: "ignore", stdout: "ignore", stderr: "ignore", env: {} as Record<string, string> };
+      const child: any = opts.sandbox?.spawnImpl
+        ? await opts.sandbox.spawnImpl(argv, spawnOpts)
+        : Bun.spawn(argv, spawnOpts as any);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const code = await Promise.race([
+        Promise.resolve(child.exited),
+        new Promise<number>((resolve) => {
+          timer = setTimeout(() => {
+            try {
+              child.kill?.("SIGKILL");
+            } catch {
+              // ignore
+            }
+            resolve(124);
+          }, 2_000);
+          (timer as any)?.unref?.();
+        }),
+      ]);
+      if (timer) clearTimeout(timer);
+      ok = code === 0;
+    } catch {
+      ok = false;
+    }
+    sandboxProbe = { at: now, ok };
+    return ok;
+  }
+
   async function handle(req: Request): Promise<Response> {
     const url = new URL(req.url);
     if (req.method === "GET" && url.pathname === "/health") {
@@ -158,7 +222,8 @@ export function createHost(opts: HostOptions = {}): HostApp {
       const hasChromium = opts.browserEngineFactory
         ? true
         : Boolean((opts.which ?? ((bin: string) => Bun.which(bin)))(chromiumBin));
-      return json({ status: "ok", service: "agent-host", ok: true, tools, browserStream: hasChromium });
+      const sandboxAvailable = await sandboxHealthAvailable();
+      return json({ status: "ok", service: "agent-host", ok: true, tools, browserStream: hasChromium, sandbox: sandboxAvailable ? "available" : "unavailable" });
     }
     if (req.method === "POST" && (url.pathname === "/internal/run" || url.pathname === "/internal/cancel" || url.pathname === "/internal/vault/fill")) {
       let body: string;
@@ -176,10 +241,35 @@ export function createHost(opts: HostOptions = {}): HostApp {
         return errorJson(400, "invalid_json", "Request body must be valid JSON");
       }
       if (url.pathname === "/internal/run") {
-        const jobId = typeof parsed.jobId === "string" ? parsed.jobId : "";
+        const jobId = typeof parsed.jobId === "string" ? parsed.jobId : typeof parsed.id === "string" ? parsed.id : "";
         const kind = typeof parsed.kind === "string" ? parsed.kind : "";
         if (!jobId || !kind) return errorJson(422, "validation_error", "jobId and kind are required");
-        const outcome = await runner.run({ id: jobId, kind, payload: parsed.payload });
+        if (parsed.network !== undefined && parsed.network !== null) {
+          if (typeof parsed.network !== "object" || Array.isArray(parsed.network)) {
+            return errorJson(422, "validation_error", "network must be an object");
+          }
+          if (parsed.network.mode !== undefined && parsed.network.mode !== "none" && parsed.network.mode !== "proxy") {
+            return errorJson(422, "validation_error", "network.mode must be none or proxy");
+          }
+        }
+        const network =
+          parsed.network && typeof parsed.network === "object"
+            ? {
+                mode: parsed.network.mode === "proxy" ? ("proxy" as const) : ("none" as const),
+                allowHosts: Array.isArray(parsed.network.allowHosts) ? parsed.network.allowHosts.map((h: any) => String(h)) : undefined,
+              }
+            : { mode: "none" as const };
+        const files = Array.isArray(parsed.files) ? parsed.files.map((f: any) => String(f)) : undefined;
+        const outcome = await runner.run({
+          id: jobId,
+          jobId,
+          kind,
+          payload: parsed.payload,
+          workspaceId: typeof parsed.workspaceId === "string" ? parsed.workspaceId : undefined,
+          userId: typeof parsed.userId === "string" ? parsed.userId : undefined,
+          files,
+          network,
+        });
         return json({ ok: true, jobId, kind, ...outcome });
       }
       if (url.pathname === "/internal/vault/fill") {
@@ -190,42 +280,30 @@ export function createHost(opts: HostOptions = {}): HostApp {
         } catch {
           safeId = "vault";
         }
-        void safeId;
-        // Ephemeral temp workspace (never under persistent DATA_DIR); always removed in finally.
-        const workspace = mkdtempSync(join(tmpdir(), "agent-vault-relay-"));
+        const jobId = `vault-${safeId}`;
+        const outcome = await runner.run({
+          id: jobId,
+          jobId,
+          kind: "vault.fill",
+          network: { mode: "proxy" },
+          payload: {
+            grantId: grantIdRaw,
+            origin: typeof parsed.origin === "string" ? parsed.origin : "",
+            selector: typeof parsed.selector === "string" ? parsed.selector : "",
+            kind: typeof parsed.kind === "string" ? parsed.kind : "login",
+            valueBase64: typeof parsed.valueBase64 === "string" ? parsed.valueBase64 : "",
+          },
+        });
         try {
-          const result = await runVaultRelayWorker({
-            payload: {
-              grantId: grantIdRaw,
-              origin: typeof parsed.origin === "string" ? parsed.origin : "",
-              selector: typeof parsed.selector === "string" ? parsed.selector : "",
-              kind: typeof parsed.kind === "string" ? parsed.kind : "login",
-              valueBase64: typeof parsed.valueBase64 === "string" ? parsed.valueBase64 : "",
-            },
-            workspace,
-            outputDir: workspace,
-            timeoutMs: 30_000,
-            engineFactory: opts.browserEngineFactory
-              ? async (ctx) => opts.browserEngineFactory!({ ...ctx, workspace })
-              : (ctx) =>
-                  createChromiumEngine({
-                    workspace,
-                    outputDir: ctx.outputDir,
-                    timeoutMs: ctx.timeoutMs,
-                    memoryMb: ctx.limits?.memoryMb,
-                    lookup: opts.lookup,
-                    allowLoopback: opts.allowLoopback,
-                    chromiumBin: opts.chromiumBin,
-                  }),
-          });
-          return json({ ok: true, grantId: grantIdRaw, ...result });
-        } finally {
-          try {
-            rmSync(workspace, { recursive: true, force: true });
-          } catch {
-            // best effort cleanup; workspace is ephemeral
-          }
+          rmSync(runner.workspaceFor(jobId), { recursive: true, force: true });
+        } catch {
+          // best effort cleanup; workspace is ephemeral for vault fills
         }
+        const result =
+          outcome.state === "done" && outcome.result && typeof outcome.result === "object"
+            ? outcome.result
+            : { filled: false, error: outcome.error ?? "vault_fill_failed" };
+        return json({ ok: true, grantId: grantIdRaw, ...(result as object) });
       }
       const jobId = typeof parsed.jobId === "string" ? parsed.jobId : "";
       if (!jobId) return errorJson(422, "validation_error", "jobId is required");
@@ -249,7 +327,14 @@ export function createHost(opts: HostOptions = {}): HostApp {
       "/internal/browser/stream/close": (parsed) => {
         const streamId = typeof parsed?.streamId === "string" ? parsed.streamId : "";
         if (!streamId) throw new StreamError("invalid_stream_id", "streamId is required", 422);
-        return streams.close(streamId, { exportProfile: parsed?.exportProfile === true });
+        return streams.close(streamId, { exportProfile: parsed?.exportProfile === true, wipeProfile: parsed?.wipeProfile === true });
+      },
+      "/internal/browser/stream/wipe-profile": (parsed) => {
+        const userId = typeof parsed?.userId === "string" ? parsed.userId : "";
+        const sessionId = typeof parsed?.sessionId === "string" ? parsed.sessionId : "";
+        if (!userId || !sessionId) throw new StreamError("invalid_request", "userId and sessionId are required", 422);
+        streams.wipeStoredProfile(userId, sessionId);
+        return { ok: true };
       },
     };
     if (req.method === "GET" && url.pathname === "/internal/browser/stream/frame") {

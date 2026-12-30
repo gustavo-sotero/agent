@@ -120,7 +120,7 @@ test("M6 sentinel contract: budget is strict integer cents (fractions rejected)"
       objective: "x",
       sources: [{ url: "https://example.test/a" }],
       schedule: "60",
-      budget: 1.5,
+      budget: 1.5, maxPerDay: 10, quietHours: { start: "22:00", end: "07:00", timezone: "UTC" },
     });
     expect(bad.status).toBe(422);
     const ok = await api(t.app, "POST", "/v1/watch-topics", owner.token, {
@@ -128,7 +128,7 @@ test("M6 sentinel contract: budget is strict integer cents (fractions rejected)"
       objective: "x",
       sources: [{ url: "https://example.test/a" }],
       schedule: "60",
-      budget: 20,
+      budget: 20, maxPerDay: 10, quietHours: { start: "22:00", end: "07:00", timezone: "UTC" },
     });
     expect(ok.status).toBe(201);
     expect(ok.json.topic.budgetCents).toBe(20);

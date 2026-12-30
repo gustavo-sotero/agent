@@ -1,4 +1,4 @@
-import { localEmbed, cosineSimilarity } from "../host/workers/index";
+import { cosineSimilarity } from "../host/workers/index";
 
 export interface TextDiffResult {
   changed: boolean;
@@ -72,4 +72,4 @@ export function computeTextDiff(prevText: string | null | undefined, nextText: s
   };
 }
 
-export { localEmbed, cosineSimilarity, tokenSet };
+export { cosineSimilarity, tokenSet };

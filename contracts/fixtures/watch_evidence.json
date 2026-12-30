@@ -6,6 +6,7 @@
   "citations": [
     {
       "source": "https://example.test/",
+      "url": "https://example.test/",
       "time": "2026-12-16T10:00:00Z",
       "sha256": "canary-sha",
       "digest": "abc"

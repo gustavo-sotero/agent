@@ -4,10 +4,12 @@ import type { ChangeNotifier } from "../shared/http";
 import { HttpError } from "../shared/http";
 import { Audit } from "../observability/audit";
 import type { Metrics } from "../observability/metrics";
+import { sha256Hex } from "../shared/ids";
 import { writeHandoffResult } from "../jobs/handoffResult";
 import { getMeetingRow, meetingView, recordMeetingSummarySync, type MeetingView } from "./meetings";
 import { getAppDataSnapshot, requestAppDataCommand } from "../mcp/appData";
 import { searchLibrary } from "../library/search";
+import type { HostEmbeddingClient } from "../jobs/hostEmbeddings";
 import { messageView } from "../mail/messages";
 
 export interface BriefCitation {
@@ -31,11 +33,13 @@ export interface MeetingBrief {
   meetingId: string;
   title: string;
   preparedAt: string;
+  inputHash?: string;
   sections: {
     people: BriefSectionItem[];
     threads: BriefSectionItem[];
     docs: BriefSectionItem[];
     tasks: BriefSectionItem[];
+    calendar: BriefSectionItem[];
     sentinel: BriefSectionItem[];
   };
   citationsCount: number;
@@ -50,8 +54,24 @@ export interface PrepareBriefOptions {
   metrics?: Metrics;
   notifier?: ChangeNotifier;
   fetchImpl?: typeof fetch;
+  hostClient?: HostEmbeddingClient;
   /** Queue app-data read commands when fresh snapshots are missing (default true). */
   requestAppData?: boolean;
+  /** Automatic event-driven preparation skips when the meeting fingerprint is unchanged. */
+  skipIfFresh?: boolean;
+}
+
+export function meetingBriefInputHash(meeting: Pick<MeetingView, "title" | "startsAt" | "endsAt" | "eventId" | "attendees" | "location">): string {
+  return sha256Hex(
+    JSON.stringify({
+      title: meeting.title,
+      startsAt: meeting.startsAt,
+      endsAt: meeting.endsAt,
+      eventId: meeting.eventId,
+      attendees: meeting.attendees,
+      location: meeting.location,
+    }),
+  );
 }
 
 function attendeeTokens(attendees: any[]): { names: string[]; emails: string[] } {
@@ -96,6 +116,11 @@ export async function prepareMeetingBrief(
   const row = getMeetingRow(db, userId, meetingId);
   if (!row) throw new HttpError(404, "meeting_not_found", "Meeting not found");
   const meeting = meetingView(row, config);
+  const inputHash = meetingBriefInputHash(meeting);
+  if (opts.skipIfFresh && meeting.brief && typeof meeting.brief === "object" && (meeting.brief as any).inputHash === inputHash) {
+    const existing = meeting.brief as MeetingBrief;
+    return { meeting, brief: existing };
+  }
   const { names, emails } = attendeeTokens(meeting.attendees);
   const titleTerms = meeting.title.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
   const allTerms = [...new Set([...names, ...emails, ...titleTerms])];
@@ -104,6 +129,7 @@ export async function prepareMeetingBrief(
   const threads: BriefSectionItem[] = [];
   const docs: BriefSectionItem[] = [];
   const tasks: BriefSectionItem[] = [];
+  const calendar: BriefSectionItem[] = [];
   const sentinel: BriefSectionItem[] = [];
   const pendingSources: string[] = [];
   let citationsCount = 0;
@@ -156,6 +182,37 @@ export async function prepareMeetingBrief(
     }
   }
 
+  const snapCalendar = getAppDataSnapshot(db, userId, "calendar", { now });
+  if (snapCalendar.available) {
+    const list = flattenItems(snapCalendar.payload, ["events", "calendar", "items"]);
+    for (const ev of list) {
+      if (!ev || typeof ev !== "object") continue;
+      const title = String(ev.title ?? ev.summary ?? ev.name ?? "").slice(0, 256);
+      const attendeesText = Array.isArray(ev.attendees)
+        ? ev.attendees.map((a: any) => (typeof a === "string" ? a : `${a?.name ?? ""} ${a?.email ?? ""}`)).join(" ")
+        : "";
+      const corpus = `${title} ${ev.description ?? ""} ${ev.location ?? ""} ${attendeesText}`;
+      if (allTerms.length > 0 && !matchTerms(corpus, allTerms) && String(ev.id ?? "") !== meeting.eventId) continue;
+      const id = String(ev.id ?? (title || "calendar"));
+      calendar.push({
+        id,
+        title,
+        text: String(ev.startsAt ?? ev.starts_at ?? "").slice(0, 64),
+        citation: { source: "app", kind: "calendar", id, title, updatedAt: snapCalendar.createdAt },
+      });
+      citationsCount += 1;
+    }
+  } else {
+    pendingSources.push("calendar");
+    if (opts.requestAppData !== false) {
+      try {
+        await requestAppDataCommand(db, config, userId, "calendar", { now, metrics: opts.metrics });
+      } catch {
+        // optional
+      }
+    }
+  }
+
   // Mail threads matching attendee emails/names/title.
   if (allTerms.length > 0) {
     const threadRows = db
@@ -182,7 +239,12 @@ export async function prepareMeetingBrief(
   // Library docs via hybrid search.
   if (allTerms.length > 0) {
     try {
-      const results = await searchLibrary(db, config, userId, allTerms.join(" "), { mode: "hybrid", topK: 5, fetchImpl: opts.fetchImpl });
+      const results = await searchLibrary(db, config, userId, allTerms.join(" "), {
+        mode: "hybrid",
+        topK: 5,
+        fetchImpl: opts.fetchImpl,
+        hostClient: opts.hostClient,
+      });
       for (const hit of results.results) {
         if (!docs.some((d) => d.id === hit.itemId)) {
           docs.push({
@@ -230,12 +292,13 @@ export async function prepareMeetingBrief(
     citationsCount += 1;
   }
 
-  const totalItems = people.length + threads.length + docs.length + tasks.length + sentinel.length;
+  const totalItems = people.length + threads.length + docs.length + tasks.length + calendar.length + sentinel.length;
   const brief: MeetingBrief = {
     meetingId,
     title: meeting.title,
     preparedAt: now.toISOString(),
-    sections: { people, threads, docs, tasks, sentinel },
+    inputHash,
+    sections: { people, threads, docs, tasks, calendar, sentinel },
     citationsCount,
     empty: totalItems === 0,
     ...(totalItems === 0 ? { note: "No matching data available; brief is empty rather than fabricated." } : {}),

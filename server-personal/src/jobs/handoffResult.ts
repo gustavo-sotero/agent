@@ -3,6 +3,7 @@ import type { ChangeNotifier } from "../shared/http";
 import type { Metrics } from "../observability/metrics";
 import { Audit } from "../observability/audit";
 import { insertChange } from "../sync/changes";
+import { emitOutboundWebhookEvent } from "../webhooks/outbound";
 
 export interface HandoffPayload {
   jobId: string;
@@ -88,6 +89,18 @@ export function writeHandoffResult(
   );
   opts.metrics?.inc("handoff_results_total", { state: payload.state });
   opts.notifier?.notify(userId);
+  try {
+    emitOutboundWebhookEvent(db, userId, "handoff.result", {
+      jobId: payload.jobId,
+      ref: payload.ref,
+      title: payload.title,
+      state: payload.state,
+      host: payload.host,
+      endedAt: payload.endedAt,
+    }, { now, metrics: opts.metrics, deliveryId: `handoff:${payload.jobId}:${payload.state}:${endedAt}` });
+  } catch {
+    // outbound fan-out must never fail handoff result persistence
+  }
   return { seq, id, payload, stamp: endedAt };
 }
 
@@ -143,5 +156,15 @@ export function writeCommandResult(
   );
   opts.metrics?.inc("command_results_total", { state: payload.state });
   opts.notifier?.notify(userId);
+  try {
+    emitOutboundWebhookEvent(db, userId, "command.result", {
+      commandId: payload.commandId,
+      state: payload.state,
+      endedAt: payload.endedAt,
+      ...(payload.routineId !== undefined ? { routineId: payload.routineId } : {}),
+    }, { now, metrics: opts.metrics, deliveryId: `command_result:${payload.commandId}:${payload.state}:${endedAt}` });
+  } catch {
+    // outbound fan-out must never fail command result persistence
+  }
   return { seq, id, payload, stamp: endedAt };
 }

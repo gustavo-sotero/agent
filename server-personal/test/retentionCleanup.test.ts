@@ -154,3 +154,46 @@ test("deleting a webhook or monitor via API removes associated body/workspace di
     await t.stop();
   }
 });
+
+test("meeting retention is per meeting: configured retentionDays > 30 is preserved, default 30 purges", () => {
+  const { db } = setup();
+  try {
+    const now = new Date("2026-12-16T12:00:00Z");
+    const old = new Date(now.getTime() - 45 * DAY).toISOString();
+    const ts = now.toISOString();
+    db.query(
+      `INSERT INTO meetings (id, user_id, title, status, retention_days, created_at, updated_at)
+       VALUES ('m-long', 'u1', 'Long retention', 'scheduled', 60, ?, ?), ('m-default', 'u1', 'Default retention', 'scheduled', 30, ?, ?)`,
+    ).run(ts, ts, ts, ts);
+    for (const meetingId of ["m-long", "m-default"]) {
+      db.query(
+        `INSERT INTO meeting_media (id, user_id, meeting_id, kind, consent_at, status, created_at, updated_at)
+         VALUES (?, 'u1', ?, 'notes', ?, 'ready', ?, ?)`,
+      ).run(`media-${meetingId}`, meetingId, old, old, old);
+      db.query(
+        `INSERT INTO meeting_transcripts (id, user_id, meeting_id, media_id, engine, text_ciphertext, created_at, updated_at)
+         VALUES (?, 'u1', ?, ?, 'text', 'ciphertext', ?, ?)`,
+      ).run(`tr-${meetingId}`, meetingId, `media-${meetingId}`, old, old);
+      db.query(
+        `INSERT INTO meeting_chunks (id, user_id, meeting_id, transcript_id, chunk_index, text_ciphertext, created_at)
+         VALUES (?, 'u1', ?, ?, 0, 'ciphertext', ?)`,
+      ).run(`chunk-${meetingId}`, meetingId, `tr-${meetingId}`, old);
+      db.query(
+        `INSERT INTO meeting_suggestions (id, user_id, meeting_id, kind, payload_ciphertext, created_at, updated_at)
+         VALUES (?, 'u1', ?, 'task', 'ciphertext', ?, ?)`,
+      ).run(`sug-${meetingId}`, meetingId, old, old);
+    }
+    const result = runRetention(db, { now });
+    expect(result.failures).toEqual([]);
+    const count = (table: string, meetingId: string) =>
+      (db.query(`SELECT COUNT(*) AS n FROM ${table} WHERE meeting_id = ?`).get(meetingId) as any).n as number;
+    for (const table of ["meeting_media", "meeting_transcripts", "meeting_chunks", "meeting_suggestions"]) {
+      expect(count(table, "m-long")).toBe(1);
+      expect(count(table, "m-default")).toBe(0);
+    }
+    // No global meeting_media rule remains in the static rule map.
+    expect(RETENTION_RULES.some((r) => r.table.startsWith("meeting_"))).toBe(false);
+  } finally {
+    db.close();
+  }
+});

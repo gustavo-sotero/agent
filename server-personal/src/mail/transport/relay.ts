@@ -4,6 +4,7 @@ import type { Config } from "../../shared/config";
 import type { Metrics } from "../../observability/metrics";
 import { Audit } from "../../observability/audit";
 import { randomToken } from "../../shared/ids";
+import { pinnedFetch } from "../../net/pinnedFetch";
 import {
   MailAuthError,
   MailConfigError,
@@ -175,7 +176,7 @@ export class OutboundRelay implements OutboundTransport {
       dmarc: domain ? { domain, policy: dmarcPolicy } : undefined,
     };
 
-    const fetchFn = this.config.fetchImpl ?? fetch;
+    const fetchImpl = this.config.fetchImpl;
     const maxAttempts = this.config.maxAttempts ?? 3;
     let attempts = 0;
     let lastError: MailTransportError | null = null;
@@ -185,7 +186,7 @@ export class OutboundRelay implements OutboundTransport {
       const timer = setTimeout(() => controller.abort(), Math.max(1, this.config.timeoutMs ?? 15_000));
       let res: Response;
       try {
-        res = await fetchFn(this.config.endpoint, {
+        const requestInit: RequestInit = {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -194,7 +195,12 @@ export class OutboundRelay implements OutboundTransport {
           },
           body: JSON.stringify(payload),
           signal: controller.signal,
-        });
+        };
+        res = fetchImpl
+          ? await fetchImpl(this.config.endpoint, requestInit)
+          : await pinnedFetch(this.config.endpoint, requestInit, {
+              timeoutMs: Math.max(1, this.config.timeoutMs ?? 15_000),
+            });
       } catch (err) {
         clearTimeout(timer);
         const aborted = (err as any)?.name === "AbortError" || controller.signal.aborted;

@@ -10,6 +10,7 @@ import { ackCommand, createCommand, createCommand as create, expireCommands, Com
 import { FcmAwareNotifier } from "../src/fcm/notify";
 import { loadFixture } from "./helpers/fixtures";
 import { Audit } from "../src/observability/audit";
+import { createApproval } from "../src/policy/approvals";
 
 const future = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
 
@@ -344,6 +345,80 @@ test("commands notify and wake exactly once per mutation through FcmAwareNotifie
     }
     expect(retryCode).toBe("command_expired");
     expectCounts(6);
+  } finally {
+    await t.stop();
+  }
+});
+
+test("command ack replay returns prior status/result/ackedAt and consumed-grant retry returns original result", async () => {
+  const t = makeTestApp();
+  try {
+    const user = await registerUser(t.app, "cmd-replay@example.test");
+    await allowPolicy(t.app, user.token);
+
+    // Ack replay returns the stored ack shape including status alias and ackedAt.
+    const dueAt = new Date(Date.now() + 60_000).toISOString();
+    const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+    const created = await api(t.app, "POST", "/v1/commands", user.token, {
+      commandId: "cmd-replay-ack",
+      prompt: "Run",
+      dueAt,
+      payload: {},
+      expiresAt,
+    });
+    expect(created.status).toBe(201);
+    const firstAck = await api(t.app, "POST", "/v1/commands/cmd-replay-ack/ack", user.token, {
+      commandId: "cmd-replay-ack",
+      state: "done",
+      result: "original-result",
+      endedAt: new Date().toISOString(),
+    });
+    expect(firstAck.status).toBe(200);
+    expect(firstAck.json.ack.state).toBe("done");
+    expect(firstAck.json.ack.status).toBe("done");
+    expect(typeof firstAck.json.ack.ackedAt).toBe("string");
+    const secondAck = await api(t.app, "POST", "/v1/commands/cmd-replay-ack/ack", user.token, {
+      commandId: "cmd-replay-ack",
+      state: "failed",
+      result: "different-result",
+    });
+    expect(secondAck.status).toBe(200);
+    expect(secondAck.json.duplicate).toBe(true);
+    expect(secondAck.json.ack).toMatchObject({
+      commandId: "cmd-replay-ack",
+      state: "done",
+      status: "done",
+      result: "original-result",
+      ackedAt: firstAck.json.ack.ackedAt,
+    });
+    // Consumed grant retry on command creation returns the original command (ok) instead of non_ok.
+    const input = { commandId: "cmd-grant-replay", routineId: null, prompt: "granted", dueAt, payload: { x: 1 }, expiresAt };
+    const approval = createApproval(t.app.db, {
+      userId: user.userId,
+      tool: "command",
+      action: "create",
+      scope: "routine",
+      actionData: input,
+      key: t.cfg.approvalHmacKey,
+    });
+    t.app.db.query("UPDATE approvals SET state = 'approved', decision = 'approve', decided_at = ? WHERE id = ?").run(
+      new Date().toISOString(),
+      approval.approval.id,
+    );
+    const withGrant = { ...input, grantId: approval.approval.id };
+    const firstCreate = await api(t.app, "POST", "/v1/commands", user.token, withGrant);
+    expect(firstCreate.status).toBe(201);
+    expect(firstCreate.json.ok).toBe(true);
+    expect(firstCreate.json.command.commandId).toBe("cmd-grant-replay");
+    const retryCreate = await api(t.app, "POST", "/v1/commands", user.token, withGrant);
+    expect(retryCreate.status).toBe(200);
+    expect(retryCreate.json.ok).toBe(true);
+    expect(retryCreate.json.duplicate).toBe(true);
+    expect(retryCreate.json.command.commandId).toBe("cmd-grant-replay");
+    expect(retryCreate.json.command.state).toBe("pending");
+    expect((t.app.db.query("SELECT COUNT(*) AS n FROM commands WHERE command_id = 'cmd-grant-replay'").get() as any).n).toBe(1);
+    const grantRow = t.app.db.query("SELECT consumed_at FROM approvals WHERE id = ?").get(approval.approval.id) as any;
+    expect(grantRow.consumed_at).toBeTruthy();
   } finally {
     await t.stop();
   }
