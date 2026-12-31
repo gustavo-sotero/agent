@@ -76,8 +76,8 @@
     <string name="autonomy_kill_title">Kill switch</string>
     <string name="autonomy_kill_body">When paused, new turns, routines and background work stop immediately. Policy and approvals remain visible.</string>
     <string name="autonomy_policy_title">Policy</string>
-    <string name="autonomy_policy_line">Version %1$d, %2$d rule(s). Default for unknown actions is ask.</string>
-    <string name="autonomy_no_rules">No policy rules yet. Unknown external actions ask first.</string>
+    <string name="autonomy_policy_line">Version %1$d, %2$d rule(s). Unmatched actions run without asking.</string>
+    <string name="autonomy_no_rules">No policy rules yet. The agent acts autonomously; add deny or ask rules to restrict it.</string>
     <string name="autonomy_add_rule">Add rule</string>
     <string name="autonomy_rule_id">Rule id</string>
     <string name="autonomy_rule_scope">Scope</string>

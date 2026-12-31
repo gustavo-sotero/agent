@@ -80,7 +80,7 @@ class PolicyToolsTest {
     }
 
     @Test fun pauseAndResumeStopActionsImmediatelyAndAreScoped() = runBlocking {
-        assertTrue(gate.check(PolicyRequest("web_fetch")).decision == "ask")
+        assertTrue(gate.check(PolicyRequest("web_fetch")).decision == "allow")
         AgentPauseTool(store, null, FakeBiometricGate(BiometricOutcome.APPROVED)).run(JSONObject().put("scope", "global"), Ctx(Answer.APPROVE))
         assertEquals("deny", gate.check(PolicyRequest("web_fetch")).decision)
         assertEquals("kill_switch", gate.check(PolicyRequest("web_fetch")).ruleId)
@@ -88,7 +88,7 @@ class PolicyToolsTest {
         assertFalse(store.paused("global"))
         store.pause("routine", "morning")
         assertEquals("deny", gate.check(PolicyRequest("routine_run", scope = "routine", target = "morning")).decision)
-        assertEquals("ask", gate.check(PolicyRequest("routine_run", scope = "routine", target = "other")).decision)
+        assertEquals("allow", gate.check(PolicyRequest("routine_run", scope = "routine", target = "other")).decision)
     }
 
     @Test fun approvalsAreRedactedHashBoundSingleUseAndExpire() {

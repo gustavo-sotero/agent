@@ -2,7 +2,7 @@ package com.past9.phoneaos.policy
 
 /**
  * Evaluates one action locally before it runs. Pause flags win first; then the policy document decides with default
- * deny (unknown/external goes through ask). The model never approves itself and cannot alter this check.
+ * allow (explicit ask rules prompt; explicit deny rules refuse). The model never approves itself and cannot alter this check.
  */
 class PolicyGate(private val store: PolicyStore, private val clock: () -> java.time.ZonedDateTime = { java.time.ZonedDateTime.now() }) {
     fun check(req: PolicyRequest, usage: PolicyUsage = store.usageFor(req.tool)): PolicyOutcome {

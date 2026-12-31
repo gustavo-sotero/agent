@@ -14,6 +14,7 @@ import com.past9.phoneaos.meetings.LocalTranscriptionUnavailable
 import com.past9.phoneaos.meetings.MeetingLocalTranscribe
 import com.past9.phoneaos.meetings.MeetingShare
 import com.past9.phoneaos.meetings.MeetingTransfers
+import com.past9.phoneaos.policy.PolicyStore
 import com.past9.phoneaos.server.ServerClient
 import com.past9.phoneaos.server.ServerLink
 import com.past9.phoneaos.share.Prepared
@@ -313,6 +314,7 @@ class MeetingA73Test {
         try {
             val task = MeetingSuggestionView("s1", "task", "Send deck", "by Friday", "pending")
             val memory = MeetingSuggestionView("s2", "memory", "Budget decision", "Approved", "pending")
+            PolicyStore(settings).save("""{"version":1,"rules":[{"id":"ask-task","scope":"global","tool":"task_add","decision":"ask"},{"id":"ask-memory","scope":"global","tool":"memory_save","decision":"ask"}]}""")
 
             val noAnswer = Ctx(null)
             assertTrue(MeetingSuggestionRunner.confirmTask(db, settings, task, noAnswer).contains("approval_required"))

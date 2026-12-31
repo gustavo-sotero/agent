@@ -88,10 +88,9 @@ class PolicyUsageMeter(private val settings: SettingsStore, private val clock: (
 
 /**
  * Central local policy enforcement used by the agent's tool wrappers and background runs. Pause flags win first
- * (global, scope/target, tool), then the policy document decides. With no policy rules configured, read-only tools
- * stay allowed while every side-effect action defaults to ask (and a background/automation ask is refused and
- * recorded as pending instead of silently allowed). Once any rule exists an unmatched action also defaults to ask.
- * Fail closed on parse errors and unreadable policy.
+ * (global, scope/target, tool), then the policy document decides. With no matching rule, actions are allowed so the
+ * agent works autonomously by default; explicit ask/deny rules still prompt, refuse or (in background runs) record a
+ * pending approval instead of silently running. Fail closed on parse errors and unreadable policy.
  */
 class PolicyEnforcer(
     private val settings: SettingsStore,
@@ -138,10 +137,7 @@ class PolicyEnforcer(
             notifyAudit(tool, "deny", "kill_switch", kill, "kill_switch", scope, target)
             return refusal("kill_switch", kill, tool, "kill_switch", scope, target)
         }
-        if (doc.rules.isEmpty() && isReadOnlyTool(tool)) {
-            meter.record(tool, input)
-            return null
-        }
+        // Default-allow evaluation happens in PolicyModel; no shortcut is needed here.
         val action = input.optString("action").trim()
         val req = PolicyRequest(tool = tool, action = action, scope = scope, target = target, external = externalTool(tool))
         val outcome = gate.check(req, meter.projected(tool, input))
@@ -237,31 +233,42 @@ class PolicyEnforcer(
         )
 
         /**
-         * Conservative allowlist of tools with no side effects on the user's accounts, files, money or other people.
-         * Everything not listed (including unknown tools and every write/send/delete/command tool) asks by default
-         * when the policy has no rules. Explicit policy deny/ask rules still apply to these read-only tools.
+         * Classification allowlist of tools with no side effects on the user's accounts, files, money or other people.
+         * The default is autonomous for every tool; this list documents the read-only subset and drives parity checks.
+         * Explicit policy deny/ask rules still apply to these read-only tools.
          */
         val READ_ONLY_TOOLS = setOf(
-            "now", "web_search", "web_fetch", "ask_user", "request_api_key", "notify_user", "report",
+            // Local computation and display: no account, file, money or third-party side effects.
+            "now", "time_until", "web_search", "web_fetch", "ask_user", "request_api_key", "notify_user", "report",
+            "voice_note", "send_file", "selfcheck_ping", "phone_logs",
             // Internal orchestration/coordination tools have no external effect themselves; any work they hand
             // off still runs behind the policy gate, and agent_unpin asks its own explicit user confirmation.
             "delegate", "escalation_triage", "request_approval", "browser_handoff", "agent_pin", "agent_unpin",
-            "browser_read", "browser_snapshot", "browser_look", "site_catalog", "phone_files",
-            "browser_session_list", "browser_connection_list",
-            "memory_search", "memory_get", "memory_list",
-            "task_list", "goal_list", "calendar_read", "reminder_list",
-            "skill_find", "skill_read",
-            "channel_list", "channel_status",
-            "library_list", "library_get", "library_item", "library_search",
-            "mail_identity_get", "mail_inbox", "mail_thread_list", "mail_thread_get",
-            "watch_evidence", "watch_topic_list", "receipt_list", "receipt_get", "subscription_list", "obligation_list",
-            "policy_get", "approval_list", "activity_report",
-            "server_status", "server_get", "server_list", "connection_list",
-            "mcp_client_list", "vault_item_list", "browser_session_list",
-            "room_list", "room_summary", "meeting_list", "meeting_get", "meeting_summary",
-            "agent_list", "profile_list", "file_list", "list_files", "read_file",
+            "helpers_status", "agents_pinned",
+            // Browser reads and local screen/device reads (tools with their own consent prompt keep that prompt).
+            "browser_read", "browser_look", "site_catalog", "phone_files",
+            "screen_status", "screen_look", "screen_wait", "screen_skill_list",
+            "files_pick", "location_get", "phone_location", "photos_recent",
+            "android_apps", "apps_connected", "apps_find_tools", "notifications_read", "notifications_wait_code",
+            // Settings/status and planning/proposal reads or cards.
+            "settings_status", "open_settings", "task_breakdown", "plan_day", "plan_show",
+            "card_guide", "card_list", "card_show", "webapp_guide", "webapp_list",
+            // Local memory, tasks, calendar, routines, habits, focus, cards and settings:
+            "memory_search", "memory_get", "task_list", "calendar_read",
+            "skill_find", "skill_read", "routine_list", "wake_list", "workflow_list",
+            "habit_list", "focus_status", "webhook_list",
+            // Server/connections reads.
+            "browser_session_list", "channel_list", "channel_status",
+            "library_get", "library_search", "library_share_list",
+            "mail_identity_get", "mail_inbox", "mail_thread_list", "mail_thread_get", "mail_draft_list",
+            "watch_topic_list", "watch_topic_evidence", "receipt_list", "receipt_get",
+            "subscription_list", "obligation_list", "policy_get", "approval_list", "activity_report",
+            "connection_list", "mcp_client_list", "mcp_server_list", "mcp_token_list", "vault_item_list", "vault_local_list",
+            "room_list", "room_get", "meeting_get", "crm_deal_list", "crm_pipeline_summary",
+            // Local lists, people, places, inbox, machines and PayPal read-only queries.
             "list_lists", "list_items", "person_list", "person_get", "place_list", "geofence_list", "inbox_list",
-            "library_share_list", "mail_draft_list",
+            "machine_list", "machine_job_status", "machine_handoff_status",
+            "paypal_get_invoice", "paypal_list_invoices", "paypal_get_order", "paypal_list_transactions", "paypal_recent",
         )
 
         fun isReadOnlyTool(tool: String): Boolean = tool in READ_ONLY_TOOLS

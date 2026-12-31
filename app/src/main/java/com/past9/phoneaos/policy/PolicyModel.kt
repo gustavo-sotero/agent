@@ -8,7 +8,8 @@ import java.time.ZonedDateTime
 /**
  * Source-of-truth policy model (minimal schema): allow/ask/deny rules scoped global/agent/routine/tool,
  * caps, quiet hours, approval TTL and timeout. Evaluation lives outside the model: the most specific
- * matching rule wins and an unknown/external action defaults to ask. Fail closed on parse errors.
+ * matching rule wins and an unmatched action defaults to allow (autonomous by default; explicit ask/deny
+ * rules restrict it). Fail closed on parse errors.
  */
 data class PolicyLimits(val moneyCents: Int? = null, val tokens: Int? = null, val messages: Int? = null, val jobsPerDay: Int? = null)
 data class QuietHours(val start: String, val end: String, val timezone: String)
@@ -117,7 +118,7 @@ object PolicyModel {
 
     fun evaluate(doc: PolicyDocument, req: PolicyRequest, usage: PolicyUsage = PolicyUsage(), now: ZonedDateTime = ZonedDateTime.now()): PolicyOutcome {
         val best = doc.rules.mapNotNull { r -> specificity(r, req)?.let { r to it } }.maxByOrNull { it.second }?.first
-            ?: return PolicyOutcome("ask", null, if (req.external) "No rule matches an external action; default is ask." else "No rule matches; default is ask.")
+            ?: return PolicyOutcome("allow", null, "No rule matches; default is allow.")
         if (overCap(best.limits, usage)) return PolicyOutcome("deny", best.id, "Limit exceeded.", best.approvalTtlS, best.onTimeout)
         if (best.quietHours != null && inQuiet(best.quietHours, now)) return PolicyOutcome("deny", best.id, "Quiet hours.", best.approvalTtlS, best.onTimeout)
         return PolicyOutcome(best.decision, best.id, "Matched rule ${best.id}.", best.approvalTtlS, best.onTimeout)

@@ -27,21 +27,21 @@ class PolicyModelTest {
         assertEquals(2, ok.doc.version); assertEquals(120, ok.doc.rules[0].approvalTtlS); assertEquals("cancel", ok.doc.rules[0].onTimeout)
     }
 
-    @Test fun defaultAskAndMostSpecificWins() {
+    @Test fun defaultAllowAndMostSpecificWins() {
         val doc = parse("""{"version":1,"rules":[
             {"id":"tool","scope":"tool","tool":"mail_send","decision":"ask"},
             {"id":"exact","scope":"tool","tool":"mail_send","action":"reply_all","decision":"deny"},
             {"id":"scope","scope":"agent","target":"agent-1","decision":"allow"}
         ]}""").doc
-        assertEquals("ask", PolicyModel.evaluate(doc, PolicyRequest("anything", external = true)).decision)
-        assertEquals("ask", PolicyModel.evaluate(PolicyDocument(0, emptyList()), PolicyRequest("x")).decision)
+        assertEquals("allow", PolicyModel.evaluate(doc, PolicyRequest("anything", external = true)).decision)
+        assertEquals("allow", PolicyModel.evaluate(PolicyDocument(0, emptyList()), PolicyRequest("x")).decision)
         assertEquals("ask", PolicyModel.evaluate(doc, PolicyRequest("mail_send", "send")).decision) // ask beats global
         assertEquals("deny", PolicyModel.evaluate(doc, PolicyRequest("mail_send", "reply_all")).decision) // tool+action beats tool
         assertEquals("deny", PolicyModel.evaluate(doc, PolicyRequest("mail_send", "reply_all", scope = "agent", target = "agent-1")).decision) // exact tool+action still wins
         assertEquals("allow", PolicyModel.evaluate(doc, PolicyRequest("other_tool", scope = "agent", target = "agent-1")).decision)
     }
 
-    @Test fun limitsQuietHoursAndDefaultAskOutcome() {
+    @Test fun limitsQuietHoursAndDefaultAllowOutcome() {
         val doc = parse("""{"version":1,"rules":[{"id":"pay","scope":"tool","tool":"purchase","decision":"allow","limits":{"money_cents":1000,"jobs_per_day":2},"quiet_hours":{"start":"22:00","end":"07:00","timezone":"UTC"},"approval_ttl_s":300,"on_timeout":"deny"}]}""").doc
         val noon = ZonedDateTime.of(2026, 12, 17, 12, 0, 0, 0, ZoneId.of("UTC"))
         val night = ZonedDateTime.of(2026, 12, 17, 23, 0, 0, 0, ZoneId.of("UTC"))
@@ -51,6 +51,6 @@ class PolicyModelTest {
         val q = PolicyModel.evaluate(doc, PolicyRequest("purchase"), PolicyUsage(), night)
         assertEquals("deny", q.decision); assertEquals("pay", q.ruleId)
         val def = PolicyModel.evaluate(doc, PolicyRequest("unknown_external"), PolicyUsage(), noon)
-        assertEquals("ask", def.decision); assertEquals(900, def.approvalTtlS)
+        assertEquals("allow", def.decision); assertEquals(900, def.approvalTtlS)
     }
 }

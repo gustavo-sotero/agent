@@ -311,14 +311,15 @@ class McpClientTest {
         assertTrue(store.list().first { it.id == disabledId }.enabled.not())
 
         val id = addServer("enabled", enabled = true, headers = mapOf("Authorization" to "Bearer $canary"))
-        // Default policy asks: declined -> not sent.
+        // Explicit ask policy: declined -> not sent.
+        policy.save("""{"version":1,"rules":[{"id":"ask-mcp","scope":"global","tool":"mcp_client_call","action":"call","decision":"ask"}]}""")
         val declinedCtx = Ctx("Decline")
         val deniedByUser = call.run(JSONObject().put("server", id).put("tool", "echo").put("arguments", JSONObject()), declinedCtx)
         assertTrue(deniedByUser, deniedByUser.contains("declined", ignoreCase = true) || deniedByUser.contains("denied", ignoreCase = true))
         assertEquals(1, declinedCtx.asked)
 
         // Explicit allow policy skips the approval prompt.
-        policy.save("""{"version":1,"rules":[{"id":"allow-mcp","scope":"global","tool":"mcp_client_call","action":"call","decision":"allow"}]}""")
+        policy.save("""{"version":2,"rules":[{"id":"allow-mcp","scope":"global","tool":"mcp_client_call","action":"call","decision":"allow"}]}""")
         val auto = Ctx()
         val out = call.run(JSONObject().put("server", "enabled").put("tool", "echo").put("arguments", JSONObject().put("q", "x")), auto)
         assertEquals(0, auto.asked)
@@ -327,7 +328,7 @@ class McpClientTest {
         assertTrue("result should still carry non-secret text: $out", out.contains("echo") || out.contains("done"))
 
         // Explicit deny policy blocks without asking.
-        policy.save("""{"version":2,"rules":[{"id":"deny-mcp","scope":"global","tool":"mcp_client_call","action":"call","decision":"deny"}]}""")
+        policy.save("""{"version":3,"rules":[{"id":"deny-mcp","scope":"global","tool":"mcp_client_call","action":"call","decision":"deny"}]}""")
         val denyCtx = Ctx("Approve")
         val blocked = call.run(JSONObject().put("server", id).put("tool", "echo"), denyCtx)
         assertTrue(blocked, blocked.contains("denied", ignoreCase = true))
